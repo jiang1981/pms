@@ -1,0 +1,520 @@
+import { getIdentity } from './identity';
+import type {
+  AppNotification,
+  Checkin,
+  CheckinResult,
+  ControlSoftware,
+  FlowsData,
+  FlowView,
+  Issue,
+  IssueCounts,
+  LaunchCheck,
+  OverviewData,
+  Project,
+  ProjectDetailData,
+  ProjectDocument,
+  ProjectStatus,
+  ReportDraft,
+  Requirement,
+  RequirementBrief,
+  RequirementCounts,
+  RequirementFlowStep,
+  RequirementReviewNode,
+  RequirementStatus,
+  RbacData,
+  ReviewConfig,
+  ReviewTrial,
+  RoleView,
+  SessionData,
+  SessionInbox,
+  SoftwareCounts,
+  Task,
+  Tone,
+  WeeklyReport
+} from './types';
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const identity = getIdentity();
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(identity ? { 'x-pms-user': encodeURIComponent(identity) } : {}),
+      ...(options.headers || {})
+    }
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json') ? await response.json() : null;
+
+  if (!response.ok) {
+    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status);
+  }
+  return payload as T;
+}
+
+function json(method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  };
+}
+
+export interface RequirementInput {
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  source: string;
+  /** 提出人由后端取当前登录账号；接收人由录入人指定 */
+  recipient: string;
+  businessValue: string;
+  acceptanceCriteria: string;
+  /** 期望完成时间，必填，YYYY-MM-DD */
+  expectedDate: string;
+  /** 需求文档：上传文件与文档链接二选一，后端以文件优先 */
+  docUrl?: string;
+  attachment?: { name: string; data: string } | null;
+}
+
+export interface ProjectInput {
+  name: string;
+  description: string;
+  goal: string;
+  owner: string;
+  priority: string;
+  startDate: string;
+  endDate: string;
+  requirementId?: number | null;
+  /** 合并立项：除 requirementId 之外一并转入的项目需求 */
+  requirementIds?: number[];
+}
+
+export interface TaskInput {
+  title: string;
+  description: string;
+  assignee: string;
+  assignees?: string[];
+  priority: string;
+  estimateDays: number;
+  startDate: string;
+  dueDate: string;
+  parentId?: number | null;
+}
+
+export interface CheckinInput {
+  progress: number;
+  note: string;
+  blocker: string;
+  author: string;
+}
+
+export interface ReportInput {
+  title: string;
+  weekStart: string;
+  weekEnd: string;
+  summary: string;
+  nextPlan: string;
+  risks: string;
+  projectIds: number[];
+  author?: string;
+}
+
+export interface IssueInput {
+  title: string;
+  description: string;
+  type: string;
+  severity: string;
+  owner: string;
+  reporter?: string;
+  dueDate: string;
+  projectId?: number | null;
+}
+
+export interface IssueUpdateInput extends Partial<IssueInput> {
+  status?: string;
+  resolution?: string;
+}
+
+export interface SoftwareInput {
+  name: string;
+  category: string;
+  vendor: string;
+  currentVersion: string;
+  status: string;
+  owner: string;
+  location: string;
+  licenseType: string;
+  licenseExpiry: string;
+  description: string;
+  releaseDate?: string;
+  versionNotes?: string;
+}
+
+export interface SoftwareUpdateInput {
+  name?: string;
+  category?: string;
+  vendor?: string;
+  status?: string;
+  owner?: string;
+  location?: string;
+  licenseType?: string;
+  licenseExpiry?: string | null;
+  description?: string;
+}
+
+export interface SoftwareVersionInput {
+  version: string;
+  releaseDate: string;
+  notes: string;
+  operator?: string;
+  risk?: string;
+  rollback?: string;
+}
+
+export interface ReviewFlowNodeInput {
+  roleKey: string;
+  reviewers: string[];
+  skip: boolean;
+  skipReason?: string;
+}
+
+export interface ReviewFlowInput {
+  nodes: ReviewFlowNodeInput[];
+  notifiers: string[];
+  initiator?: string;
+}
+
+export interface ReviewDecisionInput {
+  decision: 'approve' | 'reject';
+  reviewer: string;
+  note?: string;
+  checklist?: string[];
+  attachment?: { name: string; data: string } | null;
+  trial?: Partial<ReviewTrial> | null;
+}
+
+export interface VersionPublishInput {
+  releaseDate?: string;
+  status?: string;
+  verify?: string;
+  operator?: string;
+}
+
+export interface ChangeItemInput {
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+export interface ChangeNodeInput {
+  roleKey: string;
+  reviewers: string[];
+}
+
+export interface ProjectChangeInput {
+  reason: string;
+  impact?: string;
+  notifiers: string[];
+  nodes: ChangeNodeInput[];
+  items: ChangeItemInput[];
+}
+
+export interface ChangeDecisionInput {
+  decision: 'approve' | 'reject';
+  reviewer: string;
+  note?: string;
+}
+
+export interface RoleInput {
+  key?: string;
+  label: string;
+  description: string;
+  focus: string;
+  permissions: string[];
+}
+
+export interface AccountInput {
+  name?: string;
+  memberRole?: string;
+  employeeId?: string;
+  email?: string;
+  roleId?: number;
+  extraPermissions?: string[];
+  status?: 'active' | 'disabled';
+}
+
+export interface FlowStepInput {
+  key: string;
+  label: string;
+  sequence: number;
+  duty: string;
+  candidateRole: string;
+  candidateSource: 'role' | 'projectOwner';
+  requiredPermission: string;
+  skippable: boolean;
+  active: boolean;
+  checklist: string[];
+  evidence: { attachmentRequired: string; trial: 'none' | 'required' };
+}
+
+export interface RequirementChainInput {
+  reviewers: string[];
+  skipped?: boolean;
+  skipReason?: string;
+}
+
+export type RbacMutation = RbacData & { role?: RoleView; user?: unknown };
+
+export const api = {
+  getOverview: () => request<OverviewData>('/api/overview'),
+
+  getRequirements: (params: { status?: string; q?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.q) query.set('q', params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ requirements: Requirement[]; counts: RequirementCounts; scopeNote?: string }>(
+      `/api/requirements${suffix}`
+    );
+  },
+  getRequirement: (id: number | string) =>
+    request<{
+      requirement: Requirement;
+      mergedWith: RequirementBrief[];
+      reviewNodes: RequirementReviewNode[];
+      reviewFlow: RequirementFlowStep[];
+      notifiers: string[];
+    }>(`/api/requirements/${id}`),
+  getRequirementReviewConfig: () =>
+    request<{
+      steps: RequirementFlowStep[];
+      statuses: Record<string, { label: string; tone: Tone }>;
+      members: { name: string; role: string }[];
+    }>('/api/requirements/review-config'),
+  createRequirement: (input: RequirementInput) =>
+    request<{ requirement: Requirement }>('/api/requirements', json('POST', input)),
+  reviewRequirement: (
+    id: number | string,
+    input: { decision: 'approved' | 'rejected'; reviewer: string; note: string }
+  ) => request<{ requirement: Requirement }>(`/api/requirements/${id}/review`, json('POST', input)),
+  startRequirementReviewFlow: (
+    id: number | string,
+    input: { chain: RequirementChainInput[]; notifiers: string[] }
+  ) =>
+    request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[] }>(
+      `/api/requirements/${id}/review-flow`,
+      json('POST', input)
+    ),
+  decideRequirementReviewNode: (
+    id: number | string,
+    nodeId: number,
+    input: { decision: 'approved' | 'rejected'; note?: string; checklist?: string[] }
+  ) =>
+    request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[] }>(
+      `/api/requirements/${id}/review-nodes/${nodeId}/decision`,
+      json('POST', input)
+    ),
+  withdrawRequirement: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[]; notified: number }>(
+      `/api/requirements/${id}/withdraw`,
+      json('POST', input)
+    ),
+  transferRequirement: (id: number | string, input: { recipient: string; reason?: string }) =>
+    request<{ requirement: Requirement }>(`/api/requirements/${id}/transfer`, json('POST', input)),
+
+  getProjects: (status?: string) => {
+    const suffix = status && status !== 'all' ? `?status=${status}` : '';
+    return request<{ projects: Project[]; counts: Record<string, number>; canViewAll: boolean }>(
+      `/api/projects${suffix}`
+    );
+  },
+  getProject: (id: number | string) => request<ProjectDetailData>(`/api/projects/${id}`),
+  createProject: (input: ProjectInput) =>
+    request<{ project: Project }>('/api/projects', json('POST', input)),
+  updateProject: (id: number | string, input: Partial<ProjectInput>) =>
+    request<{ project: Project }>(`/api/projects/${id}`, json('PATCH', input)),
+  getLaunchCheck: (id: number | string) =>
+    request<{ project: Project; check: LaunchCheck; transitions: Record<string, ProjectStatus[]> }>(
+      `/api/projects/${id}/launch-check`
+    ),
+  launchProject: (id: number | string) =>
+    request<{ project: Project; check: LaunchCheck; notified: number }>(
+      `/api/projects/${id}/launch`,
+      json('POST', {})
+    ),
+  updateProjectStatus: (id: number | string, input: { status: ProjectStatus; reason?: string }) =>
+    request<{ project: Project; transitions: Record<string, ProjectStatus[]>; notified: number }>(
+      `/api/projects/${id}/status`,
+      json('POST', input)
+    ),
+  getChangeConfig: () =>
+    request<{
+      roles: { key: string; label: string; sequence: number; duty: string }[];
+      itemTypes: Record<string, { label: string }>;
+      statuses: Record<string, { label: string; tone: Tone }>;
+      lockedStatuses: string[];
+      lockHint: string;
+    }>('/api/projects/change-config'),
+  createChange: (projectId: number | string, input: ProjectChangeInput) =>
+    request<ProjectDetailData>(`/api/projects/${projectId}/changes`, json('POST', input)),
+  decideChangeNode: (changeId: number, nodeId: number, input: ChangeDecisionInput) =>
+    request<ProjectDetailData>(`/api/projects/changes/${changeId}/nodes/${nodeId}/decision`, json('POST', input)),
+  withdrawChange: (changeId: number) =>
+    request<ProjectDetailData>(`/api/projects/changes/${changeId}/withdraw`, json('POST', {})),
+  addProjectDocument: (
+    projectId: number | string,
+    input: {
+      kind: string;
+      title: string;
+      url?: string;
+      note?: string;
+      attachment?: { name: string; data: string } | null;
+    }
+  ) =>
+    request<{ document: ProjectDocument; documents: ProjectDocument[] }>(
+      `/api/projects/${projectId}/documents`,
+      json('POST', input)
+    ),
+  removeProjectDocument: (projectId: number | string, docId: string) =>
+    request<{ documents: ProjectDocument[] }>(`/api/projects/${projectId}/documents/${docId}`, json('DELETE')),
+  createTask: (
+    projectId: number | string,
+    input: TaskInput & { parentId?: number | null }
+  ) => request<{ task: Task }>(`/api/projects/${projectId}/tasks`, json('POST', input)),
+  updateTask: (id: number, input: TaskInput) =>
+    request<{ task: Task }>(`/api/tasks/${id}`, json('PATCH', input)),
+  deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
+  checkinTask: (id: number, input: CheckinInput) =>
+    request<CheckinResult>(`/api/tasks/${id}/checkins`, json('POST', input)),
+
+  getIssues: (
+    params: { status?: string; q?: string; projectId?: number | string } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.status && params.status !== 'all') query.set('status', params.status);
+    if (params.q) query.set('q', params.q);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ issues: Issue[]; counts: IssueCounts; scopeNote?: string }>(`/api/issues${suffix}`);
+  },
+  getIssue: (id: number | string) => request<{ issue: Issue }>(`/api/issues/${id}`),
+  createIssue: (input: IssueInput) => request<{ issue: Issue }>('/api/issues', json('POST', input)),
+  updateIssue: (id: number | string, input: IssueUpdateInput) =>
+    request<{ issue: Issue }>(`/api/issues/${id}`, json('PATCH', input)),
+  deleteIssue: (id: number | string) => request<{ ok: boolean }>(`/api/issues/${id}`, json('DELETE')),
+
+  getSoftware: (params: { status?: string; category?: string; q?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status && params.status !== 'all') query.set('status', params.status);
+    if (params.category && params.category !== 'all') query.set('category', params.category);
+    if (params.q) query.set('q', params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ software: ControlSoftware[]; counts: SoftwareCounts; scopeNote?: string }>(
+      `/api/software${suffix}`
+    );
+  },
+  getSoftwareDetail: (id: number | string) =>
+    request<{ software: ControlSoftware }>(`/api/software/${id}`),
+  createSoftware: (input: SoftwareInput) =>
+    request<{ software: ControlSoftware }>('/api/software', json('POST', input)),
+  updateSoftware: (id: number | string, input: SoftwareUpdateInput) =>
+    request<{ software: ControlSoftware }>(`/api/software/${id}`, json('PATCH', input)),
+  submitSoftwareVersion: (id: number | string, input: SoftwareVersionInput) =>
+    request<{ software: ControlSoftware }>(`/api/software/${id}/versions`, json('POST', input)),
+  getReviewConfig: () => request<ReviewConfig>('/api/software/review-config'),
+  startReviewFlow: (id: number | string, versionId: number, input: ReviewFlowInput) =>
+    request<{ software: ControlSoftware }>(
+      `/api/software/${id}/versions/${versionId}/review-flow`,
+      json('POST', input)
+    ),
+  decideReviewNode: (reviewId: number, nodeId: number, input: ReviewDecisionInput) =>
+    request<{ software: ControlSoftware }>(
+      `/api/software/reviews/${reviewId}/nodes/${nodeId}/decision`,
+      json('POST', input)
+    ),
+  publishSoftwareVersion: (id: number | string, versionId: number, input: VersionPublishInput) =>
+    request<{ software: ControlSoftware }>(
+      `/api/software/${id}/versions/${versionId}/publish`,
+      json('POST', input)
+    ),
+  deleteSoftwareVersion: (id: number | string, versionId: number) =>
+    request<{ ok: boolean }>(`/api/software/${id}/versions/${versionId}`, json('DELETE')),
+  deleteSoftware: (id: number | string) =>
+    request<{ ok: boolean }>(`/api/software/${id}`, json('DELETE')),
+
+  getReports: () =>
+    request<{
+      reports: WeeklyReport[];
+      currentWeekReport: WeeklyReport | null;
+      counts: { all: number; draft: number; published: number };
+      canViewAll: boolean;
+    }>('/api/reports'),
+  getReport: (id: number | string) =>
+    request<{ report: WeeklyReport; projects: Project[] }>(`/api/reports/${id}`),
+  previewReport: (input: { weekStart: string; weekEnd: string; projectIds: number[] }) =>
+    request<ReportDraft>('/api/reports/preview', json('POST', input)),
+  createReport: (input: ReportInput) =>
+    request<{ report: WeeklyReport }>('/api/reports', json('POST', input)),
+  updateReport: (id: number | string, input: ReportInput) =>
+    request<{ report: WeeklyReport }>(`/api/reports/${id}`, json('PATCH', input)),
+  publishReport: (id: number | string) =>
+    request<{ report: WeeklyReport }>(`/api/reports/${id}/publish`, json('POST')),
+  deleteReport: (id: number | string) =>
+    request<{ ok: boolean }>(`/api/reports/${id}`, json('DELETE')),
+
+  getNotifications: (params: { recipient?: string; unread?: boolean; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.recipient) query.set('recipient', params.recipient);
+    if (params.unread) query.set('unread', '1');
+    if (params.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ notifications: AppNotification[]; unread: number; total: number }>(
+      `/api/notifications${suffix}`
+    );
+  },
+  markNotificationRead: (id: number) =>
+    request<{ notification: AppNotification; unread: number }>(
+      `/api/notifications/${id}/read`,
+      json('POST')
+    ),
+  markAllNotificationsRead: () =>
+    request<{ unread: number }>('/api/notifications/read-all', json('POST')),
+
+  getSession: () => request<SessionData>('/api/session'),
+  getSessionInbox: () => request<SessionInbox>('/api/session/inbox'),
+
+  getRbac: () => request<RbacData & { actor: SessionData['actor'] }>('/api/system/rbac'),
+  createRole: (input: RoleInput) => request<RbacMutation>('/api/system/roles', json('POST', input)),
+  updateRole: (id: number, input: Partial<RoleInput>) =>
+    request<RbacMutation>(`/api/system/roles/${id}`, json('PATCH', input)),
+  deleteRole: (id: number) => request<RbacData>(`/api/system/roles/${id}`, json('DELETE')),
+  createUser: (input: AccountInput) => request<RbacMutation>('/api/system/users', json('POST', input)),
+  updateUser: (id: number, input: AccountInput) =>
+    request<RbacData>(`/api/system/users/${id}`, json('PATCH', input)),
+  deleteUser: (id: number) => request<RbacData>(`/api/system/users/${id}`, json('DELETE')),
+
+  getFlows: () => request<FlowsData>('/api/system/flows'),
+  updateFlow: (flowKey: string, steps: FlowStepInput[]) =>
+    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}`, json('PATCH', { steps })),
+  resetFlow: (flowKey: string) =>
+    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST'))
+};
+
+export function attachmentUrl(storedName: string) {
+  return `/api/software/attachments/${encodeURIComponent(storedName)}`;
+}
+
+export function requirementDocUrl(storedName: string) {
+  return `/api/requirements/attachments/${encodeURIComponent(storedName)}`;
+}
+
+export type { RequirementStatus };

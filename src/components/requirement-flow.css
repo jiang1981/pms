@@ -1,0 +1,689 @@
+.req-flow-brief {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.req-flow-brief span {
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.req-flow-brief p {
+  margin-top: 3px;
+  color: var(--ink-700);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.req-flow-brief-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.req-flow-brief-meta span {
+  color: var(--ink-500);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.req-flow-steps {
+  display: grid;
+  gap: 8px;
+}
+
+.req-flow-step {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color 0.16s ease, background 0.16s ease, opacity 0.16s ease;
+}
+
+.req-flow-step:hover {
+  border-color: var(--line-strong);
+}
+
+.req-flow-step.is-skip {
+  border-style: dashed;
+  background: var(--surface-muted);
+  opacity: 0.85;
+}
+
+.req-flow-step-head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: start;
+}
+
+.req-flow-seq {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.req-flow-step.is-skip .req-flow-seq {
+  background: var(--surface-soft);
+  color: var(--ink-400);
+}
+
+.req-flow-step-title strong {
+  display: block;
+  color: var(--ink-900);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.req-flow-step-title p {
+  margin-top: 3px;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-flow-step-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.req-flow-required {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--warning-50);
+  color: var(--warning-700);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.req-flow-skip-reason {
+  width: 100%;
+}
+
+.req-flow-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.req-person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-600);
+  font-size: 9.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.req-person-chip:hover {
+  border-color: var(--accent-200);
+  color: var(--ink-900);
+}
+
+.req-person-chip.is-on {
+  border-color: var(--accent-500);
+  background: var(--accent-50);
+  color: var(--accent-700);
+}
+
+.req-flow-no-candidate {
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.req-flow-notify {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.req-flow-notify-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.req-flow-notify-head strong {
+  color: var(--ink-800);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.req-flow-notify-head span {
+  margin-left: auto;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.req-flow-summary {
+  display: grid;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--accent-50);
+  color: var(--accent-800);
+}
+
+.req-flow-summary-label {
+  color: var(--accent-700);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.req-flow-summary strong {
+  font-size: 11px;
+  font-weight: 680;
+  line-height: 1.6;
+}
+
+.req-flow-summary p {
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-flow-timeline {
+  display: grid;
+  gap: 9px;
+}
+
+.req-node-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.req-node {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.req-node.is-active {
+  background: var(--accent-50);
+  box-shadow: inset 0 0 0 1px var(--accent-200);
+}
+
+.req-node.is-rejected {
+  background: var(--danger-50);
+}
+
+.req-node-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-400);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.req-node.is-approved .req-node-mark {
+  border-color: var(--accent-500);
+  background: var(--accent-50);
+  color: var(--accent-700);
+}
+
+.req-node.is-rejected .req-node-mark {
+  border-color: var(--danger-500);
+  background: var(--danger-50);
+  color: var(--danger-700);
+}
+
+.req-node.is-skipped .req-node-mark {
+  border-style: dashed;
+}
+
+.req-node.is-active .req-node-mark {
+  border-color: var(--accent-500);
+  color: var(--accent-700);
+}
+
+.req-node-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.req-node-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.req-node-top strong {
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.req-node-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--warning-50);
+  color: var(--warning-700);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.req-node-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.req-node-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-600);
+  font-size: 9.5px;
+}
+
+.req-node-action {
+  margin-left: 2px;
+}
+
+.req-node-duty,
+.req-node-skip,
+.req-node-note {
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-node-skip {
+  color: var(--ink-400);
+  font-style: italic;
+}
+
+.req-node-note {
+  padding: 7px 9px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0 7px 7px 0;
+  background: var(--surface-soft);
+  color: var(--ink-700);
+}
+
+.req-node-decided {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-700);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.req-node-decided em {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.req-node-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.req-node-checklist span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.req-flow-cc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.req-flow-cc-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-600);
+  font-size: 9.5px;
+}
+
+.req-decision-context {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.req-decision-context span {
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.req-decision-context p {
+  margin-top: 3px;
+  color: var(--ink-700);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.req-decision-duty {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--accent-700) !important;
+  font-size: 9.5px !important;
+}
+
+.req-decision-body {
+  display: grid;
+  gap: 12px;
+}
+
+.req-decision-toggle {
+  width: 220px;
+}
+
+.req-decision-checklist {
+  display: grid;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.req-decision-checklist .field-label {
+  margin-bottom: 2px;
+}
+
+.req-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--ink-600);
+  font-size: 10px;
+  line-height: 1.55;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.req-check-item:hover {
+  border-color: var(--accent-200);
+}
+
+.req-check-item.is-on {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+  color: var(--accent-800);
+}
+
+.req-check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--accent-600);
+}
+
+.req-check-item.is-on .req-check-box {
+  border-color: var(--accent-200);
+}
+
+.req-decision-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-decision-foot strong {
+  color: var(--ink-800);
+}
+
+.req-review-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 12px;
+}
+
+.req-review-chain span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--ink-600);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.req-review-chain em {
+  color: var(--ink-300);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.req-review-progress {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.req-review-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.req-review-progress-top strong {
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.req-review-progress-top em {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.req-review-progress p {
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-flow-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-700);
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.req-flow-link:hover {
+  text-decoration: underline;
+}
+
+/* 录入需求：需求文档（上传文件 / 在线链接 二选一） */
+.requirement-doc {
+  display: grid;
+  gap: 8px;
+}
+
+.requirement-doc-toggle {
+  width: 190px;
+}
+
+.input.requirement-doc-file {
+  padding: 6px 8px;
+  background: var(--surface);
+  font-size: 10px;
+}
+
+.input.requirement-doc-file::file-selector-button {
+  height: 24px;
+  margin-right: 9px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--ink-700);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.input.requirement-doc-file::file-selector-button:hover {
+  border-color: var(--accent-500);
+  color: var(--accent-800);
+}
+
+.requirement-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-200);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent-700);
+}
+
+.requirement-doc-row strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-900);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.requirement-doc-row em {
+  margin-left: auto;
+  color: var(--ink-400);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.requirement-doc-remove {
+  flex: none;
+}
+
+.requirement-doc-hint {
+  color: var(--ink-400);
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.transfer-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.transfer-current strong {
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.transfer-current em {
+  margin-left: auto;
+  color: var(--ink-400);
+  font-size: 9px;
+  font-style: normal;
+  text-align: right;
+}

@@ -1,0 +1,1740 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import {
+  endOfWeek,
+  isoWeekNumber,
+  offsetDate,
+  offsetIso,
+  shiftWeek,
+  startOfWeek,
+  toDateStr
+} from './date.js';
+import { generateReportDraft } from './report-builder.js';
+import { defaultSteps, migrateRequirementReviewChain, seedFlowSteps } from './flow-config.js';
+import {
+  seedRbac,
+  upgradeRbacGrants,
+  alignRoleCatalog,
+  convergeVisibilityGrants,
+  grantRequirementReview,
+  convergeWorkbenchFoci
+} from './rbac.js';
+import { CURRENT_USER, assigneeColumns } from './domain.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = path.join(__dirname, '..', 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+export const uploadsDir = path.join(dataDir, 'uploads');
+
+export const db = new DatabaseSync(path.join(dataDir, 'pms.db'));
+
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS requirements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '业务需求',
+    priority TEXT NOT NULL DEFAULT 'P2',
+    source TEXT NOT NULL DEFAULT '内部提出',
+    proposer TEXT NOT NULL,
+    businessValue TEXT NOT NULL DEFAULT '',
+    acceptanceCriteria TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    reviewNote TEXT,
+    reviewedAt TEXT,
+    projectId INTEGER,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    goal TEXT NOT NULL DEFAULT '',
+    requirementId INTEGER,
+    owner TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'planning',
+    priority TEXT NOT NULL DEFAULT 'P2',
+    startDate TEXT,
+    endDate TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    parentId INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    assignee TEXT,
+    assignees TEXT NOT NULL DEFAULT '[]',
+    priority TEXT NOT NULL DEFAULT 'P2',
+    estimateDays REAL NOT NULL DEFAULT 1,
+    startDate TEXT,
+    dueDate TEXT,
+    progress INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'todo',
+    blocked INTEGER NOT NULL DEFAULT 0,
+    blocker TEXT NOT NULL DEFAULT '',
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS checkins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    progress INTEGER NOT NULL,
+    previousProgress INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    blocker TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS weeklyReports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    weekStart TEXT NOT NULL,
+    weekEnd TEXT NOT NULL,
+    author TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    summary TEXT NOT NULL DEFAULT '',
+    nextPlan TEXT NOT NULL DEFAULT '',
+    risks TEXT NOT NULL DEFAULT '',
+    projectIds TEXT NOT NULL DEFAULT '[]',
+    snapshot TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS issues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    projectId INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'risk',
+    severity TEXT NOT NULL DEFAULT 'P1',
+    status TEXT NOT NULL DEFAULT 'open',
+    owner TEXT NOT NULL,
+    reporter TEXT NOT NULL,
+    dueDate TEXT,
+    resolution TEXT NOT NULL DEFAULT '',
+    resolvedAt TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS controlSoftware (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'SCADA',
+    vendor TEXT NOT NULL DEFAULT '',
+    currentVersion TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    owner TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    licenseType TEXT NOT NULL DEFAULT '永久授权',
+    licenseExpiry TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS softwareVersions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    softwareId INTEGER NOT NULL REFERENCES controlSoftware(id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    releaseDate TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'released',
+    risk TEXT NOT NULL DEFAULT '',
+    rollback TEXT NOT NULL DEFAULT '',
+    reviewer TEXT,
+    reviewNote TEXT NOT NULL DEFAULT '',
+    reviewedAt TEXT,
+    releasedAt TEXT,
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS softwareReviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    softwareId INTEGER NOT NULL REFERENCES controlSoftware(id) ON DELETE CASCADE,
+    versionId INTEGER NOT NULL REFERENCES softwareVersions(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'reviewing',
+    initiator TEXT NOT NULL,
+    notifiers TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    finishedAt TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS softwareReviewNodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reviewId INTEGER NOT NULL REFERENCES softwareReviews(id) ON DELETE CASCADE,
+    roleKey TEXT NOT NULL,
+    roleLabel TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    skipReason TEXT NOT NULL DEFAULT '',
+    reviewers TEXT NOT NULL DEFAULT '[]',
+    decision TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    checklist TEXT NOT NULL DEFAULT '[]',
+    attachmentName TEXT,
+    attachmentStored TEXT,
+    attachmentSize INTEGER,
+    trial TEXT,
+    createdAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS projectChanges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'reviewing',
+    applicant TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    impact TEXT NOT NULL DEFAULT '',
+    notifiers TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    finishedAt TEXT,
+    appliedAt TEXT,
+    applyNote TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS projectChangeNodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changeId INTEGER NOT NULL REFERENCES projectChanges(id) ON DELETE CASCADE,
+    roleKey TEXT NOT NULL,
+    roleLabel TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    reviewers TEXT NOT NULL DEFAULT '[]',
+    decision TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS projectChangeItems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changeId INTEGER NOT NULL REFERENCES projectChanges(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}',
+    summary TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    recipient TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT '',
+    reviewId INTEGER,
+    changeId INTEGER,
+    read INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS systemRoles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT 'custom',
+    focus TEXT NOT NULL DEFAULT 'default',
+    permissions TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS systemUsers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    memberRole TEXT NOT NULL DEFAULT '',
+    employeeId TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    roleId INTEGER NOT NULL REFERENCES systemRoles(id),
+    extraPermissions TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active',
+    lastActiveAt TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS systemFlowSteps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    flowKey TEXT NOT NULL,
+    stepKey TEXT NOT NULL,
+    label TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    duty TEXT NOT NULL DEFAULT '',
+    candidateRole TEXT NOT NULL DEFAULT '',
+    candidateSource TEXT NOT NULL DEFAULT 'role',
+    requiredPermission TEXT NOT NULL DEFAULT '',
+    skippable INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    checklist TEXT NOT NULL DEFAULT '[]',
+    attachmentRequired TEXT NOT NULL DEFAULT '',
+    trialRequired INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS requirementReviewNodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requirementId INTEGER NOT NULL REFERENCES requirements(id) ON DELETE CASCADE,
+    roleKey TEXT NOT NULL,
+    roleLabel TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    skipReason TEXT NOT NULL DEFAULT '',
+    reviewers TEXT NOT NULL DEFAULT '[]',
+    decision TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    checklist TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS systemAuditLogs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_requirements_status ON requirements(status);
+  CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
+  CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId);
+  CREATE INDEX IF NOT EXISTS idx_checkins_task ON checkins(taskId);
+  CREATE INDEX IF NOT EXISTS idx_reports_week ON weeklyReports(weekStart);
+  CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
+  CREATE INDEX IF NOT EXISTS idx_issues_project ON issues(projectId);
+  CREATE INDEX IF NOT EXISTS idx_software_status ON controlSoftware(status);
+  CREATE INDEX IF NOT EXISTS idx_software_versions ON softwareVersions(softwareId);
+  CREATE INDEX IF NOT EXISTS idx_review_nodes ON softwareReviewNodes(reviewId);
+  CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient, read);
+  CREATE INDEX IF NOT EXISTS idx_project_changes_project ON projectChanges(projectId, status);
+  CREATE INDEX IF NOT EXISTS idx_change_nodes ON projectChangeNodes(changeId);
+  CREATE INDEX IF NOT EXISTS idx_change_items ON projectChangeItems(changeId);
+  CREATE INDEX IF NOT EXISTS idx_system_users_role ON systemUsers(roleId);
+  CREATE INDEX IF NOT EXISTS idx_flow_steps ON systemFlowSteps(flowKey, sequence);
+  CREATE INDEX IF NOT EXISTS idx_requirement_nodes ON requirementReviewNodes(requirementId);
+  CREATE INDEX IF NOT EXISTS idx_audit_created ON systemAuditLogs(createdAt);
+`);
+
+const SOFTWARE_VERSION_COLUMNS = {
+  status: "TEXT NOT NULL DEFAULT 'released'",
+  risk: "TEXT NOT NULL DEFAULT ''",
+  rollback: "TEXT NOT NULL DEFAULT ''",
+  reviewer: 'TEXT',
+  reviewNote: "TEXT NOT NULL DEFAULT ''",
+  reviewedAt: 'TEXT',
+  releasedAt: 'TEXT'
+};
+
+function ensureColumn(table, name, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (columns.some((column) => column.name === name)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+}
+
+function migrateSoftwareReleaseFlow() {
+  for (const [name, definition] of Object.entries(SOFTWARE_VERSION_COLUMNS)) {
+    ensureColumn('softwareVersions', name, definition);
+  }
+
+  const legacy = db
+    .prepare("SELECT COUNT(*) AS count FROM controlSoftware WHERE status IN ('running', 'upgrading')")
+    .get().count;
+  if (legacy === 0) return;
+
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE softwareVersions SET releasedAt = createdAt WHERE status = 'released' AND releasedAt IS NULL`
+    ).run();
+    db.prepare("UPDATE controlSoftware SET status = 'published' WHERE status = 'running'").run();
+    db.prepare("UPDATE controlSoftware SET status = 'pending' WHERE status = 'upgrading'").run();
+
+    const softwareIdOf = (name) =>
+      db.prepare('SELECT id FROM controlSoftware WHERE name = ?').get(name)?.id ?? null;
+    const insertVersion = db.prepare(`
+      INSERT INTO softwareVersions
+      (softwareId, version, releaseDate, notes, operator, status, risk, rollback,
+       reviewer, reviewNote, reviewedAt, releasedAt, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const winccId = softwareIdOf('WinCC 过程监控系统');
+    if (winccId) {
+      insertVersion.run(
+        winccId,
+        '7.5 SP3',
+        offsetDate(9),
+        '升级冗余服务器配对机制，补充能耗趋势报表模板。',
+        '周扬',
+        'pending',
+        '现网已稳定运行三年，SP3 需重启趋势服务，预计采集中断 15 分钟。',
+        '保留 SP2 完整工程备份，异常时在维护窗口内回退至 SP2。',
+        null,
+        '',
+        null,
+        null,
+        offsetIso(-2, 16, 40)
+      );
+    }
+
+    const kepId = softwareIdOf('KEPServerEX 数据网关');
+    if (kepId) {
+      insertVersion.run(
+        kepId,
+        '6.15',
+        offsetDate(-4),
+        '升级到 6.15 以获得新版 OPC UA 客户端驱动。',
+        '林一',
+        'rejected',
+        '网关承载 MES 实时数据，升级需与 MES 侧同步验证。',
+        '回退至 6.14 安装包并恢复点位配置备份。',
+        '顾行',
+        '缺少 MES 侧联合验证记录，补充 48 小时稳定性数据后重新提交。',
+        offsetIso(-3, 10, 20),
+        null,
+        offsetIso(-6, 14, 0)
+      );
+    }
+
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function nextCode(table, prefix, year) {
+  const rows = db.prepare(`SELECT code FROM ${table}`).all();
+  const pattern = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  const highest = rows.reduce((max, row) => {
+    const match = row.code?.match(pattern);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `${prefix}-${year}-${String(highest + 1).padStart(3, '0')}`;
+}
+
+function seedDatabase() {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM requirements').get().count;
+  if (count > 0) return;
+
+  const year = new Date().getFullYear();
+  const now = new Date().toISOString();
+
+  db.exec('BEGIN');
+  try {
+    const insertRequirement = db.prepare(`
+      INSERT INTO requirements
+      (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
+       status, reviewer, reviewNote, reviewedAt, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const requirements = [
+      {
+        title: '客户合同电子签章能力',
+        description:
+          '当前合同签署仍依赖线下打印与快递，回传周期长且归档不完整。希望接入合规电子签章服务，覆盖合同发起、双方签署、自动归档的完整链路。',
+        category: '业务需求',
+        priority: 'P0',
+        source: '客户反馈',
+        proposer: '苏禾',
+        businessValue: '预计将合同平均签署周期从 5.2 天缩短至 1 天内，同时降低纸质合同管理成本。',
+        acceptanceCriteria:
+          '1. 支持企业主体实名与自动签章\n2. 签署过程可追溯并生成存证报告\n3. 合同完成后自动归档并通知相关人',
+        status: 'pending',
+        createdAt: offsetIso(-1, 9, 35)
+      },
+      {
+        title: '移动端审批流体验优化',
+        description:
+          '移动端审批详情信息层级混乱，批量审批入口较深；超过 3 个附件时加载缓慢，影响管理层外出审批效率。',
+        category: '产品优化',
+        priority: 'P1',
+        source: '内部提出',
+        proposer: '林一',
+        businessValue: '优化高频审批路径，减少无效操作，提升移动审批的日活与处理效率。',
+        acceptanceCriteria:
+          '1. 审批详情核心信息首屏可见\n2. 新增左右滑动快捷通过/驳回\n3. 附件懒加载，首屏时间低于 1.5 秒',
+        status: 'pending',
+        createdAt: offsetIso(-2, 14, 10)
+      },
+      {
+        title: '项目数据大屏实时刷新',
+        description:
+          '管理层查看项目大屏时数据存在 30 分钟以上延迟，无法及时反映项目最新进展与风险，会议场景需要手动刷新。',
+        category: '产品优化',
+        priority: 'P2',
+        source: '内部提出',
+        proposer: '陈晨',
+        businessValue: '提升管理决策时效性，让项目风险在周度会议前被及时发现。',
+        acceptanceCriteria:
+          '1. 核心指标支持 60 秒自动刷新\n2. 展示数据更新时间戳\n3. 异常指标支持下钻至项目详情',
+        status: 'pending',
+        createdAt: offsetIso(-4, 11, 5)
+      },
+      {
+        title: '项目工时统计与成本分析',
+        description:
+          '需要在项目内沉淀投入工时，并按人员、项目、客户三个维度统计成本，辅助项目复盘与资源调配。',
+        category: '业务需求',
+        priority: 'P1',
+        source: '内部提出',
+        proposer: '周扬',
+        businessValue: '补齐项目成本核算链路，为交付项目毛利分析提供可靠数据基础。',
+        acceptanceCriteria:
+          '1. 支持按天录入与补录工时\n2. 按项目自动汇总人天与成本\n3. 支持导出月度成本分析表',
+        status: 'approved',
+        reviewer: '陈晨',
+        reviewNote: '业务价值明确，先行支持项目级工时与基础成本口径，客户级分摊后续迭代。',
+        reviewedAt: offsetIso(-3, 16, 20),
+        createdAt: offsetIso(-6, 10, 40)
+      },
+      {
+        title: '客户门户多语言支持',
+        description: '海外客户希望客户门户提供英文界面，并在后续支持东南亚语系。',
+        category: '业务需求',
+        priority: 'P2',
+        source: '市场调研',
+        proposer: '苏禾',
+        businessValue: '支撑海外客户使用，但当前海外客户占比不足 5%。',
+        acceptanceCriteria: '海外客户可切换英文界面，基础页面文案完成翻译。',
+        status: 'rejected',
+        reviewer: '陈晨',
+        reviewNote: '当前 ROI 偏低，暂缓独立项目；新版客户门户架构预留国际化能力，Q1 后根据客户拓展情况重新评估。',
+        reviewedAt: offsetIso(-7, 15, 10),
+        createdAt: offsetIso(-9, 9, 20)
+      },
+      {
+        title: '审批中心消息聚合 2.0',
+        description:
+          '将分散在系统通知、邮件和企业微信中的审批消息统一聚合到审批中心，支持按优先级分组、快捷处理与批量催办。',
+        category: '产品优化',
+        priority: 'P1',
+        source: '运营反馈',
+        proposer: '苏禾',
+        businessValue: '减少审批人跨渠道查找消息的成本，预计审批平均处理时长降低 35%。',
+        acceptanceCriteria:
+          '1. 多源消息统一进入消息中心\n2. 支持优先级排序与批量已读\n3. 关键节点支持站内与企微双通道触达',
+        status: 'converted',
+        reviewer: '陈晨',
+        reviewNote: '与本季度审批效率目标一致，批准立项，先覆盖高频审批场景。',
+        reviewedAt: offsetIso(-32, 14, 0),
+        createdAt: offsetIso(-35, 10, 30)
+      }
+    ];
+
+    for (const requirement of requirements) {
+      insertRequirement.run(
+        nextCode('requirements', 'REQ', year),
+        requirement.title,
+        requirement.description,
+        requirement.category,
+        requirement.priority,
+        requirement.source,
+        requirement.proposer,
+        requirement.businessValue,
+        requirement.acceptanceCriteria,
+        requirement.status,
+        requirement.reviewer || null,
+        requirement.reviewNote || null,
+        requirement.reviewedAt || null,
+        requirement.createdAt,
+        requirement.reviewedAt || requirement.createdAt
+      );
+    }
+
+    const insertProject = db.prepare(`
+      INSERT INTO projects
+      (code, name, description, goal, requirementId, owner, status, priority, startDate, endDate, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const projectSeeds = [
+      {
+        name: '官网品牌升级',
+        description: '统一品牌视觉语言，重构官网首页与核心产品页，提升品牌专业度与线索转化效率。',
+        goal: '完成品牌官网 2.0 上线，核心页面访问停留时长提升 20%。',
+        requirementId: null,
+        owner: '沈悦',
+        status: 'completed',
+        priority: 'P2',
+        startDate: offsetDate(-100),
+        endDate: offsetDate(-20),
+        createdAt: offsetIso(-103, 10, 0)
+      },
+      {
+        name: '合同管理 3.0 重构',
+        description: '重构合同模板、审批与权限体系，解决现有合同模块扩展性不足和历史数据标准不统一的问题。',
+        goal: '建立可配置的合同模板引擎，合同起草耗时降低 50%，并完成历史数据标准化迁移。',
+        requirementId: null,
+        owner: '周扬',
+        status: 'planning',
+        priority: 'P1',
+        startDate: offsetDate(3),
+        endDate: offsetDate(60),
+        createdAt: offsetIso(-8, 14, 30)
+      },
+      {
+        name: '客户 360° 视图升级',
+        description: '打通客户基础信息、合同、商机、服务记录与行为数据，构建统一的客户全景视图。',
+        goal: '让客户经理在一个页面内掌握客户全貌，客户信息检索时间减少 60%。',
+        requirementId: null,
+        owner: '林一',
+        status: 'in_progress',
+        priority: 'P0',
+        startDate: offsetDate(-45),
+        endDate: offsetDate(6),
+        createdAt: offsetIso(-47, 9, 40)
+      },
+      {
+        name: '审批中心消息聚合 2.0',
+        description: '将分散在系统通知、邮件与企业微信中的审批消息统一聚合，提供统一处理入口与优先级视图。',
+        goal: '覆盖 80% 高频审批场景，审批平均处理时长降低 35%。',
+        requirementId: 6,
+        owner: '陈晨',
+        status: 'in_progress',
+        priority: 'P1',
+        startDate: offsetDate(-30),
+        endDate: offsetDate(18),
+        createdAt: offsetIso(-30, 10, 0)
+      }
+    ];
+
+    const projectIds = [];
+    for (const project of projectSeeds) {
+      const result = insertProject.run(
+        nextCode('projects', 'PM', year),
+        project.name,
+        project.description,
+        project.goal,
+        project.requirementId,
+        project.owner,
+        project.status,
+        project.priority,
+        project.startDate,
+        project.endDate,
+        project.createdAt,
+        project.createdAt
+      );
+      projectIds.push(Number(result.lastInsertRowid));
+    }
+
+    db.prepare(`UPDATE projects SET requirementId = ? WHERE id = ?`).run(projectIds[3], 6);
+    db.prepare(
+      `UPDATE requirements SET projectId = ?, updatedAt = ? WHERE id = 6`
+    ).run(projectIds[3], offsetIso(-30, 10, 0));
+
+    const insertTask = db.prepare(`
+      INSERT INTO tasks
+      (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
+       progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertCheckin = db.prepare(`
+      INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    function addTask(projectIndex, data, parentId = null) {
+      const project = projectSeeds[projectIndex];
+      const progress = data.progress ?? 0;
+      const status = progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo';
+      const createdAt = data.createdAt || project.createdAt;
+      const owners = assigneeColumns({ assignee: data.assignee, assignees: data.assignees });
+      const result = insertTask.run(
+        projectIds[projectIndex],
+        parentId,
+        data.title,
+        data.description || '',
+        owners.assignee,
+        owners.assignees,
+        data.priority || project.priority,
+        data.estimateDays ?? 1,
+        data.startDate || project.startDate,
+        data.dueDate || project.endDate,
+        progress,
+        status,
+        data.blocker ? 1 : 0,
+        data.blocker || '',
+        data.sortOrder ?? 0,
+        createdAt,
+        data.updatedAt || createdAt
+      );
+      const taskId = Number(result.lastInsertRowid);
+      (data.checkins || []).forEach((checkin) => {
+        insertCheckin.run(
+          taskId,
+          checkin.progress,
+          checkin.previousProgress ?? 0,
+          checkin.note,
+          checkin.blocker || '',
+          checkin.author || data.assignee || '陈晨',
+          checkin.createdAt
+        );
+      });
+      return taskId;
+    }
+
+    // 官网品牌升级：已全部完成
+    addTask(0, {
+      title: '品牌视觉规范升级',
+      description: '完成品牌色彩、字体、图形与动效规范。',
+      assignee: '沈悦',
+      estimateDays: 6,
+      startDate: offsetDate(-95),
+      dueDate: offsetDate(-70),
+      progress: 100,
+      updatedAt: offsetIso(-70, 17, 30),
+      checkins: [
+        { progress: 50, note: '完成品牌关键词与视觉方向探索，输出两版风格方案。', createdAt: offsetIso(-84, 16, 0) },
+        { progress: 100, note: '视觉规范定稿，已同步设计与前端团队。', createdAt: offsetIso(-70, 17, 30) }
+      ]
+    });
+    addTask(0, {
+      title: '官网首页与产品页开发',
+      assignee: '林一',
+      estimateDays: 10,
+      startDate: offsetDate(-69),
+      dueDate: offsetDate(-40),
+      progress: 100,
+      updatedAt: offsetIso(-40, 18, 0),
+      checkins: [
+        { progress: 30, note: '完成页面骨架与响应式布局。', createdAt: offsetIso(-58, 15, 0) },
+        { progress: 100, note: '首页与三个产品页开发完成，进入验收。', createdAt: offsetIso(-40, 18, 0) }
+      ]
+    });
+    addTask(0, {
+      title: '内容迁移与上线验收',
+      assignee: '顾行',
+      estimateDays: 4,
+      startDate: offsetDate(-39),
+      dueDate: offsetDate(-22),
+      progress: 100,
+      updatedAt: offsetIso(-22, 16, 20),
+      checkins: [
+        { progress: 100, note: '完成全站内容迁移、链接校验与上线验收。', createdAt: offsetIso(-22, 16, 20) }
+      ]
+    });
+
+    // 合同管理 3.0 重构
+    addTask(1, {
+      title: '合同模板引擎技术预研',
+      description: '调研模板 DSL、变量替换与多版本管理方案，形成技术选型结论。',
+      assignee: '周扬',
+      estimateDays: 4,
+      startDate: offsetDate(3),
+      dueDate: offsetDate(7),
+      progress: 25,
+      updatedAt: offsetIso(-2, 18, 10),
+      checkins: [
+        { progress: 25, note: '完成两种模板引擎方案对比，待补充性能压测结果。', createdAt: offsetIso(-2, 18, 10) }
+      ]
+    });
+    addTask(1, {
+      title: '合同权限矩阵梳理',
+      assignee: '陈晨',
+      estimateDays: 2,
+      startDate: offsetDate(5),
+      dueDate: offsetDate(12),
+      progress: 0
+    });
+    addTask(1, {
+      title: '历史合同数据迁移方案',
+      assignee: '周扬',
+      estimateDays: 5,
+      startDate: offsetDate(10),
+      dueDate: offsetDate(20),
+      progress: 0
+    });
+    addTask(1, {
+      title: '新合同编辑器交互设计',
+      assignee: '沈悦',
+      estimateDays: 4,
+      startDate: offsetDate(7),
+      dueDate: offsetDate(16),
+      progress: 0
+    });
+
+    // 客户 360° 视图升级
+    const dataBaseParent = addTask(2, {
+      title: '数据底座与标签体系',
+      description: '完成客户行为数据接入与标签规则配置。',
+      assignee: '周扬',
+      estimateDays: 8,
+      sortOrder: 1
+    });
+    addTask(
+      2,
+      {
+        title: '客户行为数据接入',
+        assignee: '周扬',
+        estimateDays: 5,
+        startDate: offsetDate(-40),
+        dueDate: offsetDate(-10),
+        progress: 100,
+        updatedAt: offsetIso(-8, 17, 0),
+        checkins: [
+          { progress: 60, note: '主要埋点数据已入仓，正在校验页面浏览事件。', createdAt: offsetIso(-12, 16, 0) },
+          { progress: 100, note: '行为数据接入完成，核心事件完整率达到 98%。', createdAt: offsetIso(-8, 17, 0) }
+        ]
+      },
+      dataBaseParent
+    );
+    addTask(
+      2,
+      {
+        title: '客户标签规则配置',
+        assignee: '沈悦',
+        estimateDays: 3,
+        startDate: offsetDate(-15),
+        dueDate: offsetDate(-5),
+        progress: 100,
+        updatedAt: offsetIso(-4, 15, 30),
+        checkins: [
+          { progress: 80, note: '标签规则已配置完成，等待客户运营复核。', createdAt: offsetIso(-6, 14, 0) },
+          { progress: 100, note: '首批 18 个客户标签规则完成复核并生效。', createdAt: offsetIso(-4, 15, 30) }
+        ]
+      },
+      dataBaseParent
+    );
+
+    const viewParent = addTask(2, {
+      title: '客户视图重构',
+      description: '重构客户概览与 360 主视图，补齐时间轴组件。',
+      assignee: '林一',
+      estimateDays: 10,
+      sortOrder: 2
+    });
+    addTask(
+      2,
+      {
+        title: '客户概览页视觉升级',
+        assignee: '沈悦',
+        estimateDays: 3,
+        startDate: offsetDate(-16),
+        dueDate: offsetDate(-3),
+        progress: 100,
+        updatedAt: offsetIso(-3, 16, 0),
+        checkins: [
+          { progress: 100, note: '概览页视觉稿与组件状态规范已交付。', createdAt: offsetIso(-3, 16, 0) }
+        ]
+      },
+      viewParent
+    );
+    addTask(
+      2,
+      {
+        title: '客户 360 主视图开发',
+        description: '完成客户信息、商机、合同与服务记录的聚合展示。',
+        assignee: '林一',
+        assignees: ['林一', '顾行'],
+        estimateDays: 5,
+        startDate: offsetDate(-14),
+        dueDate: offsetDate(2),
+        progress: 65,
+        blocked: true,
+        blocker: '客户行为数据字段缺少关键埋点，时间轴暂时使用空态兜底。',
+        updatedAt: offsetIso(0, 10, 20),
+        checkins: [
+          { progress: 45, note: '基础信息、商机与合同区块已完成联调。', createdAt: offsetIso(-3, 17, 10) },
+          {
+            progress: 65,
+            note: '主视图布局完成，剩余行为时间轴与空态处理。',
+            blocker: '客户行为数据字段缺少关键埋点，时间轴暂时使用空态兜底。',
+            createdAt: offsetIso(0, 10, 20)
+          }
+        ]
+      },
+      viewParent
+    );
+    addTask(
+      2,
+      {
+        title: '客户时间轴组件开发',
+        assignee: '林一',
+        estimateDays: 2,
+        startDate: offsetDate(-6),
+        dueDate: offsetDate(1),
+        progress: 35,
+        updatedAt: offsetIso(-1, 18, 20),
+        checkins: [
+          { progress: 20, note: '完成时间轴数据协议定义。', createdAt: offsetIso(-2, 17, 0) },
+          { progress: 35, note: '组件基础交互完成，等待行为数据字段确认。', createdAt: offsetIso(-1, 18, 20) }
+        ]
+      },
+      viewParent
+    );
+
+    const qaParent = addTask(2, {
+      title: '测试与发布',
+      description: '完成全链路测试、灰度发布及线上监控。',
+      assignee: '顾行',
+      estimateDays: 5,
+      sortOrder: 3
+    });
+    addTask(
+      2,
+      {
+        title: '全链路回归测试',
+        assignee: '顾行',
+        estimateDays: 3,
+        startDate: offsetDate(1),
+        dueDate: offsetDate(4),
+        progress: 0
+      },
+      qaParent
+    );
+    addTask(
+      2,
+      {
+        title: '灰度发布与监控',
+        assignee: '顾行',
+        estimateDays: 2,
+        startDate: offsetDate(4),
+        dueDate: offsetDate(6),
+        progress: 0
+      },
+      qaParent
+    );
+
+    // 审批中心消息聚合 2.0
+    const designParent = addTask(3, {
+      title: '方案与交互设计',
+      description: '明确消息聚合规则、优先级与核心交互路径。',
+      assignee: '陈晨',
+      estimateDays: 4,
+      sortOrder: 1
+    });
+    addTask(
+      3,
+      {
+        title: '消息聚合规则与优先级梳理',
+        assignee: '陈晨',
+        estimateDays: 2,
+        startDate: offsetDate(-28),
+        dueDate: offsetDate(-23),
+        progress: 100,
+        updatedAt: offsetIso(-23, 16, 30),
+        checkins: [
+          { progress: 40, note: '完成现有消息渠道与类型盘点。', createdAt: offsetIso(-26, 15, 0) },
+          { progress: 100, note: '聚合规则定稿，明确 4 类优先级与批量处理策略。', createdAt: offsetIso(-23, 16, 30) }
+        ]
+      },
+      designParent
+    );
+    addTask(
+      3,
+      {
+        title: '消息中心交互原型评审',
+        assignee: '沈悦',
+        estimateDays: 2,
+        startDate: offsetDate(-21),
+        dueDate: offsetDate(-17),
+        progress: 100,
+        updatedAt: offsetIso(-4, 15, 20),
+        checkins: [
+          { progress: 70, note: '完成主流程原型，待评审确认批量操作细节。', createdAt: offsetIso(-6, 16, 0) },
+          { progress: 100, note: '交互原型评审通过，补充快捷审批确认态。', createdAt: offsetIso(-4, 15, 20) }
+        ]
+      },
+      designParent
+    );
+
+    const backendParent = addTask(3, {
+      title: '后端消息中心改造',
+      description: '建设统一消息聚合服务、已读同步及订阅配置能力。',
+      assignee: '周扬',
+      estimateDays: 9,
+      sortOrder: 2
+    });
+    addTask(
+      3,
+      {
+        title: '消息聚合服务与接口开发',
+        description: '构建多源消息接入、去重聚合与优先级排序接口。',
+        assignee: '周扬',
+        estimateDays: 4,
+        startDate: offsetDate(-18),
+        dueDate: offsetDate(5),
+        progress: 60,
+        updatedAt: offsetIso(0, 9, 50),
+        checkins: [
+          { progress: 35, note: '完成消息接入层与基础聚合逻辑，开始处理去重规则。', createdAt: offsetIso(-6, 17, 40) },
+          { progress: 45, note: '去重与优先级排序接口自测通过。', createdAt: offsetIso(-1, 16, 20) },
+          { progress: 60, note: '核心接口开发完成 60%，企业微信消息源联调中。', createdAt: offsetIso(0, 9, 50) }
+        ]
+      },
+      backendParent
+    );
+    addTask(
+      3,
+      {
+        title: '已读状态多端同步',
+        assignee: '周扬',
+        estimateDays: 3,
+        startDate: offsetDate(-9),
+        dueDate: offsetDate(8),
+        progress: 30,
+        updatedAt: offsetIso(0, 10, 5),
+        checkins: [
+          { progress: 15, note: '完成已读状态存储方案与接口定义。', createdAt: offsetIso(-2, 15, 30) },
+          { progress: 30, note: 'Web 端已读同步完成开发，移动端待联调。', createdAt: offsetIso(0, 10, 5) }
+        ]
+      },
+      backendParent
+    );
+    addTask(
+      3,
+      {
+        title: '消息订阅与免打扰配置',
+        assignee: '林一',
+        estimateDays: 2,
+        startDate: offsetDate(2),
+        dueDate: offsetDate(10),
+        progress: 0
+      },
+      backendParent
+    );
+
+    const frontendParent = addTask(3, {
+      title: '前端消息中心',
+      description: '完成消息列表、筛选、详情和快捷审批能力。',
+      assignee: '林一',
+      estimateDays: 7,
+      sortOrder: 3
+    });
+    addTask(
+      3,
+      {
+        title: '消息列表与筛选器开发',
+        assignee: '林一',
+        estimateDays: 4,
+        startDate: offsetDate(-8),
+        dueDate: offsetDate(9),
+        progress: 40,
+        updatedAt: offsetIso(0, 11, 15),
+        checkins: [
+          { progress: 25, note: '列表框架与筛选器交互完成。', createdAt: offsetIso(-1, 17, 30) },
+          { progress: 40, note: '接入聚合接口，完成分组与批量选择逻辑。', createdAt: offsetIso(0, 11, 15) }
+        ]
+      },
+      frontendParent
+    );
+    addTask(
+      3,
+      {
+        title: '消息详情与快捷审批',
+        assignee: '林一',
+        estimateDays: 3,
+        startDate: offsetDate(4),
+        dueDate: offsetDate(12),
+        progress: 0
+      },
+      frontendParent
+    );
+    addTask(3, {
+      title: '联调与灰度验收',
+      description: '完成端到端联调、异常场景验证与灰度发布验收。',
+      assignee: '顾行',
+      estimateDays: 3,
+      startDate: offsetDate(10),
+      dueDate: offsetDate(16),
+      progress: 0,
+      sortOrder: 4
+    });
+
+    // 周报数据
+    const currentWeekStart = startOfWeek();
+    const currentWeekEnd = endOfWeek();
+    const previousWeekStart = shiftWeek(currentWeekStart, -1);
+    const previousWeekEnd = shiftWeek(currentWeekEnd, -1);
+    const activeProjectIds = [projectIds[1], projectIds[2], projectIds[3]];
+
+    const insertReport = db.prepare(`
+      INSERT INTO weeklyReports
+      (title, weekStart, weekEnd, author, status, summary, nextPlan, risks, projectIds, snapshot, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const previousDraft = generateReportDraft(db, {
+      weekStart: previousWeekStart,
+      weekEnd: previousWeekEnd,
+      projectIds: activeProjectIds
+    });
+    insertReport.run(
+      `${new Date(`${previousWeekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(previousWeekStart)} 周 · 项目周报`,
+      previousWeekStart,
+      previousWeekEnd,
+      '陈晨',
+      'published',
+      previousDraft.summary,
+      previousDraft.nextPlan,
+      previousDraft.risks,
+      JSON.stringify(activeProjectIds),
+      JSON.stringify(previousDraft.snapshot),
+      offsetIso(-1, 18, 30),
+      offsetIso(-1, 18, 30)
+    );
+
+    const currentDraft = generateReportDraft(db, {
+      weekStart: currentWeekStart,
+      weekEnd: currentWeekEnd,
+      projectIds: activeProjectIds
+    });
+    insertReport.run(
+      `${new Date(`${currentWeekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(currentWeekStart)} 周 · 项目周报`,
+      currentWeekStart,
+      currentWeekEnd,
+      '陈晨',
+      'draft',
+      currentDraft.summary,
+      currentDraft.nextPlan,
+      currentDraft.risks,
+      JSON.stringify(activeProjectIds),
+      JSON.stringify(currentDraft.snapshot),
+      now,
+      now
+    );
+
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function seedIssues() {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM issues').get().count;
+  if (count > 0) return;
+
+  const year = new Date().getFullYear();
+  const projects = db.prepare('SELECT id, name FROM projects').all();
+  const projectIdOf = (name) => projects.find((project) => project.name === name)?.id ?? null;
+
+  const insertIssue = db.prepare(`
+    INSERT INTO issues
+    (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+     resolution, resolvedAt, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const issues = [
+    {
+      projectName: '客户 360° 视图升级',
+      title: '行为时间轴缺少关键埋点字段，主视图暂无法完整展示',
+      description:
+        '客户行为数据接入后，时间轴组件需要的「页面停留时长」与「关键动作来源」两个字段尚未下发，导致主视图时间轴只能使用空态兜底，影响交付验收。',
+      type: 'blocker',
+      severity: 'P0',
+      status: 'in_progress',
+      owner: '林一',
+      reporter: '陈晨',
+      dueDate: offsetDate(1),
+      createdAt: offsetIso(-3, 10, 20),
+      updatedAt: offsetIso(0, 10, 20)
+    },
+    {
+      projectName: '审批中心消息聚合 2.0',
+      title: '消息去重规则误合并不同单据，需补充业务主键校验',
+      description:
+        '测试环境发现同一审批人、同一类型的两个不同合同单据被聚合为一条消息，原因是去重键只使用了审批人与消息类型。需要将业务单据号纳入聚合主键。',
+      type: 'bug',
+      severity: 'P1',
+      status: 'open',
+      owner: '周扬',
+      reporter: '顾行',
+      dueDate: offsetDate(3),
+      createdAt: offsetIso(-2, 15, 40),
+      updatedAt: offsetIso(-1, 9, 10)
+    },
+    {
+      projectName: '合同管理 3.0 重构',
+      title: '模板引擎性能压测未达预期，复杂模板渲染耗时偏高',
+      description:
+        '在 120 个变量、8 层嵌套条件的模板场景下，单次渲染平均耗时 1.8 秒，高于 800 毫秒的目标。需确认是表达式解析还是数据绑定阶段存在性能瓶颈。',
+      type: 'risk',
+      severity: 'P1',
+      status: 'open',
+      owner: '周扬',
+      reporter: '陈晨',
+      dueDate: offsetDate(7),
+      createdAt: offsetIso(-4, 11, 10),
+      updatedAt: offsetIso(-2, 16, 0)
+    },
+    {
+      projectName: '审批中心消息聚合 2.0',
+      title: '企业微信回调偶发延迟，消息到达时间不稳定',
+      description:
+        '企业微信侧回调在高峰期存在 2-5 分钟延迟，导致消息进入聚合中心的时间晚于预期。已与企微技术支持确认是对方限流策略，需要补充补偿拉取任务。',
+      type: 'dependency',
+      severity: 'P2',
+      status: 'in_progress',
+      owner: '周扬',
+      reporter: '顾行',
+      dueDate: offsetDate(-2),
+      createdAt: offsetIso(-6, 9, 30),
+      updatedAt: offsetIso(-1, 17, 0)
+    },
+    {
+      projectName: '官网品牌升级',
+      title: '移动端首屏图片加载偏慢，LCP 指标超过 4 秒',
+      description:
+        '移动网络环境下首页主视觉图片未做响应式裁剪，首屏最大内容绘制时间超过 4 秒，影响品牌页投放转化。需要接入响应式图片并增加预加载策略。',
+      type: 'bug',
+      severity: 'P2',
+      status: 'resolved',
+      owner: '林一',
+      reporter: '沈悦',
+      dueDate: offsetDate(-12),
+      resolution:
+        '已为新版首页接入响应式图片与 WebP 格式，补充首屏预加载；移动端 LCP 降至 1.9 秒，验收通过。',
+      resolvedAt: offsetIso(-10, 16, 0),
+      createdAt: offsetIso(-20, 14, 20),
+      updatedAt: offsetIso(-10, 16, 0)
+    },
+    {
+      projectName: '客户 360° 视图升级',
+      title: '客户标签口径与运营报表不一致，需要统一计算规则',
+      description:
+        '客户 360 视图中的「高价值客户」标签与运营周报口径存在差异，前者按近 12 个月合同额，后者按近 6 个月回款额。已确认以运营口径为准，并更新标签规则。',
+      type: 'risk',
+      severity: 'P3',
+      status: 'closed',
+      owner: '沈悦',
+      reporter: '苏禾',
+      dueDate: offsetDate(-4),
+      resolution:
+        '已与运营团队确认统一采用「近 6 个月回款额」口径，标签规则重新配置并完成历史数据回刷，差异清零。',
+      resolvedAt: offsetIso(-5, 11, 30),
+      createdAt: offsetIso(-15, 10, 0),
+      updatedAt: offsetIso(-5, 11, 30)
+    },
+    {
+      projectName: '客户 360° 视图升级',
+      title: '主视图数据表在 1280 分辨率下被截断',
+      description:
+        '在 1280×720 的会议室投屏场景下，客户 360 主视图的数据列超出容器宽度，最后一列操作入口不可见。需要为窄屏补充横向滚动或列折叠策略。',
+      type: 'bug',
+      severity: 'P1',
+      status: 'open',
+      owner: '林一',
+      reporter: '顾行',
+      dueDate: offsetDate(5),
+      createdAt: offsetIso(-1, 13, 50),
+      updatedAt: offsetIso(-1, 13, 50)
+    }
+  ];
+
+  for (const issue of issues) {
+    insertIssue.run(
+      nextCode('issues', 'ISS', year),
+      projectIdOf(issue.projectName),
+      issue.title,
+      issue.description,
+      issue.type,
+      issue.severity,
+      issue.status,
+      issue.owner,
+      issue.reporter,
+      issue.dueDate || null,
+      issue.resolution || '',
+      issue.resolvedAt || null,
+      issue.createdAt,
+      issue.updatedAt
+    );
+  }
+}
+
+function seedSoftware() {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM controlSoftware').get().count;
+  if (count > 0) return;
+
+  const year = new Date().getFullYear();
+  const insertSoftware = db.prepare(`
+    INSERT INTO controlSoftware
+    (code, name, category, vendor, currentVersion, status, owner, location, licenseType,
+     licenseExpiry, description, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertVersion = db.prepare(`
+    INSERT INTO softwareVersions
+    (softwareId, version, releaseDate, notes, operator, status, risk, rollback,
+     reviewer, reviewNote, reviewedAt, releasedAt, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const softwareSeeds = [
+    {
+      name: 'iFIX 组态监控平台',
+      category: 'SCADA',
+      vendor: 'GE Vernova',
+      currentVersion: '6.5',
+      status: 'published',
+      owner: '周扬',
+      location: '一号产线 · 总装控制室',
+      licenseType: '永久授权',
+      licenseExpiry: null,
+      description:
+        '负责总装段设备状态采集、报警联锁与生产看板展示，连接 4 台 PLC 与 2 套机器人控制柜。',
+      createdAt: offsetIso(-430, 10, 0),
+      updatedAt: offsetIso(-120, 15, 30),
+      versions: [
+        {
+          version: '6.5',
+          releaseDate: offsetDate(-120),
+          notes: '升级至 6.5，补充 OPC UA 采集通道与报警分级策略。',
+          operator: '周扬'
+        },
+        {
+          version: '6.1',
+          releaseDate: offsetDate(-430),
+          notes: '完成历史报警归档与趋势服务迁移。',
+          operator: '周扬'
+        }
+      ]
+    },
+    {
+      name: 'FactoryTalk View SE',
+      category: 'HMI',
+      vendor: 'Rockwell Automation',
+      currentVersion: '13.0',
+      status: 'published',
+      owner: '顾行',
+      location: '二号产线 · 包装段',
+      licenseType: '订阅授权',
+      licenseExpiry: offsetDate(28),
+      description: '包装段 HMI 监控与配方下发，覆盖 3 条灌装线的现场操作终端。',
+      createdAt: offsetIso(-420, 9, 20),
+      updatedAt: offsetIso(-95, 14, 10),
+      versions: [
+        {
+          version: '13.0',
+          releaseDate: offsetDate(-95),
+          notes: '迁移至 View SE 13.0，统一配方权限并补充审计日志。',
+          operator: '顾行'
+        },
+        {
+          version: '12.0',
+          releaseDate: offsetDate(-420),
+          notes: '包装段 HMI 首次上线，完成三线画面标准化。',
+          operator: '顾行'
+        }
+      ]
+    },
+    {
+      name: 'TIA Portal 博途',
+      category: 'PLC 编程',
+      vendor: 'Siemens',
+      currentVersion: 'V19',
+      status: 'published',
+      owner: '周扬',
+      location: '全厂 · 工程站',
+      licenseType: '永久授权',
+      licenseExpiry: null,
+      description: '全厂 S7-1500 系列 PLC 程序开发与维护，工程站统一版本管理。',
+      createdAt: offsetIso(-480, 11, 0),
+      updatedAt: offsetIso(-150, 16, 40),
+      versions: [
+        {
+          version: 'V19',
+          releaseDate: offsetDate(-150),
+          notes: '完成 V19 升级，启用 PLCSIM Advanced 仿真环境。',
+          operator: '周扬'
+        },
+        {
+          version: 'V18',
+          releaseDate: offsetDate(-480),
+          notes: '全厂工程站版本基线，统一 PLC 项目结构。',
+          operator: '周扬'
+        }
+      ]
+    },
+    {
+      name: 'WinCC 过程监控系统',
+      category: 'SCADA',
+      vendor: 'Siemens',
+      currentVersion: '7.5 SP2',
+      status: 'pending',
+      owner: '周扬',
+      location: '能源管理中心',
+      licenseType: '订阅授权',
+      licenseExpiry: offsetDate(16),
+      description: '能源介质计量与能耗分析，正在升级冗余服务器架构。',
+      createdAt: offsetIso(-900, 8, 30),
+      updatedAt: offsetIso(-1, 18, 20),
+      versions: [
+        {
+          version: '7.5 SP3',
+          releaseDate: offsetDate(9),
+          status: 'pending',
+          notes: '升级冗余服务器配对机制，补充能耗趋势报表模板。',
+          operator: '周扬',
+          risk: '现网已稳定运行三年，SP3 需重启趋势服务，预计采集中断 15 分钟。',
+          rollback: '保留 SP2 完整工程备份，异常时在维护窗口内回退至 SP2。'
+        },
+        {
+          version: '7.5 SP2',
+          releaseDate: offsetDate(-40),
+          notes: '安装 SP2 补丁并验证冗余切换，升级后观察期至本月底。',
+          operator: '周扬'
+        },
+        {
+          version: '7.5',
+          releaseDate: offsetDate(-700),
+          notes: '能源管理系统上线，完成 26 个计量点接入。',
+          operator: '周扬'
+        }
+      ]
+    },
+    {
+      name: 'KEPServerEX 数据网关',
+      category: '工业数据',
+      vendor: 'PTC',
+      currentVersion: '6.14',
+      status: 'trial',
+      owner: '林一',
+      location: '数据采集服务器 · DMZ',
+      licenseType: '试用授权',
+      licenseExpiry: offsetDate(12),
+      description: '统一 OPC UA 数据采集网关，为 MES 与数据中台提供实时设备数据。',
+      createdAt: offsetIso(-200, 10, 30),
+      updatedAt: offsetIso(-30, 15, 0),
+      versions: [
+        {
+          version: '6.15',
+          releaseDate: offsetDate(-4),
+          status: 'rejected',
+          notes: '升级到 6.15 以获得新版 OPC UA 客户端驱动。',
+          operator: '林一',
+          risk: '网关承载 MES 实时数据，升级需与 MES 侧同步验证。',
+          rollback: '回退至 6.14 安装包并恢复点位配置备份。',
+          reviewer: '顾行',
+          reviewNote: '缺少 MES 侧联合验证记录，补充 48 小时稳定性数据后重新提交。',
+          reviewedAt: offsetIso(-3, 10, 20)
+        },
+        {
+          version: '6.14',
+          releaseDate: offsetDate(-30),
+          notes: '启用 OPC UA 冗余通道，接入 1200 个采集点位。',
+          operator: '林一'
+        },
+        {
+          version: '6.13',
+          releaseDate: offsetDate(-200),
+          notes: '完成数据网关基线部署与点位字典梳理。',
+          operator: '林一'
+        }
+      ]
+    },
+    {
+      name: '组态王 KingView',
+      category: '组态软件',
+      vendor: '亚控科技',
+      currentVersion: '7.5',
+      status: 'retired',
+      owner: '苏禾',
+      location: '老厂区 · 中控室',
+      licenseType: '永久授权',
+      licenseExpiry: null,
+      description: '老厂区历史监控系统，产线搬迁后停用，仅保留历史数据查询。',
+      createdAt: offsetIso(-2200, 9, 0),
+      updatedAt: offsetIso(-300, 10, 0),
+      versions: [
+        {
+          version: '7.5',
+          releaseDate: offsetDate(-1200),
+          notes: '历史数据归档至只读库，停止新点位接入。',
+          operator: '苏禾'
+        },
+        {
+          version: '6.55',
+          releaseDate: offsetDate(-2200),
+          notes: '老厂区中控系统上线版本。',
+          operator: '苏禾'
+        }
+      ]
+    }
+  ];
+
+  for (const software of softwareSeeds) {
+    const result = insertSoftware.run(
+      nextCode('controlSoftware', 'SW', year),
+      software.name,
+      software.category,
+      software.vendor,
+      software.currentVersion,
+      software.status,
+      software.owner,
+      software.location,
+      software.licenseType,
+      software.licenseExpiry,
+      software.description,
+      software.createdAt,
+      software.updatedAt
+    );
+    const softwareId = Number(result.lastInsertRowid);
+    for (const version of software.versions) {
+      const status = version.status || 'released';
+      insertVersion.run(
+        softwareId,
+        version.version,
+        version.releaseDate,
+        version.notes,
+        version.operator,
+        status,
+        version.risk || '',
+        version.rollback || '',
+        version.reviewer || null,
+        version.reviewNote || '',
+        version.reviewedAt || null,
+        status === 'released' ? software.updatedAt : null,
+        software.updatedAt
+      );
+    }
+  }
+}
+
+function seedOperationsDatabase() {
+  db.exec('BEGIN');
+  try {
+    seedIssues();
+    seedSoftware();
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function notify(input) {
+  const result = db
+    .prepare(
+      `INSERT INTO notifications
+       (kind, title, body, recipient, sender, link, reviewId, changeId, read, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      input.kind,
+      input.title,
+      input.body || '',
+      input.recipient,
+      input.sender || CURRENT_USER.name,
+      input.link || '',
+      input.reviewId ?? null,
+      input.changeId ?? null,
+      input.read ? 1 : 0,
+      input.createdAt || new Date().toISOString()
+    );
+  return Number(result.lastInsertRowid);
+}
+
+const SEED_REVIEWERS = {
+  test: ['顾行', '岑野'],
+  scadaLead: ['罗川'],
+  productProcess: ['谭静'],
+  device: ['吴畏'],
+  factoryProcess: ['邹楠'],
+  gm: ['邵宁']
+};
+
+function seedVersionReviewFlow() {
+  if (db.prepare('SELECT COUNT(*) AS count FROM softwareReviews').get().count > 0) return;
+  const version = db
+    .prepare("SELECT * FROM softwareVersions WHERE status = 'pending' ORDER BY id LIMIT 1")
+    .get();
+  if (!version) return;
+  const software = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(version.softwareId);
+  if (!software) return;
+
+  const startedAt = offsetIso(-2, 9, 30);
+  const notifiers = ['周扬', '陈晨', '苏禾'];
+  const reviewResult = db
+    .prepare(
+      `INSERT INTO softwareReviews (softwareId, versionId, status, initiator, notifiers, createdAt)
+       VALUES (?, ?, 'reviewing', ?, ?, ?)`
+    )
+    .run(software.id, version.id, version.operator, JSON.stringify(notifiers), startedAt);
+  const reviewId = Number(reviewResult.lastInsertRowid);
+
+  const insertNode = db.prepare(`
+    INSERT INTO softwareReviewNodes
+    (reviewId, roleKey, roleLabel, sequence, skipped, skipReason, reviewers, decision,
+     reviewer, note, checklist, attachmentName, attachmentStored, attachmentSize, trial,
+     createdAt, decidedAt)
+    VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+  `);
+
+  const reportName = `WinCC ${version.version} 系统测试报告.md`;
+  const storedName = `seed-wincc-${version.version.replace(/[^0-9A-Za-z]/g, '')}-test-report.md`;
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(uploadsDir, storedName),
+    `# WinCC ${version.version} 系统测试报告\n\n` +
+      `- 测试环境：能源管理中心冗余服务器（SP2 现网镜像）\n` +
+      `- 测试用例：${'冗余配对 12 条 / 趋势采集 18 条 / 报警联锁 9 条'}\n` +
+      `- 测试结果：全部通过，趋势服务重启期间采集中断 13 分 42 秒，补数机制正常。\n` +
+      `- SVN 归档：/software/wincc/${version.version}/test-result/\n\n` +
+      `测试工程师：顾行\n`,
+    'utf8'
+  );
+
+  const nodeSeeds = [
+    {
+      key: 'test',
+      decision: 'approved',
+      reviewer: '顾行',
+      note: '完成 39 条用例回归，冗余切换与趋势补数验证通过，测试结果已上传软件下载 SVN。',
+      decidedAt: offsetIso(-1, 17, 5),
+      attachmentName: reportName,
+      attachmentStored: storedName,
+      attachmentSize: fs.statSync(path.join(uploadsDir, storedName)).size
+    },
+    {
+      key: 'scadaLead',
+      decision: 'approved',
+      reviewer: '罗川',
+      note: '需求评审决策明确，测试与回滚证据齐全，审批流程符合性通过。',
+      decidedAt: startedAt,
+      attachmentName: null,
+      attachmentStored: null,
+      attachmentSize: null
+    },
+    { key: 'productProcess', decision: 'pending' },
+    { key: 'device', decision: 'pending' },
+    { key: 'factoryProcess', decision: 'pending' },
+    { key: 'gm', decision: 'pending' }
+  ];
+
+  for (const seed of nodeSeeds) {
+    const role = defaultSteps('softwareRelease').find((item) => item.key === seed.key);
+    if (!role) continue;
+    const reviewers = SEED_REVIEWERS[seed.key] || [];
+    const decidedAt = seed.decidedAt || null;
+    insertNode.run(
+      reviewId,
+      role.key,
+      role.label,
+      role.sequence,
+      JSON.stringify(reviewers),
+      seed.decision,
+      seed.reviewer || null,
+      seed.note || '',
+      JSON.stringify(seed.decision === 'approved' ? role.checklist : []),
+      seed.attachmentName || null,
+      seed.attachmentStored || null,
+      seed.attachmentSize ?? null,
+      decidedAt ? decidedAt : startedAt,
+      decidedAt
+    );
+  }
+
+  db
+    .prepare("UPDATE softwareVersions SET status = 'reviewing' WHERE id = ?")
+    .run(version.id);
+
+  const link = `/software/${software.id}`;
+  notify({
+    kind: 'review_todo',
+    title: `待评审：${software.name} v${version.version}`,
+    body: `由 ${version.operator} 发起版本评审，你是「测试工程师」节点评审人。需确认：系统测试完成并在软件下载 SVN 上传测试结果；通过时必须上传系统测试报告。`,
+    recipient: '顾行',
+    sender: version.operator,
+    link,
+    reviewId,
+    read: true,
+    createdAt: startedAt
+  });
+  notify({
+    kind: 'review_todo',
+    title: `待评审：${software.name} v${version.version}`,
+    body: `测试工程师节点已通过，请确认需求评审决策与审批流程符合性。`,
+    recipient: '罗川',
+    sender: '顾行',
+    link,
+    reviewId,
+    read: true,
+    createdAt: offsetIso(-1, 17, 6)
+  });
+  notify({
+    kind: 'review_todo',
+    title: `待评审：${software.name} v${version.version}`,
+    body: `工控软件室主任节点已通过，请完成产品试制并提交试流结论（试流时间、试流机型、试流数量、试流线体、试流工厂）。`,
+    recipient: '谭静',
+    sender: '罗川',
+    link,
+    reviewId,
+    createdAt: startedAt
+  });
+}
+
+migrateSoftwareReleaseFlow();
+ensureColumn('notifications', 'changeId', 'INTEGER');
+ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('requirements', 'recipient', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('requirements', 'docName', 'TEXT');
+ensureColumn('requirements', 'docStored', 'TEXT');
+ensureColumn('requirements', 'docSize', 'INTEGER');
+ensureColumn('requirements', 'docUrl', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
+seedDatabase();
+seedOperationsDatabase();
+seedFlowSteps(db);
+seedVersionReviewFlow();
+seedRbac(db);
+alignRoleCatalog(db);
+upgradeRbacGrants(db);
+convergeVisibilityGrants(db);
+grantRequirementReview(db);
+migrateRequirementReviewChain(db);
+convergeWorkbenchFoci(db);
+
+/** 存量任务只有单个 assignee，补齐 assignees 列表，让可见性收敛能按责任人匹配。 */
+function backfillTaskAssignees() {
+  const rows = db
+    .prepare(
+      `SELECT id, assignee FROM tasks
+       WHERE assignee IS NOT NULL AND assignee <> ''
+         AND (assignees IS NULL OR assignees = '' OR assignees = '[]')`
+    )
+    .all();
+  const update = db.prepare('UPDATE tasks SET assignees = ? WHERE id = ?');
+  for (const row of rows) {
+    update.run(JSON.stringify([row.assignee]), row.id);
+  }
+}
+
+backfillTaskAssignees();

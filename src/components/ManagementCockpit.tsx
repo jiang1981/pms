@@ -1,0 +1,543 @@
+import { useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  ArrowRight,
+  CircleAlert,
+  Gauge,
+  Inbox,
+  Layers,
+  ShieldAlert
+} from 'lucide-react';
+import {
+  ISSUE_STATUS_META,
+  ISSUE_TYPE_META,
+  PRIORITY_META,
+  PROJECT_STATUS_META,
+  REQUIREMENT_STATUS_META,
+  SOFTWARE_STATUS_META,
+  assigneeSummary
+} from '../lib/constants';
+import { formatDate } from '../lib/format';
+import type {
+  ChartSlice,
+  CockpitApprovalItem,
+  IssueType,
+  ManagementOverview,
+  Tone
+} from '../lib/types';
+import { Avatar, HealthBadge, PriorityBadge } from './ui';
+import './cockpit.css';
+
+interface Labeled {
+  label: string;
+  tone: Tone;
+}
+
+const TONE_COLOR: Record<Tone, string> = {
+  success: 'var(--accent-500)',
+  info: 'var(--info-500)',
+  warning: 'var(--warning-500)',
+  danger: 'var(--danger-500)',
+  neutral: 'var(--ink-300)'
+};
+
+const ISSUE_TYPE_META_WITH_TONE: Record<IssueType, Labeled> = {
+  risk: { label: ISSUE_TYPE_META.risk.label, tone: 'warning' },
+  bug: { label: ISSUE_TYPE_META.bug.label, tone: 'danger' },
+  blocker: { label: ISSUE_TYPE_META.blocker.label, tone: 'info' },
+  dependency: { label: ISSUE_TYPE_META.dependency.label, tone: 'neutral' }
+};
+
+function entryOf<K extends string>(meta: Record<K, Labeled>, key: string): Labeled {
+  return (meta as Record<string, Labeled>)[key] || { label: key, tone: 'neutral' };
+}
+
+function Donut({
+  slices,
+  meta,
+  size = 128,
+  stroke = 15,
+  centerValue,
+  centerLabel
+}: {
+  slices: ChartSlice[];
+  meta: Record<string, Labeled>;
+  size?: number;
+  centerValue: string;
+  centerLabel: string;
+  stroke?: number;
+}) {
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  let consumed = 0;
+  return (
+    <div className="cockpit-donut" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={centerLabel}>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--surface-muted)"
+          strokeWidth={stroke}
+        />
+        {total > 0 &&
+          slices.map((slice) => {
+            if (!slice.value) return null;
+            const fraction = slice.value / total;
+            const offset = -consumed * circumference;
+            consumed += fraction;
+            return (
+              <circle
+                key={slice.key}
+                cx={size / 2}
+                cy={size / 2}
+                r={radius}
+                fill="none"
+                stroke={TONE_COLOR[entryOf(meta, slice.key).tone]}
+                strokeWidth={stroke}
+                strokeDasharray={`${fraction * circumference} ${circumference - fraction * circumference}`}
+                strokeDashoffset={offset}
+                transform={`rotate(-90 ${size / 2} ${size / 2})`}
+              >
+                <title>{`${entryOf(meta, slice.key).label} ${slice.value}`}</title>
+              </circle>
+            );
+          })}
+      </svg>
+      <div className="cockpit-donut-center">
+        <strong>{centerValue}</strong>
+        <span>{centerLabel}</span>
+      </div>
+    </div>
+  );
+}
+
+function StackBar({ slices, meta }: { slices: ChartSlice[]; meta: Record<string, Labeled> }) {
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  return (
+    <div className="cockpit-stack" role="img" aria-label="分布占比">
+      {slices.map((slice) => {
+        const filled = Boolean(total && slice.value);
+        return (
+          <span
+            key={slice.key}
+            className={filled ? 'cockpit-stack-seg' : 'cockpit-stack-seg is-empty'}
+            style={{
+              flexGrow: total ? slice.value : 1,
+              background: filled ? TONE_COLOR[entryOf(meta, slice.key).tone] : 'var(--surface-muted)'
+            }}
+            title={`${entryOf(meta, slice.key).label} ${slice.value}`}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function Legend({ slices, meta }: { slices: ChartSlice[]; meta: Record<string, Labeled> }) {
+  return (
+    <ul className="cockpit-legend">
+      {slices.map((slice) => (
+        <li key={slice.key}>
+          <i style={{ background: TONE_COLOR[entryOf(meta, slice.key).tone] }} />
+          <span>{entryOf(meta, slice.key).label}</span>
+          <strong>{slice.value}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MiniBars({ items }: { items: { label: string; value: number; secondary?: number; title?: string }[] }) {
+  const max = Math.max(1, ...items.map((item) => item.value + (item.secondary || 0)));
+  return (
+    <div className="cockpit-bars">
+      {items.map((item) => (
+        <div className="cockpit-bar-wrap" key={item.label} title={item.title || `${item.label} · ${item.value}`}>
+          <div className="cockpit-bar-track">
+            {item.secondary ? (
+              <span
+                className="cockpit-bar-soft"
+                style={{ height: `${(item.secondary / max) * 100}%` }}
+              />
+            ) : null}
+            <span
+              className="cockpit-bar-fill"
+              style={{ height: `${Math.max(item.value ? 5 : 0, (item.value / max) * 100)}%` }}
+            />
+          </div>
+          <em>{item.label}</em>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MetricRow({ items }: { items: { label: string; value: string; danger?: boolean }[] }) {
+  return (
+    <div className="cockpit-metrics">
+      {items.map((item) => (
+        <div key={item.label}>
+          <strong className={item.danger ? 'text-danger' : ''}>{item.value}</strong>
+          <span>{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CockpitCard({
+  icon: Icon,
+  title,
+  description,
+  action,
+  children
+}: {
+  icon: typeof Inbox;
+  title: string;
+  description: string;
+  action?: { label: string; onClick: () => void };
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="panel cockpit-card">
+      <header className="cockpit-head">
+        <span className="cockpit-icon">
+          <Icon size={15} />
+        </span>
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+        {action && (
+          <button className="cockpit-link" onClick={action.onClick}>
+            {action.label} <ArrowRight size={12} />
+          </button>
+        )}
+      </header>
+      <div className="cockpit-card-body">{children}</div>
+    </section>
+  );
+}
+
+export function ManagementCockpit({ data }: { data: ManagementOverview }) {
+  const navigate = useNavigate();
+  const { requirements, projects, tasks, issues, reports, software, delivery } = data;
+
+  return (
+    <div className="cockpit-band">
+      <CockpitCard
+        icon={Inbox}
+        title="需求状态与评审效率"
+        description={`共 ${requirements.total} 条需求，转化率反映立项质量`}
+        action={{ label: '需求中心', onClick: () => navigate('/requirements') }}
+      >
+        <StackBar slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
+        <div className="cockpit-row">
+          <Legend slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
+          <div className="cockpit-split-side">
+            <div className="cockpit-rate">
+              <strong>{requirements.conversionRate}%</strong>
+              <span>立项转化率</span>
+            </div>
+            <p className="cockpit-note">
+              本周新增 {requirements.newThisWeek} 条，平均 {requirements.avgReviewDays} 天出评审结论。
+            </p>
+          </div>
+        </div>
+        {requirements.stalled.length > 0 && (
+          <ul className="cockpit-stalled">
+            {requirements.stalled.map((item) => (
+              <li key={item.id} onClick={() => navigate(`/requirements/${item.id}`)}>
+                <CircleAlert size={13} className="text-danger" />
+                <span className="project-code">{item.code}</span>
+                <strong>{item.title}</strong>
+                <em>
+                  {item.proposer} 提交，已等待 {item.waitingDays} 天
+                </em>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CockpitCard>
+
+      <CockpitCard
+        icon={Gauge}
+        title="项目组合与完成比例"
+        description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，超期项目 ${projects.overdueProjects} 个`}
+        action={{ label: '项目看板', onClick: () => navigate('/projects') }}
+      >
+        <div className="cockpit-row">
+          <Donut
+            slices={projects.byStatus}
+            meta={PROJECT_STATUS_META}
+            centerValue={`${projects.completionRate}%`}
+            centerLabel="项目完成率"
+          />
+          <div className="cockpit-split-side">
+            <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
+            <p className="cockpit-note">
+              项目平均进度 {projects.averageProgress}%，叶子任务完成 {tasks.completionRate}%。
+            </p>
+          </div>
+        </div>
+        <div className="cockpit-subtitle">临期与超期项目</div>
+        {projects.pipeline.length === 0 ? (
+          <p className="cockpit-empty">没有 14 天内到期或已超期的项目，交付节奏平稳。</p>
+        ) : (
+          <div className="cockpit-project-list">
+            {projects.pipeline.map((project) => (
+              <button key={project.id} onClick={() => navigate(`/projects/${project.id}`)}>
+                <div className="cockpit-project-line">
+                  <span className="project-code">{project.code}</span>
+                  <HealthBadge health={project.health} />
+                </div>
+                <strong>{project.name}</strong>
+                <div className="cockpit-project-meta">
+                  <Avatar name={project.owner} size={20} />
+                  <span>{project.owner}</span>
+                  <em>
+                    {project.daysLeft === null
+                      ? '未设置截止'
+                      : project.daysLeft < 0
+                        ? `已超期 ${Math.abs(project.daysLeft)} 天`
+                        : `${formatDate(project.endDate)} 交付 · 剩 ${project.daysLeft} 天`}
+                  </em>
+                </div>
+                <div className="cockpit-meter">
+                  <span style={{ width: `${project.progress}%` }} />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </CockpitCard>
+
+      <CockpitCard
+        icon={Layers}
+        title="Issue 数量与分布"
+        description={`未关闭 ${issues.active} 个，超期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
+        action={{ label: 'Issue 管理', onClick: () => navigate('/issues') }}
+      >
+        <div className="cockpit-subtitle">严重程度（未关闭）</div>
+        <StackBar slices={issues.bySeverity} meta={PRIORITY_META} />
+        <div className="cockpit-subtitle">类型分布</div>
+        <StackBar slices={issues.byType} meta={ISSUE_TYPE_META_WITH_TONE} />
+        <div className="cockpit-row">
+          <Legend slices={issues.byStatus} meta={ISSUE_STATUS_META} />
+          <div className="cockpit-split-side">
+            <div className="cockpit-rate">
+              <strong>{issues.resolveRate}%</strong>
+              <span>整体解决率</span>
+            </div>
+            <p className="cockpit-note">
+              {issues.critical > 0
+                ? `${issues.critical} 个 P0 仍未关闭，建议本周内给出结论。`
+                : '暂无 P0 紧急问题，本周解决 ' + issues.resolvedThisWeek + ' 个。'}
+            </p>
+          </div>
+        </div>
+        <div className="cockpit-subtitle">项目热点</div>
+        {issues.hotspots.length === 0 ? (
+          <p className="cockpit-empty">暂无活跃 Issue。</p>
+        ) : (
+          <ul className="cockpit-hotspots">
+            {issues.hotspots.map((hotspot) => (
+              <li key={hotspot.key}>
+                <span>{hotspot.projectName}</span>
+                <em>
+                  {hotspot.active} 个在办{hotspot.overdue > 0 ? ` · ${hotspot.overdue} 个超期` : ''}
+                </em>
+                <i>
+                  <b style={{ width: `${Math.min(100, hotspot.active * 25)}%` }} />
+                </i>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CockpitCard>
+
+      <CockpitCard
+        icon={Activity}
+        title="周报覆盖与交付节奏"
+        description={`本周 ${reports.published}/${reports.writers} 份已发布，近 7 天 ${delivery.weekCheckins} 条点检`}
+        action={{ label: '周报中心', onClick: () => navigate('/reports') }}
+      >
+        <div className="cockpit-subtitle">近 6 周周报发布</div>
+        <MiniBars
+          items={reports.series.map((week) => ({
+            label: week.label,
+            value: week.published,
+            secondary: week.drafts,
+            title: `${week.label} · 发布 ${week.published} 份 / 草稿 ${week.drafts} 份 · 覆盖率 ${week.coverage}%`
+          }))}
+        />
+        <MetricRow
+          items={[
+            { label: '本周覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
+            { label: '本周草稿', value: `${reports.drafts}` },
+            { label: '本周完成任务', value: `${delivery.weekCompleted}` },
+            { label: '本周点检人数', value: `${delivery.activeAuthors}` }
+          ]}
+        />
+        <div className="cockpit-subtitle">近 7 天点检</div>
+        <MiniBars
+          items={delivery.days.map((day) => ({
+            label: String(new Date(`${day.date}T00:00:00`).getDate()),
+            value: day.checkins,
+            secondary: day.completed,
+            title: `${day.date} · ${day.checkins} 条点检，完成 ${day.completed} 项`
+          }))}
+        />
+        <p className="cockpit-note">
+          {reports.missing.length
+            ? `${reports.missing.length} 人本周还未发布周报：${reports.missing.join('、')}`
+            : '全员本周周报已发布。'}
+        </p>
+      </CockpitCard>
+
+      <CockpitCard
+        icon={ShieldAlert}
+        title="工控软件与授权"
+        description={`共 ${software.total} 套软件 · ${software.versions} 个在管版本`}
+        action={{ label: '软件中心', onClick: () => navigate('/software') }}
+      >
+        <StackBar slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
+        <div className="cockpit-row">
+          <Legend slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
+          <div className="cockpit-split-side">
+            <div className="cockpit-rate">
+              <strong className={software.licenseAlerts ? 'text-danger' : ''}>{software.licenseAlerts}</strong>
+              <span>授权临期或过期</span>
+            </div>
+            <p className="cockpit-note">
+              {software.licenseAlerts
+                ? `${software.licenseAlerts} 套在用软件的授权临期或已过期，需确认续期或替换方案。`
+                : '在用软件的授权均在有效期内。'}
+            </p>
+          </div>
+        </div>
+      </CockpitCard>
+    </div>
+  );
+}
+
+const APPROVAL_KIND_LABEL: Record<CockpitApprovalItem['kind'], string> = {
+  requirement: '需求评审',
+  change: '变更审批',
+  software: '版本评审'
+};
+
+export function ApprovalLedger({ data }: { data: ManagementOverview }) {
+  const navigate = useNavigate();
+  const approvals = data.approvals;
+  return (
+    <section className="panel cockpit-panel">
+      <header className="cockpit-head">
+        <span className="cockpit-icon">
+          <Inbox size={15} />
+        </span>
+        <div>
+          <h2>审批台账</h2>
+          <p>
+            {approvals.total} 条在途 · 待你 {approvals.mine} 条 · 平均等待 {approvals.avgWaitingDays} 天
+            {approvals.blockedOverWeek > 0 ? ` · ${approvals.blockedOverWeek} 条超一周` : ''}
+          </p>
+        </div>
+      </header>
+      {approvals.items.length === 0 ? (
+        <p className="cockpit-empty pad">需求评审、项目变更与版本发布都没有在途条目，流程很干净。</p>
+      ) : (
+        <div className="cockpit-approvals">
+          {approvals.items.map((item) => (
+            <button
+              key={`${item.kind}-${item.id}`}
+              className={item.mine ? 'cockpit-approval is-mine' : 'cockpit-approval'}
+              onClick={() => navigate(item.link)}
+            >
+              <div className="cockpit-approval-top">
+                <span className="cockpit-approval-kind">{APPROVAL_KIND_LABEL[item.kind]}</span>
+                <span className="project-code">{item.code}</span>
+                {item.priority ? <PriorityBadge priority={item.priority} /> : null}
+                {item.mine ? <em className="cockpit-approval-mine">待你审批</em> : null}
+              </div>
+              <strong>{item.title}</strong>
+              <p>
+                {item.applicant} 发起
+                {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
+                {item.totalNodes
+                  ? ` · 当前在「${item.roleLabel}」第 ${item.sequence}/${item.totalNodes} 节点`
+                  : ` · ${item.roleLabel}`}
+                {item.reviewers.length ? ` · ${item.reviewers.join('、')}` : ''}
+              </p>
+              <span className={item.waitingDays >= 7 ? 'cockpit-approval-wait is-long' : 'cockpit-approval-wait'}>
+                已等 {item.waitingDays} 天
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function TaskRiskBoard({ data }: { data: ManagementOverview }) {
+  const navigate = useNavigate();
+  const tasks = data.tasks;
+  return (
+    <section className="panel cockpit-panel">
+      <header className="cockpit-head">
+        <span className="cockpit-icon">
+          <Gauge size={15} />
+        </span>
+        <div>
+          <h2>任务超期与阻塞</h2>
+          <p>
+            {tasks.total} 项叶子任务 · 完成 {tasks.done} · 超期 {tasks.overdue} · 阻塞 {tasks.blocked}
+          </p>
+        </div>
+      </header>
+      <MetricRow
+        items={[
+          { label: '任务完成率', value: `${tasks.completionRate}%` },
+          { label: `超期任务（${tasks.overdueRate}%）`, value: `${tasks.overdue}`, danger: tasks.overdue > 0 },
+          { label: '进行中', value: `${tasks.inProgress}` },
+          { label: '未分配', value: `${tasks.unassigned}`, danger: tasks.unassigned > 0 }
+        ]}
+      />
+      {tasks.risks.length === 0 ? (
+        <p className="cockpit-empty pad">没有超期或阻塞任务，团队按节奏推进。</p>
+      ) : (
+        <div className="cockpit-risks">
+          {tasks.risks.map((task) => (
+            <button
+              key={task.id}
+              className="cockpit-risk"
+              onClick={() => {
+                if (task.projectId) navigate(`/projects/${task.projectId}`);
+              }}
+            >
+              <div className="cockpit-risk-top">
+                <strong>{task.title}</strong>
+                {task.overdueDays > 0 ? <em className="cockpit-risk-over">超期 {task.overdueDays} 天</em> : null}
+                {task.blocker ? <em className="cockpit-risk-block">阻塞</em> : null}
+              </div>
+              <div className="cockpit-risk-meta">
+                <span>{task.projectCode || task.projectName || '未关联项目'}</span>
+                <Avatar name={task.assignee} size={19} />
+                <span>{assigneeSummary(task)}</span>
+                <em>{task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}</em>
+              </div>
+              <div className="cockpit-meter">
+                <span style={{ width: `${task.progress}%` }} />
+              </div>
+              {task.blocker ? <p className="cockpit-risk-note">{task.blocker}</p> : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

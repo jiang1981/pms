@@ -1,0 +1,470 @@
+import { useEffect } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, CircleDashed, Inbox, Loader2, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type {
+  Health,
+  IssueStatus,
+  IssueType,
+  Priority,
+  ProjectStatus,
+  RequirementStatus,
+  SoftwareStatus,
+  SoftwareVersionStatus,
+  TaskStatus,
+  Tone
+} from '../lib/types';
+import {
+  ISSUE_STATUS_META,
+  ISSUE_TYPE_META,
+  PRIORITY_META,
+  PROJECT_STATUS_META,
+  REQUIREMENT_STATUS_META,
+  SOFTWARE_STATUS_META,
+  SOFTWARE_VERSION_STATUS_META,
+  TASK_STATUS_META,
+  assigneeNames,
+  getMember
+} from '../lib/constants';
+import { initials } from '../lib/format';
+
+export function Avatar({
+  name,
+  size = 32,
+  className = ''
+}: {
+  name?: string | null;
+  size?: number;
+  className?: string;
+}) {
+  const member = getMember(name);
+  return (
+    <span
+      className={`avatar ${className}`}
+      title={`${member.name} · ${member.role}`}
+      style={
+        {
+          width: size,
+          height: size,
+          background: member.name === '未分配' ? '#c6ccc8' : member.color,
+          fontSize: Math.max(10, size * 0.34)
+        } as CSSProperties
+      }
+    >
+      {initials(member.name)}
+    </span>
+  );
+}
+
+export function AvatarGroup({ names, limit = 3 }: { names: string[]; limit?: number }) {
+  const shown = names.slice(0, limit);
+  const rest = names.length - shown.length;
+  return (
+    <span className="avatar-group">
+      {shown.map((name) => (
+        <Avatar key={name} name={name} size={26} className="avatar-stacked" />
+      ))}
+      {rest > 0 && <span className="avatar avatar-more">+{rest}</span>}
+    </span>
+  );
+}
+
+export function TaskOwnersChip({
+  task,
+  size = 22
+}: {
+  task: { assignee?: string | null; assignees?: string[] | null };
+  size?: number;
+}) {
+  const names = assigneeNames(task);
+  if (!names.length)
+    return (
+      <span className="unassigned">
+        <CircleDashed size={12} /> 未分配
+      </span>
+    );
+  return (
+    <span className={`owner-chip ${names.length > 1 ? 'owner-chip-multi' : ''}`} title={names.join('、')}>
+      <Avatar name={names[0]} size={size} />
+      {names[0]}
+      {names.length > 1 && <b className="assignee-more">+{names.length - 1}</b>}
+    </span>
+  );
+}
+
+export function Badge({
+  tone = 'neutral',
+  dot = false,
+  children,
+  className = ''
+}: {
+  tone?: Tone;
+  dot?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className={`badge badge-${tone} ${className}`}>
+      {dot && <span className="badge-dot" />}
+      {children}
+    </span>
+  );
+}
+
+export function PriorityBadge({ priority }: { priority: Priority }) {
+  const meta = PRIORITY_META[priority] || PRIORITY_META.P3;
+  return <span className={`priority-tag priority-${meta.tone}`}>{priority}</span>;
+}
+
+export function RequirementStatusBadge({ status }: { status: RequirementStatus }) {
+  const meta = REQUIREMENT_STATUS_META[status] || REQUIREMENT_STATUS_META.pending;
+  return (
+    <Badge tone={meta.tone} dot>
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
+  const meta = PROJECT_STATUS_META[status] || PROJECT_STATUS_META.planning;
+  return (
+    <Badge tone={meta.tone} dot>
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function HealthBadge({ health }: { health: Health }) {
+  return <Badge tone={health.tone}>{health.label}</Badge>;
+}
+
+export function TaskStatusBadge({ status }: { status: TaskStatus }) {
+  const meta = TASK_STATUS_META[status] || TASK_STATUS_META.todo;
+  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+}
+
+export function IssueTypeBadge({ type }: { type: IssueType }) {
+  const meta = ISSUE_TYPE_META[type] || ISSUE_TYPE_META.risk;
+  return <span className={`issue-type-tag issue-type-${type}`}>{meta.label}</span>;
+}
+
+export function IssueStatusBadge({ status }: { status: IssueStatus }) {
+  const meta = ISSUE_STATUS_META[status] || ISSUE_STATUS_META.open;
+  return (
+    <Badge tone={meta.tone} dot>
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function SoftwareStatusBadge({ status }: { status: SoftwareStatus }) {
+  const meta = SOFTWARE_STATUS_META[status] || SOFTWARE_STATUS_META.pending;
+  return (
+    <Badge tone={meta.tone} dot>
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function SoftwareVersionStatusBadge({ status }: { status: SoftwareVersionStatus }) {
+  const meta = SOFTWARE_VERSION_STATUS_META[status] || SOFTWARE_VERSION_STATUS_META.released;
+  return (
+    <Badge tone={meta.tone} dot>
+      {meta.label}
+    </Badge>
+  );
+}
+
+export function ReportStatusBadge({ status }: { status: 'draft' | 'published' }) {
+  return (
+    <Badge tone={status === 'published' ? 'success' : 'warning'} dot>
+      {status === 'published' ? '已发布' : '草稿'}
+    </Badge>
+  );
+}
+
+export function ProgressBar({
+  value,
+  tone = 'accent',
+  height = 7,
+  className = ''
+}: {
+  value: number;
+  tone?: 'accent' | 'warning' | 'danger' | 'info';
+  height?: number;
+  className?: string;
+}) {
+  const safe = Math.max(0, Math.min(100, value));
+  return (
+    <div
+      className={`progress-track ${className}`}
+      style={{ height }}
+      role="progressbar"
+      aria-valuenow={safe}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span className={`progress-fill progress-${tone}`} style={{ width: `${safe}%` }} />
+    </div>
+  );
+}
+
+export function ProgressRing({
+  value,
+  size = 104,
+  stroke = 8,
+  label,
+  tone
+}: {
+  value: number;
+  size?: number;
+  stroke?: number;
+  label?: ReactNode;
+  tone?: string;
+}) {
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const safe = Math.max(0, Math.min(100, value));
+  const offset = circumference - (safe / 100) * circumference;
+  const color =
+    tone ||
+    (safe >= 100 ? 'var(--accent-500)' : safe >= 60 ? '#4b8b78' : safe >= 30 ? '#d09246' : '#c46d5c');
+  return (
+    <div className="progress-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--surface-muted)"
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          className="progress-ring-value"
+        />
+      </svg>
+      <div className="progress-ring-center">
+        <strong>{Math.round(safe)}%</strong>
+        {label && <span>{label}</span>}
+      </div>
+    </div>
+  );
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  width = 640
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: number;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return createPortal(
+    <div className="modal-overlay" onMouseDown={onClose}>
+      <div
+        className="modal-panel"
+        style={{ maxWidth: width }}
+        role="dialog"
+        aria-modal="true"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="modal-header">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <button className="icon-button modal-close" onClick={onClose} aria-label="关闭">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmText = '确认删除',
+  loading = false
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  description: string;
+  confirmText?: string;
+  loading?: boolean;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      width={440}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={onClose} disabled={loading}>
+            取消
+          </button>
+          <button className="btn btn-danger" onClick={onConfirm} disabled={loading}>
+            {loading ? <Loader2 size={15} className="spin" /> : null}
+            {confirmText}
+          </button>
+        </>
+      }
+    >
+      <div className="confirm-content">
+        <span className="confirm-icon">
+          <AlertTriangle size={20} />
+        </span>
+        <p>{description}</p>
+      </div>
+    </Modal>
+  );
+}
+
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  actions
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="page-header">
+      <div className="page-header-copy">
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="page-header-actions">{actions}</div>}
+    </header>
+  );
+}
+
+export function EmptyState({
+  icon: Icon = Inbox,
+  title,
+  description,
+  action,
+  compact = false
+}: {
+  icon?: LucideIcon;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`empty-state ${compact ? 'empty-state-compact' : ''}`}>
+      <span className="empty-icon">
+        <Icon size={compact ? 18 : 24} />
+      </span>
+      <h3>{title}</h3>
+      {description && <p>{description}</p>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
+export function LoadingBlock({ label = '正在加载数据…' }: { label?: string }) {
+  return (
+    <div className="loading-block">
+      <Loader2 size={20} className="spin" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="error-block">
+      <AlertTriangle size={22} />
+      <div>
+        <strong>数据加载失败</strong>
+        <p>{message}</p>
+      </div>
+      {onRetry && (
+        <button className="btn btn-secondary btn-sm" onClick={onRetry}>
+          重新加载
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function FormField({
+  label,
+  required,
+  hint,
+  children,
+  span = 1
+}: {
+  label: string;
+  required?: boolean;
+  hint?: string;
+  children: ReactNode;
+  span?: number;
+}) {
+  return (
+    <label className={`form-field ${span > 1 ? 'form-field-span' : ''}`} style={{ gridColumn: `span ${span}` }}>
+      <span className="field-label">
+        {label}
+        {required && <em>*</em>}
+      </span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+export function Spinner({ size = 16 }: { size?: number }) {
+  return <Loader2 size={size} className="spin" />;
+}

@@ -1,0 +1,118 @@
+import { Check, CircleSlash, ClipboardCheck, X } from 'lucide-react';
+import { REVIEW_NODE_META } from '../lib/constants';
+import { useSession } from '../lib/session';
+import { formatShortDateTime } from '../lib/format';
+import type { RequirementFlowStep, RequirementReviewNode } from '../lib/types';
+import { Avatar, Badge } from './ui';
+import './requirement-flow.css';
+
+interface Props {
+  nodes: RequirementReviewNode[];
+  steps: RequirementFlowStep[];
+  notifiers: string[];
+  onDecide: (node: RequirementReviewNode) => void;
+}
+
+export default function RequirementReviewTimeline({ nodes, steps, notifiers, onDecide }: Props) {
+  const { actor, can } = useSession();
+  const activeId = nodes.find((node) => node.decision === 'pending')?.id ?? null;
+
+  return (
+    <div className="req-flow-timeline">
+      <ol className="req-node-list">
+        {nodes.map((node) => {
+          const meta = REVIEW_NODE_META[node.decision];
+          const isActive = node.id === activeId;
+          const canDecide = isActive && can('requirement:review') && node.reviewers.includes(actor?.name ?? '');
+          return (
+            <li key={node.id} className={`req-node is-${node.decision} ${isActive ? 'is-active' : ''}`}>
+              <span className="req-node-mark">
+                {node.decision === 'approved' ? (
+                  <Check size={12} />
+                ) : node.decision === 'rejected' ? (
+                  <X size={12} />
+                ) : node.skipped ? (
+                  <CircleSlash size={12} />
+                ) : (
+                  node.sequence
+                )}
+              </span>
+              <div className="req-node-body">
+                <div className="req-node-top">
+                  <strong>{node.roleLabel}</strong>
+                  <Badge tone={meta.tone} dot>
+                    {meta.label}
+                  </Badge>
+                  {isActive &&
+                    (() => {
+                      const step = steps.find((item) => item.key === node.roleKey);
+                      return step?.checklist.length ? (
+                        <span className="req-node-tag">需逐项确认 {step.checklist.length} 项</span>
+                      ) : null;
+                    })()}
+                  <span className="req-node-people">
+                    {node.reviewerMembers.map((member) => (
+                      <span className="req-node-person" key={member.name}>
+                        <Avatar name={member.name} size={19} />
+                        {member.name}
+                      </span>
+                    ))}
+                  </span>
+                  {canDecide && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm req-node-action"
+                      onClick={() => onDecide(node)}
+                    >
+                      <ClipboardCheck size={13} /> 去评审
+                    </button>
+                  )}
+                </div>
+
+                {node.skipped && (
+                  <p className="req-node-skip">跳过原因：{node.skipReason || '未填写'}</p>
+                )}
+                {!node.skipped && node.decision === 'pending' && node.roleDuty && (
+                  <p className="req-node-duty">{node.roleDuty}</p>
+                )}
+
+                {!node.skipped && node.decision !== 'pending' && (
+                  <>
+                    <div className="req-node-decided">
+                      {node.reviewer && <Avatar name={node.reviewer} size={19} />}
+                      <strong>{node.reviewer}</strong>
+                      {node.decidedAt && <em>{formatShortDateTime(node.decidedAt)}</em>}
+                    </div>
+                    {node.checklist.length > 0 && (
+                      <div className="req-node-checklist">
+                        {node.checklist.map((item, index) => (
+                          <span key={`${item}-${index}`}>
+                            <Check size={11} />
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {node.note && <p className="req-node-note">{node.note}</p>}
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      {notifiers.length > 0 && (
+        <p className="req-flow-cc">
+          结论知会
+          {notifiers.map((name) => (
+            <span className="req-flow-cc-person" key={name}>
+              <Avatar name={name} size={18} />
+              {name}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}

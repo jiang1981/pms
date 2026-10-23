@@ -1,0 +1,1162 @@
+export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
+export type RequirementStatus =
+  | 'pending'
+  | 'reviewing'
+  | 'approved'
+  | 'rejected'
+  | 'converted'
+  | 'completed'
+  | 'withdrawn';
+export type ProjectStatus = 'planning' | 'in_progress' | 'on_hold' | 'aborted' | 'completed';
+export type TaskStatus = 'todo' | 'in_progress' | 'done';
+export type IssueType = 'risk' | 'bug' | 'blocker' | 'dependency';
+export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type SoftwareStatus = 'pending' | 'trial' | 'published' | 'retired';
+export type SoftwareVersionStatus =
+  | 'pending'
+  | 'reviewing'
+  | 'approved'
+  | 'rejected'
+  | 'released';
+export type ReviewNodeDecision = 'pending' | 'approved' | 'rejected' | 'skipped';
+export type ReviewFlowStatus = 'reviewing' | 'approved' | 'rejected';
+
+export interface Member {
+  name: string;
+  role: string;
+  color: string;
+}
+
+export interface Health {
+  key: string;
+  label: string;
+  tone: Tone;
+}
+
+export interface Requirement {
+  id: number;
+  code: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: Priority;
+  source: string;
+  proposer: string;
+  recipient?: string;
+  businessValue: string;
+  acceptanceCriteria: string;
+  /** 需求提出时填写的期望完成时间（YYYY-MM-DD），存量数据可能为空 */
+  expectedDate?: string;
+  docName?: string | null;
+  docStored?: string | null;
+  docSize?: number | null;
+  docUrl?: string;
+  status: RequirementStatus;
+  reviewer: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  projectId: number | null;
+  projectCode?: string | null;
+  projectName?: string | null;
+  projectStatus?: ProjectStatus | null;
+  createdAt: string;
+  updatedAt: string;
+  proposerMember?: Member;
+  recipientMember?: Member | null;
+  reviewerMember?: Member | null;
+}
+
+/** 合并立项时挂在同一条项目下的需求摘要 */
+export interface RequirementBrief {
+  id: number;
+  code: string;
+  title: string;
+  status: RequirementStatus;
+  category: string;
+  priority: Priority;
+  proposer: string;
+  recipient: string;
+  expectedDate: string;
+  docName: string | null;
+  docStored: string | null;
+  docUrl: string;
+}
+
+export interface Task {
+  id: number;
+  projectId: number;
+  parentId: number | null;
+  title: string;
+  description: string;
+  assignee: string | null;
+  assignees?: string[] | null;
+  priority: Priority;
+  estimateDays: number;
+  startDate: string | null;
+  dueDate: string | null;
+  progress: number;
+  status: TaskStatus;
+  blocked: boolean;
+  blocker: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  children?: Task[];
+  wbs?: string;
+  isLeaf?: boolean;
+  isOverdue?: boolean;
+  totalSubtasks?: number;
+  doneSubtasks?: number;
+}
+
+export interface TaskStats {
+  total: number;
+  done: number;
+  inProgress: number;
+  todo: number;
+  blocked: number;
+  overdue: number;
+}
+
+export interface Project {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  goal: string;
+  requirementId: number | null;
+  requirementCode?: string | null;
+  requirementTitle?: string | null;
+  requirementStatus?: RequirementStatus | null;
+  owner: string;
+  status: ProjectStatus;
+  priority: Priority;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+  progress: number;
+  taskStats: TaskStats;
+  health: Health;
+  daysLeft: number | null;
+  expectedProgress: number;
+  tasks?: Task[];
+  isLocked?: boolean;
+  lockHint?: string;
+  nextStatuses?: ProjectStatus[];
+  reviewRequiredStatuses?: ProjectStatus[];
+  statusReviewHint?: string;
+  myRole?: string | null;
+  activeChange?: ActiveChangeBrief | null;
+  mergedRequirementIds?: number[];
+  mergedCount?: number;
+  mergedRequirements?: RequirementBrief[];
+}
+
+export interface LaunchCheck {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  today: string;
+  taskCount: number;
+}
+
+export interface AutoCompletedProject {
+  projectId: number;
+  projectName: string;
+  project: Project;
+}
+
+export interface CheckinResult {
+  checkin: Checkin;
+  task: Task;
+  autoCompleted?: AutoCompletedProject | null;
+}
+
+export interface Checkin {
+  id: number;
+  taskId: number;
+  progress: number;
+  previousProgress: number;
+  note: string;
+  blocker: string;
+  author: string;
+  createdAt: string;
+  authorMember: Member;
+  taskTitle?: string;
+  taskAssignee?: string | null;
+  taskAssignees?: string[] | null;
+  projectName?: string;
+  projectCode?: string;
+  projectId?: number;
+}
+
+export interface Issue {
+  id: number;
+  code: string;
+  projectId: number | null;
+  projectCode?: string | null;
+  projectName?: string | null;
+  projectStatus?: ProjectStatus | null;
+  title: string;
+  description: string;
+  type: IssueType;
+  severity: Priority;
+  status: IssueStatus;
+  owner: string;
+  reporter: string;
+  dueDate: string | null;
+  resolution: string;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reporterMember: Member;
+  ownerMember: Member;
+  typeLabel: string;
+  statusMeta: { label: string; tone: Tone };
+  isOverdue: boolean;
+  daysLeft: number | null;
+}
+
+export interface IssueCounts {
+  all: number;
+  open: number;
+  in_progress: number;
+  resolved: number;
+  closed: number;
+  active: number;
+  critical: number;
+  overdue: number;
+  resolvedThisWeek: number;
+}
+
+export interface TrialField {
+  key: 'time' | 'machine' | 'quantity' | 'line' | 'factory';
+  label: string;
+  hint: string;
+}
+
+export interface ReviewEvidence {
+  attachmentRequired: string;
+  trial: 'none' | 'required' | 'optional';
+}
+
+export interface ReviewRoleConfig {
+  key: string;
+  label: string;
+  sequence: number;
+  focus: string;
+  checklist: string[];
+  evidence: ReviewEvidence;
+  trialFields: TrialField[];
+  candidates: { name: string; role: string }[];
+}
+
+export interface ReviewConfig {
+  roles: ReviewRoleConfig[];
+  notifiers: { name: string; role: string }[];
+  trialFields: TrialField[];
+}
+
+export interface ReviewTrial {
+  time: string;
+  machine: string;
+  quantity: number;
+  line: string;
+  factory: string;
+}
+
+export interface ReviewNode {
+  id: number;
+  reviewId: number;
+  roleKey: string;
+  roleLabel: string;
+  sequence: number;
+  skipped: boolean;
+  skipReason: string;
+  reviewers: string[];
+  reviewerMembers: Member[];
+  decision: ReviewNodeDecision;
+  reviewer: string | null;
+  reviewerMember: Member | null;
+  note: string;
+  checklist: string[];
+  attachmentName: string | null;
+  attachmentStored: string | null;
+  attachmentSize: number | null;
+  trial: ReviewTrial | null;
+  createdAt: string;
+  decidedAt: string | null;
+  roleFocus: string;
+  roleChecklist: string[];
+  evidence: ReviewEvidence;
+}
+
+export interface SoftwareReview {
+  id: number;
+  softwareId: number;
+  versionId: number;
+  status: ReviewFlowStatus;
+  initiator: string;
+  initiatorMember: Member;
+  notifiers: string[];
+  notifierMembers: Member[];
+  createdAt: string;
+  finishedAt: string | null;
+  nodes: ReviewNode[];
+  activeNode: ReviewNode | null;
+  decidedCount: number;
+  nodeCount: number;
+}
+
+export interface AppNotification {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  recipient: string;
+  recipientMember: Member;
+  sender: string;
+  senderMember: Member;
+  link: string;
+  reviewId: number | null;
+  changeId?: number | null;
+  read: boolean;
+  createdAt: string;
+  kindMeta: { label: string; tone: Tone };
+}
+
+export interface SoftwareVersion {
+  id: number;
+  softwareId: number;
+  version: string;
+  releaseDate: string;
+  notes: string;
+  operator: string;
+  status: SoftwareVersionStatus;
+  risk: string;
+  rollback: string;
+  reviewer: string | null;
+  reviewNote: string;
+  reviewedAt: string | null;
+  releasedAt: string | null;
+  createdAt: string;
+  operatorMember: Member;
+  reviewerMember: Member | null;
+  statusMeta: { label: string; tone: Tone };
+  reviews?: SoftwareReview[];
+  review?: SoftwareReview | null;
+  activeNode?: ReviewNode | null;
+}
+
+export interface ControlSoftware {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  vendor: string;
+  currentVersion: string;
+  status: SoftwareStatus;
+  owner: string;
+  location: string;
+  licenseType: string;
+  licenseExpiry: string | null;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  ownerMember: Member;
+  statusMeta: { label: string; tone: Tone };
+  licenseDaysLeft: number | null;
+  licenseExpired: boolean;
+  licenseExpiring: boolean;
+  versionCount: number;
+  reviewCount: number;
+  versions?: SoftwareVersion[];
+}
+
+export interface SoftwareCounts {
+  all: number;
+  pending: number;
+  trial: number;
+  published: number;
+  retired: number;
+  reviewPending: number;
+  reviewReviewing: number;
+  reviewApproved: number;
+  licenseAlerts: number;
+  expired: number;
+  versions: number;
+}
+
+export interface OverviewStats {
+  pendingRequirements: number;
+  approvedRequirements: number;
+  activeProjects: number;
+  totalProjects: number;
+  weeklyCompletedTasks: number;
+  weeklyCheckins: number;
+  riskTasks: number;
+  activeIssues: number;
+  resolvedIssues: number;
+  overdueIssues: number;
+  criticalIssues: number;
+  licenseAlerts: number;
+  pendingVersionReviews: number;
+  reviewingVersions: number;
+  activeChanges: number;
+  unreadNotifications: number;
+  approvedVersions: number;
+  averageProgress: number;
+}
+
+export interface TeamLoad extends Member {
+  openTasks: number;
+  blockedTasks: number;
+}
+
+export interface TrendDay {
+  date: string;
+  count: number;
+}
+
+export interface WeeklyReport {
+  id: number;
+  title: string;
+  weekStart: string;
+  weekEnd: string;
+  author: string;
+  status: 'draft' | 'published';
+  summary: string;
+  nextPlan: string;
+  risks: string;
+  projectIds: number[];
+  snapshot: ReportSnapshot | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportSectionCheckin {
+  id: number;
+  progress: number;
+  previousProgress: number;
+  note: string;
+  blocker: string;
+  author: string;
+  createdAt: string;
+}
+
+export interface ReportSectionTask {
+  id: number;
+  title: string;
+  assignee: string | null;
+  assignees?: string[] | null;
+  priority: Priority;
+  estimateDays: number;
+  dueDate: string | null;
+  progress: number;
+  status: TaskStatus;
+  blocked: boolean;
+  blocker: string;
+  isOverdue: boolean;
+  checkin: ReportSectionCheckin | null;
+}
+
+export interface ReportProjectSection {
+  projectId: number;
+  code: string;
+  name: string;
+  owner: string;
+  status: ProjectStatus;
+  progress: number;
+  checkinCount: number;
+  checkedTasks?: number;
+  tasks?: ReportSectionTask[];
+  completedTasks: { id: number; title: string; assignee: string | null; assignees?: string[] | null }[];
+  ongoingTasks: {
+    id: number;
+    title: string;
+    assignee: string | null;
+    assignees?: string[] | null;
+    progress: number;
+  }[];
+  pendingCount: number;
+  blockers: { id: number; title: string; note: string }[];
+  overdueTasks: string[];
+  stats: TaskStats;
+  summary: string;
+}
+
+export interface ReportSnapshot {
+  version: number;
+  generatedAt: string;
+  metrics: {
+    projects: number;
+    tasksCompleted: number;
+    checkins: number;
+    averageProgress: number;
+    blockedCount: number;
+    overdueCount: number;
+    tasksTotal?: number;
+    tasksCheckedIn?: number;
+  };
+  projects: ReportProjectSection[];
+}
+
+export interface ChartSlice {
+  key: string;
+  value: number;
+}
+
+export interface CockpitRequirementBlock {
+  total: number;
+  byStatus: ChartSlice[];
+  pending: number;
+  reviewing: number;
+  approved: number;
+  converted: number;
+  rejected: number;
+  conversionRate: number;
+  newThisWeek: number;
+  avgReviewDays: number;
+  stalled: {
+    id: number;
+    code: string;
+    title: string;
+    proposer: string;
+    waitingDays: number;
+  }[];
+}
+
+export interface CockpitProjectBlock {
+  total: number;
+  byStatus: ChartSlice[];
+  running: number;
+  planning: number;
+  onHold: number;
+  completed: number;
+  aborted: number;
+  open: number;
+  completionRate: number;
+  averageProgress: number;
+  overdueProjects: number;
+  pipeline: {
+    id: number;
+    code: string;
+    name: string;
+    owner: string;
+    status: ProjectStatus;
+    progress: number;
+    endDate: string | null;
+    daysLeft: number | null;
+    health: Health;
+  }[];
+}
+
+export interface CockpitTaskBlock {
+  total: number;
+  done: number;
+  inProgress: number;
+  todo: number;
+  blocked: number;
+  overdue: number;
+  unassigned: number;
+  completionRate: number;
+  overdueRate: number;
+  risks: {
+    id: number;
+    title: string;
+    assignee: string | null;
+    assignees?: string[] | null;
+    progress: number;
+    dueDate: string | null;
+    overdueDays: number;
+    blocker: string;
+    projectId: number | null;
+    projectCode: string;
+    projectName: string;
+  }[];
+}
+
+export interface CockpitIssueBlock {
+  total: number;
+  byStatus: ChartSlice[];
+  bySeverity: ChartSlice[];
+  byType: ChartSlice[];
+  active: number;
+  overdue: number;
+  critical: number;
+  resolvedThisWeek: number;
+  newThisWeek: number;
+  resolveRate: number;
+  hotspots: {
+    key: string;
+    projectName: string;
+    active: number;
+    overdue: number;
+  }[];
+}
+
+export type ApprovalKind = 'requirement' | 'change' | 'software';
+
+export interface CockpitApprovalItem {
+  kind: ApprovalKind;
+  id: number;
+  code: string;
+  title: string;
+  applicant: string;
+  roleLabel: string;
+  sequence: number;
+  totalNodes: number;
+  waitingDays: number;
+  mine: boolean;
+  reviewers: string[];
+  link: string;
+  projectCode?: string;
+  reason?: string;
+  itemCount?: number;
+  priority?: Priority;
+}
+
+export interface CockpitApprovalBlock {
+  total: number;
+  mine: number;
+  byKind: Record<ApprovalKind, number>;
+  avgWaitingDays: number;
+  blockedOverWeek: number;
+  items: CockpitApprovalItem[];
+}
+
+export interface CockpitReportBlock {
+  weekStart: string;
+  weekEnd: string;
+  writers: number;
+  published: number;
+  drafts: number;
+  coverage: number;
+  missing: string[];
+  series: {
+    weekStart: string;
+    label: string;
+    published: number;
+    drafts: number;
+    coverage: number;
+  }[];
+}
+
+export interface CockpitSoftwareBlock {
+  total: number;
+  byStatus: ChartSlice[];
+  licenseAlerts: number;
+  versions: number;
+}
+
+export interface CockpitDeliveryBlock {
+  weekCheckins: number;
+  weekCompleted: number;
+  activeAuthors: number;
+  days: {
+    date: string;
+    checkins: number;
+    completed: number;
+  }[];
+}
+
+export interface ManagementOverview {
+  requirements: CockpitRequirementBlock;
+  projects: CockpitProjectBlock;
+  tasks: CockpitTaskBlock;
+  issues: CockpitIssueBlock;
+  approvals: CockpitApprovalBlock;
+  reports: CockpitReportBlock;
+  software: CockpitSoftwareBlock;
+  delivery: CockpitDeliveryBlock;
+}
+
+export interface OverviewData {
+  stats: OverviewStats;
+  projects: Project[];
+  reviewQueue: Requirement[];
+  recentCheckins: Checkin[];
+  dueSoon: (Task & {
+    projectName?: string;
+    projectCode?: string;
+    assigneeMember: Member;
+    assigneeMembers?: Member[];
+  })[];
+  teamLoad: TeamLoad[];
+  issues: Issue[];
+  trend: TrendDay[];
+  currentWeekReport: WeeklyReport | null;
+  generatedAt: string;
+  actor?: Actor;
+  focusMeta?: FocusMeta | null;
+  canViewAllProjects?: boolean;
+  mine?: MyWorkbench;
+  governance?: GovernanceSnapshot | null;
+  reviewLens?: ReviewLens | null;
+  myStats?: MyStats;
+  management?: ManagementOverview | null;
+  scopeNote?: string;
+}
+
+export interface MyTaskBrief {
+  id: number;
+  wbs: string;
+  title: string;
+  progress: number;
+  priority: Priority;
+  dueDate: string | null;
+  blocked: boolean;
+  isOverdue: boolean;
+  projectId?: number;
+  projectCode?: string;
+  projectName?: string;
+}
+
+export interface MyWorkbench {
+  tasks: MyTaskBrief[];
+  softwareReviews: {
+    reviewId: number;
+    nodeId: number;
+    roleLabel: string;
+    sequence: number;
+    softwareId?: number;
+    softwareName: string;
+    version: string;
+    releaseDate?: string | null;
+    link: string;
+  }[];
+  changeApprovals: {
+    changeId: number;
+    nodeId: number;
+    roleLabel: string;
+    sequence?: number;
+    code: string;
+    applicant: string;
+    reason: string;
+    itemCount: number;
+    projectCode?: string;
+    projectName?: string;
+    projectId?: number;
+    link: string;
+  }[];
+  requirementApprovals?: {
+    requirementId: number;
+    nodeId: number;
+    roleKey: string;
+    roleLabel: string;
+    sequence: number;
+    duty: string;
+    checklist: string[];
+    code: string;
+    title: string;
+    priority?: Priority;
+    proposer: string;
+    link: string;
+  }[];
+  myVersions: {
+    id: number;
+    softwareId: number;
+    softwareName: string;
+    version: string;
+    status: SoftwareVersionStatus;
+    releaseDate: string;
+    currentNodeLabel: string;
+    link: string;
+  }[];
+  myRequirements: {
+    id: number;
+    code: string;
+    title: string;
+    priority: Priority;
+    source: string;
+    status: RequirementStatus;
+    statusLabel: string;
+    doneSteps: number;
+    totalSteps: number;
+    currentNodeLabel: string;
+    projectCode?: string | null;
+    projectName?: string | null;
+    updatedAt: string;
+    link: string;
+  }[];
+  issues: Issue[];
+  verifyQueue: Issue[];
+  reportDue: boolean;
+  unreadNotifications: number;
+  todoCount: number;
+}
+
+export interface ReviewLensStep {
+  key: string;
+  label: string;
+  sequence: number;
+  duty: string;
+  checklist: string[];
+  mine: boolean;
+  candidates: string[];
+  pending: number;
+}
+
+export interface ReviewLensFlow {
+  key: string;
+  label: string;
+  steps: ReviewLensStep[];
+  mySteps: ReviewLensStep[];
+}
+
+export interface ReviewLens {
+  flows: ReviewLensFlow[];
+  inChain: boolean;
+}
+
+export interface MyStats {
+  openTasks: number;
+  overdueTasks: number;
+  blockedTasks: number;
+  weekCheckins: number;
+  weekCompleted: number;
+  approvals: number;
+  requirementReviews: number;
+  bugs: number;
+  pendingVerification: number;
+  submittedRequirements: number;
+  activeSubmittedRequirements: number;
+  projectsOwned: number;
+  averageOwnProgress: number;
+}
+
+export interface GovernanceSnapshot {
+  roleCount: number;
+  systemRoleCount: number;
+  customRoleCount: number;
+  userCount: number;
+  disabledUsers: number;
+  unassignedMembers: number;
+  broadestRoles: { label: string; permissionCount: number; memberCount: number }[];
+  emptyRoles: string[];
+  audit: AuditLogRow[];
+}
+
+
+
+export interface ReportDraft {
+  weekStart: string;
+  weekEnd: string;
+  summary: string;
+  nextPlan: string;
+  risks: string;
+  snapshot: ReportSnapshot;
+  defaultTitle?: string;
+}
+
+export interface RequirementCounts {
+  all: number;
+  pending: number;
+  reviewing: number;
+  approved: number;
+  converted: number;
+  completed: number;
+  rejected: number;
+  withdrawn: number;
+}
+
+export type ChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';
+export type ChangeItemKind =
+  | 'project_period'
+  | 'project_status'
+  | 'task_add'
+  | 'task_update'
+  | 'task_delete';
+export type ChangeDecision = 'pending' | 'approved' | 'rejected';
+
+export interface ChangeItemPayload {
+  startDate?: string | null;
+  endDate?: string | null;
+  parentId?: number | null;
+  taskId?: number;
+  patch?: Record<string, unknown>;
+  title?: string;
+  description?: string;
+  assignee?: string | null;
+  assignees?: string[] | null;
+  priority?: Priority;
+  estimateDays?: number;
+  dueDate?: string | null;
+}
+
+export interface ChangeItem {
+  id: number;
+  type: ChangeItemKind;
+  typeLabel: string;
+  summary: string;
+  payload: ChangeItemPayload;
+}
+
+export interface ChangeNode {
+  id: number;
+  changeId: number;
+  roleKey: string;
+  roleLabel: string;
+  sequence: number;
+  reviewers: string[];
+  reviewerMembers: Member[];
+  decision: ChangeDecision;
+  reviewer: string | null;
+  note: string;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByMember: Member | null;
+  roleDuty: string;
+}
+
+export interface ProjectChange {
+  id: number;
+  projectId: number;
+  code: string;
+  status: ChangeStatus;
+  applicant: string;
+  applicantMember: Member;
+  reason: string;
+  impact: string;
+  notifiers: string[];
+  notifierMembers: Member[];
+  createdAt: string;
+  finishedAt: string | null;
+  appliedAt: string | null;
+  applyNote: string;
+  nodes: ChangeNode[];
+  items: ChangeItem[];
+  activeNode: ChangeNode | null;
+  decidedCount: number;
+  nodeCount: number;
+  statusMeta: { label: string; tone: Tone };
+}
+
+export interface ActiveChangeBrief {
+  id: number;
+  code: string;
+  status: ChangeStatus;
+  applicant: string;
+  createdAt: string;
+  itemCount: number;
+}
+
+export interface ChangeRoleConfig {
+  key: string;
+  label: string;
+  sequence: number;
+  duty: string;
+  candidates: { name: string; role: string }[];
+}
+
+export type ProjectDocumentKind = 'requirement' | 'design' | 'review' | 'deliverable' | 'other';
+
+export interface ProjectDocument {
+  id: string;
+  source: 'requirement' | 'project';
+  kind: ProjectDocumentKind;
+  kindLabel: string;
+  title: string;
+  url: string;
+  docName: string;
+  docStored: string;
+  docSize: number;
+  note: string;
+  owner: string;
+  createdAt: string;
+  requirementId: number | null;
+}
+
+export interface ProjectDetailData {
+  project: Project;
+  checkins: Checkin[];
+  issues: Issue[];
+  changes: ProjectChange[];
+  changeRoles: ChangeRoleConfig[];
+  changeItemTypes: Record<ChangeItemKind, { label: string }>;
+  documents: ProjectDocument[];
+  manualDocCount: number;
+}
+
+export interface PermissionMeta {
+  key: string;
+  label: string;
+  hint: string;
+  group: string;
+  groupLabel: string;
+}
+
+export interface PermissionGroup {
+  key: string;
+  label: string;
+  hint: string;
+  permissions: PermissionMeta[];
+}
+
+export interface Actor {
+  name: string;
+  memberRole: string;
+  color: string;
+  roleKey: string;
+  roleLabel: string;
+  focus: string;
+  permissions: string[];
+  accountStatus: 'active' | 'disabled' | 'unassigned';
+}
+
+export interface AccountOption {
+  name: string;
+  status: string;
+  roleKey: string;
+  roleLabel: string;
+  focus: string;
+}
+
+export interface FocusMeta {
+  label: string;
+  description: string;
+  sections: string[];
+  emphasis: string[];
+}
+
+export interface SessionProfile {
+  employeeId: string;
+  email: string;
+  roleLabel: string;
+  createdAt: string;
+  lastActiveAt: string;
+}
+
+export interface SessionInbox {
+  unread: number;
+  total: number;
+  groups: { key: string; label: string; count: number; link: string }[];
+  todos: { key: string; label: string; count: number; link: string }[];
+  latest: AppNotification[];
+}
+
+export interface SessionData {
+  actor: Actor;
+  profile: SessionProfile | null;
+  focusMeta: FocusMeta | null;
+  foci: Record<string, FocusMeta>;
+  permissionGroups: PermissionGroup[];
+  permissions: string[];
+  accounts: AccountOption[];
+}
+
+export interface RoleView {
+  id: number;
+  key: string;
+  label: string;
+  description: string;
+  scope: 'system' | 'custom';
+  focus: string;
+  focusLabel: string;
+  permissions: string[];
+  permissionCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+  members?: { name: string; memberRole: string; status: string }[];
+  memberCount?: number;
+  activeCount?: number;
+}
+
+export interface SystemUserRow {
+  id: number;
+  name: string;
+  memberRole: string;
+  employeeId: string;
+  email: string;
+  roleId: number;
+  roleKey?: string;
+  roleLabel?: string;
+  extraPermissions?: string[];
+  permissionKeys?: string[];
+  status: 'active' | 'disabled';
+  lastActiveAt: string | null;
+  inRoster?: boolean;
+}
+
+export interface AuditLogRow {
+  id: number;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface RbacData {
+  permissionGroups: PermissionGroup[];
+  foci: Record<string, FocusMeta>;
+  roles: RoleView[];
+  users: SystemUserRow[];
+  audit: AuditLogRow[];
+}
+
+export interface FlowEvidence {
+  attachmentRequired: string;
+  trial: 'none' | 'required';
+}
+
+export interface FlowStep {
+  key: string;
+  label: string;
+  sequence: number;
+  duty: string;
+  focus?: string;
+  candidateRole: string;
+  candidateSource: 'role' | 'projectOwner';
+  requiredPermission: string;
+  skippable: boolean;
+  active: boolean;
+  checklist: string[];
+  evidence: FlowEvidence;
+  candidates?: { name: string; role: string }[];
+  running?: number;
+  trialFields?: { key: string; label: string; hint: string }[];
+}
+
+export interface FlowView {
+  key: string;
+  label: string;
+  description: string;
+  modified: boolean;
+  defaults: FlowStep[];
+  steps: FlowStep[];
+}
+
+export interface RequirementFlowStep extends FlowStep {
+  candidates: { name: string; role: string }[];
+  trialFields: TrialField[];
+}
+
+export interface FlowsData {
+  flows: FlowView[];
+  memberRoles: string[];
+  permissionOptions: { key: string; label: string }[];
+}
+
+export interface RequirementReviewNode {
+  id: number;
+  requirementId: number;
+  roleKey: string;
+  roleLabel: string;
+  sequence: number;
+  skipped: boolean;
+  skipReason: string;
+  reviewers: string[];
+  reviewerMembers: Member[];
+  decision: ReviewNodeDecision;
+  reviewer: string | null;
+  reviewerMember: Member | null;
+  note: string;
+  checklist: string[];
+  roleDuty: string;
+  createdAt: string;
+  decidedAt: string | null;
+}
+

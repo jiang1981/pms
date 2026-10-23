@@ -1,0 +1,690 @@
+/* ---------- Avatars ---------- */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  user-select: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.avatar-group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.avatar-stacked {
+  border: 2px solid var(--surface);
+}
+
+.avatar-stacked + .avatar-stacked {
+  margin-left: -7px;
+}
+
+.avatar-more {
+  width: 26px;
+  height: 26px;
+  margin-left: -7px;
+  background: var(--surface-muted);
+  color: var(--ink-500);
+  border: 2px solid var(--surface);
+  font-size: 9px;
+}
+
+/* ---------- Badges ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.badge-success {
+  color: var(--accent-700);
+  background: var(--accent-50);
+  border: 1px solid var(--accent-100);
+}
+
+.badge-warning {
+  color: var(--warning-700);
+  background: var(--warning-50);
+  border: 1px solid var(--warning-100);
+}
+
+.badge-danger {
+  color: var(--danger-700);
+  background: var(--danger-50);
+  border: 1px solid var(--danger-100);
+}
+
+.badge-info {
+  color: var(--info-700);
+  background: var(--info-50);
+  border: 1px solid var(--info-100);
+}
+
+.badge-neutral {
+  color: var(--ink-600);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.priority-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 29px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.priority-danger {
+  color: var(--danger-700);
+  background: var(--danger-100);
+}
+
+.priority-warning {
+  color: var(--warning-700);
+  background: var(--warning-100);
+}
+
+.priority-info {
+  color: var(--info-700);
+  background: var(--info-100);
+}
+
+.priority-neutral {
+  color: var(--ink-600);
+  background: var(--surface-muted);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--ink-500);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+/* ---------- Progress ---------- */
+.progress-track {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--surface-muted);
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progress-accent {
+  background: linear-gradient(90deg, #4f9c83, var(--accent-600));
+}
+
+.progress-warning {
+  background: linear-gradient(90deg, #d5a14e, var(--warning-500));
+}
+
+.progress-danger {
+  background: linear-gradient(90deg, #de8175, var(--danger-500));
+}
+
+.progress-info {
+  background: linear-gradient(90deg, #7ba5b3, var(--info-500));
+}
+
+.progress-ring {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.progress-ring svg {
+  display: block;
+}
+
+.progress-ring-value {
+  transition: stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progress-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.progress-ring-center strong {
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+
+.progress-ring-center span {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+/* ---------- Modal ---------- */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(9, 22, 16, 0.52);
+  backdrop-filter: blur(5px);
+  animation: overlay-in 0.2s ease;
+  overflow-y: auto;
+}
+
+.modal-panel {
+  width: 100%;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px rgba(7, 20, 14, 0.28);
+  animation: modal-in 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-header h2 {
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.modal-header p {
+  margin-top: 5px;
+  color: var(--ink-500);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.modal-close {
+  flex: 0 0 auto;
+  margin-top: -2px;
+}
+
+.modal-body {
+  padding: 22px 24px;
+  overflow-y: auto;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  padding: 15px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+/* ---------- Confirm ---------- */
+.confirm-content {
+  display: flex;
+  gap: 13px;
+  align-items: flex-start;
+}
+
+.confirm-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: var(--danger-50);
+  color: var(--danger-600);
+}
+
+.confirm-content p {
+  padding-top: 2px;
+  color: var(--ink-600);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* ---------- States ---------- */
+.loading-block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 220px;
+  color: var(--ink-500);
+  font-size: 12px;
+}
+
+.error-block {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 24px 0;
+  padding: 16px 18px;
+  color: var(--danger-700);
+  background: var(--danger-50);
+  border: 1px solid var(--danger-100);
+  border-radius: 12px;
+}
+
+.error-block > svg {
+  flex: 0 0 auto;
+}
+
+.error-block div {
+  flex: 1;
+}
+
+.error-block strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.error-block p {
+  margin-top: 2px;
+  color: #9f5953;
+  font-size: 11px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 54px 24px;
+  text-align: center;
+}
+
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 13px;
+  border-radius: 14px;
+  color: var(--ink-400);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.empty-state h3 {
+  color: var(--ink-700);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.empty-state p {
+  max-width: 300px;
+  margin-top: 5px;
+  color: var(--ink-400);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.empty-action {
+  margin-top: 15px;
+}
+
+.empty-state-compact {
+  padding: 28px 20px;
+}
+
+.empty-state-compact .empty-icon {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 9px;
+  border-radius: 10px;
+}
+
+.empty-state-compact h3 {
+  font-size: 12px;
+}
+
+.empty-state-compact p {
+  font-size: 11px;
+}
+
+/* ---------- Segmented control ---------- */
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: var(--surface-muted);
+  border-radius: 9px;
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.segmented button:hover {
+  color: var(--ink-800);
+}
+
+.segmented button.active {
+  background: var(--surface);
+  color: var(--ink-900);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(28, 45, 35, 0.09);
+}
+
+.segmented .count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(31, 50, 40, 0.055);
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.segmented button.active .count {
+  background: var(--accent-50);
+  color: var(--accent-600);
+}
+
+/* ---------- Meta row ---------- */
+.meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--ink-500);
+  font-size: 11px;
+}
+
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meta-item svg {
+  color: var(--ink-400);
+}
+
+.owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-600);
+  font-size: 11px;
+}
+
+.owner-chip-multi {
+  min-width: 0;
+  gap: 5px;
+}
+
+.assignee-more {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-50);
+  color: var(--accent-800);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.unassigned {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+@media (max-width: 600px) {
+  .modal-overlay {
+    padding: 12px;
+    align-items: flex-end;
+  }
+
+  .modal-panel {
+    max-height: calc(100vh - 24px);
+    border-radius: 16px;
+  }
+
+  .modal-header {
+    padding: 18px 17px 15px;
+  }
+
+  .modal-body {
+    padding: 17px;
+  }
+
+  .modal-footer {
+    padding: 13px 17px;
+  }
+}
+
+/* 数据范围提示：非管理者只看与自己相关的记录 */
+.scope-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 14px;
+  padding: 8px 11px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  font-size: 9.5px;
+  line-height: 1.6;
+  color: var(--ink-500);
+}
+
+.scope-note svg {
+  flex: none;
+  color: var(--accent-600);
+}
+
+/* ---------- Pager ---------- */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-500);
+  font-size: 9.5px;
+}
+
+.pager-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+}
+
+.pager-count b {
+  color: var(--ink-800);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.pager-count i {
+  font-style: normal;
+  color: var(--ink-400);
+}
+
+.pager-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pager-size .select {
+  width: auto;
+  height: 26px;
+  padding: 0 26px 0 9px;
+  border-radius: 8px;
+  font-size: 10px;
+  background-position: right 9px center;
+}
+
+.pager-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-600);
+  font-size: 10px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.pager-btn:hover:not(:disabled) {
+  border-color: var(--accent-500);
+  color: var(--accent-800);
+}
+
+.pager-btn.is-active {
+  border-color: var(--accent-500);
+  background: var(--accent-50);
+  color: var(--accent-800);
+  font-weight: 600;
+}
+
+.pager-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pager-gap {
+  padding: 0 1px;
+  color: var(--ink-300);
+}
+
+/* 分页条并入列表脚注时，底色与内边距交由脚注承担 */
+.requirement-table-footer .pager,
+.issue-table-footer .pager,
+.software-table-footer .pager,
+.report-list-footer .pager,
+.user-table-footer .pager,
+.projects-list-foot .pager {
+  padding: 0;
+  border-top: none;
+  background: none;
+}
+
+@media (max-width: 760px) {
+  .pager {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .pager-count {
+    margin-right: 0;
+  }
+
+  .requirement-table-footer,
+  .issue-table-footer,
+  .software-table-footer,
+  .report-list-footer,
+  .user-table-footer,
+  .projects-list-foot {
+    flex-wrap: wrap;
+  }
+}

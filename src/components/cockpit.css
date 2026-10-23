@@ -1,0 +1,608 @@
+.cockpit-band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.cockpit-card,
+.cockpit-panel {
+  min-width: 0;
+}
+
+.cockpit-card-body {
+  padding: 4px 22px 20px;
+}
+
+.cockpit-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 11px;
+  padding: 16px 22px 12px;
+}
+
+.cockpit-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+}
+
+.cockpit-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink-900);
+}
+
+.cockpit-head p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--ink-500);
+  line-height: 1.45;
+}
+
+.cockpit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-600);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.cockpit-link:hover {
+  border-color: var(--accent-200);
+  color: var(--accent-700);
+}
+
+/* 分布条 */
+
+.cockpit-stack {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 10px 0 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+.cockpit-stack-seg {
+  border-radius: 999px;
+  min-width: 4px;
+}
+
+.cockpit-stack-seg.is-empty {
+  min-width: 12px;
+  opacity: 0.55;
+}
+
+.cockpit-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cockpit-legend li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--ink-600);
+}
+
+.cockpit-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.cockpit-legend strong {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--ink-900);
+}
+
+.cockpit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.72fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.cockpit-rate {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 8px;
+}
+
+.cockpit-rate strong {
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.1;
+  color: var(--accent-700);
+}
+
+.cockpit-rate span {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-400);
+  font-weight: 600;
+}
+
+.cockpit-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-500);
+}
+
+.cockpit-subtitle {
+  margin: 16px 0 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--ink-400);
+}
+
+.cockpit-empty {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.cockpit-empty.pad {
+  margin: 2px 22px 18px;
+}
+
+/* 环形图 */
+
+.cockpit-donut {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.cockpit-donut svg {
+  display: block;
+}
+
+.cockpit-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.cockpit-donut-center strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--ink-900);
+}
+
+.cockpit-donut-center span {
+  font-size: 9.5px;
+  color: var(--ink-400);
+}
+
+/* 柱状图 */
+
+.cockpit-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cockpit-bar-wrap {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.cockpit-bar-track {
+  display: flex;
+  width: 100%;
+  height: 62px;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.cockpit-bar-fill {
+  border-radius: 3px 3px 0 0;
+  background: var(--accent-500);
+}
+
+.cockpit-bar-soft {
+  border-radius: 3px 3px 0 0;
+  background: var(--gold-500);
+  opacity: 0.55;
+}
+
+.cockpit-bar-wrap em {
+  font-size: 9.5px;
+  font-style: normal;
+  color: var(--ink-400);
+}
+
+/* 指标行 */
+
+.cockpit-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.cockpit-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+
+.cockpit-metrics strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--ink-900);
+}
+
+.cockpit-metrics span {
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--ink-400);
+}
+
+/* 停滞需求 */
+
+.cockpit-stalled {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--danger-50);
+  list-style: none;
+}
+
+.cockpit-stalled li {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cockpit-stalled strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-800);
+  font-weight: 600;
+}
+
+.cockpit-stalled em {
+  font-size: 10px;
+  font-style: normal;
+  color: var(--danger-600);
+}
+
+/* 项目管道 */
+
+.cockpit-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cockpit-project-list button,
+.cockpit-risk {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.cockpit-project-list button:hover,
+.cockpit-risk:hover {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+}
+
+.cockpit-project-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cockpit-project-list strong {
+  display: block;
+  margin: 5px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.cockpit-project-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.cockpit-project-meta em {
+  margin-left: auto;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--ink-600);
+}
+
+.cockpit-meter {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.cockpit-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-500);
+}
+
+/* Issue 热点 */
+
+.cockpit-hotspots {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cockpit-hotspots li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-700);
+}
+
+.cockpit-hotspots em {
+  font-size: 10px;
+  font-style: normal;
+  color: var(--ink-500);
+  white-space: nowrap;
+}
+
+.cockpit-hotspots i {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.cockpit-hotspots b {
+  display: block;
+  height: 100%;
+  background: var(--warning-500);
+}
+
+/* 审批台账 */
+
+.cockpit-approvals {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 22px 8px;
+}
+
+.cockpit-approval {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 11px 78px 12px 0;
+  border: none;
+  border-bottom: 1px dashed var(--line);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cockpit-approval:last-child {
+  border-bottom: none;
+}
+
+.cockpit-approval.is-mine {
+  background: linear-gradient(90deg, var(--accent-50), transparent 70%);
+}
+
+.cockpit-approval-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  color: var(--ink-400);
+}
+
+.cockpit-approval-kind {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--info-50);
+  color: var(--info-700);
+  font-weight: 600;
+}
+
+.cockpit-approval-mine {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--accent-700);
+}
+
+.cockpit-approval strong {
+  display: block;
+  margin: 5px 0 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+.cockpit-approval p {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+.cockpit-approval-wait {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 10px;
+  color: var(--ink-600);
+}
+
+.cockpit-approval-wait.is-long {
+  background: var(--warning-100);
+  color: var(--warning-700);
+  font-weight: 700;
+}
+
+/* 任务风险 */
+
+.cockpit-risks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 6px 22px 18px;
+}
+
+.cockpit-risk-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cockpit-risk-top strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cockpit-risk-over,
+.cockpit-risk-block {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.cockpit-risk-over {
+  background: var(--danger-100);
+  color: var(--danger-700);
+}
+
+.cockpit-risk-block {
+  background: var(--warning-100);
+  color: var(--warning-700);
+}
+
+.cockpit-risk-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.cockpit-risk-meta em {
+  margin-left: auto;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--ink-600);
+}
+
+.cockpit-risk-note {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--warning-500);
+  border-radius: 0 8px 8px 0;
+  background: var(--warning-50);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-600);
+}
+
+@media (max-width: 560px) {
+  .cockpit-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .cockpit-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cockpit-head {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .cockpit-link {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

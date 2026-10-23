@@ -1,0 +1,12 @@
+.npm-cache/
+node_modules/
+dist/
+data/
+# 验证用的库副本沙箱，禁止进版本库
+.verify-*/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+.DS_Store

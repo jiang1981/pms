@@ -1,0 +1,372 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  FileText,
+  FolderKanban,
+  GitMerge,
+  Inbox,
+  Plus,
+  Search,
+  X
+} from 'lucide-react';
+import { api } from '../lib/api';
+import type { Requirement, RequirementStatus } from '../lib/types';
+import { formatDate, timeAgo } from '../lib/format';
+import { useApi } from '../hooks/useApi';
+import { usePagination } from '../lib/usePagination';
+import { useSession } from '../lib/session';
+import RequirementFormModal from '../components/RequirementFormModal';
+import { Pager } from '../components/Pager';
+import {
+  Avatar,
+  EmptyState,
+  ErrorBlock,
+  LoadingBlock,
+  PageHeader,
+  PriorityBadge,
+  RequirementStatusBadge
+} from '../components/ui';
+import './requirements.css';
+
+type FilterTab = 'all' | RequirementStatus;
+
+const tabs: { key: FilterTab; label: string }[] = [
+  { key: 'all', label: '全部需求' },
+  { key: 'pending', label: '待评审' },
+  { key: 'reviewing', label: '评审中' },
+  { key: 'approved', label: '已通过' },
+  { key: 'converted', label: '已转项目' },
+  { key: 'completed', label: '已完成' },
+  { key: 'rejected', label: '已驳回' },
+  { key: 'withdrawn', label: '已撤回' }
+];
+
+export default function Requirements() {
+  const { data, loading, error, reload } = useApi(() => api.getRequirements(), []);
+  const { can } = useSession();
+  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const navigate = useNavigate();
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const term = search.trim().toLowerCase();
+    return data.requirements.filter((requirement) => {
+      const statusMatches = activeTab === 'all' || requirement.status === activeTab;
+      if (!statusMatches) return false;
+      if (!term) return true;
+      return [
+        requirement.title,
+        requirement.code,
+        requirement.description,
+        requirement.proposer,
+        requirement.recipient,
+        requirement.source
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [data, activeTab, search]);
+
+  const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
+
+  const canMerge = can('requirement:convert');
+  // 顺序按需求池排序，第一条作为项目的主需求
+  const selectedList = (data?.requirements || []).filter((r) => selected.includes(r.id) && r.status === 'approved');
+
+  const toggleSelect = (id: number) =>
+    setSelected((current) => (current.includes(id) ? current.filter((v) => v !== id) : [...current, id]));
+
+  const changeTab = (tab: FilterTab) => {
+    if (selected.length) return;
+    setActiveTab(tab);
+  };
+
+  const changeSearch = (value: string) => {
+    if (selected.length) return;
+    setSearch(value);
+  };
+
+  const counts = data?.counts;
+  const handleCreated = (requirement: Requirement) => {
+    navigate(`/requirements/${requirement.id}`);
+  };
+  const startMerge = () => {
+    if (selected.length < 2) return;
+    navigate(`/projects/new?requirementIds=${selectedList.map((r) => r.id).join(',')}`);
+  };
+
+  return (
+    <div className="page requirements-page">
+      <PageHeader
+        eyebrow="需求中心"
+        title="需求管理"
+        description="收拢来自客户与团队的真实诉求，通过评审让值得做的需求进入交付。"
+        actions={
+          <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+            <Plus size={16} />
+            录入需求
+          </button>
+        }
+      />
+
+      {data?.scopeNote ? (
+        <p className="scope-note">
+          <CircleAlert size={13} />
+          {data.scopeNote}
+        </p>
+      ) : null}
+
+      <div className="req-metric-row">
+        <button className="req-metric" onClick={() => setActiveTab('all')}>
+          <span className="req-metric-icon req-icon-neutral">
+            <FileText size={16} />
+          </span>
+          <div>
+            <span>全部需求</span>
+            <strong>{counts?.all ?? 0}</strong>
+          </div>
+        </button>
+        <button
+          className={`req-metric ${activeTab === 'pending' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('pending')}
+        >
+          <span className="req-metric-icon req-icon-warning">
+            <Clock3 size={16} />
+          </span>
+          <div>
+            <span>待评审</span>
+            <strong>{counts?.pending ?? 0}</strong>
+          </div>
+          <em>需要处理</em>
+        </button>
+        <button
+          className={`req-metric ${activeTab === 'approved' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('approved')}
+        >
+          <span className="req-metric-icon req-icon-success">
+            <CheckCircle2 size={16} />
+          </span>
+          <div>
+            <span>已通过 · 待立项</span>
+            <strong>{counts?.approved ?? 0}</strong>
+          </div>
+        </button>
+        <button
+          className={`req-metric ${activeTab === 'converted' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('converted')}
+        >
+          <span className="req-metric-icon req-icon-info">
+            <FolderKanban size={16} />
+          </span>
+          <div>
+            <span>已转项目</span>
+            <strong>{counts?.converted ?? 0}</strong>
+          </div>
+        </button>
+      </div>
+
+      <div className="requirements-toolbar panel">
+        <div className="segmented">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              className={activeTab === tab.key ? 'active' : ''}
+              onClick={() => changeTab(tab.key)}
+            >
+              {tab.label}
+              <span className="count">{counts?.[tab.key] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="input-icon-wrap req-search">
+          <Search size={15} />
+          <input
+            className="input"
+            value={search}
+            onChange={(event) => changeSearch(event.target.value)}
+            placeholder="搜索需求、编号、提出人或接收人"
+            aria-label="搜索需求"
+          />
+        </div>
+      </div>
+
+      {canMerge && counts && counts.approved > 1 ? (
+        <p className="req-merge-hint">
+          <GitMerge size={13} />
+          同一批「已通过」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定。
+        </p>
+      ) : null}
+
+      {selected.length > 0 && (
+        <div className="req-merge-bar panel">
+          <div className="req-merge-summary">
+            <strong>
+              <GitMerge size={14} />
+              已选 {selected.length} 条需求
+            </strong>
+            <span className="req-merge-chips">
+              {selectedList.map((requirement, index) => (
+                <button
+                  key={requirement.id}
+                  className="req-merge-chip"
+                  onClick={() => toggleSelect(requirement.id)}
+                  title="取消选择"
+                >
+                  {index === 0 ? '主需求 · ' : ''}
+                  {requirement.code}
+                  <X size={11} />
+                </button>
+              ))}
+            </span>
+          </div>
+          <div className="req-merge-actions">
+            <button className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>
+              清空选择
+            </button>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={selected.length < 2}
+              onClick={startMerge}
+              title={selected.length < 2 ? '至少勾选两条已通过需求才能合并立项' : ''}
+            >
+              合并立项 <ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="panel">
+          <LoadingBlock label="正在加载需求池…" />
+        </div>
+      ) : error ? (
+        <ErrorBlock message={error} onRetry={reload} />
+      ) : filtered.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            icon={Inbox}
+            title={search ? '没有找到匹配的需求' : '当前筛选下暂无需求'}
+            description={
+              search
+                ? '尝试更换关键词，或切换其他状态查看。'
+                : '录入一条新需求，让它进入团队的评审流程。'
+            }
+            action={
+              search ? (
+                <button className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>
+                  清空搜索
+                </button>
+              ) : (
+                <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
+                  <Plus size={14} /> 录入需求
+                </button>
+              )
+            }
+          />
+        </div>
+      ) : (
+        <div className="panel requirement-table-panel">
+          <div className="requirement-table-head">
+            <span>需求</span>
+            <span>提出人 / 接收人 / 来源</span>
+            <span>状态</span>
+            <span>提交时间</span>
+            <span />
+          </div>
+          <div className="requirement-list">
+            {paging.items.map((requirement) => (
+              <div
+                key={requirement.id}
+                className={`requirement-row ${selected.includes(requirement.id) ? 'is-selected' : ''}`}
+                onClick={() => navigate(`/requirements/${requirement.id}`)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') navigate(`/requirements/${requirement.id}`);
+                }}
+                role="link"
+                tabIndex={0}
+              >
+                <div className="requirement-main-cell">
+                  {canMerge && requirement.status === 'approved' && (
+                    <label className="req-merge-check" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(requirement.id)}
+                        onChange={() => toggleSelect(requirement.id)}
+                        aria-label={`选择 ${requirement.code} 合并立项`}
+                      />
+                      <span>合并立项</span>
+                    </label>
+                  )}
+                  <div className="requirement-tags">
+                    <span className="requirement-code">{requirement.code}</span>
+                    <PriorityBadge priority={requirement.priority} />
+                    <span className="tag">{requirement.category}</span>
+                    {requirement.status === 'approved' && (
+                      <span className="req-ready-tag">
+                        <FolderKanban size={10} /> 可立项
+                      </span>
+                    )}
+                    {requirement.expectedDate && (
+                      <span className="req-expected-tag">
+                        <Clock3 size={10} /> 期望 {formatDate(requirement.expectedDate)}
+                      </span>
+                    )}
+                    {(requirement.docStored || requirement.docUrl) && (
+                      <span className="req-doc-tag">
+                        <FileText size={10} /> 需求文档
+                      </span>
+                    )}
+                  </div>
+                  <h3>{requirement.title}</h3>
+                  <p>{requirement.description}</p>
+                </div>
+                <div className="requirement-proposer">
+                  <Avatar name={requirement.proposer} size={27} />
+                  <div>
+                    <strong>
+                      {requirement.proposer}
+                      {requirement.recipient ? (
+                        <em>
+                          <ArrowRight size={11} />
+                          {requirement.recipient}
+                        </em>
+                      ) : null}
+                    </strong>
+                    <span>{requirement.source}</span>
+                  </div>
+                </div>
+                <div>
+                  <RequirementStatusBadge status={requirement.status} />
+                </div>
+                <div className="requirement-date">
+                  <span>{formatDate(requirement.createdAt.slice(0, 10))}</span>
+                  <em>{timeAgo(requirement.createdAt)}</em>
+                </div>
+                <ChevronRight size={16} className="requirement-chevron" />
+              </div>
+            ))}
+          </div>
+          <div className="requirement-table-footer">
+            <span>先评审，再立项，确保每一份投入都有依据</span>
+            <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} />
+          </div>
+        </div>
+      )}
+
+      <RequirementFormModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onCreated={handleCreated}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,106 @@
+import { ReactNode } from 'react';
+import { Link, Route, Routes } from 'react-router-dom';
+import { ShieldOff } from 'lucide-react';
+import Layout from './components/Layout';
+import Dashboard from './pages/Dashboard';
+import Requirements from './pages/Requirements';
+import RequirementDetail from './pages/RequirementDetail';
+import Projects from './pages/Projects';
+import ProjectCreate from './pages/ProjectCreate';
+import ProjectDetail from './pages/ProjectDetail';
+import Issues from './pages/Issues';
+import IssueDetail from './pages/IssueDetail';
+import Software from './pages/Software';
+import SoftwareDetail from './pages/SoftwareDetail';
+import Notifications from './pages/Notifications';
+import Reports from './pages/Reports';
+import ReportDetail from './pages/ReportDetail';
+import ReportEditor from './pages/ReportEditor';
+import Roles from './pages/Roles';
+import Users from './pages/Users';
+import Flows from './pages/Flows';
+import { useSession } from './lib/session';
+import { EmptyState } from './components/ui';
+
+function NotFound() {
+  return (
+    <div className="page not-found-page">
+      <span className="not-found-code">404</span>
+      <h1>这条航线上还没有页面</h1>
+      <p>你访问的地址不存在，返回工作台继续查看团队进展。</p>
+      <Link to="/" className="btn btn-primary">
+        返回工作台
+      </Link>
+    </div>
+  );
+}
+
+function RequirePermission({ permission, children }: { permission: string; children: ReactNode }) {
+  const { actor, can } = useSession();
+  if (actor && !can(permission)) {
+    return (
+      <div className="page">
+        <EmptyState
+          icon={ShieldOff}
+          title="当前角色没有访问权限"
+          description={`「${actor.roleLabel}」不包含该页面所需的权限，请联系系统管理员在角色设置中开放。`}
+          action={
+            <Link to="/" className="btn btn-secondary">
+              返回工作台
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="requirements" element={<Requirements />} />
+        <Route path="requirements/:id" element={<RequirementDetail />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/new" element={<ProjectCreate />} />
+        <Route path="projects/:id" element={<ProjectDetail />} />
+        <Route path="issues" element={<Issues />} />
+        <Route path="issues/:id" element={<IssueDetail />} />
+        <Route path="software" element={<Software />} />
+        <Route path="software/:id" element={<SoftwareDetail />} />
+        <Route path="notifications" element={<Notifications />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="reports/new" element={<ReportEditor />} />
+        <Route path="reports/:id" element={<ReportDetail />} />
+        <Route path="reports/:id/edit" element={<ReportEditor />} />
+        <Route
+          path="system/roles"
+          element={
+            <RequirePermission permission="system:role">
+              <Roles />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="system/users"
+          element={
+            <RequirePermission permission="system:user">
+              <Users />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="system/flows"
+          element={
+            <RequirePermission permission="system:flow">
+              <Flows />
+            </RequirePermission>
+          }
+        />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}

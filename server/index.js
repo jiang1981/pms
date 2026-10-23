@@ -1,0 +1,4303 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { db, nextCode, notify, uploadsDir } from './db.js';
+import { generateReportDraft } from './report-builder.js';
+import {
+  ATTACHMENT_EXTENSIONS,
+  MAX_ATTACHMENT_BYTES,
+  TRIAL_FIELDS,
+  attachmentLabel,
+  isTrialComplete,
+  nextPendingNode,
+  orderedNodes,
+  reviewConfig,
+  roleByKey
+} from './review-flow.js';
+import {
+  CHANGE_ITEM_TYPES,
+  CHANGE_STATUS,
+  LOCK_PROJECT_HINT,
+  LOCKED_PROJECT_STATUSES,
+  STATUS_CHANGE_REVIEW_HINT,
+  applyChangeItems,
+  changeChain,
+  isProjectLocked,
+  reviewRequiredStatuses,
+  roleByKey as changeRoleByKey,
+  statusChangeRequiresReview,
+  summarizeChangeItem,
+  validateChangeItem
+} from './project-change.js';
+import {
+  PROJECT_LAUNCH_HINT,
+  PROJECT_TRANSITIONS,
+  assertStatusTransition,
+  launchCheck,
+  syncProjectAutoComplete,
+  syncRequirementCompletion,
+  unfinishedLeaves
+} from './project-lifecycle.js';
+import {
+  assertIssueVisible,
+  assertProjectOwned,
+  assertProjectVisible,
+  assertRequirementVisible,
+  assertSoftwareVisible,
+  hasGlobalScope,
+  scopeHint,
+  scopeIssues,
+  scopeProjects,
+  scopeRequirements,
+  scopeSoftware
+} from './data-scope.js';
+import { managementOverview } from './management.js';
+import {
+  FLOW_META,
+  flowChain,
+  flowStepByKey,
+  flowView,
+  flowsPayload,
+  resetFlowSteps,
+  saveFlowSteps
+} from './flow-config.js';
+import { httpError, parseDateInput, requireDateRange, text } from './validate.js';
+import {
+  ALL_PERMISSIONS,
+  BUILTIN_ROLES,
+  PERMISSION_GROUPS,
+  PERMISSION_META,
+  WORKBENCH_FOCI,
+  actorView,
+  can,
+  focusKeyFor,
+  mergePermissions,
+  normalizePermissions,
+  roleView
+} from './rbac.js';
+import {
+  CURRENT_USER,
+  MEMBERS,
+  PROJECT_STATUS,
+  REQUIREMENT_STATUS,
+  TASK_STATUS,
+  TRANSFERABLE_REQUIREMENT_STATUS,
+  WITHDRAWABLE_REQUIREMENT_STATUS,
+  assigneeColumns,
+  assigneesOf,
+  isProjectClosed,
+  isTaskAssignee,
+  leafTasks,
+  memberOf,
+  reportView,
+  safeJson,
+  taskView,
+  unknownMemberName,
+  viewProject
+} from './domain.js';
+import {
+  dateRangeLabel,
+  daysBetween,
+  endOfWeek,
+  isoWeekNumber,
+  startOfWeek,
+  toDateStr
+} from './date.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+const PORT = Number(process.env.PORT) || 3001;
+
+app.use(express.json({ limit: '16mb' }));
+
+const route = (handler) => (req, res, next) => {
+  try {
+    handler(req, res, next);
+  } catch (error) {
+    next(error);
+  }
+};
+
+function actorName(req) {
+  const raw = (req.get('x-pms-user') || '').trim();
+  if (!raw) return CURRENT_USER.name;
+  try {
+    return decodeURIComponent(raw) || CURRENT_USER.name;
+  } catch {
+    return raw;
+  }
+}
+
+app.use('/api', (req, res, next) => {
+  req.actorName = actorName(req);
+  req.actor = actorView(db, req.actorName);
+  next();
+});
+
+function assertPermission(req, permission) {
+  if (can(req.actor, permission)) return;
+  const label = PERMISSION_META[permission]?.label || permission;
+  throw httpError(403, `角色「${req.actor.roleLabel}」没有「${label}」权限，请联系系统管理员在系统设置中调整`);
+}
+
+function audit(actor, action, target, detail) {
+  db.prepare(
+    'INSERT INTO systemAuditLogs (actor, action, target, detail, createdAt) VALUES (?, ?, ?, ?, ?)'
+  ).run(actor.name, action, target || '', detail || '', new Date().toISOString());
+}
+
+function activeAdminCount(excludeUserId) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM systemUsers u
+       JOIN systemRoles r ON r.id = u.roleId
+       WHERE u.status = 'active' AND r.key = 'admin' AND (? IS NULL OR u.id <> ?)`
+    )
+    .get(excludeUserId ?? null, excludeUserId ?? null).count;
+}
+
+const ISSUE_TYPES = {
+  risk: { label: '风险' },
+  bug: { label: '缺陷' },
+  blocker: { label: '阻塞' },
+  dependency: { label: '外部依赖' }
+};
+
+const ISSUE_STATUS = {
+  open: { label: '待处理', tone: 'warning' },
+  in_progress: { label: '处理中', tone: 'info' },
+  resolved: { label: '已解决', tone: 'success' },
+  closed: { label: '已关闭', tone: 'neutral' }
+};
+
+const SOFTWARE_STATUS = {
+  pending: { label: '待发布', tone: 'warning' },
+  trial: { label: '试运行', tone: 'info' },
+  published: { label: '已发布', tone: 'success' },
+  retired: { label: '已停用', tone: 'neutral' }
+};
+
+const SOFTWARE_VERSION_STATUS = {
+  pending: { label: '待发起评审', tone: 'neutral' },
+  reviewing: { label: '评审中', tone: 'warning' },
+  approved: { label: '评审通过', tone: 'info' },
+  rejected: { label: '评审驳回', tone: 'danger' },
+  released: { label: '已发布', tone: 'success' }
+};
+
+const SOFTWARE_CATEGORIES = ['SCADA', 'HMI', 'PLC 编程', '组态软件', 'DCS', '工业数据'];
+const LICENSE_TYPES = ['永久授权', '订阅授权', '试用授权', '开源授权'];
+
+function issueRows() {
+  return db
+    .prepare(
+      `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus
+       FROM issues i
+       LEFT JOIN projects p ON p.id = i.projectId
+       ORDER BY i.updatedAt DESC`
+    )
+    .all();
+}
+
+function issueView(issue) {
+  const today = toDateStr();
+  const active = issue.status === 'open' || issue.status === 'in_progress';
+  return {
+    ...issue,
+    reporterMember: memberOf(issue.reporter),
+    ownerMember: memberOf(issue.owner),
+    typeLabel: ISSUE_TYPES[issue.type]?.label || '风险',
+    statusMeta: ISSUE_STATUS[issue.status] || ISSUE_STATUS.open,
+    isOverdue: Boolean(active && issue.dueDate && issue.dueDate < today),
+    daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null
+  };
+}
+
+function projectIssues(projectId) {
+  const rank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+  return issueRows()
+    .filter((issue) => issue.projectId === projectId)
+    .map(issueView)
+    .sort(
+      (a, b) =>
+        (rank[a.status] ?? 9) - (rank[b.status] ?? 9) ||
+        a.severity.localeCompare(b.severity) ||
+        b.updatedAt.localeCompare(a.updatedAt)
+    );
+}
+
+function softwareRows() {
+  return db
+    .prepare(
+      `SELECT s.*, COUNT(v.id) AS versionCount,
+              COALESCE(SUM(CASE WHEN v.status IN ('pending', 'reviewing', 'approved') THEN 1 ELSE 0 END), 0) AS reviewCount
+       FROM controlSoftware s
+       LEFT JOIN softwareVersions v ON v.softwareId = s.id
+       GROUP BY s.id
+       ORDER BY s.id`
+    )
+    .all();
+}
+
+function softwareView(software) {
+  const today = toDateStr();
+  const licenseDaysLeft = software.licenseExpiry ? daysBetween(today, software.licenseExpiry) : null;
+  return {
+    ...software,
+    ownerMember: memberOf(software.owner),
+    statusMeta: SOFTWARE_STATUS[software.status] || SOFTWARE_STATUS.pending,
+    licenseDaysLeft,
+    licenseExpired: licenseDaysLeft !== null && licenseDaysLeft < 0,
+    licenseExpiring: licenseDaysLeft !== null && licenseDaysLeft >= 0 && licenseDaysLeft <= 45,
+    versionCount: Number(software.versionCount ?? 0),
+    reviewCount: Number(software.reviewCount ?? 0)
+  };
+}
+
+function nodeView(node) {
+  const reviewers = safeJson(node.reviewers, []);
+  const role = roleByKey(node.roleKey);
+  return {
+    ...node,
+    skipped: Boolean(node.skipped),
+    reviewers,
+    reviewerMembers: reviewers.map(memberOf),
+    checklist: safeJson(node.checklist, []),
+    trial: safeJson(node.trial, null),
+    reviewerMember: node.reviewer ? memberOf(node.reviewer) : null,
+    roleFocus: role?.focus || '',
+    roleChecklist: role?.checklist || [],
+    evidence: role?.evidence || { attachmentRequired: '', trial: 'none' }
+  };
+}
+
+function reviewView(review, nodes) {
+  const notifiers = safeJson(review.notifiers, []);
+  const active = review.status === 'reviewing' ? nextPendingNode(nodes) : null;
+  return {
+    id: review.id,
+    softwareId: review.softwareId,
+    versionId: review.versionId,
+    status: review.status,
+    initiator: review.initiator,
+    initiatorMember: memberOf(review.initiator),
+    notifiers,
+    notifierMembers: notifiers.map(memberOf),
+    createdAt: review.createdAt,
+    finishedAt: review.finishedAt,
+    nodes: nodes.map(nodeView),
+    activeNode: active ? nodeView(active) : null,
+    decidedCount: nodes.filter((node) => node.decision !== 'pending').length,
+    nodeCount: nodes.length
+  };
+}
+
+function reviewsByVersion(softwareId) {
+  const rows = db
+    .prepare(
+      `SELECT r.* FROM softwareReviews r
+       JOIN softwareVersions v ON v.id = r.versionId
+       WHERE v.softwareId = ?
+       ORDER BY r.id`
+    )
+    .all(softwareId);
+  const map = new Map();
+  if (!rows.length) return map;
+  const nodeRows = db
+    .prepare(
+      `SELECT * FROM softwareReviewNodes WHERE reviewId IN (${rows.map(() => '?').join(',')})
+       ORDER BY sequence, id`
+    )
+    .all(...rows.map((row) => row.id));
+  for (const row of rows) {
+    const nodes = nodeRows.filter((node) => node.reviewId === row.id);
+    if (!map.has(row.versionId)) map.set(row.versionId, []);
+    map.get(row.versionId).push(reviewView(row, nodes));
+  }
+  return map;
+}
+
+function versionView(version, reviews = []) {
+  const latest = reviews.length ? reviews[reviews.length - 1] : null;
+  return {
+    ...version,
+    statusMeta: SOFTWARE_VERSION_STATUS[version.status] || SOFTWARE_VERSION_STATUS.released,
+    operatorMember: memberOf(version.operator),
+    reviewerMember: version.reviewer ? memberOf(version.reviewer) : null,
+    reviews,
+    review: latest,
+    activeNode: latest?.activeNode ?? null
+  };
+}
+
+function softwareVersionsOf(softwareId, reviewMap) {
+  const versions = db
+    .prepare(
+      `SELECT * FROM softwareVersions WHERE softwareId = ?
+       ORDER BY CASE status
+                  WHEN 'reviewing' THEN 0
+                  WHEN 'pending' THEN 1
+                  WHEN 'approved' THEN 2
+                  WHEN 'released' THEN 3
+                  ELSE 4
+                END,
+                releaseDate DESC, id DESC`
+    )
+    .all(softwareId);
+  return versions.map((version) =>
+    versionView(version, reviewMap.get(version.id) ?? [])
+  );
+}
+
+function softwareDetail(id) {
+  const software = softwareRows().find((item) => item.id === Number(id));
+  if (!software) return null;
+  const reviewMap = reviewsByVersion(software.id);
+  return { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+}
+
+function projectRows() {
+  return db
+    .prepare(
+      `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle
+       FROM projects p
+       LEFT JOIN requirements r ON r.id = p.requirementId
+       ORDER BY p.id`
+    )
+    .all();
+}
+
+function allTasks() {
+  return db.prepare('SELECT * FROM tasks ORDER BY sortOrder, id').all();
+}
+
+/** 请求体里的责任人（支持多选）→ tasks 表的 assignee / assignees 两列。 */
+/** 协作类通知：给责任人/提出人/参与人各写一条站内消息，排除操作者本人。 */
+function notifyTeam(recipients, input) {
+  const sender = input.sender || CURRENT_USER.name;
+  for (const recipient of Array.from(new Set(recipients.filter(Boolean)))) {
+    if (recipient === sender) continue;
+    notify({ ...input, recipient, sender });
+  }
+}
+
+function taskAssignees(body, current) {
+  if (body?.assignees === undefined && body?.assignee === undefined) {
+    return {
+      assignee: current?.assignee ?? null,
+      assignees: JSON.stringify(current ? assigneesOf(current) : [])
+    };
+  }
+  const columns = assigneeColumns({ assignee: body?.assignee, assignees: body?.assignees });
+  const invalid = unknownMemberName(safeJson(columns.assignees, []));
+  if (invalid) throw httpError(400, `任务责任人 ${invalid} 不是有效成员`);
+  return columns;
+}
+
+function enrichCheckin(checkin) {
+  const assignees = assigneesOf({ assignee: checkin.taskAssignee, assignees: checkin.taskAssignees });
+  return {
+    ...checkin,
+    taskAssignee: assignees[0] ?? null,
+    taskAssignees: assignees,
+    authorMember: memberOf(checkin.author)
+  };
+}
+
+function recentCheckins(limit = 8, projectId = null) {
+  const sql = `
+    SELECT c.*, t.title AS taskTitle, t.assignee AS taskAssignee, t.assignees AS taskAssignees, p.name AS projectName, p.code AS projectCode,
+           p.id AS projectId
+    FROM checkins c
+    JOIN tasks t ON t.id = c.taskId
+    JOIN projects p ON p.id = t.projectId
+    ${projectId ? 'WHERE p.id = ?' : ''}
+    ORDER BY c.createdAt DESC
+    LIMIT ?
+  `;
+  const rows = projectId
+    ? db.prepare(sql).all(projectId, limit)
+    : db.prepare(sql).all(limit);
+  return rows.map(enrichCheckin);
+}
+
+function currentWeekReport() {
+  const weekStart = startOfWeek();
+  const row = db
+    .prepare('SELECT * FROM weeklyReports WHERE weekStart = ? ORDER BY id DESC LIMIT 1')
+    .get(weekStart);
+  return row ? reportView(row) : null;
+}
+
+function projectWithContext(project, tasks = allTasks()) {
+  const viewed = viewProject(
+    project,
+    tasks.filter((task) => task.projectId === project.id)
+  );
+  const locked = isProjectLocked(project);
+  const mergedIds = safeJson(project.mergedRequirementIds, [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  return {
+    ...viewed,
+    mergedRequirementIds: mergedIds,
+    mergedCount: mergedIds.length,
+    isLocked: locked,
+    lockHint: locked ? LOCK_PROJECT_HINT : '',
+    nextStatuses: PROJECT_TRANSITIONS[project.status] || [],
+    reviewRequiredStatuses: reviewRequiredStatuses(project)
+  };
+}
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, time: new Date().toISOString() });
+});
+
+app.get('/api/meta', (req, res) => {
+  res.json({
+    currentUser: CURRENT_USER,
+    members: MEMBERS,
+    today: toDateStr(),
+    weekStart: startOfWeek(),
+    weekEnd: endOfWeek(),
+    requirementStatuses: REQUIREMENT_STATUS,
+    projectStatuses: PROJECT_STATUS,
+    taskStatuses: TASK_STATUS,
+    issueTypes: ISSUE_TYPES,
+    issueStatuses: ISSUE_STATUS,
+    softwareStatuses: SOFTWARE_STATUS,
+    softwareVersionStatuses: SOFTWARE_VERSION_STATUS,
+    softwareCategories: SOFTWARE_CATEGORIES,
+    licenseTypes: LICENSE_TYPES,
+    categories: ['业务需求', '产品优化', '技术需求'],
+    sources: ['客户反馈', '内部提出', '市场调研', '运营反馈'],
+    priorities: ['P0', 'P1', 'P2', 'P3']
+  });
+});
+
+app.get(
+  '/api/overview',
+  route((req, res) => {
+    const weekStart = startOfWeek();
+    const weekEnd = endOfWeek();
+    const weekStartMs = new Date(`${weekStart}T00:00:00`).getTime();
+    const weekEndMs = new Date(`${weekEnd}T23:59:59.999`).getTime();
+    const today = toDateStr();
+
+    const requirements = scopeRequirements(
+      req,
+      db
+        .prepare(
+          `SELECT r.*, p.code AS projectCode, p.name AS projectName
+         FROM requirements r
+         LEFT JOIN projects p ON p.id = r.projectId
+         ORDER BY r.createdAt DESC`
+        )
+        .all()
+    );
+    const projects = scopeProjects(req, projectRows());
+    const canViewAllProjects = can(req.actor, 'project:viewAll');
+    const visibleProjectIds = new Set(projects.map((project) => project.id));
+    const tasks = allTasks();
+    const allCheckins = db.prepare('SELECT * FROM checkins ORDER BY createdAt DESC').all();
+
+    const viewedProjects = projects
+      .map((project) => projectWithContext(project, tasks))
+      .sort((a, b) => {
+        const statusRank = { in_progress: 0, planning: 1, on_hold: 2, aborted: 3, completed: 4 };
+        return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || b.progress - a.progress;
+      });
+    const activeChanges = activeChangeMap();
+    for (const project of viewedProjects) project.activeChange = activeChanges.get(project.id) ?? null;
+    const reviewingChanges = db
+      .prepare("SELECT COUNT(*) AS count FROM projectChanges WHERE status = 'reviewing'")
+      .get().count;
+
+    const activeProjects = viewedProjects.filter((project) => project.status === 'in_progress');
+    const activeProjectIds = new Set(activeProjects.map((project) => project.id));
+    const leaves = leafTasks(tasks);
+
+    const weekCheckins = allCheckins.filter((checkin) => {
+      const time = new Date(checkin.createdAt).getTime();
+      return time >= weekStartMs && time <= weekEndMs;
+    });
+    const completedTaskIds = new Set(
+      weekCheckins.filter((checkin) => checkin.progress >= 100).map((checkin) => checkin.taskId)
+    );
+
+    const riskTaskIds = new Set(
+      leaves
+        .filter(
+          (task) =>
+            activeProjectIds.has(task.projectId) &&
+            task.progress < 100 &&
+            (task.blocked || (task.dueDate && task.dueDate < today))
+        )
+        .map((task) => task.id)
+    );
+
+    const dueSoon = leaves
+      .filter(
+        (task) =>
+          activeProjectIds.has(task.projectId) &&
+          task.progress < 100 &&
+          task.dueDate &&
+          task.dueDate >= today
+      )
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 5)
+      .map((task) => {
+        const project = projects.find((item) => item.id === task.projectId);
+        const viewed = taskView(task);
+        return {
+          ...viewed,
+          projectName: project?.name,
+          projectCode: project?.code,
+          assigneeMember: memberOf(viewed.assignee),
+          assigneeMembers: viewed.assignees.map(memberOf)
+        };
+      });
+
+    const activeIssues = scopeIssues(
+      req,
+      issueRows().map(issueView).filter((issue) => issue.status === 'open' || issue.status === 'in_progress')
+    );
+    const issueRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    const highlightedIssues = [...activeIssues]
+      .sort(
+        (a, b) =>
+          Number(b.isOverdue) - Number(a.isOverdue) ||
+          (issueRank[a.severity] ?? 9) - (issueRank[b.severity] ?? 9) ||
+          b.updatedAt.localeCompare(a.updatedAt)
+      )
+      .slice(0, 4);
+
+    const visibleSoftware = scopeSoftware(req, softwareRows().map(softwareView));
+    const visibleSoftwareIds = new Set(visibleSoftware.map((item) => item.id));
+    const licenseAlertCount = visibleSoftware.filter(
+      (item) => item.status !== 'retired' && (item.licenseExpired || item.licenseExpiring)
+    ).length;
+
+    const versionStatusCounts = db
+      .prepare('SELECT softwareId, status, COUNT(*) AS count FROM softwareVersions GROUP BY softwareId, status')
+      .all()
+      .filter((row) => visibleSoftwareIds.has(row.softwareId))
+      .reduce((acc, row) => ({ ...acc, [row.status]: (acc[row.status] || 0) + row.count }), {});
+    const pendingVersionReviews = (versionStatusCounts.pending || 0) + (versionStatusCounts.reviewing || 0);
+    const reviewingVersions = versionStatusCounts.reviewing || 0;
+    const approvedVersions = versionStatusCounts.approved || 0;
+
+    const avgProgress = activeProjects.length
+      ? Math.round(activeProjects.reduce((sum, project) => sum + project.progress, 0) / activeProjects.length)
+      : 0;
+
+    const reviewQueue = requirements.filter((item) => item.status === 'pending').slice(0, 4);
+    const pendingRequirements = requirements.filter((item) => item.status === 'pending').length;
+    const approvedRequirements = requirements.filter((item) => item.status === 'approved').length;
+
+    const trend = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      const key = toDateStr(date);
+      trend.push({
+        date: key,
+        count: allCheckins.filter((checkin) => toDateStr(new Date(checkin.createdAt)) === key).length
+      });
+    }
+
+    const teamLoad = (canViewAllProjects ? MEMBERS : MEMBERS.filter((member) => member.name === req.actorName))
+      .map((member) => {
+        const memberLeaves = leaves.filter(
+          (task) =>
+            isTaskAssignee(task, member.name) && task.progress < 100 && activeProjectIds.has(task.projectId)
+        );
+        return {
+          ...member,
+          openTasks: memberLeaves.length,
+          blockedTasks: memberLeaves.filter((task) => task.blocked).length
+        };
+      })
+      .filter((member) => member.openTasks > 0);
+
+    const actorName = req.actorName;
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+
+    const myTasks = leaves
+      .filter(
+        (task) => isTaskAssignee(task, actorName) && task.progress < 100 && activeProjectIds.has(task.projectId)
+      )
+      .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+      .slice(0, 6)
+      .map((task) => {
+        const project = projectById.get(task.projectId);
+        return {
+          id: task.id,
+          wbs: task.wbs,
+          title: task.title,
+          progress: task.progress,
+          priority: task.priority,
+          dueDate: task.dueDate,
+          blocked: Boolean(task.blocker),
+          isOverdue: Boolean(task.dueDate && task.dueDate < today),
+          projectId: project?.id,
+          projectCode: project?.code,
+          projectName: project?.name
+        };
+      });
+
+    const mySoftwareReviews = [];
+    for (const review of db.prepare("SELECT * FROM softwareReviews WHERE status = 'reviewing'").all()) {
+      const nodes = db
+        .prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ? ORDER BY sequence, id')
+        .all(review.id);
+      const active = nextPendingNode(orderedNodes(nodes));
+      if (!active || !safeJson(active.reviewers, []).includes(actorName)) continue;
+      const version = db.prepare('SELECT * FROM softwareVersions WHERE id = ?').get(review.versionId);
+      const software = db.prepare('SELECT id, name FROM controlSoftware WHERE id = ?').get(review.softwareId);
+      mySoftwareReviews.push({
+        reviewId: review.id,
+        nodeId: active.id,
+        roleLabel: active.roleLabel,
+        sequence: active.sequence,
+        softwareId: software?.id,
+        softwareName: software?.name,
+        version: version?.version,
+        releaseDate: version?.releaseDate,
+        link: software ? `/software/${software.id}` : '/software'
+      });
+    }
+
+    const myVersions = db
+      .prepare(
+        `SELECT v.*, s.name AS softwareName FROM softwareVersions v
+         JOIN controlSoftware s ON s.id = v.softwareId
+         WHERE v.operator = ? ORDER BY v.createdAt DESC LIMIT 4`
+      )
+      .all(actorName)
+      .map((version) => {
+        const review = db
+          .prepare("SELECT * FROM softwareReviews WHERE versionId = ? AND status = 'reviewing'")
+          .get(version.id);
+        const active = review
+          ? nextPendingNode(orderedNodes(db.prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ? ORDER BY sequence, id').all(review.id)))
+          : null;
+        return {
+          id: version.id,
+          softwareId: version.softwareId,
+          softwareName: version.softwareName,
+          version: version.version,
+          status: version.status,
+          releaseDate: version.releaseDate,
+          currentNodeLabel: active?.roleLabel || '',
+          link: `/software/${version.softwareId}`
+        };
+      });
+
+    const myChangeApprovals = [];
+    for (const change of db.prepare("SELECT * FROM projectChanges WHERE status = 'reviewing'").all()) {
+      const nodes = db
+        .prepare('SELECT * FROM projectChangeNodes WHERE changeId = ? ORDER BY sequence, id')
+        .all(change.id);
+      const active = nextPendingNode(orderedNodes(nodes));
+      if (!active || !safeJson(active.reviewers, []).includes(actorName)) continue;
+      const project = projectById.get(change.projectId);
+      const itemCount = db
+        .prepare('SELECT COUNT(*) AS count FROM projectChangeItems WHERE changeId = ?')
+        .get(change.id).count;
+      myChangeApprovals.push({
+        changeId: change.id,
+        nodeId: active.id,
+        code: change.code,
+        roleLabel: active.roleLabel,
+        applicant: change.applicant,
+        reason: change.reason,
+        itemCount,
+        projectCode: project?.code,
+        projectName: project?.name,
+        projectId: project?.id,
+        link: project ? `/projects/${project.id}` : '/projects'
+      });
+    }
+
+    const myRequirementApprovals = [];
+    for (const requirement of db
+      .prepare("SELECT * FROM requirements WHERE status = 'reviewing'")
+      .all()) {
+      const nodes = db
+        .prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ? ORDER BY sequence, id')
+        .all(requirement.id);
+      const active = nextPendingNode(orderedNodes(nodes));
+      if (!active || !safeJson(active.reviewers, []).includes(actorName)) continue;
+      const step = flowStepByKey('requirement', active.roleKey);
+      myRequirementApprovals.push({
+        requirementId: requirement.id,
+        nodeId: active.id,
+        roleKey: active.roleKey,
+        roleLabel: active.roleLabel,
+        sequence: active.sequence,
+        duty: step?.duty || '',
+        checklist: safeJson(active.checklist, []),
+        code: requirement.code,
+        title: requirement.title,
+        priority: requirement.priority,
+        proposer: requirement.proposer,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+
+    const myIssues = activeIssues
+      .filter((issue) => issue.owner === actorName || issue.reporter === actorName)
+      .slice(0, 5);
+
+    const resolvedVisible = scopeIssues(
+      req,
+      issueRows().map(issueView).filter((issue) => issue.status === 'resolved')
+    ).sort(
+      (a, b) =>
+        Number(b.owner === actorName || b.reporter === actorName) -
+          Number(a.owner === actorName || a.reporter === actorName) ||
+        b.updatedAt.localeCompare(a.updatedAt)
+    );
+    const verifyQueue = resolvedVisible.slice(0, 4);
+
+    const myRequirements = requirements
+      .filter((item) => item.proposer === actorName)
+      .slice(0, 4)
+      .map((item) => {
+        const nodes = requirementNodeRows(item.id);
+        const active = nextPendingNode(orderedNodes(nodes));
+        return {
+          id: item.id,
+          code: item.code,
+          title: item.title,
+          priority: item.priority,
+          source: item.source,
+          status: item.status,
+          statusLabel: REQUIREMENT_STATUS[item.status]?.label || item.status,
+          doneSteps: nodes.filter((node) => node.decision !== 'pending').length,
+          totalSteps: nodes.length,
+          currentNodeLabel: active?.roleLabel || '',
+          projectCode: item.projectCode,
+          projectName: item.projectName,
+          updatedAt: item.updatedAt,
+          link: `/requirements/${item.id}`
+        };
+      });
+
+    const reviewLens = (() => {
+      const pendingGroups = {
+        requirement: (() => {
+          const ids = requirements.map((item) => item.id);
+          if (!ids.length) return new Map();
+          const rows = db
+            .prepare(
+              `SELECT n.roleKey, COUNT(*) AS count FROM requirementReviewNodes n
+               WHERE n.decision = 'pending' AND n.requirementId IN (${ids.map(() => '?').join(',')})
+               GROUP BY n.roleKey`
+            )
+            .all(...ids);
+          return new Map(rows.map((row) => [row.roleKey, row.count]));
+        })(),
+        projectChange: new Map(
+          db
+            .prepare(
+              `SELECT n.roleKey, COUNT(*) AS count FROM projectChangeNodes n
+               JOIN projectChanges c ON c.id = n.changeId
+               WHERE n.decision = 'pending' AND c.status = 'reviewing' GROUP BY n.roleKey`
+            )
+            .all().map((row) => [row.roleKey, row.count])
+        ),
+        softwareRelease: new Map(
+          db
+            .prepare(
+              `SELECT n.roleKey, COUNT(*) AS count FROM softwareReviewNodes n
+               JOIN softwareReviews s ON s.id = n.reviewId
+               WHERE n.decision = 'pending' AND s.status = 'reviewing' GROUP BY n.roleKey`
+            )
+            .all().map((row) => [row.roleKey, row.count])
+        )
+      };
+      const flows = ['requirement', 'projectChange', 'softwareRelease'].map((flowKey) => {
+        const steps = flowChain(flowKey, {}).map((step) => ({
+            key: step.key,
+            label: step.label,
+            sequence: step.sequence,
+            duty: step.duty || '',
+            checklist: step.checklist || [],
+            mine: step.candidates.some((candidate) => candidate.name === actorName),
+            candidates: step.candidates.slice(0, 3).map((candidate) => candidate.name),
+            pending: pendingGroups[flowKey].get(step.key) || 0
+          }));
+        return {
+          key: flowKey,
+          label: FLOW_META[flowKey]?.label || flowKey,
+          steps,
+          mySteps: steps.filter((step) => step.mine)
+        };
+      });
+      return { flows, inChain: flows.some((flow) => flow.mySteps.length > 0) };
+    })();
+
+    const myReportDue =
+      can(req.actor, 'report:write') &&
+      !db
+        .prepare('SELECT id FROM weeklyReports WHERE weekStart = ? AND author = ?')
+        .get(weekStart, actorName);
+
+    const myLeaves = leaves.filter((task) => isTaskAssignee(task, actorName) && task.progress < 100);
+    const myWeekCheckins = weekCheckins.filter((checkin) => checkin.author === actorName);
+    const myProjectsOwned = viewedProjects.filter(
+      (project) => project.owner === actorName && !isProjectClosed(project.status)
+    );
+    const myStats = {
+      openTasks: myLeaves.length,
+      overdueTasks: myLeaves.filter((task) => task.dueDate && task.dueDate < today).length,
+      blockedTasks: myLeaves.filter((task) => task.blocked).length,
+      weekCheckins: myWeekCheckins.length,
+      weekCompleted: new Set(myWeekCheckins.filter((checkin) => checkin.progress >= 100).map((c) => c.taskId)).size,
+      approvals:
+        myRequirementApprovals.length + myChangeApprovals.length + mySoftwareReviews.length,
+      requirementReviews: myRequirementApprovals.length,
+      bugs: activeIssues.filter((issue) => issue.type === 'bug' && issue.owner === actorName).length,
+      pendingVerification: resolvedVisible.length,
+      submittedRequirements: requirements.filter((item) => item.proposer === actorName).length,
+      activeSubmittedRequirements: requirements.filter(
+        (item) => item.proposer === actorName && (item.status === 'pending' || item.status === 'reviewing')
+      ).length,
+      projectsOwned: myProjectsOwned.length,
+      averageOwnProgress: myProjectsOwned.length
+        ? Math.round(myProjectsOwned.reduce((sum, project) => sum + project.progress, 0) / myProjectsOwned.length)
+        : 0
+    };
+
+    const governance =
+      can(req.actor, 'system:role') || can(req.actor, 'system:user')
+        ? (() => {
+            const roles = roleRowsWithMembers();
+            const users = db.prepare('SELECT * FROM systemUsers').all();
+            return {
+              roleCount: roles.length,
+              systemRoleCount: roles.filter((role) => role.scope === 'system').length,
+              customRoleCount: roles.filter((role) => role.scope === 'custom').length,
+              userCount: users.length,
+              disabledUsers: users.filter((user) => user.status !== 'active').length,
+              unassignedMembers: MEMBERS.filter(
+                (member) => !users.some((user) => user.name === member.name)
+              ).length,
+              broadestRoles: [...roles]
+                .sort((a, b) => b.permissionCount - a.permissionCount)
+                .slice(0, 3)
+                .map((role) => ({ label: role.label, permissionCount: role.permissionCount, memberCount: role.memberCount })),
+              emptyRoles: roles.filter((role) => role.memberCount === 0).map((role) => role.label),
+              audit: db.prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 5').all()
+            };
+          })()
+        : null;
+
+    res.json({
+      actor: req.actor,
+      focusMeta: WORKBENCH_FOCI[req.actor.focus] || null,
+      canViewAllProjects: canViewAllProjects,
+      mine: {
+        tasks: myTasks,
+        softwareReviews: mySoftwareReviews,
+        myVersions,
+        changeApprovals: myChangeApprovals,
+        requirementApprovals: myRequirementApprovals,
+        issues: myIssues,
+        verifyQueue,
+        myRequirements,
+        reportDue: Boolean(myReportDue),
+        unreadNotifications: db
+          .prepare('SELECT COUNT(*) AS count FROM notifications WHERE read = 0 AND recipient = ?')
+          .get(actorName).count,
+        todoCount:
+          mySoftwareReviews.length +
+          myChangeApprovals.length +
+          myRequirementApprovals.length +
+          myTasks.filter((task) => task.isOverdue || task.blocked).length
+      },
+      governance,
+      reviewLens,
+      myStats,
+      stats: {
+        pendingRequirements,
+        approvedRequirements,
+        activeProjects: activeProjects.length,
+        totalProjects: projects.filter((project) => !isProjectClosed(project.status)).length,
+        weeklyCompletedTasks: completedTaskIds.size,
+        weeklyCheckins: weekCheckins.length,
+        riskTasks: riskTaskIds.size,
+        activeIssues: activeIssues.length,
+        resolvedIssues: resolvedVisible.length,
+        overdueIssues: activeIssues.filter((issue) => issue.isOverdue).length,
+        criticalIssues: activeIssues.filter((issue) => issue.severity === 'P0').length,
+        licenseAlerts: licenseAlertCount,
+        pendingVersionReviews,
+        reviewingVersions,
+        activeChanges: reviewingChanges,
+        unreadNotifications: db
+          .prepare('SELECT COUNT(*) AS count FROM notifications WHERE read = 0 AND recipient = ?')
+          .get(actorName).count,
+        approvedVersions,
+        averageProgress: avgProgress
+      },
+      projects: viewedProjects.filter((project) => !isProjectClosed(project.status)).slice(0, 5),
+      reviewQueue,
+      recentCheckins: recentCheckins(canViewAllProjects ? 200 : 60)
+        .filter((checkin) => canViewAllProjects || visibleProjectIds.has(checkin.projectId))
+        .slice(0, 6),
+      dueSoon,
+      issues: highlightedIssues,
+      teamLoad,
+      trend,
+      currentWeekReport: can(req.actor, 'report:viewAll')
+        ? currentWeekReport()
+        : (() => {
+            const mine = db
+              .prepare('SELECT * FROM weeklyReports WHERE weekStart = ? AND author = ? ORDER BY id DESC LIMIT 1')
+              .get(weekStart, actorName);
+            return mine ? reportView(mine) : null;
+          })(),
+      scopeNote: hasGlobalScope(req)
+        ? ''
+        : '工作台只统计与你相关的需求、项目、任务、Issue 与周报，待你评审或审批的条目会始终可见。',
+      management: hasGlobalScope(req)
+        ? managementOverview({
+            requirements,
+            projects: viewedProjects,
+            tasks,
+            issues: issueRows().map(issueView),
+            visibleSoftware,
+            checkins: allCheckins,
+            actorName,
+            weekStart,
+            weekEnd,
+            today
+          })
+        : null,
+      generatedAt: new Date().toISOString()
+    });
+  })
+);
+
+// ---------------- Requirements ----------------
+function requirementNodeRows(requirementId) {
+  return db
+    .prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ? ORDER BY sequence, id')
+    .all(requirementId);
+}
+
+function requirementNodeView(node) {
+  const role = flowStepByKey('requirement', node.roleKey);
+  return {
+    ...node,
+    skipped: Boolean(node.skipped),
+    reviewers: safeJson(node.reviewers, []),
+    reviewerMembers: safeJson(node.reviewers, []).map(memberOf),
+    checklist: safeJson(node.checklist, []),
+    reviewerMember: node.reviewer ? memberOf(node.reviewer) : null,
+    roleDuty: role?.duty || ''
+  };
+}
+
+function requirementNodeViewRows(requirementId) {
+  return requirementNodeRows(requirementId).map(requirementNodeView);
+}
+
+app.get(
+  '/api/requirements/review-config',
+  route((req, res) => {
+    res.json({
+      steps: flowChain('requirement', {}),
+      statuses: REQUIREMENT_STATUS,
+      members: MEMBERS.map((member) => ({ name: member.name, role: member.role }))
+    });
+  })
+);
+
+app.get(
+  '/api/requirements',
+  route((req, res) => {
+    const status = text(req.query.status);
+    const q = text(req.query.q).toLowerCase();
+    let requirements = db
+      .prepare(
+        `SELECT r.*, p.code AS projectCode, p.name AS projectName
+         FROM requirements r
+         LEFT JOIN projects p ON p.id = r.projectId
+         ORDER BY
+           CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'converted' THEN 2 ELSE 3 END,
+           r.createdAt DESC`
+      )
+      .all();
+
+    requirements = scopeRequirements(req, requirements);
+
+    if (status && status !== 'all') {
+      requirements = requirements.filter((requirement) => requirement.status === status);
+    }
+    if (q) {
+      requirements = requirements.filter((requirement) =>
+        [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.recipient, requirement.source]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
+    const counts = requirements.reduce(
+      (acc, requirement) => ({ ...acc, [requirement.status]: (acc[requirement.status] || 0) + 1 }),
+      { all: 0, pending: 0, reviewing: 0, approved: 0, converted: 0, completed: 0, rejected: 0, withdrawn: 0 }
+    );
+    counts.all = requirements.length;
+
+    res.json({
+      requirements: requirements.map((requirement) => ({
+        ...requirement,
+        proposerMember: memberOf(requirement.proposer),
+        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
+        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
+      })),
+      counts,
+      scopeNote: scopeHint(req, 'requirement')
+    });
+  })
+);
+
+app.get(
+  '/api/requirements/:id',
+  route((req, res) => {
+    const requirement = db
+      .prepare(
+        `SELECT r.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus
+         FROM requirements r
+         LEFT JOIN projects p ON p.id = r.projectId
+         WHERE r.id = ?`
+      )
+      .get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    res.json({
+      requirement: {
+        ...requirement,
+        proposerMember: memberOf(requirement.proposer),
+        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
+        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
+      },
+      mergedWith: siblingsOf(requirement),
+      reviewNodes: requirementNodeViewRows(requirement.id),
+      reviewFlow: flowChain('requirement', { excluding: [requirement.proposer] }),
+      notifiers: safeJson(requirement.reviewNotifiers, [])
+    });
+  })
+);
+
+app.post(
+  '/api/requirements',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const body = req.body || {};
+    const title = text(body.title);
+    if (title.length < 2) throw httpError(400, '请填写需求标题');
+    const description = text(body.description);
+    if (!description) throw httpError(400, '请填写需求背景与描述');
+    const businessValue = text(body.businessValue);
+    if (!businessValue) throw httpError(400, '请填写业务价值');
+    const acceptanceCriteria = text(body.acceptanceCriteria);
+    if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+
+    const now = new Date().toISOString();
+    const code = nextCode('requirements', 'REQ', new Date().getFullYear());
+    const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
+    const status = 'pending';
+    const category = text(body.category) || '业务需求';
+    // 期望完成时间必填，且不能早于提交当天
+    const expectedDate = parseDateInput(body.expectedDate, '期望完成时间');
+    if (!expectedDate) throw httpError(400, '请选择期望完成时间');
+    if (expectedDate < toDateStr()) throw httpError(400, '期望完成时间不能早于今天');
+    // 提出人固定为当前登录账号，接收人由录入人指定（花名册内才接受）
+    const recipient = MEMBERS.some((member) => member.name === text(body.recipient)) ? text(body.recipient) : '';
+    // 需求文档：上传文件与文档链接二选一，同时给出时以文件为准
+    const docUrl = normalizeDocUrl(body.docUrl);
+    const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
+    const result = db
+      .prepare(
+        `INSERT INTO requirements
+         (code, title, description, category, priority, source, proposer, recipient, businessValue, acceptanceCriteria,
+          expectedDate, docName, docStored, docSize, docUrl, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        code,
+        title,
+        description,
+        category,
+        priority,
+        text(body.source) || '内部提出',
+        req.actorName,
+        recipient,
+        businessValue,
+        acceptanceCriteria,
+        expectedDate,
+        doc?.name ?? null,
+        doc?.storedName ?? null,
+        doc?.size ?? null,
+        doc ? '' : docUrl,
+        status,
+        now,
+        now
+      );
+
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(result.lastInsertRowid);
+    if (recipient && recipient !== req.actorName) {
+      notify({
+        kind: 'req_received',
+        title: `待接收需求：${code} ${title}`,
+        body: `${req.actorName} 提交了一条${priority}「${category}」需求，期望 ${expectedDate} 完成，指定你为接收人。`,
+        recipient,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+    res.status(201).json({
+      requirement: {
+        ...requirement,
+        proposerMember: memberOf(requirement.proposer),
+        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null
+      }
+    });
+  })
+);
+
+app.get(
+  '/api/requirements/attachments/:storedName',
+  route((req, res, next) => {
+    const storedName = text(req.params.storedName);
+    if (!/^[A-Za-z0-9._-]+$/.test(storedName)) throw httpError(400, '需求文档标识不合法');
+    const record = db.prepare('SELECT docName FROM requirements WHERE docStored = ?').get(storedName);
+    if (!record) throw httpError(404, '需求文档不存在');
+    const file = path.join(uploadsDir, storedName);
+    if (!fs.existsSync(file)) throw httpError(404, '原始需求文档已不在服务器上');
+    res.download(file, record.docName || storedName, (error) => {
+      if (error) next(error);
+    });
+  })
+);
+
+app.post(
+  '/api/requirements/:id/review',
+  route((req, res) => {
+    assertPermission(req, 'requirement:review');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (requirement.status !== 'pending') throw httpError(409, '该需求已完成评审，不能重复评审');
+
+    const decision = req.body?.decision;
+    if (!['approved', 'rejected'].includes(decision)) throw httpError(400, '评审结论无效');
+    const reviewer = text(req.body?.reviewer) || CURRENT_USER.name;
+    let note = text(req.body?.note);
+    if (decision === 'rejected' && !note) throw httpError(400, '驳回需求时请填写评审意见');
+    if (!note) note = '评审通过，进入待立项池。';
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE requirements SET status = ?, reviewer = ?, reviewNote = ?, reviewedAt = ?, updatedAt = ?
+       WHERE id = ?`
+    ).run(decision, reviewer, note, now, now, requirement.id);
+
+    const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
+    res.json({ requirement: updated });
+  })
+);
+
+app.post(
+  '/api/requirements/:id/review-flow',
+  route((req, res) => {
+    if (!can(req.actor, 'requirement:review') && !can(req.actor, 'requirement:create')) {
+      throw httpError(403, '角色「' + req.actor.roleLabel + '」没有发起需求评审的权限');
+    }
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (!['pending', 'withdrawn'].includes(requirement.status)) throw httpError(409, '该需求已发起过评审');
+    if (requirement.status === 'withdrawn') {
+      // 撤回后重新发起：上一轮未走完的节点作废，按当前审批流重建链路
+      db.prepare('DELETE FROM requirementReviewNodes WHERE requirementId = ?').run(requirement.id);
+    } else if (requirementNodeRows(requirement.id).length) {
+      throw httpError(409, '该需求已有评审流程记录');
+    }
+
+    const body = req.body || {};
+    const chain = Array.isArray(body.chain) ? body.chain : [];
+    const steps = flowChain('requirement', { excluding: [requirement.proposer] });
+    if (chain.length !== steps.length) {
+      throw httpError(400, '评审链路需覆盖流程配置的 ' + steps.length + ' 个节点，请在系统设置中调整审批流');
+    }
+
+    const notifiers = Array.from(
+      new Set(
+        (Array.isArray(body.notifiers) ? body.notifiers.map((item) => text(item)).filter(Boolean) : []).concat(
+          [requirement.proposer, requirement.recipient].filter(Boolean)
+        )
+      )
+    );
+
+    const now = new Date().toISOString();
+    const insertNode = db.prepare(`
+      INSERT INTO requirementReviewNodes
+        (requirementId, roleKey, roleLabel, sequence, skipped, skipReason, reviewers, decision, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const nodePlans = [];
+    db.exec('BEGIN');
+    try {
+      steps.forEach((step, index) => {
+        const input = chain[index] || {};
+        const skipped = step.skippable && input.skipped === true;
+        const skipReason = skipped ? text(input.skipReason) : '';
+        if (skipped && skipReason.length < 2) throw httpError(400, `跳过「${step.label}」节点需要填写跳过原因`);
+        const reviewers = skipped
+          ? []
+          : Array.from(new Set((Array.isArray(input.reviewers) ? input.reviewers : []).map((item) => text(item)).filter(Boolean)));
+        if (!skipped) {
+          if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
+          const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+          for (const reviewer of reviewers) {
+            if (!allowed.has(reviewer)) throw httpError(400, `${reviewer} 不是「${step.label}」节点的可选评审人`);
+          }
+        }
+        insertNode.run(
+          requirement.id,
+          step.key,
+          step.label,
+          step.sequence,
+          skipped ? 1 : 0,
+          skipReason,
+          JSON.stringify(reviewers),
+          skipped ? 'skipped' : 'pending',
+          now
+        );
+        nodePlans.push({ step, reviewers });
+      });
+
+      if (!nodePlans.some((plan) => plan.reviewers.length > 0)) throw httpError(400, '至少需要保留一个评审节点');
+      db.prepare("UPDATE requirements SET status = 'reviewing', reviewNotifiers = ?, updatedAt = ? WHERE id = ?")
+        .run(JSON.stringify(notifiers), now, requirement.id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    const nodes = requirementNodeRows(requirement.id).map(requirementNodeView);
+    const first = nextPendingNode(nodes);
+    const link = `/requirements/${requirement.id}`;
+    if (first) {
+      for (const reviewer of first.reviewers) {
+        notify({
+          kind: 'req_review_todo',
+          title: `待评审：${requirement.code} ${requirement.title}`,
+          body: `需求评审流程已发起，你是「${first.roleLabel}」节点评审人。需确认：${first.roleDuty || '给出通过或驳回结论'}。`,
+          recipient: reviewer,
+          sender: req.actorName,
+          link
+        });
+      }
+    }
+    res.status(201).json({ requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id), reviewNodes: nodes });
+  })
+);
+
+app.post(
+  '/api/requirements/:id/review-nodes/:nodeId/decision',
+  route((req, res) => {
+    assertPermission(req, 'requirement:review');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (requirement.status !== 'reviewing') throw httpError(409, '该需求当前不在评审中');
+
+    const nodes = requirementNodeRows(requirement.id).map(requirementNodeView);
+    const ordered = orderedNodes(nodes);
+    const node = ordered.find((item) => item.id === Number(req.params.nodeId));
+    if (!node) throw httpError(404, '评审节点不存在');
+    const active = nextPendingNode(ordered);
+    if (!active || active.id !== node.id) throw httpError(409, '请按评审链路顺序提交结论');
+    if (!node.reviewers.includes(req.actorName)) throw httpError(403, '你不是该节点的评审人');
+
+    const decision = text(req.body?.decision);
+    if (!['approved', 'rejected'].includes(decision)) throw httpError(400, '评审结论无效');
+    const note = text(req.body?.note);
+    if (decision === 'rejected' && note.length < 2) throw httpError(400, '驳回需求时请填写评审意见');
+    const checklist = Array.isArray(req.body?.checklist) ? req.body.checklist.map((item) => text(item)) : [];
+    const step = flowStepByKey('requirement', node.roleKey);
+    if (decision === 'approved' && step?.checklist?.length && checklist.filter(Boolean).length < step.checklist.length) {
+      throw httpError(400, '通过前需逐项确认本节点的评审要点');
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE requirementReviewNodes SET decision = ?, reviewer = ?, note = ?, checklist = ?, decidedAt = ? WHERE id = ?`
+    ).run(decision, req.actorName, note, JSON.stringify(checklist), now, node.id);
+
+    const link = `/requirements/${requirement.id}`;
+    if (decision === 'rejected') {
+      db.prepare(
+        "UPDATE requirements SET status = 'rejected', reviewer = ?, reviewNote = ?, reviewedAt = ?, updatedAt = ? WHERE id = ?"
+      ).run(req.actorName, note, now, now, requirement.id);
+      notify({
+        kind: 'req_rejected',
+        title: `需求被驳回：${requirement.code} ${requirement.title}`,
+        body: `${req.actorName}（${node.roleLabel}）驳回了该需求：${note}`,
+        recipient: requirement.proposer,
+        sender: req.actorName,
+        link
+      });
+      for (const recipient of safeJson(requirement.reviewNotifiers, [])) {
+        if (recipient === requirement.proposer) continue;
+        notify({
+          kind: 'req_rejected',
+          title: `需求评审已终止：${requirement.code} ${requirement.title}`,
+          body: `「${node.roleLabel}」节点由 ${req.actorName} 驳回，需求评审流程结束。`,
+          recipient,
+          sender: req.actorName,
+          link
+        });
+      }
+      res.json({ requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id), reviewNodes: requirementNodeViewRows(requirement.id) });
+      return;
+    }
+
+    const remaining = requirementNodeRows(requirement.id).map(requirementNodeView);
+    const next = nextPendingNode(remaining);
+    if (next) {
+      db.prepare('UPDATE requirements SET updatedAt = ? WHERE id = ?').run(now, requirement.id);
+      for (const reviewer of next.reviewers) {
+        notify({
+          kind: 'req_review_todo',
+          title: `待评审：${requirement.code} ${requirement.title}`,
+          body: `${req.actorName} 已通过「${node.roleLabel}」节点，请完成「${next.roleLabel}」节点评审：${next.roleDuty || '给出结论'}`,
+          recipient: reviewer,
+          sender: req.actorName,
+          link
+        });
+      }
+    } else {
+      db.prepare(
+        "UPDATE requirements SET status = 'approved', reviewer = ?, reviewNote = ?, reviewedAt = ?, updatedAt = ? WHERE id = ?"
+      ).run(req.actorName, note || '评审链路全部通过，进入待立项池。', now, now, requirement.id);
+      const recipients = new Set([requirement.proposer, req.actorName, ...safeJson(requirement.reviewNotifiers, [])]);
+      for (const recipient of recipients) {
+        notify({
+          kind: 'req_approved',
+          title: `需求评审通过：${requirement.code} ${requirement.title}`,
+          body: `${node.roleLabel}（${req.actorName}）为最后一个节点，需求已通过评审，可转为项目。`,
+          recipient,
+          sender: req.actorName,
+          link
+        });
+      }
+    }
+    res.json({
+      requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id),
+      reviewNodes: requirementNodeViewRows(requirement.id)
+    });
+  })
+);
+
+app.post(
+  '/api/requirements/:id/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (!WITHDRAWABLE_REQUIREMENT_STATUS.includes(requirement.status)) {
+      const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
+      throw httpError(409, `该需求已「${label}」，评审已结束，无需撤回`);
+    }
+    if (req.actorName !== requirement.proposer) throw httpError(403, '只有提出人本人可以撤回该需求');
+
+    const reason = text(req.body?.reason);
+    const now = new Date().toISOString();
+    db.prepare("UPDATE requirements SET status = 'withdrawn', updatedAt = ? WHERE id = ?").run(now, requirement.id);
+
+    const active = nextPendingNode(orderedNodes(requirementNodeRows(requirement.id).map(requirementNodeView)));
+    const recipients = new Set(
+      [
+        ...(Array.isArray(active?.reviewers) ? active.reviewers : []),
+        ...safeJson(requirement.reviewNotifiers, []),
+        requirement.recipient
+      ].filter(Boolean)
+    );
+    recipients.delete(req.actorName);
+    for (const recipient of recipients) {
+      notify({
+        kind: 'req_withdrawn',
+        title: `需求已撤回：${requirement.code} ${requirement.title}`,
+        body: `${req.actorName} 撤回了该需求${reason ? `，说明：${reason}` : ''}，评审流程到此为止。`,
+        recipient,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`,
+        createdAt: now
+      });
+    }
+    audit(req.actor, 'withdraw_requirement', requirement.code, reason || '提出人撤回需求');
+    res.json({
+      requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id),
+      reviewNodes: requirementNodeViewRows(requirement.id),
+      notified: recipients.size
+    });
+  })
+);
+
+app.post(
+  '/api/requirements/:id/transfer',
+  route((req, res) => {
+    assertPermission(req, 'requirement:review');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (!TRANSFERABLE_REQUIREMENT_STATUS.includes(requirement.status)) {
+      const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
+      throw httpError(409, `该需求已「${label}」，无需再变更责任人`);
+    }
+    if (requirement.recipient !== req.actorName) throw httpError(403, '只有当前接收人本人可以移交需求');
+    const recipient = text(req.body?.recipient);
+    if (!MEMBERS.some((member) => member.name === recipient)) throw httpError(400, '请选择移交对象');
+    if (recipient === requirement.recipient) throw httpError(400, '该需求已由当前接收人负责，无需移交');
+    const reason = text(req.body?.reason);
+
+    const previous = requirement.recipient;
+    const now = new Date().toISOString();
+    db.prepare('UPDATE requirements SET recipient = ?, updatedAt = ? WHERE id = ?').run(recipient, now, requirement.id);
+    notify({
+      kind: 'req_received',
+      title: `需求移交给你：${requirement.code} ${requirement.title}`,
+      body: `${previous} 将该需求的责任人移交给你${reason ? `，说明：${reason}` : ''}，请组织后续评审。`,
+      recipient,
+      sender: req.actorName,
+      link: `/requirements/${requirement.id}`,
+      createdAt: now
+    });
+    if (requirement.proposer && requirement.proposer !== req.actorName) {
+      notify({
+        kind: 'req_transferred',
+        title: `需求责任人变更：${requirement.code} ${requirement.title}`,
+        body: `${previous} 已将责任人变更为你，后续评审由 ${recipient} 组织${reason ? `。说明：${reason}` : '。'}`,
+        recipient: requirement.proposer,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`,
+        createdAt: now
+      });
+    }
+    audit(req.actor, 'transfer_requirement', requirement.code, `${previous} → ${recipient}${reason ? ` · ${reason}` : ''}`);
+    res.json({ requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id) });
+  })
+);
+
+// ---------------- Projects ----------------
+app.get(
+  '/api/projects',
+  route((req, res) => {
+    const status = text(req.query.status);
+    const tasks = allTasks();
+    const activeChanges = activeChangeMap();
+    let projects = scopeProjects(
+      req,
+      projectRows()
+        .map((project) => projectWithContext(project, tasks))
+        .map((project) => ({ ...project, activeChange: activeChanges.get(project.id) ?? null }))
+    ).sort((a, b) => {
+      const statusRank = { in_progress: 0, planning: 1, on_hold: 2, aborted: 3, completed: 4 };
+      return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || b.updatedAt.localeCompare(a.updatedAt);
+    });
+    if (status && status !== 'all') {
+      projects = projects.filter((project) => project.status === status);
+    }
+    const counts = { all: projects.length };
+    for (const key of Object.keys(PROJECT_STATUS)) {
+      counts[key] = projects.filter((project) => project.status === key).length;
+    }
+    res.json({ projects, counts, canViewAll: can(req.actor, 'project:viewAll') });
+  })
+);
+
+app.post(
+  '/api/projects',
+  route((req, res) => {
+    const body = req.body || {};
+    // 支持多条「评审通过」需求合并立项：第一条为主需求，其余记入 mergedRequirementIds
+    const requestedIds = Array.from(
+      new Set(
+        [body.requirementId, ...(Array.isArray(body.requirementIds) ? body.requirementIds : [])]
+          .map((value) => Number(value))
+          .filter((value) => Number.isInteger(value) && value > 0)
+      )
+    );
+    assertPermission(req, requestedIds.length ? 'requirement:convert' : 'project:create');
+    const name = text(body.name);
+    if (name.length < 2) throw httpError(400, '请填写项目名称');
+    const owner = text(body.owner) || CURRENT_USER.name;
+    const startDate = parseDateInput(body.startDate, '开始日期');
+    const endDate = parseDateInput(body.endDate, '结束日期');
+    requireDateRange(startDate, endDate);
+
+    const linked = requestedIds.map((id) => {
+      const row = db.prepare('SELECT * FROM requirements WHERE id = ?').get(id);
+      if (!row) throw httpError(404, '关联需求不存在');
+      if (row.status !== 'approved') {
+        throw httpError(409, `需求 ${row.code} 当前不是「评审通过」状态，不能合并立项`);
+      }
+      return row;
+    });
+    const requirementId = linked.length ? linked[0].id : null;
+    const mergedIds = linked.slice(1).map((row) => row.id);
+
+    const now = new Date().toISOString();
+    const code = nextCode('projects', 'PM', new Date().getFullYear());
+    const result = db
+      .prepare(
+        `INSERT INTO projects
+         (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        code,
+        name,
+        text(body.description),
+        text(body.goal),
+        requirementId,
+        JSON.stringify(mergedIds),
+        owner,
+        Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
+        ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2',
+        startDate,
+        endDate,
+        now,
+        now
+      );
+
+    for (const row of linked) {
+      db.prepare(
+        `UPDATE requirements SET status = 'converted', projectId = ?, updatedAt = ? WHERE id = ?`
+      ).run(result.lastInsertRowid, now, row.id);
+    }
+
+    const project = db
+      .prepare(
+        `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle
+         FROM projects p LEFT JOIN requirements r ON r.id = p.requirementId WHERE p.id = ?`
+      )
+      .get(result.lastInsertRowid);
+    const merged = mergedRequirementRows(project);
+    res.status(201).json({
+      project: {
+        ...viewProject(project, [], { withTree: true }),
+        mergedRequirementIds: merged.map((row) => row.id),
+        mergedCount: merged.length,
+        mergedRequirements: merged
+      }
+    });
+  })
+);
+
+// ---------------- Project change flow ----------------
+
+function changeNodeRows(changeId) {
+  return db
+    .prepare('SELECT * FROM projectChangeNodes WHERE changeId = ? ORDER BY sequence, id')
+    .all(changeId);
+}
+
+function changeItemRows(changeId) {
+  return db.prepare('SELECT * FROM projectChangeItems WHERE changeId = ? ORDER BY id').all(changeId);
+}
+
+function changeNodeView(node) {
+  const reviewers = safeJson(node.reviewers, []);
+  return {
+    ...node,
+    reviewers,
+    reviewerMembers: reviewers.map(memberOf),
+    decidedByMember: node.reviewer ? memberOf(node.reviewer) : null,
+    roleDuty: changeRoleByKey(node.roleKey)?.duty || ''
+  };
+}
+
+function changeItemView(item) {
+  return {
+    id: item.id,
+    type: item.type,
+    typeLabel: CHANGE_ITEM_TYPES[item.type]?.label || item.type,
+    summary: item.summary,
+    payload: safeJson(item.payload, {})
+  };
+}
+
+function changeView(change, nodes, items) {
+  const notifiers = safeJson(change.notifiers, []);
+  const ordered = orderedNodes(nodes);
+  const active = change.status === 'reviewing' ? nextPendingNode(ordered) : null;
+  return {
+    ...change,
+    statusMeta: CHANGE_STATUS[change.status] || CHANGE_STATUS.reviewing,
+    applicantMember: memberOf(change.applicant),
+    notifiers,
+    notifierMembers: notifiers.map(memberOf),
+    nodes: ordered.map(changeNodeView),
+    items: items.map(changeItemView),
+    activeNode: active ? changeNodeView(active) : null,
+    decidedCount: ordered.filter((node) => node.decision !== 'pending').length,
+    nodeCount: ordered.length
+  };
+}
+
+function projectChangeRows(projectId) {
+  const rows = db
+    .prepare('SELECT * FROM projectChanges WHERE projectId = ? ORDER BY id DESC')
+    .all(projectId);
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.id);
+  const placeholders = ids.map(() => '?').join(',');
+  const nodeRows = db
+    .prepare(`SELECT * FROM projectChangeNodes WHERE changeId IN (${placeholders}) ORDER BY sequence, id`)
+    .all(...ids);
+  const itemRows = db
+    .prepare(`SELECT * FROM projectChangeItems WHERE changeId IN (${placeholders}) ORDER BY id`)
+    .all(...ids);
+  return rows.map((row) =>
+    changeView(
+      row,
+      nodeRows.filter((node) => node.changeId === row.id),
+      itemRows.filter((item) => item.changeId === row.id)
+    )
+  );
+}
+
+/** 合并立项时记录在 projects.mergedRequirementIds 里的附属需求，顺序保持录入顺序 */
+function mergedRequirementRows(project) {
+  const ids = safeJson(project.mergedRequirementIds, [])
+    .map((id) => Number(id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db.prepare(`SELECT * FROM requirements WHERE id IN (${placeholders})`).all(...ids);
+  const order = new Map(ids.map((id, index) => [id, index]));
+  return rows
+    .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+    .map(requirementBrief);
+}
+
+function requirementBrief(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    status: row.status,
+    category: row.category,
+    priority: row.priority,
+    proposer: row.proposer,
+    recipient: row.recipient || '',
+    expectedDate: row.expectedDate || '',
+    docName: row.docName || '',
+    docStored: row.docStored || '',
+    docUrl: row.docUrl || ''
+  };
+}
+
+/** 项目文档卡片里手动登记的类型 */
+const PROJECT_DOC_KINDS = {
+  design: '设计方案',
+  review: '评审记录',
+  deliverable: '交付输出',
+  other: '其他文档'
+};
+
+function projectDocRows(project) {
+  return safeJson(project.documents, []).filter(
+    (doc) => doc && typeof doc === 'object' && text(doc.title)
+  );
+}
+
+/** 需求随附文档（上传文件或链接）；合并立项时每条需求的文档都要汇总 */
+function requirementDocEntries(project, merged) {
+  const main = project.requirementId
+    ? db.prepare('SELECT * FROM requirements WHERE id = ?').get(project.requirementId)
+    : null;
+  const entries = [];
+  for (const row of [main, ...merged].filter(Boolean)) {
+    if (!row.docStored && !row.docUrl) continue;
+    entries.push({
+      id: `requirement-${row.id}`,
+      source: 'requirement',
+      kind: 'requirement',
+      kindLabel: '需求文档',
+      title: text(row.docName) || `${row.code} 需求文档`,
+      url: row.docUrl || '',
+      docName: row.docName || '',
+      docStored: row.docStored || '',
+      docSize: Number(row.docSize || 0),
+      note: `${row.code} · ${row.title}`,
+      owner: row.proposer || '',
+      createdAt: row.updatedAt || row.createdAt || '',
+      requirementId: row.id
+    });
+  }
+  return entries;
+}
+
+function projectDocumentsView(project, merged) {
+  const manual = projectDocRows(project).map((doc) => ({
+    id: String(doc.id || ''),
+    source: 'project',
+    kind: PROJECT_DOC_KINDS[doc.kind] ? doc.kind : 'other',
+    kindLabel: PROJECT_DOC_KINDS[PROJECT_DOC_KINDS[doc.kind] ? doc.kind : 'other'],
+    title: text(doc.title),
+    url: doc.url || '',
+    docName: doc.docName || '',
+    docStored: doc.docStored || '',
+    docSize: Number(doc.docSize || 0),
+    note: text(doc.note),
+    owner: text(doc.owner),
+    createdAt: doc.createdAt || '',
+    requirementId: null
+  }));
+  return { documents: [...requirementDocEntries(project, merged), ...manual], manualCount: manual.length };
+}
+
+/** 同一项目下的其他需求，用于在需求详情页展示合并立项的兄弟需求 */
+function siblingsOf(requirement) {
+  if (!requirement.projectId) return [];
+  const rows = db
+    .prepare('SELECT * FROM requirements WHERE projectId = ? AND id != ? ORDER BY id')
+    .all(requirement.projectId, requirement.id);
+  return rows.map(requirementBrief);
+}
+
+function projectPayload(projectId) {
+  const project = db
+    .prepare(
+      `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus
+       FROM projects p LEFT JOIN requirements r ON r.id = p.requirementId WHERE p.id = ?`
+    )
+    .get(projectId);
+  if (!project) throw httpError(404, '项目不存在');
+  const tasks = allTasks().filter((task) => task.projectId === project.id);
+  const changes = projectChangeRows(project.id);
+  const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
+  const locked = isProjectLocked(project);
+  const mergedRequirements = mergedRequirementRows(project);
+  const docs = projectDocumentsView(project, mergedRequirements);
+  return {
+    project: {
+      ...viewProject(project, tasks, { withTree: true }),
+      mergedRequirementIds: mergedRequirements.map((row) => row.id),
+      mergedCount: mergedRequirements.length,
+      mergedRequirements,
+      isLocked: locked,
+      lockHint: locked ? LOCK_PROJECT_HINT : '',
+      nextStatuses: PROJECT_TRANSITIONS[project.status] || [],
+      reviewRequiredStatuses: reviewRequiredStatuses(project),
+      statusReviewHint: STATUS_CHANGE_REVIEW_HINT,
+      activeChange
+    },
+    checkins: recentCheckins(100, project.id),
+    issues: projectIssues(project.id),
+    changes,
+    documents: docs.documents,
+    manualDocCount: docs.manualCount,
+    changeRoles: changeChain(project),
+    changeItemTypes: CHANGE_ITEM_TYPES
+  };
+}
+
+function activeChangeMap() {
+  const rows = db
+    .prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM projectChangeItems i WHERE i.changeId = c.id) AS itemCount
+       FROM projectChanges c WHERE c.status = 'reviewing' ORDER BY c.id`
+    )
+    .all();
+  const map = new Map();
+  for (const row of rows) {
+    map.set(row.projectId, {
+      id: row.id,
+      code: row.code,
+      status: row.status,
+      applicant: row.applicant,
+      createdAt: row.createdAt,
+      itemCount: Number(row.itemCount)
+    });
+  }
+  return map;
+}
+
+app.get(
+  '/api/projects/change-config',
+  route((req, res) => {
+    res.json({
+      roles: flowChain('projectChange', {}),
+      itemTypes: CHANGE_ITEM_TYPES,
+      statuses: CHANGE_STATUS,
+      lockedStatuses: LOCKED_PROJECT_STATUSES,
+      lockHint: LOCK_PROJECT_HINT
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/changes',
+  route((req, res) => {
+    assertPermission(req, 'project:change');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, project.id);
+    if (!isProjectLocked(project)) {
+      throw httpError(409, '项目仍在「规划中」，项目周期与任务分解可以直接编辑，无需发起变更');
+    }
+    if (isProjectClosed(project.status)) {
+      throw httpError(
+        409,
+        `项目已是「${PROJECT_STATUS[project.status]?.label || project.status}」终态，不能再发起项目变更`
+      );
+    }
+    const pending = db
+      .prepare("SELECT COUNT(*) AS count FROM projectChanges WHERE projectId = ? AND status = 'reviewing'")
+      .get(project.id).count;
+    if (pending) throw httpError(409, '该项目已有变更申请正在审批中，请先完成或撤回后再发起新的变更');
+
+    const body = req.body || {};
+    const reason = text(body.reason);
+    if (reason.length < 4) throw httpError(400, '请填写变更原因，说明为什么要调整项目周期、任务分解或项目状态');
+    const applicant = req.actorName;
+    if (!MEMBERS.some((member) => member.name === applicant)) throw httpError(400, '变更发起人不是有效成员');
+    const notifiers = uniqueNames(body.notifiers);
+    if (!notifiers.length) throw httpError(400, '请至少选择一位变更通知人');
+    for (const name of notifiers) {
+      if (!MEMBERS.some((member) => member.name === name)) throw httpError(400, `通知人 ${name} 不是有效成员`);
+    }
+
+    const chain = changeChain(project);
+    const inputs = Array.isArray(body.nodes) ? body.nodes : [];
+    if (inputs.length !== chain.length) {
+      throw httpError(400, `变更审批链需包含 ${chain.map((role) => role.label).join('、')} 共 ${chain.length} 个节点`);
+    }
+    const prepared = [];
+    const seen = new Set();
+    for (const input of inputs) {
+      const role = chain.find((item) => item.key === text(input.roleKey));
+      if (!role) throw httpError(400, '审批角色不存在，请重新选择');
+      if (seen.has(role.key)) throw httpError(400, `「${role.label}」重复选择`);
+      seen.add(role.key);
+      const reviewers = uniqueNames(input.reviewers);
+      if (!reviewers.length) throw httpError(400, `请为「${role.label}」选择审批人`);
+      for (const name of reviewers) {
+        if (!role.candidates.some((candidate) => candidate.name === name)) {
+          throw httpError(400, `${name} 不能作为「${role.label}」节点的审批人`);
+        }
+      }
+      prepared.push({ role, reviewers });
+    }
+    prepared.sort((a, b) => a.role.sequence - b.role.sequence);
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (!rawItems.length) throw httpError(400, '请至少添加一条变更内容');
+    const items = rawItems.map((input) => validateChangeItem(input, project));
+    if (items.filter((item) => item.type === 'project_status').length > 1) {
+      throw httpError(400, '一份变更申请只能包含一条项目状态变更');
+    }
+
+    const now = new Date().toISOString();
+    const code = nextCode('projectChanges', 'PC', new Date().getFullYear());
+    db.exec('BEGIN');
+    try {
+      const created = db
+        .prepare(
+          `INSERT INTO projectChanges
+           (projectId, code, status, applicant, reason, impact, notifiers, createdAt)
+           VALUES (?, ?, 'reviewing', ?, ?, ?, ?, ?)`
+        )
+        .run(
+          project.id,
+          code,
+          applicant,
+          reason,
+          text(body.impact),
+          JSON.stringify(notifiers),
+          now
+        );
+      const changeId = Number(created.lastInsertRowid);
+      const insertNode = db.prepare(`
+        INSERT INTO projectChangeNodes
+        (changeId, roleKey, roleLabel, sequence, reviewers, decision, createdAt)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?)
+      `);
+      for (const item of prepared) {
+        insertNode.run(
+          changeId,
+          item.role.key,
+          item.role.label,
+          item.role.sequence,
+          JSON.stringify(item.reviewers),
+          now
+        );
+      }
+      const insertItem = db.prepare(
+        `INSERT INTO projectChangeItems (changeId, type, payload, summary, createdAt) VALUES (?, ?, ?, ?, ?)`
+      );
+      for (const item of items) {
+        insertItem.run(changeId, item.type, JSON.stringify(item.payload), item.summary, now);
+      }
+      db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, project.id);
+
+      for (const name of prepared[0].reviewers) {
+        notify({
+          kind: 'change_todo',
+          title: `待审批：${project.name} ${code}`,
+          body:
+            `由 ${applicant} 发起项目变更，你是「${prepared[0].role.label}」节点审批人。` +
+            `变更原因：${reason}。共 ${items.length} 条变更内容。`,
+          recipient: name,
+          sender: applicant,
+          link: `/projects/${project.id}`,
+          changeId
+        });
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.status(201).json(projectPayload(project.id));
+  })
+);
+
+app.post(
+  '/api/projects/changes/:changeId/nodes/:nodeId/decision',
+  route((req, res) => {
+    assertPermission(req, 'project:change:decide');
+    const change = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(req.params.changeId);
+    if (!change) throw httpError(404, '变更申请不存在');
+    if (change.status !== 'reviewing') {
+      const label = CHANGE_STATUS[change.status]?.label || change.status;
+      throw httpError(409, `该变更申请已「${label}」，不能再次提交审批结论`);
+    }
+    const node = db
+      .prepare('SELECT * FROM projectChangeNodes WHERE id = ? AND changeId = ?')
+      .get(req.params.nodeId, change.id);
+    if (!node) throw httpError(404, '审批节点不存在');
+    if (node.decision !== 'pending') throw httpError(409, `「${node.roleLabel}」节点已有审批结论`);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(change.projectId);
+    if (!project) throw httpError(404, '项目不存在');
+
+    const siblings = orderedNodes(changeNodeRows(change.id));
+    const current = nextPendingNode(siblings);
+    if (!current || current.id !== node.id) {
+      throw httpError(409, `变更审批需按角色顺序进行，请先完成「${current?.roleLabel ?? '上一个'}」节点`);
+    }
+
+    const body = req.body || {};
+    const decision = text(body.decision);
+    if (decision !== 'approve' && decision !== 'reject') throw httpError(400, '请选择审批结果');
+    const reviewer = text(body.reviewer);
+    if (!uniqueNames(safeJson(node.reviewers, [])).includes(reviewer)) {
+      throw httpError(400, `审批人必须是「${node.roleLabel}」节点选定的审批人`);
+    }
+    const note = text(body.note);
+    if (decision === 'reject' && note.length < 4) throw httpError(400, '驳回变更需要写明原因，便于发起人调整后重新提交');
+
+    const now = new Date().toISOString();
+    const link = `/projects/${project.id}`;
+    const role = changeRoleByKey(node.roleKey);
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE projectChangeNodes SET decision = ?, reviewer = ?, note = ?, decidedAt = ? WHERE id = ?`
+      ).run(decision === 'approve' ? 'approved' : 'rejected', reviewer, note, now, node.id);
+
+      if (decision === 'reject') {
+        db.prepare('UPDATE projectChanges SET status = ?, finishedAt = ?, applyNote = ? WHERE id = ?').run(
+          'rejected',
+          now,
+          `【${node.roleLabel}】${reviewer} 驳回：${note}`,
+          change.id
+        );
+        notify({
+          kind: 'change_rejected',
+          title: `变更驳回：${project.name} ${change.code}`,
+          body:
+            `「${node.roleLabel}」${reviewer} 驳回了本次项目变更：${note}。` +
+            `请调整变更内容后重新发起。`,
+          recipient: change.applicant,
+          sender: reviewer,
+          link,
+          changeId: change.id
+        });
+      } else {
+        const latest = orderedNodes(changeNodeRows(change.id));
+        const remaining = nextPendingNode(latest);
+        if (remaining) {
+          const nextRole = changeRoleByKey(remaining.roleKey);
+          for (const name of uniqueNames(safeJson(remaining.reviewers, []))) {
+            notify({
+              kind: 'change_todo',
+              title: `待审批：${project.name} ${change.code}`,
+              body:
+                `「${node.roleLabel}」节点已通过，轮到你作为「${remaining.roleLabel}」节点审批人。` +
+                `${nextRole?.duty ? `${nextRole.duty}。` : ''}`,
+              recipient: name,
+              sender: reviewer,
+              link,
+              changeId: change.id
+            });
+          }
+        } else {
+          const effects = applyChangeItems(
+            project,
+            changeItemRows(change.id).map((item) => ({
+              type: item.type,
+              payload: safeJson(item.payload, {})
+            })),
+            reviewer
+          );
+          const approvedCount = latest.filter((item) => item.decision === 'approved').length;
+          const path = latest.map((item) => item.roleLabel).join(' → ');
+          db.prepare(
+            `UPDATE projectChanges
+             SET status = 'approved', finishedAt = ?, appliedAt = ?, applyNote = ? WHERE id = ?`
+          ).run(
+            now,
+            now,
+            `${approvedCount} 个节点顺序审批通过（${path}），已生效：${effects.join('；')}`,
+            change.id
+          );
+          for (const name of uniqueNames([...safeJson(change.notifiers, []), change.applicant])) {
+            notify({
+              kind: 'change_approved',
+              title: `变更生效：${project.name} ${change.code}`,
+              body:
+                `变更已通过 ${approvedCount} 个节点顺序审批（${path}）并生效。` +
+                `终审意见：${note || '无'}。生效内容：${effects.join('；')}`,
+              recipient: name,
+              sender: reviewer,
+              link,
+              changeId: change.id
+            });
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.json(projectPayload(project.id));
+  })
+);
+
+app.post(
+  '/api/projects/changes/:changeId/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'project:change');
+    const change = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(req.params.changeId);
+    if (!change) throw httpError(404, '变更申请不存在');
+    if (change.status !== 'reviewing') {
+      const label = CHANGE_STATUS[change.status]?.label || change.status;
+      throw httpError(409, `该变更申请已「${label}」，无需撤回`);
+    }
+    const operator = req.actorName;
+    if (operator !== change.applicant) throw httpError(400, '只有变更发起人本人可以撤回申请');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(change.projectId);
+    if (!project) throw httpError(404, '项目不存在');
+
+    const now = new Date().toISOString();
+    db.exec('BEGIN');
+    try {
+      db.prepare("UPDATE projectChanges SET status = 'withdrawn', finishedAt = ? WHERE id = ?").run(
+        now,
+        change.id
+      );
+      const active = nextPendingNode(orderedNodes(changeNodeRows(change.id)));
+      for (const name of uniqueNames(safeJson(active?.reviewers, []))) {
+        notify({
+          kind: 'change_withdrawn',
+          title: `变更撤回：${project.name} ${change.code}`,
+          body: `${operator} 撤回了「${active?.roleLabel ?? '当前'}」节点之前提交的项目变更，无需继续审批。`,
+          recipient: name,
+          sender: operator,
+          link: `/projects/${project.id}`,
+          changeId: change.id
+        });
+      }
+      db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, project.id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.json(projectPayload(project.id));
+  })
+);
+
+app.get(
+  '/api/projects/:id',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    res.json(projectPayload(req.params.id));
+  })
+);
+
+function requireEditableProject(req) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!project) throw httpError(404, '项目不存在');
+  assertProjectOwned(req, project.id);
+  return project;
+}
+
+app.patch(
+  '/api/projects/:id',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    const body = req.body || {};
+    const startDate =
+      body.startDate !== undefined ? parseDateInput(body.startDate, '开始日期') : project.startDate;
+    const endDate = body.endDate !== undefined ? parseDateInput(body.endDate, '结束日期') : project.endDate;
+    if (isProjectLocked(project) && (startDate !== project.startDate || endDate !== project.endDate)) {
+      throw httpError(409, LOCK_PROJECT_HINT);
+    }
+    if (body.status !== undefined && body.status !== project.status) {
+      throw httpError(
+        409,
+        project.status === 'planning'
+          ? `项目需要通过「启动项目」进入进行中，并通过日期合理性检测。${PROJECT_LAUNCH_HINT}`
+          : `项目当前为「${PROJECT_STATUS[project.status]?.label || project.status}」，请使用详情页的状态操作（暂停 / 中止 / 完成）调整`
+      );
+    }
+    const next = {
+      name: body.name !== undefined ? text(body.name) : project.name,
+      description: body.description !== undefined ? text(body.description) : project.description,
+      goal: body.goal !== undefined ? text(body.goal) : project.goal,
+      owner: body.owner !== undefined ? text(body.owner) || project.owner : project.owner,
+      priority: ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : project.priority,
+      startDate,
+      endDate
+    };
+    if (next.name.length < 2) throw httpError(400, '请填写项目名称');
+    requireDateRange(next.startDate, next.endDate);
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE projects SET name = ?, description = ?, goal = ?, owner = ?, priority = ?,
+       startDate = ?, endDate = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      next.name,
+      next.description,
+      next.goal,
+      next.owner,
+      next.priority,
+      next.startDate,
+      next.endDate,
+      now,
+      project.id
+    );
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+    res.json({ project: viewProject(updated, allTasks().filter((task) => task.projectId === updated.id)) });
+  })
+);
+
+app.get(
+  '/api/projects/attachments/:storedName',
+  route((req, res, next) => {
+    const storedName = text(req.params.storedName);
+    if (!/^[A-Za-z0-9._-]+$/.test(storedName)) throw httpError(400, '项目文档标识不合法');
+    const doc = db
+      .prepare('SELECT documents FROM projects')
+      .all()
+      .flatMap((row) => projectDocRows({ documents: row.documents }))
+      .find((item) => item.docStored === storedName);
+    if (!doc) throw httpError(404, '项目文档不存在');
+    const file = path.join(uploadsDir, storedName);
+    if (!fs.existsSync(file)) throw httpError(404, '原始项目文档已不在服务器上');
+    res.download(file, text(doc.docName) || storedName, (error) => {
+      if (error) next(error);
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/documents',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    const body = req.body || {};
+    const title = text(body.title);
+    if (title.length < 2) throw httpError(400, '请填写文档名称');
+    if (title.length > 80) throw httpError(400, '文档名称不能超过 80 个字符');
+    const kind = PROJECT_DOC_KINDS[body.kind] ? body.kind : '';
+    if (!kind) throw httpError(400, '请选择文档类型');
+    const url = normalizeDocUrl(body.url);
+    const attachment = text(body.attachment?.name) ? storeAttachment(body.attachment, '项目文档') : null;
+    if (!url && !attachment) throw httpError(400, '请上传项目文档或填写文档链接');
+
+    const now = new Date().toISOString();
+    const doc = {
+      id: `doc-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      title,
+      url,
+      docName: attachment ? attachment.name : '',
+      docStored: attachment ? attachment.storedName : '',
+      docSize: attachment ? attachment.size : 0,
+      note: text(body.note),
+      owner: req.actorName,
+      createdAt: now
+    };
+    const documents = projectDocRows(project);
+    documents.push(doc);
+    db.prepare('UPDATE projects SET documents = ?, updatedAt = ? WHERE id = ?').run(
+      JSON.stringify(documents),
+      now,
+      project.id
+    );
+    res.json({ document: doc, documents: projectPayload(project.id).documents });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/documents/:docId',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    const documents = projectDocRows(project);
+    const kept = documents.filter((doc) => String(doc.id) !== req.params.docId);
+    if (kept.length === documents.length) throw httpError(404, '项目文档不存在');
+    const now = new Date().toISOString();
+    db.prepare('UPDATE projects SET documents = ?, updatedAt = ? WHERE id = ?').run(
+      JSON.stringify(kept),
+      now,
+      project.id
+    );
+    res.json({ documents: projectPayload(project.id).documents });
+  })
+);
+
+app.get(
+  '/api/projects/:id/launch-check',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    res.json({
+      project: projectWithContext(project, tasks),
+      check: launchCheck(project, tasks),
+      transitions: PROJECT_TRANSITIONS
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/launch',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    if (project.status !== 'planning') {
+      const label = PROJECT_STATUS[project.status]?.label || project.status;
+      throw httpError(
+        409,
+        project.status === 'in_progress'
+          ? '项目已经在执行中，无需重复启动'
+          : `项目当前为「${label}」，只有「规划中」的项目才能启动`
+      );
+    }
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    const check = launchCheck(project, tasks);
+    if (!check.ok) throw httpError(409, `日期检测未通过：${check.errors.join('；')}`);
+
+    const now = new Date().toISOString();
+    db.prepare(`UPDATE projects SET status = 'in_progress', updatedAt = ? WHERE id = ?`).run(now, project.id);
+    const recipients = new Set([project.owner, ...tasks.flatMap((task) => assigneesOf(task))]);
+    recipients.delete(req.actorName);
+    for (const recipient of recipients) {
+      notify({
+        kind: 'project_started',
+        title: `项目「${project.name}」已启动`,
+        body: `${req.actorName} 已启动该项目，周期 ${dateRangeLabel(
+          project.startDate,
+          project.endDate
+        )}，共 ${leafTasks(tasks).length} 项任务进入执行阶段。启动后项目周期与任务分解需通过「项目变更」调整。`,
+        recipient,
+        link: `/projects/${project.id}`,
+        createdAt: now
+      });
+    }
+    audit(
+      req.actor,
+      'launch_project',
+      project.code,
+      `启动项目并锁定周期 · 检测通过 ${check.warnings.length} 条提醒 · 通知 ${recipients.size} 人`
+    );
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+    res.json({
+      project: projectWithContext(updated, tasks),
+      check,
+      notified: recipients.size
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/status',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireEditableProject(req);
+    const status = text(req.body?.status);
+    if (!Object.keys(PROJECT_STATUS).includes(status)) throw httpError(400, '项目状态不存在');
+    assertStatusTransition(project.status, status);
+    if (status === project.status) {
+      throw httpError(409, `项目已经是「${PROJECT_STATUS[status].label}」`);
+    }
+    if (statusChangeRequiresReview(project, status)) {
+      throw httpError(409, `${STATUS_CHANGE_REVIEW_HINT}（${PROJECT_STATUS[project.status].label} → ${PROJECT_STATUS[status].label}）`);
+    }
+    const reason = text(req.body?.reason);
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    if (status === 'aborted' && reason.length < 4) {
+      throw httpError(400, '中止项目需要填写中止原因，方便后续复盘');
+    }
+    const unfinished = unfinishedLeaves(tasks);
+    if (status === 'completed' && unfinished.length && reason.length < 4) {
+      throw httpError(
+        409,
+        `仍有 ${unfinished.length} 项任务进度未到 100%，如需提前结项请填写结项说明`
+      );
+    }
+
+    const now = new Date().toISOString();
+    db.prepare('UPDATE projects SET status = ?, updatedAt = ? WHERE id = ?').run(status, now, project.id);
+    const label = PROJECT_STATUS[status].label;
+    const recipients = new Set([project.owner, ...tasks.flatMap((task) => assigneesOf(task))]);
+    recipients.delete(req.actorName);
+    for (const recipient of recipients) {
+      notify({
+        kind: `project_${status}`,
+        title: `项目「${project.name}」状态更新为「${label}」`,
+        body: `${req.actorName} 将项目状态调整为「${label}」。${reason ? `说明：${reason}` : ''}`,
+        recipient,
+        link: `/projects/${project.id}`,
+        createdAt: now
+      });
+    }
+    audit(req.actor, 'update_project_status', project.code, `${PROJECT_STATUS[project.status].label} → ${label}${reason ? ` · ${reason}` : ''}`);
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+    const completedRequirements = syncRequirementCompletion(updated);
+    res.json({
+      project: projectWithContext(updated, tasks),
+      transitions: PROJECT_TRANSITIONS,
+      notified: recipients.size,
+      completedRequirements
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/tasks',
+  route((req, res) => {
+    assertPermission(req, 'project:task');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectOwned(req, project.id);
+    if (isProjectLocked(project)) throw httpError(409, LOCK_PROJECT_HINT);
+    const body = req.body || {};
+    const title = text(body.title);
+    if (!title) throw httpError(400, '请填写任务名称');
+
+    let parentId = body.parentId ? Number(body.parentId) : null;
+    if (parentId) {
+      const parent = db.prepare('SELECT * FROM tasks WHERE id = ?').get(parentId);
+      if (!parent || parent.projectId !== project.id) throw httpError(400, '父任务不存在');
+      if (parent.parentId) throw httpError(400, '任务分解最多支持两级');
+      if (parent.progress > 0) {
+        throw httpError(409, '已有进度的任务不能再添加子任务，请新建一个父级任务');
+      }
+    }
+
+    const savepoint = db.prepare(
+      `INSERT INTO tasks
+       (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
+        progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'todo', 0, '', ?, ?, ?)`
+    );
+    const maxOrder = db
+      .prepare('SELECT COALESCE(MAX(sortOrder), 0) AS value FROM tasks WHERE projectId = ?')
+      .get(project.id).value;
+    const now = new Date().toISOString();
+    const dueDate = parseDateInput(body.dueDate, '截止日期');
+    const startDate = parseDateInput(body.startDate, '开始日期');
+    requireDateRange(startDate, dueDate);
+    const owners = taskAssignees(body);
+    const result = savepoint.run(
+      project.id,
+      parentId,
+      title,
+      text(body.description),
+      owners.assignee,
+      owners.assignees,
+      ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : project.priority,
+      Number(body.estimateDays) > 0 ? Number(body.estimateDays) : 1,
+      startDate,
+      dueDate,
+      maxOrder + 1,
+      now,
+      now
+    );
+
+    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, project.id);
+    const task = taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(result.lastInsertRowid));
+    notifyTeam(safeJson(owners.assignees, []), {
+      kind: 'task_assigned',
+      title: `新任务：${project.name} · ${title}`,
+      body: `${req.actorName} 把你设为该任务的责任人${dueDate ? `，截止 ${dueDate}` : ''}，请在项目页点检进度。`,
+      recipient: '',
+      sender: req.actorName,
+      link: `/projects/${project.id}`
+    });
+    res.status(201).json({ task });
+  })
+);
+
+app.patch(
+  '/api/tasks/:id',
+  route((req, res) => {
+    assertPermission(req, 'project:task');
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    if (!task) throw httpError(404, '任务不存在');
+    assertProjectOwned(req, task.projectId);
+    const taskProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (taskProject && isProjectLocked(taskProject)) throw httpError(409, LOCK_PROJECT_HINT);
+    const body = req.body || {};
+    const title = body.title !== undefined ? text(body.title) : task.title;
+    if (!title) throw httpError(400, '请填写任务名称');
+    const startDate = body.startDate !== undefined ? parseDateInput(body.startDate, '开始日期') : task.startDate;
+    const dueDate = body.dueDate !== undefined ? parseDateInput(body.dueDate, '截止日期') : task.dueDate;
+    requireDateRange(startDate, dueDate);
+    const now = new Date().toISOString();
+    const owners = taskAssignees(body, task);
+    db.prepare(
+      `UPDATE tasks SET title = ?, description = ?, assignee = ?, assignees = ?, priority = ?, estimateDays = ?,
+       startDate = ?, dueDate = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      title,
+      body.description !== undefined ? text(body.description) : task.description,
+      owners.assignee,
+      owners.assignees,
+      ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : task.priority,
+      Number(body.estimateDays) > 0 ? Number(body.estimateDays) : task.estimateDays,
+      startDate,
+      dueDate,
+      now,
+      task.id
+    );
+    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
+    const before = assigneesOf(task);
+    const after = safeJson(owners.assignees, []);
+    const added = after.filter((name) => !before.includes(name));
+    if (added.length) {
+      const taskProject = db.prepare('SELECT name FROM projects WHERE id = ?').get(task.projectId);
+      notifyTeam(added, {
+        kind: 'task_assigned',
+        title: `任务责任人更新：${taskProject?.name ?? '项目'} · ${title}`,
+        body: `${req.actorName} 把你加入该任务的责任人${dueDate ? `，截止 ${dueDate}` : ''}。`,
+        sender: req.actorName,
+        link: `/projects/${task.projectId}`
+      });
+    }
+    res.json({ task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)) });
+  })
+);
+
+app.delete(
+  '/api/tasks/:id',
+  route((req, res) => {
+    assertPermission(req, 'project:task');
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    if (!task) throw httpError(404, '任务不存在');
+    assertProjectOwned(req, task.projectId);
+    const taskProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (taskProject && isProjectLocked(taskProject)) throw httpError(409, LOCK_PROJECT_HINT);
+    const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
+    if (children > 0) throw httpError(409, '请先删除该任务下的子任务');
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
+    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(new Date().toISOString(), task.projectId);
+    res.json({ ok: true });
+  })
+);
+
+app.post(
+  '/api/tasks/:id/checkins',
+  route((req, res) => {
+    assertPermission(req, 'project:checkin');
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    if (!task) throw httpError(404, '任务不存在');
+    assertProjectVisible(req, task.projectId);
+    const checkinProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (checkinProject && isProjectClosed(checkinProject.status)) {
+      throw httpError(
+        409,
+        `项目已是「${PROJECT_STATUS[checkinProject.status]?.label || checkinProject.status}」终态，不能再点检任务进度`
+      );
+    }
+    const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
+    if (children > 0) throw httpError(409, '父级任务进度由子任务自动汇总，请对子任务进行点检');
+
+    const progress = Number(req.body?.progress);
+    if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
+      throw httpError(400, '进度需为 0-100 的数值');
+    }
+    if (String(req.body?.progress).includes('.') && !Number.isInteger(progress)) {
+      throw httpError(400, '进度需为整数');
+    }
+    const note = text(req.body?.note);
+    if (!note) throw httpError(400, '请填写本次进展说明');
+    const blocker = text(req.body?.blocker);
+    const author = text(req.body?.author) || req.actorName;
+    const normalizedProgress = Math.round(progress);
+    const status =
+      normalizedProgress >= 100 ? 'done' : normalizedProgress > 0 ? 'in_progress' : 'todo';
+    const now = new Date().toISOString();
+
+    const result = db
+      .prepare(
+        `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(task.id, normalizedProgress, task.progress, note, blocker, author, now);
+
+    db.prepare(
+      `UPDATE tasks SET progress = ?, status = ?, blocked = ?, blocker = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      normalizedProgress,
+      status,
+      normalizedProgress >= 100 ? 0 : blocker ? 1 : 0,
+      normalizedProgress >= 100 ? '' : blocker,
+      now,
+      task.id
+    );
+    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
+    const autoCompleted =
+      normalizedProgress >= 100 ? syncProjectAutoComplete(task.projectId) : null;
+
+    const checkin = db
+      .prepare(
+        `SELECT c.*, t.title AS taskTitle, t.assignee AS taskAssignee, t.assignees AS taskAssignees, p.name AS projectName,
+                p.code AS projectCode, t.projectId
+         FROM checkins c JOIN tasks t ON t.id = c.taskId JOIN projects p ON p.id = t.projectId
+         WHERE c.id = ?`
+      )
+      .get(result.lastInsertRowid);
+    res.status(201).json({
+      checkin: enrichCheckin(checkin),
+      task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
+      autoCompleted: autoCompleted
+        ? {
+            projectId: autoCompleted.project.id,
+            projectName: autoCompleted.project.name,
+            project: projectWithContext(
+              autoCompleted.project,
+              allTasks().filter((item) => item.projectId === autoCompleted.project.id)
+            )
+          }
+        : null
+    });
+  })
+);
+
+// ---------------- Issues ----------------
+app.get(
+  '/api/issues',
+  route((req, res) => {
+    const status = text(req.query.status) || 'all';
+    const q = text(req.query.q).toLowerCase();
+    const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    const allIssues = scopeIssues(req, issueRows().map(issueView));
+
+    let issues = allIssues;
+    if (status !== 'all') {
+      issues = issues.filter((issue) => issue.status === status);
+    }
+    if (projectId) {
+      issues = issues.filter((issue) => issue.projectId === projectId);
+    }
+    if (q) {
+      issues = issues.filter((issue) =>
+        [issue.title, issue.code, issue.description, issue.owner, issue.reporter, issue.projectName]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
+    const statusRank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+    const severityRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    issues = [...issues].sort((a, b) => {
+      const rankDiff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
+      if (rankDiff) return rankDiff;
+      if (a.status === 'open' || a.status === 'in_progress') {
+        const severityDiff = (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9);
+        if (severityDiff) return severityDiff;
+        const dueDiff = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+        if (dueDiff) return dueDiff;
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+
+    const weekStartMs = new Date(`${startOfWeek()}T00:00:00`).getTime();
+    const counts = {
+      all: allIssues.length,
+      open: allIssues.filter((issue) => issue.status === 'open').length,
+      in_progress: allIssues.filter((issue) => issue.status === 'in_progress').length,
+      resolved: allIssues.filter((issue) => issue.status === 'resolved').length,
+      closed: allIssues.filter((issue) => issue.status === 'closed').length,
+      active: allIssues.filter((issue) => issue.status === 'open' || issue.status === 'in_progress').length,
+      critical: allIssues.filter(
+        (issue) => (issue.status === 'open' || issue.status === 'in_progress') && issue.severity === 'P0'
+      ).length,
+      overdue: allIssues.filter((issue) => issue.isOverdue).length,
+      resolvedThisWeek: allIssues.filter(
+        (issue) => issue.resolvedAt && new Date(issue.resolvedAt).getTime() >= weekStartMs
+      ).length
+    };
+
+    res.json({ issues, counts, scopeNote: scopeHint(req, 'issue') });
+  })
+);
+
+app.get(
+  '/api/issues/:id',
+  route((req, res) => {
+    const issue = issueRows().find((item) => item.id === Number(req.params.id));
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    res.json({ issue: issueView(issue) });
+  })
+);
+
+app.post(
+  '/api/issues',
+  route((req, res) => {
+    assertPermission(req, 'issue:create');
+    const body = req.body || {};
+    const title = text(body.title);
+    if (title.length < 2) throw httpError(400, '请填写 Issue 标题');
+    const description = text(body.description);
+    if (!description) throw httpError(400, '请填写问题描述');
+
+    let projectId = null;
+    if (body.projectId) {
+      projectId = Number(body.projectId);
+      const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+      if (!project) throw httpError(404, '关联项目不存在');
+    }
+
+    const now = new Date().toISOString();
+    const code = nextCode('issues', 'ISS', new Date().getFullYear());
+    const result = db
+      .prepare(
+        `INSERT INTO issues
+         (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+          resolution, resolvedAt, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, '', NULL, ?, ?)`
+      )
+      .run(
+        code,
+        projectId,
+        title,
+        description,
+        Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : 'risk',
+        ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1',
+        text(body.owner) || CURRENT_USER.name,
+        text(body.reporter) || CURRENT_USER.name,
+        parseDateInput(body.dueDate, '目标解决日期'),
+        now,
+        now
+      );
+
+    const issue = issueRows().find((item) => item.id === Number(result.lastInsertRowid));
+    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
+    notifyTeam([text(body.owner) || ''], {
+      kind: 'issue_assigned',
+      title: `Issue 待处理：${code} ${title}`,
+      body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
+      sender: req.actorName,
+      link: `/issues/${Number(result.lastInsertRowid)}`
+    });
+    res.status(201).json({ issue: issueView(issue) });
+  })
+);
+
+app.patch(
+  '/api/issues/:id',
+  route((req, res) => {
+    assertPermission(req, 'issue:update');
+    const existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, existing.id);
+    const body = req.body || {};
+
+    const title = body.title !== undefined ? text(body.title) : existing.title;
+    if (title.length < 2) throw httpError(400, '请填写 Issue 标题');
+    const description = body.description !== undefined ? text(body.description) : existing.description;
+
+    let projectId = existing.projectId;
+    if (body.projectId !== undefined) {
+      projectId = body.projectId === null || body.projectId === '' ? null : Number(body.projectId);
+      if (projectId) {
+        const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+        if (!project) throw httpError(404, '关联项目不存在');
+      }
+    }
+
+    const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
+    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
+    const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
+    const owner = body.owner !== undefined ? text(body.owner) || existing.owner : existing.owner;
+    const dueDate =
+      body.dueDate !== undefined ? parseDateInput(body.dueDate, '目标解决日期') : existing.dueDate;
+    const resolution = body.resolution !== undefined ? text(body.resolution) : existing.resolution;
+    if ((status === 'resolved' || status === 'closed') && !resolution) {
+      throw httpError(400, '请先填写解决说明，再关闭这个 Issue');
+    }
+
+    const now = new Date().toISOString();
+    const isSettled = status === 'resolved' || status === 'closed';
+    const resolvedAt = isSettled ? existing.resolvedAt || now : null;
+
+    db.prepare(
+      `UPDATE issues SET projectId = ?, title = ?, description = ?, type = ?, severity = ?, status = ?,
+       owner = ?, dueDate = ?, resolution = ?, resolvedAt = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      projectId,
+      title,
+      description,
+      type,
+      severity,
+      status,
+      owner,
+      dueDate,
+      resolution,
+      resolvedAt,
+      now,
+      existing.id
+    );
+
+    const issue = issueRows().find((item) => item.id === existing.id);
+    const issueLink = `/issues/${existing.id}`;
+    if (owner !== existing.owner) {
+      notifyTeam([owner], {
+        kind: 'issue_assigned',
+        title: `Issue 待处理：${existing.code} ${title}`,
+        body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
+        sender: req.actorName,
+        link: issueLink
+      });
+    }
+    if (isSettled && existing.status !== status) {
+      notifyTeam([existing.reporter], {
+        kind: 'issue_resolved',
+        title: `Issue 已解决：${existing.code} ${title}`,
+        body: `${req.actorName}（${owner}）处理完成：${resolution}`,
+        sender: req.actorName,
+        link: issueLink
+      });
+    }
+    res.json({ issue: issueView(issue) });
+  })
+);
+
+// ---------------- Control software ----------------
+app.get(
+  '/api/software',
+  route((req, res) => {
+    const status = text(req.query.status) || 'all';
+    const category = text(req.query.category) || 'all';
+    const q = text(req.query.q).toLowerCase();
+    const allSoftware = scopeSoftware(req, softwareRows().map(softwareView));
+    const visibleSoftwareIds = new Set(allSoftware.map((item) => item.id));
+
+    let software = allSoftware;
+    if (status !== 'all') {
+      software = software.filter((item) => item.status === status);
+    }
+    if (category !== 'all') {
+      software = software.filter((item) => item.category === category);
+    }
+    if (q) {
+      software = software.filter((item) =>
+        [item.name, item.code, item.vendor, item.owner, item.location, item.description]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
+    const statusRank = { pending: 0, trial: 1, published: 2, retired: 3 };
+    software = [...software].sort(
+      (a, b) =>
+        (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) ||
+        (a.licenseDaysLeft ?? 99999) - (b.licenseDaysLeft ?? 99999) ||
+        a.name.localeCompare(b.name)
+    );
+
+    const reviewRows = db
+      .prepare('SELECT softwareId, status, COUNT(*) AS count FROM softwareVersions GROUP BY softwareId, status')
+      .all()
+      .filter((row) => visibleSoftwareIds.has(row.softwareId));
+    const reviewCountOf = (status) =>
+      reviewRows.reduce((sum, row) => (row.status === status ? sum + row.count : sum), 0);
+
+    const counts = {
+      all: allSoftware.length,
+      pending: allSoftware.filter((item) => item.status === 'pending').length,
+      trial: allSoftware.filter((item) => item.status === 'trial').length,
+      published: allSoftware.filter((item) => item.status === 'published').length,
+      retired: allSoftware.filter((item) => item.status === 'retired').length,
+      reviewPending: reviewCountOf('pending'),
+      reviewReviewing: reviewCountOf('reviewing'),
+      reviewApproved: reviewCountOf('approved'),
+      licenseAlerts: allSoftware.filter(
+        (item) => item.status !== 'retired' && (item.licenseExpired || item.licenseExpiring)
+      ).length,
+      expired: allSoftware.filter((item) => item.status !== 'retired' && item.licenseExpired).length,
+      versions: allSoftware.reduce((sum, item) => sum + item.versionCount, 0)
+    };
+
+    res.json({ software, counts, scopeNote: scopeHint(req, 'software') });
+  })
+);
+
+app.get(
+  '/api/software/review-config',
+  route((req, res) => {
+    res.json({ ...reviewConfig(), trialFields: TRIAL_FIELDS });
+  })
+);
+
+app.get(
+  '/api/software/:id',
+  route((req, res) => {
+    const software = softwareDetail(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    res.json({ software });
+  })
+);
+
+app.post(
+  '/api/software',
+  route((req, res) => {
+    assertPermission(req, 'software:manage');
+    const body = req.body || {};
+    const name = text(body.name);
+    if (name.length < 2) throw httpError(400, '请填写软件名称');
+    const currentVersion = text(body.currentVersion);
+    if (!currentVersion) throw httpError(400, '请填写当前版本');
+    const licenseExpiry = parseDateInput(body.licenseExpiry, '授权到期日');
+
+    const now = new Date().toISOString();
+    const code = nextCode('controlSoftware', 'SW', new Date().getFullYear());
+    const result = db
+      .prepare(
+        `INSERT INTO controlSoftware
+         (code, name, category, vendor, currentVersion, status, owner, location, licenseType,
+          licenseExpiry, description, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        code,
+        name,
+        SOFTWARE_CATEGORIES.includes(body.category) ? body.category : SOFTWARE_CATEGORIES[0],
+        text(body.vendor),
+        currentVersion,
+        Object.keys(SOFTWARE_STATUS).includes(body.status) ? body.status : 'published',
+        text(body.owner) || CURRENT_USER.name,
+        text(body.location),
+        LICENSE_TYPES.includes(body.licenseType) ? body.licenseType : LICENSE_TYPES[0],
+        licenseExpiry,
+        text(body.description),
+        now,
+        now
+      );
+
+    const softwareId = Number(result.lastInsertRowid);
+    db.prepare(
+      `INSERT INTO softwareVersions (softwareId, version, releaseDate, notes, operator, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(
+      softwareId,
+      currentVersion,
+      parseDateInput(body.releaseDate, '发布日期') || toDateStr(),
+      text(body.versionNotes) || '完成软件首次登记，纳入统一台账管理。',
+      CURRENT_USER.name,
+      now
+    );
+
+    res.status(201).json({ software: softwareDetail(softwareId) });
+  })
+);
+
+app.patch(
+  '/api/software/:id',
+  route((req, res) => {
+    assertPermission(req, 'software:manage');
+    const existing = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, existing.id);
+    const body = req.body || {};
+
+    const name = body.name !== undefined ? text(body.name) : existing.name;
+    if (name.length < 2) throw httpError(400, '请填写软件名称');
+    const category = SOFTWARE_CATEGORIES.includes(body.category) ? body.category : existing.category;
+    const status = Object.keys(SOFTWARE_STATUS).includes(body.status) ? body.status : existing.status;
+    const licenseType = LICENSE_TYPES.includes(body.licenseType) ? body.licenseType : existing.licenseType;
+    const licenseExpiry =
+      body.licenseExpiry !== undefined
+        ? parseDateInput(body.licenseExpiry, '授权到期日')
+        : existing.licenseExpiry;
+
+    db.prepare(
+      `UPDATE controlSoftware SET name = ?, category = ?, vendor = ?, status = ?, owner = ?,
+       location = ?, licenseType = ?, licenseExpiry = ?, description = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      name,
+      category,
+      body.vendor !== undefined ? text(body.vendor) : existing.vendor,
+      status,
+      body.owner !== undefined ? text(body.owner) || existing.owner : existing.owner,
+      body.location !== undefined ? text(body.location) : existing.location,
+      licenseType,
+      licenseExpiry,
+      body.description !== undefined ? text(body.description) : existing.description,
+      new Date().toISOString(),
+      existing.id
+    );
+
+    res.json({ software: softwareDetail(existing.id) });
+  })
+);
+
+function softwareVersionRow(softwareId, versionId) {
+  const version = db
+    .prepare('SELECT * FROM softwareVersions WHERE id = ? AND softwareId = ?')
+    .get(versionId, softwareId);
+  if (!version) throw httpError(404, '版本记录不存在');
+  return version;
+}
+
+app.post(
+  '/api/software/:id/versions',
+  route((req, res) => {
+    assertPermission(req, 'software:version');
+    const software = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    if (software.status === 'retired') throw httpError(409, '已停用的软件不再提交新版本');
+    const body = req.body || {};
+    const version = text(body.version);
+    if (!version) throw httpError(400, '请填写版本号');
+    const notes = text(body.notes);
+    if (notes.length < 4) throw httpError(400, '请填写本次变更内容，供评审人判断');
+    const duplicate = db
+      .prepare('SELECT COUNT(*) AS count FROM softwareVersions WHERE softwareId = ? AND version = ?')
+      .get(software.id, version).count;
+    if (duplicate > 0) throw httpError(409, '该版本号已存在，请使用新的版本号');
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO softwareVersions
+       (softwareId, version, releaseDate, notes, operator, status, risk, rollback, createdAt)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
+    ).run(
+      software.id,
+      version,
+      parseDateInput(body.releaseDate, '计划发布日期') || toDateStr(),
+      notes,
+      text(body.operator) || CURRENT_USER.name,
+      text(body.risk),
+      text(body.rollback),
+      now
+    );
+    db.prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?').run(now, software.id);
+
+    res.status(201).json({ software: softwareDetail(software.id) });
+  })
+);
+
+function uniqueNames(values) {
+  if (!Array.isArray(values)) return [];
+  const result = [];
+  for (const value of values) {
+    const name = text(value);
+    if (name && !result.includes(name)) result.push(name);
+  }
+  return result;
+}
+
+function storeAttachment(input, subject = '评审证据文件') {
+  const name = text(input?.name);
+  if (!name) throw httpError(400, `请上传${subject}`);
+  const extension = attachmentLabel(name);
+  if (!ATTACHMENT_EXTENSIONS.includes(extension)) {
+    throw httpError(400, `不支持的${subject}格式 .${extension || '未知'}，请上传 ${ATTACHMENT_EXTENSIONS.slice(0, 8).join(' / ')} 格式`);
+  }
+  const raw = typeof input?.data === 'string' ? input.data : '';
+  const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  const buffer = Buffer.from(base64, 'base64');
+  if (!buffer.length) throw httpError(400, '附件内容为空，请重新上传');
+  if (buffer.length > MAX_ATTACHMENT_BYTES) throw httpError(400, '附件大小不能超过 10MB');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const storedName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+  fs.writeFileSync(path.join(uploadsDir, storedName), buffer);
+  return { name: name.slice(0, 120), storedName, size: buffer.length };
+}
+
+/** 需求文档链接：只接受 http / https，裸域名补全协议，伪协议一律拒绝 */
+function normalizeDocUrl(value) {
+  const raw = text(value);
+  if (!raw) return '';
+  if (raw.length > 500) throw httpError(400, '文档链接不能超过 500 个字符');
+  const candidate = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+([/?#][^\s]*)?$/.test(raw)
+      ? `https://${raw}`
+      : '';
+  if (!candidate) throw httpError(400, '请填写有效的文档链接，需以 http:// 或 https:// 开头');
+  let url;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw httpError(400, '请填写有效的文档链接，需以 http:// 或 https:// 开头');
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.')) {
+    throw httpError(400, '文档链接仅支持 http / https 协议，且需要包含域名');
+  }
+  return url.toString();
+}
+
+function trialPayload(input, required) {
+  const source = input && typeof input === 'object' ? input : {};
+  const trial = {};
+  for (const field of TRIAL_FIELDS) {
+    if (field.key === 'quantity') {
+      const quantity = Number(source.quantity);
+      trial.quantity = Number.isFinite(quantity) && quantity > 0 ? Math.round(quantity) : 0;
+    } else {
+      trial[field.key] = text(source[field.key]);
+    }
+  }
+  const filled = Object.values(trial).some((value) => (typeof value === 'number' ? value > 0 : Boolean(value)));
+  if (required && !isTrialComplete(trial)) {
+    throw httpError(400, `评审通过前必须完整填写试流结论：${TRIAL_FIELDS.map((field) => field.label).join('、')}`);
+  }
+  return filled ? trial : null;
+}
+
+app.post(
+  '/api/software/:id/versions/:versionId/review-flow',
+  route((req, res) => {
+    assertPermission(req, 'software:version');
+    const software = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    if (software.status === 'retired') throw httpError(409, '已停用的软件不进入评审流程');
+    const version = softwareVersionRow(software.id, req.params.versionId);
+    if (version.status !== 'pending' && version.status !== 'rejected') {
+      const label = SOFTWARE_VERSION_STATUS[version.status]?.label || version.status;
+      throw httpError(409, `版本 ${version.version} 当前为「${label}」，不能重复发起评审流程`);
+    }
+
+    const body = req.body || {};
+    const initiator = text(body.initiator) || version.operator;
+    if (!MEMBERS.some((member) => member.name === initiator)) throw httpError(400, '流程发起人不是有效成员');
+    const notifiers = uniqueNames(body.notifiers);
+    if (!notifiers.length) throw httpError(400, '请至少选择一位下发通知人');
+
+    const inputs = Array.isArray(body.nodes) ? body.nodes : [];
+    if (!inputs.length) throw httpError(400, '请至少选择一个评审角色');
+    const prepared = [];
+    const seen = new Set();
+    for (const input of inputs) {
+      const role = roleByKey(text(input.roleKey));
+      if (!role) throw httpError(400, '评审角色不存在，请重新选择');
+      if (seen.has(role.key)) throw httpError(400, `「${role.label}」重复选择`);
+      seen.add(role.key);
+      const skipped = Boolean(input.skip);
+      const skipReason = text(input.skipReason);
+      const reviewers = skipped ? [] : uniqueNames(input.reviewers);
+      if (skipped && skipReason.length < 2) throw httpError(400, `跳过「${role.label}」需要写明原因`);
+      if (!skipped && !reviewers.length) throw httpError(400, `请为「${role.label}」选择评审人，或跳过该角色`);
+      for (const name of reviewers) {
+        const member = MEMBERS.find((item) => item.name === name);
+        if (!member) throw httpError(400, `评审人 ${name} 不是有效成员`);
+        if (member.role !== role.label) {
+          throw httpError(400, `${name} 的角色是「${member.role}」，不能作为「${role.label}」的评审人`);
+        }
+      }
+      prepared.push({ role, reviewers, skipped, skipReason });
+    }
+    prepared.sort((a, b) => a.role.sequence - b.role.sequence);
+    const active = prepared.filter((item) => !item.skipped);
+    if (!active.length) throw httpError(400, '至少需要保留一个评审角色节点');
+
+    const now = new Date().toISOString();
+    const link = `/software/${software.id}`;
+    db.exec('BEGIN');
+    try {
+      const created = db
+        .prepare(
+          `INSERT INTO softwareReviews (softwareId, versionId, status, initiator, notifiers, createdAt)
+           VALUES (?, ?, 'reviewing', ?, ?, ?)`
+        )
+        .run(software.id, version.id, initiator, JSON.stringify(notifiers), now);
+      const reviewId = Number(created.lastInsertRowid);
+      const insertNode = db.prepare(`
+        INSERT INTO softwareReviewNodes
+        (reviewId, roleKey, roleLabel, sequence, skipped, skipReason, reviewers, decision, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of prepared) {
+        insertNode.run(
+          reviewId,
+          item.role.key,
+          item.role.label,
+          item.role.sequence,
+          item.skipped ? 1 : 0,
+          item.skipReason,
+          JSON.stringify(item.reviewers),
+          item.skipped ? 'skipped' : 'pending',
+          now
+        );
+      }
+      db.prepare(
+        `UPDATE softwareVersions
+         SET status = 'reviewing', reviewer = NULL, reviewNote = '', reviewedAt = NULL
+         WHERE id = ?`
+      ).run(version.id);
+      db.prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?').run(now, software.id);
+
+      const first = active[0];
+      for (const name of first.reviewers) {
+        notify({
+          kind: 'review_todo',
+          title: `待评审：${software.name} v${version.version}`,
+          body: reviewTaskBody(first.role, initiator),
+          recipient: name,
+          sender: initiator,
+          link,
+          reviewId
+        });
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.status(201).json({ software: softwareDetail(software.id) });
+  })
+);
+
+function reviewTaskBody(role, initiator) {
+  const evidence = [];
+  if (role.evidence.attachmentRequired) evidence.push(`通过时必须上传${role.evidence.attachmentRequired}`);
+  if (role.evidence.trial === 'required') evidence.push('通过时必须提交试流结论');
+  return (
+    `由 ${initiator} 发起版本评审，你是「${role.label}」节点评审人。需确认：${role.checklist.join('；')}。` +
+    (evidence.length ? `${evidence.join('，')}。` : '')
+  );
+}
+
+function reviewAdvanceBody(fromLabel, role) {
+  const evidence = [];
+  if (role.evidence.attachmentRequired) evidence.push(`通过时必须上传${role.evidence.attachmentRequired}`);
+  if (role.evidence.trial === 'required') evidence.push('通过时必须提交试流结论');
+  return (
+    `「${fromLabel}」节点已通过，轮到你作为「${role.label}」节点评审人。需确认：${role.checklist.join('；')}。` +
+    (evidence.length ? `${evidence.join('，')}。` : '')
+  );
+}
+
+app.post(
+  '/api/software/reviews/:reviewId/nodes/:nodeId/decision',
+  route((req, res) => {
+    assertPermission(req, 'software:review');
+    const review = db.prepare('SELECT * FROM softwareReviews WHERE id = ?').get(req.params.reviewId);
+    if (!review) throw httpError(404, '评审流程不存在');
+    if (review.status !== 'reviewing') {
+      throw httpError(409, `该评审流程已${review.status === 'approved' ? '通过' : '驳回'}结束，不能再次提交结论`);
+    }
+    const node = db
+      .prepare('SELECT * FROM softwareReviewNodes WHERE id = ? AND reviewId = ?')
+      .get(req.params.nodeId, review.id);
+    if (!node) throw httpError(404, '评审节点不存在');
+    if (node.decision !== 'pending') throw httpError(409, `「${node.roleLabel}」节点已有评审结论`);
+
+    const software = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(review.softwareId);
+    const version = db.prepare('SELECT * FROM softwareVersions WHERE id = ?').get(review.versionId);
+    const role = roleByKey(node.roleKey);
+    const siblings = orderedNodes(
+      db.prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ?').all(review.id)
+    );
+    const current = nextPendingNode(siblings);
+    if (!current || current.id !== node.id) {
+      throw httpError(409, `评审需按角色顺序进行，请先完成「${current?.roleLabel ?? '上一个'}」节点`);
+    }
+
+    const body = req.body || {};
+    const decision = text(body.decision);
+    if (decision !== 'approve' && decision !== 'reject') throw httpError(400, '请选择评审结果');
+    const reviewer = text(body.reviewer);
+    if (!uniqueNames(safeJson(node.reviewers, [])).includes(reviewer)) {
+      throw httpError(400, `评审人必须是「${node.roleLabel}」节点选定的评审人`);
+    }
+    const note = text(body.note);
+    if (decision === 'reject' && note.length < 4) throw httpError(400, '驳回评审需要写明原因，便于发起人补充后重新提交');
+
+    const confirmed = decision === 'approve' ? uniqueNames(body.checklist) : [];
+    let attachment = null;
+    let trial = null;
+    if (decision === 'approve') {
+      const missing = (role?.checklist || []).filter((item) => !confirmed.includes(item));
+      if (missing.length) throw httpError(400, `请先确认评审要点：${missing[0]}`);
+      if (role?.evidence.attachmentRequired && !text(body.attachment?.name)) {
+        throw httpError(400, `「${node.roleLabel}」评审通过时必须上传${role.evidence.attachmentRequired}`);
+      }
+      trial = trialPayload(body.trial, role?.evidence.trial === 'required');
+    }
+    if (body.attachment && text(body.attachment.name)) attachment = storeAttachment(body.attachment);
+
+    const now = new Date().toISOString();
+    const link = `/software/${software.id}`;
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE softwareReviewNodes
+         SET decision = ?, reviewer = ?, note = ?, checklist = ?, attachmentName = ?,
+             attachmentStored = ?, attachmentSize = ?, trial = ?, decidedAt = ?
+         WHERE id = ?`
+      ).run(
+        decision === 'approve' ? 'approved' : 'rejected',
+        reviewer,
+        note,
+        JSON.stringify(confirmed),
+        attachment?.name ?? null,
+        attachment?.storedName ?? null,
+        attachment?.size ?? null,
+        trial ? JSON.stringify(trial) : null,
+        now,
+        node.id
+      );
+
+      if (decision === 'reject') {
+        db.prepare("UPDATE softwareReviews SET status = 'rejected', finishedAt = ? WHERE id = ?").run(
+          now,
+          review.id
+        );
+        db.prepare(
+          `UPDATE softwareVersions
+           SET status = 'rejected', reviewer = ?, reviewNote = ?, reviewedAt = ? WHERE id = ?`
+        ).run(reviewer, `【${node.roleLabel}】${note}`, now, version.id);
+        notify({
+          kind: 'review_rejected',
+          title: `评审驳回：${software.name} v${version.version}`,
+          body: `「${node.roleLabel}」${reviewer} 驳回了本次版本评审：${note}。请补充材料后重新提交评审。`,
+          recipient: review.initiator,
+          sender: reviewer,
+          link,
+          reviewId: review.id
+        });
+      } else {
+        const latest = orderedNodes(
+          db.prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ?').all(review.id)
+        );
+        const remaining = nextPendingNode(latest);
+        if (remaining) {
+          const nextRole = roleByKey(remaining.roleKey);
+          for (const name of uniqueNames(safeJson(remaining.reviewers, []))) {
+            notify({
+              kind: 'review_todo',
+              title: `待评审：${software.name} v${version.version}`,
+              body: reviewAdvanceBody(node.roleLabel, nextRole),
+              recipient: name,
+              sender: reviewer,
+              link,
+              reviewId: review.id
+            });
+          }
+        } else {
+          const decided = latest.filter((item) => item.decision === 'approved');
+          const path = latest.filter((item) => !item.skipped).map((item) => item.roleLabel).join(' → ');
+          db.prepare("UPDATE softwareReviews SET status = 'approved', finishedAt = ? WHERE id = ?").run(
+            now,
+            review.id
+          );
+          db.prepare(
+            `UPDATE softwareVersions
+             SET status = 'approved', reviewer = ?, reviewNote = ?, reviewedAt = ? WHERE id = ?`
+          ).run(
+            reviewer,
+            `${decided.length} 个角色节点顺序评审通过（${path}）${note ? `；终审意见：${note}` : ''}`,
+            now,
+            version.id
+          );
+          for (const name of uniqueNames([...safeJson(review.notifiers, []), review.initiator])) {
+            notify({
+              kind: 'review_approved',
+              title: `评审通过：${software.name} v${version.version}`,
+              body: `版本已完成 ${decided.length} 个角色节点的顺序评审并全部通过（${path}），可安排现场维护窗口发布。发起人：${review.initiator}。`,
+              recipient: name,
+              sender: reviewer,
+              link,
+              reviewId: review.id
+            });
+          }
+        }
+      }
+      db.prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?').run(now, software.id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      if (attachment) fs.rmSync(path.join(uploadsDir, attachment.storedName), { force: true });
+      throw error;
+    }
+
+    res.json({ software: softwareDetail(software.id) });
+  })
+);
+
+app.get(
+  '/api/software/attachments/:storedName',
+  route((req, res, next) => {
+    const storedName = text(req.params.storedName);
+    if (!/^[A-Za-z0-9._-]+$/.test(storedName)) throw httpError(400, '附件标识不合法');
+    const record = db
+      .prepare('SELECT attachmentName FROM softwareReviewNodes WHERE attachmentStored = ?')
+      .get(storedName);
+    if (!record) throw httpError(404, '附件不存在');
+    const file = path.join(uploadsDir, storedName);
+    if (!fs.existsSync(file)) throw httpError(404, '原始附件已不在服务器上');
+    res.download(file, record.attachmentName || storedName, (error) => {
+      if (error) next(error);
+    });
+  })
+);
+
+const NOTIFICATION_KIND = {
+  review_todo: { label: '待我评审', tone: 'warning' },
+  review_approved: { label: '评审通过', tone: 'success' },
+  review_rejected: { label: '评审驳回', tone: 'danger' },
+  change_todo: { label: '待我审批', tone: 'warning' },
+  change_approved: { label: '变更生效', tone: 'success' },
+  change_rejected: { label: '变更驳回', tone: 'danger' },
+  change_withdrawn: { label: '变更撤回', tone: 'neutral' },
+  req_review_todo: { label: '待我评审', tone: 'warning' },
+  req_received: { label: '待接收需求', tone: 'info' },
+  req_approved: { label: '需求通过', tone: 'success' },
+  req_rejected: { label: '需求驳回', tone: 'danger' },
+  req_withdrawn: { label: '需求撤回', tone: 'neutral' },
+  req_transferred: { label: '需求移交', tone: 'info' },
+  req_completed: { label: '需求完成', tone: 'success' },
+  project_started: { label: '项目启动', tone: 'info' },
+  project_in_progress: { label: '项目恢复', tone: 'info' },
+  project_on_hold: { label: '项目暂停', tone: 'warning' },
+  project_aborted: { label: '项目中止', tone: 'danger' },
+  project_completed: { label: '项目完成', tone: 'success' },
+  task_assigned: { label: '任务分配', tone: 'info' },
+  issue_assigned: { label: 'Issue 指派', tone: 'warning' },
+  issue_resolved: { label: 'Issue 已解决', tone: 'success' },
+  report_published: { label: '周报发布', tone: 'success' }
+};
+
+function notificationView(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    recipient: row.recipient,
+    recipientMember: memberOf(row.recipient),
+    sender: row.sender,
+    senderMember: memberOf(row.sender),
+    link: row.link,
+    reviewId: row.reviewId,
+    changeId: row.changeId ?? null,
+    read: Boolean(row.read),
+    createdAt: row.createdAt,
+    kindMeta: NOTIFICATION_KIND[row.kind] || { label: '通知', tone: 'neutral' }
+  };
+}
+
+function unreadCount(req) {
+  const recipient = req?.actorName || CURRENT_USER.name;
+  return db
+    .prepare('SELECT COUNT(*) AS count FROM notifications WHERE read = 0 AND recipient = ?')
+    .get(recipient).count;
+}
+
+app.get(
+  '/api/notifications',
+  route((req, res) => {
+    const recipient = text(req.query.recipient) || req.actorName;
+    const onlyUnread = text(req.query.unread) === '1';
+    const where = ['recipient = ?'];
+    const args = [recipient];
+    if (onlyUnread) where.push('read = 0');
+    const rows = db
+      .prepare(
+        `SELECT * FROM notifications
+         WHERE ${where.join(' AND ')}
+         ORDER BY createdAt DESC, id DESC`
+      )
+      .all(...args);
+    const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
+    res.json({
+      notifications: rows.slice(0, limit).map(notificationView),
+      unread: unreadCount(req),
+      recipient,
+      total: rows.length
+    });
+  })
+);
+
+app.post(
+  '/api/notifications/read-all',
+  route((req, res) => {
+    db.prepare('UPDATE notifications SET read = 1 WHERE read = 0 AND recipient = ?').run(req.actorName);
+    res.json({ unread: 0 });
+  })
+);
+
+app.post(
+  '/api/notifications/:id/read',
+  route((req, res) => {
+    const row = db.prepare('SELECT * FROM notifications WHERE id = ?').get(req.params.id);
+    if (!row) throw httpError(404, '通知不存在');
+    if (row.recipient !== req.actorName) throw httpError(403, '只能处理自己的通知');
+    if (!row.read) {
+      db.prepare('UPDATE notifications SET read = 1 WHERE id = ?').run(row.id);
+    }
+    res.json({ notification: notificationView({ ...row, read: 1 }), unread: unreadCount(req) });
+  })
+);
+
+app.post(
+  '/api/software/:id/versions/:versionId/publish',
+  route((req, res) => {
+    assertPermission(req, 'software:release');
+    const software = db.prepare('SELECT * FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    if (software.status === 'retired') throw httpError(409, '已停用的软件不能发布新版本');
+    const version = softwareVersionRow(software.id, req.params.versionId);
+    if (version.status !== 'approved') {
+      const label = SOFTWARE_VERSION_STATUS[version.status]?.label || version.status;
+      throw httpError(409, `版本 ${version.version} 处于「${label}」，需先通过版本评审才能发布`);
+    }
+
+    const body = req.body || {};
+    const releaseDate =
+      parseDateInput(body.releaseDate, '实际发布日期') || version.releaseDate || toDateStr();
+    const nextStatus =
+      body.status === 'trial' || body.status === 'published'
+        ? body.status
+        : software.status === 'pending'
+          ? 'trial'
+          : software.status;
+    const verify = text(body.verify);
+    const notes = verify ? `${version.notes}\n现场验证：${verify}`.trim() : version.notes;
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE softwareVersions
+       SET status = 'released', releaseDate = ?, notes = ?, operator = ?, releasedAt = ?
+       WHERE id = ?`
+    ).run(releaseDate, notes, text(body.operator) || version.operator, now, version.id);
+    db.prepare(
+      'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
+    ).run(version.version, nextStatus, now, software.id);
+
+    res.json({ software: softwareDetail(software.id) });
+  })
+);
+
+app.delete(
+  '/api/software/:id/versions/:versionId',
+  route((req, res) => {
+    assertPermission(req, 'software:version');
+    const software = db.prepare('SELECT id FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    const version = softwareVersionRow(software.id, req.params.versionId);
+    if (version.status === 'released') throw httpError(409, '已发布版本属于台账记录，不能删除');
+    if (version.status === 'reviewing') {
+      throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
+    }
+    db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
+    db
+      .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
+      .run(new Date().toISOString(), software.id);
+    res.json({ ok: true });
+  })
+);
+
+app.delete(
+  '/api/issues/:id',
+  route((req, res) => {
+    assertPermission(req, 'issue:update');
+    const issue = db.prepare('SELECT id FROM issues WHERE id = ?').get(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
+    res.json({ ok: true });
+  })
+);
+
+app.delete(
+  '/api/software/:id',
+  route((req, res) => {
+    assertPermission(req, 'software:manage');
+    const software = db.prepare('SELECT id FROM controlSoftware WHERE id = ?').get(req.params.id);
+    if (!software) throw httpError(404, '软件不存在');
+    assertSoftwareVisible(req, software.id);
+    db.prepare('DELETE FROM controlSoftware WHERE id = ?').run(software.id);
+    res.json({ ok: true });
+  })
+);
+
+// ---------------- Weekly reports ----------------
+app.get(
+  '/api/reports',
+  route((req, res) => {
+    const all = db
+      .prepare('SELECT * FROM weeklyReports ORDER BY weekStart DESC, id DESC')
+      .all()
+      .map(reportView);
+    const canSeeAll = can(req.actor, 'report:viewAll');
+    const reports = canSeeAll ? all : all.filter((report) => report.author === req.actorName);
+    const weekStart = startOfWeek();
+    const current = reports.find((report) => report.weekStart === weekStart) || null;
+    res.json({
+      reports,
+      currentWeekReport: current,
+      canViewAll: canSeeAll,
+      counts: {
+        all: reports.length,
+        draft: reports.filter((report) => report.status === 'draft').length,
+        published: reports.filter((report) => report.status === 'published').length
+      }
+    });
+  })
+);
+
+app.post(
+  '/api/reports/preview',
+  route((req, res) => {
+    assertPermission(req, 'report:write');
+    const weekStart = parseDateInput(req.body?.weekStart, '周开始日期');
+    const weekEnd = parseDateInput(req.body?.weekEnd, '周结束日期');
+    if (!weekStart || !weekEnd) throw httpError(400, '请选择周报统计周期');
+    requireDateRange(weekStart, weekEnd);
+    const projectIds = Array.isArray(req.body?.projectIds)
+      ? req.body.projectIds.map(Number).filter(Number.isFinite)
+      : [];
+    if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
+    for (const projectId of projectIds) assertProjectVisible(req, projectId);
+
+    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
+    res.json({
+      ...draft,
+      defaultTitle: `${new Date(`${weekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(weekStart)} 周 · 项目周报`
+    });
+  })
+);
+
+app.post(
+  '/api/reports',
+  route((req, res) => {
+    assertPermission(req, 'report:write');
+    const body = req.body || {};
+    const author = text(body.author) || req.actorName;
+    if (author !== req.actorName && !can(req.actor, 'report:viewAll')) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」只能以自己的名义编写周报`);
+    }
+    const weekStart = parseDateInput(body.weekStart, '周开始日期');
+    const weekEnd = parseDateInput(body.weekEnd, '周结束日期');
+    if (!weekStart || !weekEnd) throw httpError(400, '请选择周报统计周期');
+    requireDateRange(weekStart, weekEnd);
+    const projectIds = Array.isArray(body.projectIds)
+      ? body.projectIds.map(Number).filter(Number.isFinite)
+      : [];
+    if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
+    for (const projectId of projectIds) assertProjectVisible(req, projectId);
+
+    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
+    const title =
+      text(body.title) ||
+      `${new Date(`${weekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(weekStart)} 周 · 项目周报`;
+    const now = new Date().toISOString();
+    const result = db
+      .prepare(
+        `INSERT INTO weeklyReports
+         (title, weekStart, weekEnd, author, status, summary, nextPlan, risks, projectIds, snapshot, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        title,
+        weekStart,
+        weekEnd,
+        author,
+        text(body.summary) || draft.summary,
+        text(body.nextPlan) || draft.nextPlan,
+        text(body.risks) || draft.risks,
+        JSON.stringify(projectIds),
+        JSON.stringify(draft.snapshot),
+        now,
+        now
+      );
+    const report = reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(result.lastInsertRowid));
+    res.status(201).json({ report });
+  })
+);
+
+app.get(
+  '/api/reports/:id',
+  route((req, res) => {
+    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '周报不存在');
+    if (report.author !== req.actorName && !can(req.actor, 'report:viewAll')) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有「查看团队周报」权限`);
+    }
+    const projects = projectRows();
+    const tasks = allTasks();
+    const projectDetail = reportView(report).projectIds.map((projectId) => {
+      const project = projects.find((item) => item.id === projectId);
+      return project ? viewProject(project, tasks.filter((task) => task.projectId === project.id)) : null;
+    }).filter(Boolean);
+    res.json({ report: reportView(report), projects: projectDetail });
+  })
+);
+
+app.patch(
+  '/api/reports/:id',
+  route((req, res) => {
+    assertPermission(req, 'report:write');
+    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '周报不存在');
+    if (report.author !== req.actorName) {
+      throw httpError(403, '只能编辑自己的周报');
+    }
+    if (report.status === 'published') throw httpError(409, '已发布的周报不可编辑');
+
+    const body = req.body || {};
+    const weekStart = parseDateInput(body.weekStart, '周开始日期') ?? report.weekStart;
+    const weekEnd = parseDateInput(body.weekEnd, '周结束日期') ?? report.weekEnd;
+    requireDateRange(weekStart, weekEnd);
+    const projectsProvided = Array.isArray(body.projectIds);
+    const projectIds = projectsProvided
+      ? body.projectIds.map(Number).filter(Number.isFinite)
+      : reportView(report).projectIds;
+    if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
+    if (projectsProvided) {
+      for (const projectId of projectIds) assertProjectVisible(req, projectId);
+    }
+
+    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE weeklyReports SET title = ?, weekStart = ?, weekEnd = ?, summary = ?, nextPlan = ?, risks = ?,
+       projectIds = ?, snapshot = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      text(body.title) || report.title,
+      weekStart,
+      weekEnd,
+      text(body.summary) || draft.summary,
+      text(body.nextPlan) || draft.nextPlan,
+      text(body.risks) || draft.risks,
+      JSON.stringify(projectIds),
+      JSON.stringify(draft.snapshot),
+      now,
+      report.id
+    );
+    res.json({ report: reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(report.id)) });
+  })
+);
+
+app.post(
+  '/api/reports/:id/publish',
+  route((req, res) => {
+    assertPermission(req, 'report:write');
+    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '周报不存在');
+    if (report.author !== req.actorName) {
+      throw httpError(403, '只能发布自己的周报');
+    }
+    if (report.status === 'published') {
+      return res.json({ report: reportView(report) });
+    }
+    if (!text(report.summary) || !text(report.nextPlan)) {
+      throw httpError(409, '请先完成周报总结和下周计划');
+    }
+    db.prepare(`UPDATE weeklyReports SET status = 'published', updatedAt = ? WHERE id = ?`).run(
+      new Date().toISOString(),
+      report.id
+    );
+    const snapshotSections = safeJson(report.snapshot, []);
+    notifyTeam(
+      snapshotSections.map((section) => section?.owner).filter(Boolean),
+      {
+        kind: 'report_published',
+        title: `周报已发布：${report.author} · ${report.title}`,
+        body: `${report.author} 发布了本周周报，涉及你负责的项目「${snapshotSections.map((s) => s?.name).filter(Boolean).join('、')}」，可在周报详情查看点检与风险。`,
+        sender: req.actorName,
+        link: `/reports/${report.id}`
+      }
+    );
+    res.json({ report: reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(report.id)) });
+  })
+);
+
+app.delete(
+  '/api/reports/:id',
+  route((req, res) => {
+    assertPermission(req, 'report:write');
+    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '周报不存在');
+    if (report.author !== req.actorName) {
+      throw httpError(403, '只能删除自己的周报');
+    }
+    db.prepare('DELETE FROM weeklyReports WHERE id = ?').run(report.id);
+    res.json({ ok: true });
+  })
+);
+
+app.get('/api/dashboard/range', (req, res) => {
+  res.json({
+    weekStart: startOfWeek(),
+    weekEnd: endOfWeek(),
+    rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
+  });
+});
+
+// ---------------- System settings (RBAC) ----------------
+function sessionPayload(req) {
+  const accounts = db
+    .prepare(
+      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel, r.focus
+       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+       WHERE u.status = 'active'
+       ORDER BY u.id`
+    )
+    .all();
+  const profileRow = db
+    .prepare(
+      `SELECT u.employeeId, u.email, u.createdAt, u.lastActiveAt, r.label AS roleLabel
+       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId WHERE u.name = ?`
+    )
+    .get(req.actorName);
+  return {
+    actor: req.actor,
+    profile: profileRow
+      ? {
+          employeeId: profileRow.employeeId || '',
+          email: profileRow.email || '',
+          roleLabel: profileRow.roleLabel || req.actor.roleLabel,
+          createdAt: profileRow.createdAt || '',
+          lastActiveAt: profileRow.lastActiveAt || ''
+        }
+      : null,
+    focusMeta: WORKBENCH_FOCI[req.actor.focus] || null,
+    foci: WORKBENCH_FOCI,
+    permissionGroups: PERMISSION_GROUPS,
+    permissions: ALL_PERMISSIONS,
+    accounts
+  };
+}
+
+app.get(
+  '/api/session',
+  route((req, res) => {
+    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE name = ?').run(
+      new Date().toISOString(),
+      req.actorName
+    );
+    res.json(sessionPayload(req));
+  })
+);
+
+/** 个人信息面板与消息中心共用的轻量摘要：未读消息、待我处理事项、最近动态。 */
+app.get(
+  '/api/session/inbox',
+  route((req, res) => {
+    const recipient = req.actorName;
+    const notificationRows = db
+      .prepare(
+        'SELECT * FROM notifications WHERE recipient = ? ORDER BY createdAt DESC, id DESC'
+      )
+      .all(recipient);
+    const unread = notificationRows.filter((row) => !row.read).length;
+
+    // 顺序评审链只轮到第一个未决策节点，后面排队的人不算「待我处理」
+    const countActivePending = (table, parentTable, foreignKey, parentStatuses) => {
+      const parents = db
+        .prepare(`SELECT id FROM ${parentTable} WHERE status IN (${parentStatuses.map(() => '?').join(',')})`)
+        .all(...parentStatuses)
+        .map((row) => row.id);
+      if (!parents.length) return 0;
+      const nodes = db
+        .prepare(
+          `SELECT * FROM ${table} WHERE ${foreignKey} IN (${parents.map(() => '?').join(',')}) AND decision = 'pending'`
+        )
+        .all(...parents);
+      const active = new Map();
+      for (const node of nodes) {
+        const current = active.get(node[foreignKey]);
+        if (!current || node.sequence < current.sequence) active.set(node[foreignKey], node);
+      }
+      return [...active.values()].filter((node) => safeJson(node.reviewers, []).includes(recipient)).length;
+    };
+
+    const requirementTodos = countActivePending(
+      'requirementReviewNodes',
+      'requirements',
+      'requirementId',
+      ['pending', 'reviewing']
+    );
+    const changeTodos = countActivePending('projectChangeNodes', 'projectChanges', 'changeId', ['reviewing']);
+    const versionTodos = countActivePending('softwareReviewNodes', 'softwareReviews', 'reviewId', ['reviewing']);
+
+    const today = toDateStr(new Date());
+    const myTasks = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM tasks t
+         WHERE (t.assignee = ? OR t.assignees LIKE ?) AND t.progress < 100 AND t.dueDate IS NOT NULL AND t.dueDate < ?`
+      )
+      .get(recipient, `%${recipient}%`, today).count;
+    const myDraftReports = db
+      .prepare("SELECT COUNT(*) AS count FROM weeklyReports WHERE author = ? AND status = 'draft'")
+      .get(recipient).count;
+
+    const groupCount = (prefixes) =>
+      notificationRows.filter((row) => !row.read && prefixes.some((prefix) => row.kind.startsWith(prefix))).length;
+
+    res.json({
+      unread,
+      total: notificationRows.length,
+      groups: [
+        { key: 'approval', label: '评审与审批', count: groupCount(['review_', 'req_', 'change_']), link: '/notifications?filter=unread' },
+        { key: 'delivery', label: '项目与任务', count: groupCount(['project_', 'task_']), link: '/projects' },
+        { key: 'issue', label: 'Issue', count: groupCount(['issue_']), link: '/issues' },
+        { key: 'report', label: '周报', count: groupCount(['report_']), link: '/reports' }
+      ],
+      todos: [
+        { key: 'requirement', label: '待我评审需求', count: requirementTodos, link: '/requirements' },
+        { key: 'change', label: '待我审批变更', count: changeTodos, link: '/projects' },
+        { key: 'version', label: '待我评审版本', count: versionTodos, link: '/software' },
+        { key: 'task', label: '我负责的逾期任务', count: myTasks, link: '/' },
+        { key: 'report', label: '我的草稿周报', count: myDraftReports, link: '/reports' }
+      ],
+      latest: notificationRows.slice(0, 5).map(notificationView)
+    });
+  })
+);
+
+const BUILTIN_ROLE_ORDER = BUILTIN_ROLES.map((role) => role.key);
+
+function roleRowsWithMembers() {
+  const roles = db
+    .prepare("SELECT * FROM systemRoles ORDER BY CASE scope WHEN 'system' THEN 0 ELSE 1 END, id")
+    .all()
+    .map(roleView)
+    .sort((a, b) => {
+      const ai = BUILTIN_ROLE_ORDER.indexOf(a.key);
+      const bi = BUILTIN_ROLE_ORDER.indexOf(b.key);
+      if (ai !== -1 && bi !== -1) return ai - bi;
+      if (ai !== -1) return -1;
+      if (bi !== -1) return 1;
+      return a.id - b.id;
+    });
+  const users = db
+    .prepare(
+      `SELECT u.name, u.memberRole, u.status, r.key AS roleKey
+       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId`
+    )
+    .all();
+  return roles.map((role) => {
+    const members = users.filter((user) => user.roleKey === role.key);
+    return {
+      ...role,
+      members,
+      memberCount: members.length,
+      activeCount: members.filter((member) => member.status === 'active').length
+    };
+  });
+}
+
+function rbacPayload() {
+  return {
+    permissionGroups: PERMISSION_GROUPS,
+    foci: WORKBENCH_FOCI,
+    roles: roleRowsWithMembers(),
+    users: db
+      .prepare(
+        `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.focus AS roleFocus, r.permissions AS rolePermissions
+         FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+         ORDER BY u.id`
+      )
+      .all()
+      .map((row) => {
+        const extraPermissions = normalizePermissions(row.extraPermissions);
+        return {
+          id: row.id,
+          name: row.name,
+          memberRole: row.memberRole || '',
+          employeeId: row.employeeId || '',
+          email: row.email || '',
+          roleId: row.roleId,
+          roleKey: row.roleKey,
+          roleLabel: row.roleLabel,
+          roleFocus: row.roleFocus,
+          extraPermissions,
+          permissionKeys: mergePermissions(row.rolePermissions, extraPermissions),
+          status: row.status,
+          lastActiveAt: row.lastActiveAt,
+          inRoster: MEMBERS.some((member) => member.name === row.name)
+        };
+      }),
+    audit: db
+      .prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 30')
+      .all()
+  };
+}
+
+app.get(
+  '/api/system/rbac',
+  route((req, res) => {
+    if (!can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」无法访问系统设置`);
+    }
+    res.json({ ...rbacPayload(), actor: req.actor });
+  })
+);
+
+app.post(
+  '/api/system/roles',
+  route((req, res) => {
+    assertPermission(req, 'system:role');
+    const body = req.body || {};
+    const label = text(body.label);
+    if (label.length < 2) throw httpError(400, '请填写角色名称');
+    const focus = focusKeyFor(body.focus);
+    const permissions = normalizePermissions(body.permissions);
+    if (!permissions.length) throw httpError(400, '至少需要勾选一项权限');
+    const key = (() => {
+      const input = text(body.key);
+      if (!input) return `custom-${Date.now().toString(36)}`;
+      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,40}$/.test(input)) {
+        throw httpError(400, '角色标识需为 2-41 位字母、数字、下划线或短横线，且以字母开头');
+      }
+      return input;
+    })();
+    if (db.prepare('SELECT id FROM systemRoles WHERE key = ?').get(key)) {
+      throw httpError(409, '该角色标识已存在');
+    }
+
+    const now = new Date().toISOString();
+    const result = db
+      .prepare(
+        `INSERT INTO systemRoles (key, label, description, scope, focus, permissions, createdAt, updatedAt)
+         VALUES (?, ?, ?, 'custom', ?, ?, ?, ?)`
+      )
+      .run(key, label, text(body.description), focus, JSON.stringify(permissions), now, now);
+    const role = roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(result.lastInsertRowid));
+    audit(req.actor, 'create_role', role.label, `授予 ${permissions.length} 项权限 · 工作台关注点：${role.focusLabel}`);
+    res.status(201).json({ role, ...rbacPayload() });
+  })
+);
+
+app.patch(
+  '/api/system/roles/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:role');
+    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '角色不存在');
+    const body = req.body || {};
+
+    const label = body.label === undefined ? existing.label : text(body.label);
+    if (label.length < 2) throw httpError(400, '请填写角色名称');
+    const focus = focusKeyFor(body.focus === undefined ? existing.focus : text(body.focus));
+    const permissions =
+      body.permissions === undefined
+        ? normalizePermissions(existing.permissions)
+        : normalizePermissions(body.permissions);
+    if (!permissions.length) throw httpError(400, '角色至少需要保留一项权限');
+
+    const memberCount = db
+      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
+      .get(existing.id).count;
+    if (existing.key === 'admin' && !permissions.includes('system:role')) {
+      throw httpError(409, '系统管理员必须保留「角色与权限设置」权限，否则无人可以继续配置');
+    }
+    if (existing.key !== 'admin' && permissions.includes('system:role') && memberCount === 0) {
+      throw httpError(409, `「${label}」还没有成员，请先在用户管理中分配成员再开放系统设置权限`);
+    }
+
+    db.prepare(
+      'UPDATE systemRoles SET label = ?, description = ?, focus = ?, permissions = ?, updatedAt = ? WHERE id = ?'
+    ).run(
+      label,
+      body.description === undefined ? existing.description : text(body.description),
+      focus,
+      JSON.stringify(permissions),
+      new Date().toISOString(),
+      existing.id
+    );
+
+    const before = normalizePermissions(existing.permissions);
+    const added = permissions.filter((key) => !before.includes(key));
+    const removed = before.filter((key) => !permissions.includes(key));
+    const detail = [
+      added.length ? `新增 ${added.map((key) => PERMISSION_META[key].label).join('、')}` : '',
+      removed.length ? `移除 ${removed.map((key) => PERMISSION_META[key].label).join('、')}` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    audit(req.actor, 'update_role', label, detail || '更新角色说明或工作台关注点');
+    res.json({ role: roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.id)), ...rbacPayload() });
+  })
+);
+
+app.delete(
+  '/api/system/roles/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:role');
+    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '角色不存在');
+    if (existing.scope === 'system') throw httpError(409, '内置角色不能删除，可以调整权限或另建自定义角色');
+    const memberCount = db
+      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
+      .get(existing.id).count;
+    if (memberCount > 0) throw httpError(409, `「${existing.label}」下还有 ${memberCount} 位成员，请先重新分配`);
+    db.prepare('DELETE FROM systemRoles WHERE id = ?').run(existing.id);
+    audit(req.actor, 'delete_role', existing.label, '删除自定义角色');
+    res.json(rbacPayload());
+  })
+);
+
+app.post(
+  '/api/system/users',
+  route((req, res) => {
+    assertPermission(req, 'system:user');
+    const body = req.body || {};
+    const name = text(body.name);
+    if (name.length < 2) throw httpError(400, '请填写成员姓名');
+    const role = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
+    if (!role) throw httpError(400, '请选择角色');
+    if (db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(name)) {
+      throw httpError(409, `${name} 已有账号，请直接调整角色或状态`);
+    }
+    const member = memberOf(name);
+    const now = new Date().toISOString();
+    const extraPermissions =
+      body.extraPermissions === undefined ? [] : normalizePermissions(body.extraPermissions);
+    const result = db
+      .prepare(
+        `INSERT INTO systemUsers (name, memberRole, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+      )
+      .run(
+        name,
+        text(body.memberRole) || member.role,
+        text(body.employeeId),
+        text(body.email),
+        role.id,
+        JSON.stringify(extraPermissions),
+        now,
+        now
+      );
+    audit(
+      req.actor,
+      'create_user',
+      name,
+      `分配角色「${role.label}」${extraPermissions.length ? ` · 附加 ${extraPermissions.length} 项权限` : ''}`
+    );
+    const created = db
+      .prepare('SELECT * FROM systemUsers WHERE id = ?')
+      .get(result.lastInsertRowid);
+    res.status(201).json({ user: { ...created, roleKey: role.key, roleLabel: role.label }, ...rbacPayload() });
+  })
+);
+
+app.patch(
+  '/api/system/users/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:user');
+    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '账号不存在');
+    if (existing.name === req.actorName) {
+      throw httpError(409, '不能调整当前登录账号的角色或状态，请让另一位管理员代为操作');
+    }
+
+    const body = req.body || {};
+    const role = body.roleId === undefined
+      ? db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.roleId)
+      : db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
+    if (!role) throw httpError(400, '请选择角色');
+
+    const status = body.status === undefined ? existing.status : text(body.status);
+    if (!['active', 'disabled'].includes(status)) throw httpError(400, '账号状态只能是启用或停用');
+
+    const heldAdminRole = Boolean(
+      db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId)
+    );
+    const keepsAdminAccess = role.key === 'admin' && status === 'active';
+    if (heldAdminRole && !keepsAdminAccess && activeAdminCount(existing.id) === 0) {
+      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
+    }
+
+    const extraPermissions =
+      body.extraPermissions === undefined
+        ? normalizePermissions(existing.extraPermissions)
+        : normalizePermissions(body.extraPermissions);
+
+    db.prepare(
+      'UPDATE systemUsers SET memberRole = ?, employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
+    ).run(
+      text(body.memberRole) || existing.memberRole,
+      body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
+      body.email === undefined ? existing.email : text(body.email),
+      role.id,
+      JSON.stringify(extraPermissions),
+      status,
+      new Date().toISOString(),
+      existing.id
+    );
+
+    const previousRole = db.prepare('SELECT label FROM systemRoles WHERE id = ?').get(existing.roleId)?.label || '';
+    const previousExtra = normalizePermissions(existing.extraPermissions);
+    const addedExtra = extraPermissions.filter((key) => !previousExtra.includes(key));
+    const removedExtra = previousExtra.filter((key) => !extraPermissions.includes(key));
+    audit(
+      req.actor,
+      'update_user',
+      existing.name,
+      [
+        previousRole && previousRole !== role.label ? `角色 ${previousRole} → ${role.label}` : `角色保持 ${role.label}`,
+        existing.status !== status ? `状态 ${existing.status === 'active' ? '启用' : '停用'} → ${status === 'active' ? '启用' : '停用'}` : '',
+        addedExtra.length ? `附加 ${addedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : '',
+        removedExtra.length ? `取消附加 ${removedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    );
+    res.json(rbacPayload());
+  })
+);
+
+app.delete(
+  '/api/system/users/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:user');
+    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '账号不存在');
+    if (existing.name === req.actorName) throw httpError(409, '不能删除当前登录账号');
+    if (MEMBERS.some((member) => member.name === existing.name)) {
+      throw httpError(409, `${existing.name} 在成员花名册中，建议改为「停用」以保留流程留痕`);
+    }
+    if (db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId) && activeAdminCount(existing.id) === 0) {
+      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
+    }
+    db.prepare('DELETE FROM systemUsers WHERE id = ?').run(existing.id);
+    audit(req.actor, 'delete_user', existing.name, '删除账号');
+    res.json(rbacPayload());
+  })
+);
+
+// ---------------- Approval flows ----------------
+app.get(
+  '/api/system/flows',
+  route((req, res) => {
+    if (!can(req.actor, 'system:flow') && !can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
+      throw httpError(403, '角色「' + req.actor.roleLabel + '」没有「审批流设置」权限');
+    }
+    res.json(flowsPayload());
+  })
+);
+
+app.patch(
+  '/api/system/flows/:flowKey',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    const flowKey = text(req.params.flowKey);
+    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
+    const body = req.body || {};
+    if (!Array.isArray(body.steps)) throw httpError(400, '请提交完整的节点列表');
+    let result;
+    try {
+      result = saveFlowSteps(flowKey, body.steps);
+    } catch (error) {
+      if (error.status === 400) throw httpError(400, error.message);
+      if (error.status === 409) throw httpError(409, error.message);
+      throw error;
+    }
+    const before = result.previous.map((step) => `${step.sequence}.${step.label}`).join(' → ');
+    const after = flowView(flowKey).steps.map((step) => `${step.sequence}.${step.label}`).join(' → ');
+    audit(req.actor, 'update_flow', FLOW_META[flowKey].label, `${before} ⇒ ${after}`);
+    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+  })
+);
+
+app.post(
+  '/api/system/flows/:flowKey/reset',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    const flowKey = text(req.params.flowKey);
+    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
+    resetFlowSteps(flowKey);
+    audit(req.actor, 'reset_flow', FLOW_META[flowKey].label, '恢复默认节点链路');
+    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+  })
+);
+
+const distDir = path.join(__dirname, '..', 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: '接口不存在' });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status || (String(error.message).includes('UNIQUE constraint') ? 409 : 500);
+  if (status >= 500) console.error(error);
+  res.status(status).json({
+    message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`PMS API running at http://localhost:${PORT}`);
+});

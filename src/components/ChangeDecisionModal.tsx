@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { AlertCircle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
+import { api } from '../lib/api';
+import { CURRENT_USER, getMember } from '../lib/constants';
+import { getIdentity } from '../lib/identity';
+import type { ChangeNode, ProjectChange } from '../lib/types';
+import { Avatar, Modal, Spinner } from './ui';
+import { useToast } from './Toast';
+import './change.css';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  change: ProjectChange | null;
+  node: ChangeNode | null;
+  onDecided: () => void;
+}
+
+export default function ChangeDecisionModal({ open, onClose, change, node, onDecided }: Props) {
+  const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
+  const [reviewer, setReviewer] = useState(() => getIdentity() || CURRENT_USER.name);
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (!open) return;
+    const me = getIdentity() || CURRENT_USER.name;
+    setDecision('approve');
+    setReviewer(node?.reviewers.includes(me) ? me : node?.reviewers[0] ?? '');
+    setNote('');
+    setError('');
+  }, [open, node]);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!change || !node) return;
+    setError('');
+    if (!reviewer) {
+      setError('请选择提交审批结论的人');
+      return;
+    }
+    if (decision === 'reject' && note.trim().length < 4) {
+      setError('驳回变更需要写明原因，便于发起人调整后重新提交');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.decideChangeNode(change.id, node.id, {
+        decision,
+        reviewer,
+        note: note.trim()
+      });
+      toast(
+        decision === 'approve'
+          ? `「${node.roleLabel}」已通过 ${change.code}，${
+              change.decidedCount + 1 < change.nodeCount ? '已进入下一节点' : '变更已生效'
+            }`
+          : `已驳回 ${change.code}，发起人会收到通知`
+      );
+      onDecided();
+      onClose();
+    } catch (requestError) {
+      setError((requestError as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!change || !node) return null;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`审批 ${change.code}`}
+      subtitle={`第 ${node.sequence} 节点：${node.roleLabel} · 发起人 ${change.applicant}`}
+      width={620}
+      footer={
+        <>
+          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={submitting}>
+            取消
+          </button>
+          <button className="btn btn-primary" type="submit" form="change-decision-form" disabled={submitting}>
+            {submitting ? <Spinner /> : <ShieldCheck size={14} />}
+            提交审批结论
+          </button>
+        </>
+      }
+    >
+      <form id="change-decision-form" onSubmit={handleSubmit}>
+        {error && (
+          <div className="form-error">
+            <AlertCircle size={14} /> {error}
+          </div>
+        )}
+
+        <div className="change-decision-context">
+          <div>
+            <span>变更原因</span>
+            <p>{change.reason}</p>
+          </div>
+          {change.impact && (
+            <div>
+              <span>影响评估</span>
+              <p>{change.impact}</p>
+            </div>
+          )}
+          <div className="change-decision-items">
+            <span>变更内容 {change.items.length} 条</span>
+            {change.items.map((item) => (
+              <p key={item.id}>
+                <em>{item.typeLabel}</em>
+                {item.summary}
+              </p>
+            ))}
+          </div>
+          <p className="change-decision-duty">{node.roleDuty}</p>
+        </div>
+
+        <div className="change-decision-body">
+          <div className="segmented change-decision-toggle">
+            <button
+              type="button"
+              className={decision === 'approve' ? 'active' : ''}
+              onClick={() => setDecision('approve')}
+            >
+              <CheckCircle2 size={13} /> 通过
+            </button>
+            <button
+              type="button"
+              className={decision === 'reject' ? 'active' : ''}
+              onClick={() => setDecision('reject')}
+            >
+              <XCircle size={13} /> 驳回
+            </button>
+          </div>
+
+          <label className="form-field">
+            <span className="field-label">审批人</span>
+            <select className="select" value={reviewer} onChange={(event) => setReviewer(event.target.value)}>
+              {node.reviewers.map((name) => (
+                <option key={name} value={name}>
+                  {name}（{getMember(name).role}）
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="form-field change-decision-note">
+            <span className={`field-label ${decision === 'reject' ? 'required' : ''}`}>
+              {decision === 'approve' ? '审批意见' : '驳回原因'}
+            </span>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder={
+                decision === 'approve'
+                  ? '可留空；通过后进入下一节点，最后一个节点通过后自动生效'
+                  : '写明驳回原因，流程会结束并通知发起人'
+              }
+            />
+          </label>
+
+          <div className="change-decision-foot">
+            <Avatar name={reviewer} size={24} />
+            <span>
+              以「{node.roleLabel}」节点身份提交；
+              {decision === 'approve'
+                ? change.decidedCount + 1 === change.nodeCount
+                  ? '这是最后一个节点，通过后将立即生效。'
+                  : `通过后将流转给「${change.nodes[ node.sequence]?.roleLabel ?? '下一节点'}」。`
+                : '驳回后本次变更不会生效。'}
+            </span>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}

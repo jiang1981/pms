@@ -1,0 +1,310 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  CheckCircle2,
+  ChevronRight,
+  CircleAlert,
+  Flame,
+  FolderKanban,
+  Plus,
+  Search,
+  ShieldCheck,
+  TimerOff
+} from 'lucide-react';
+import { api } from '../lib/api';
+import { ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
+import type { Issue, IssueStatus, IssueType } from '../lib/types';
+import { formatDate } from '../lib/format';
+import { useApi } from '../hooks/useApi';
+import { usePagination } from '../lib/usePagination';
+import IssueFormModal from '../components/IssueFormModal';
+import { Pager } from '../components/Pager';
+import {
+  Avatar,
+  EmptyState,
+  ErrorBlock,
+  IssueStatusBadge,
+  IssueTypeBadge,
+  LoadingBlock,
+  PageHeader,
+  PriorityBadge
+} from '../components/ui';
+import './issues.css';
+
+type FilterTab = 'all' | IssueStatus;
+type TypeFilter = 'all' | IssueType;
+
+const tabs: { key: FilterTab; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'open', label: '待处理' },
+  { key: 'in_progress', label: '处理中' },
+  { key: 'resolved', label: '已解决' },
+  { key: 'closed', label: '已关闭' }
+];
+
+function dueLabel(issue: Issue) {
+  if (issue.status === 'resolved' || issue.status === 'closed') return '已闭环';
+  if (!issue.dueDate) return '未设置目标';
+  if (issue.daysLeft === null) return '';
+  if (issue.daysLeft < 0) return `逾期 ${Math.abs(issue.daysLeft)} 天`;
+  if (issue.daysLeft === 0) return '今天到期';
+  return `剩余 ${issue.daysLeft} 天`;
+}
+
+export default function Issues() {
+  const { data, loading, error, reload } = useApi(() => api.getIssues(), []);
+  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const navigate = useNavigate();
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const term = search.trim().toLowerCase();
+    return data.issues.filter((issue) => {
+      if (activeTab !== 'all' && issue.status !== activeTab) return false;
+      if (typeFilter !== 'all' && issue.type !== typeFilter) return false;
+      if (!term) return true;
+      return [
+        issue.title,
+        issue.code,
+        issue.description,
+        issue.owner,
+        issue.reporter,
+        issue.projectName
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [data, activeTab, typeFilter, search]);
+
+  const paging = usePagination(filtered, 6, `${activeTab}|${typeFilter}|${search}`);
+
+  const counts = data?.counts;
+
+  return (
+    <div className="page issues-page">
+      <PageHeader
+        eyebrow="风险与问题"
+        title="Issue 管理"
+        description="把风险、缺陷和阻塞摆到台面上，明确负责人与解决时限，推动每一个问题闭环。"
+        actions={
+          <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+            <Plus size={16} />
+            登记 Issue
+          </button>
+        }
+      />
+
+      {data?.scopeNote ? (
+        <p className="scope-note">
+          <CircleAlert size={13} />
+          {data.scopeNote}
+        </p>
+      ) : null}
+
+      <div className="issue-metric-row">
+        <div className="issue-metric">
+          <span className="issue-metric-icon issue-icon-warning">
+            <CircleAlert size={16} />
+          </span>
+          <div>
+            <span>未关闭</span>
+            <strong>{counts?.active ?? 0}</strong>
+          </div>
+          <em>{counts?.open ?? 0} 条待处理</em>
+        </div>
+        <div className="issue-metric">
+          <span className="issue-metric-icon issue-icon-danger">
+            <Flame size={16} />
+          </span>
+          <div>
+            <span>P0 高优</span>
+            <strong>{counts?.critical ?? 0}</strong>
+          </div>
+          <em>需要优先响应</em>
+        </div>
+        <div className="issue-metric">
+          <span className="issue-metric-icon issue-icon-danger-soft">
+            <TimerOff size={16} />
+          </span>
+          <div>
+            <span>已逾期</span>
+            <strong>{counts?.overdue ?? 0}</strong>
+          </div>
+          <em>超过目标日期</em>
+        </div>
+        <div className="issue-metric">
+          <span className="issue-metric-icon issue-icon-success">
+            <CheckCircle2 size={16} />
+          </span>
+          <div>
+            <span>本周解决</span>
+            <strong>{counts?.resolvedThisWeek ?? 0}</strong>
+          </div>
+          <em>持续闭环</em>
+        </div>
+      </div>
+
+      <div className="issue-toolbar panel">
+        <div className="segmented">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              className={activeTab === tab.key ? 'active' : ''}
+              onClick={() => setActiveTab(tab.key)}
+            >
+              {tab.label}
+              <span className="count">{counts?.[tab.key] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="issue-toolbar-right">
+          <select
+            className="select issue-type-filter"
+            value={typeFilter}
+            onChange={(event) => setTypeFilter(event.target.value as TypeFilter)}
+            aria-label="按类型筛选"
+          >
+            <option value="all">全部类型</option>
+            {ISSUE_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {ISSUE_TYPE_META[type].label}
+              </option>
+            ))}
+          </select>
+          <div className="input-icon-wrap issue-search">
+            <Search size={15} />
+            <input
+              className="input"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="搜索 Issue、项目或负责人"
+              aria-label="搜索 Issue"
+            />
+          </div>
+        </div>
+      </div>
+
+      {loading && !data ? (
+        <div className="panel">
+          <LoadingBlock label="正在加载 Issue 列表…" />
+        </div>
+      ) : error ? (
+        <ErrorBlock message={error} onRetry={reload} />
+      ) : filtered.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            icon={ShieldCheck}
+            title={search || typeFilter !== 'all' ? '没有找到匹配的 Issue' : '当前筛选下暂无 Issue'}
+            description={
+              search || typeFilter !== 'all'
+                ? '尝试更换关键词或类型，查看其他问题。'
+                : '登记风险、缺陷或阻塞，让团队第一时间看到并处理。'
+            }
+            action={
+              search || typeFilter !== 'all' ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setSearch('');
+                    setTypeFilter('all');
+                  }}
+                >
+                  清空筛选
+                </button>
+              ) : (
+                <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
+                  <Plus size={14} /> 登记 Issue
+                </button>
+              )
+            }
+          />
+        </div>
+      ) : (
+        <div className="panel issue-table-panel">
+          <div className="issue-table-head">
+            <span>Issue</span>
+            <span>关联项目</span>
+            <span>负责人</span>
+            <span>目标日期</span>
+            <span>状态</span>
+            <span />
+          </div>
+          <div className="issue-list">
+            {paging.items.map((issue) => {
+              const active = issue.status === 'open' || issue.status === 'in_progress';
+              return (
+                <div
+                  key={issue.id}
+                  className={`issue-row ${issue.isOverdue ? 'is-overdue' : ''}`}
+                  onClick={() => navigate(`/issues/${issue.id}`)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') navigate(`/issues/${issue.id}`);
+                  }}
+                  role="link"
+                  tabIndex={0}
+                >
+                  <div className="issue-main-cell">
+                    <div className="issue-tags">
+                      <span className="requirement-code">{issue.code}</span>
+                      <IssueTypeBadge type={issue.type} />
+                      <PriorityBadge priority={issue.severity} />
+                      {issue.isOverdue && <span className="issue-overdue-tag">已逾期</span>}
+                    </div>
+                    <h3>{issue.title}</h3>
+                    <p>{issue.description}</p>
+                  </div>
+                  <div className="issue-project-cell">
+                    {issue.projectId ? (
+                      <>
+                        <span className="issue-project-name">
+                          <FolderKanban size={12} />
+                          {issue.projectName}
+                        </span>
+                        <em>{issue.projectCode}</em>
+                      </>
+                    ) : (
+                      <span className="issue-project-empty">未关联项目</span>
+                    )}
+                  </div>
+                  <div className="issue-owner-cell">
+                    <Avatar name={issue.owner} size={27} />
+                    <div>
+                      <strong>{issue.owner}</strong>
+                      <span>{issue.reporter} 提出</span>
+                    </div>
+                  </div>
+                  <div className={`issue-due-cell ${issue.isOverdue ? 'is-overdue' : ''}`}>
+                    <span>{issue.dueDate ? formatDate(issue.dueDate) : '未设置'}</span>
+                    <em>{dueLabel(issue)}</em>
+                  </div>
+                  <div className="issue-status-cell">
+                    <IssueStatusBadge status={issue.status} />
+                    {!active && issue.resolution && (
+                      <span className="issue-closed-note">已记录结论</span>
+                    )}
+                  </div>
+                  <ChevronRight size={16} className="issue-chevron" />
+                </div>
+              );
+            })}
+          </div>
+          <div className="issue-table-footer">
+            <span>问题被看见，才有被解决的可能</span>
+            <Pager state={paging} unit="条 Issue" sizes={[6, 12, 24]} />
+          </div>
+        </div>
+      )}
+
+      <IssueFormModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSaved={(issue) => navigate(`/issues/${issue.id}`)}
+      />
+    </div>
+  );
+}
