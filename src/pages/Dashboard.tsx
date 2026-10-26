@@ -16,14 +16,12 @@ import {
   Inbox,
   ListTodo,
   Plus,
-  Settings2,
   ShieldCheck,
   Sparkles,
-  Timer,
-  Users
+  Timer
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { getMember, REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META } from '../lib/constants';
+import { REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META, roleOf } from '../lib/constants';
 import {
   formatDate,
   formatDateRange,
@@ -36,7 +34,6 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import type { OverviewData, Requirement } from '../lib/types';
 import RequirementFormModal from '../components/RequirementFormModal';
-import { ReviewLensPanel } from '../components/ReviewLensPanel';
 import { ApprovalLedger, ManagementCockpit, TaskRiskBoard } from '../components/ManagementCockpit';
 import {
   Avatar,
@@ -100,7 +97,7 @@ interface TodoItem {
 const FOCUS_PLANS: Record<string, { label: string; sections: string[]; brief: string }> = {
   management: {
     label: '经营驾驶舱',
-    sections: ['cockpit', 'approval', 'review', 'tasks', 'software', 'risk', 'change', 'report'],
+    sections: ['cockpit', 'approval', 'tasks', 'software', 'risk', 'change', 'report'],
     brief: '先用驾驶舱核对整体节奏，再处理需要你给结论的审批、版本与变更节点。'
   },
   guest: {
@@ -110,7 +107,7 @@ const FOCUS_PLANS: Record<string, { label: string; sections: string[]; brief: st
   },
   default: {
     label: '默认',
-    sections: ['mytasks', 'review', 'myversions', 'verification', 'project', 'risk', 'report', 'governance'],
+    sections: ['mytasks', 'myversions', 'verification', 'project', 'risk', 'report'],
     brief: '先清掉手上的任务与评审待办，再看版本回归、项目风险与本周沉淀。'
   }
 };
@@ -378,9 +375,7 @@ export default function Dashboard() {
     dueSoon,
     currentWeekReport,
     mine,
-    governance,
     management,
-    reviewLens,
     myStats
   } = data;
   const weekMetrics = currentWeekReport?.snapshot?.metrics;
@@ -389,71 +384,6 @@ export default function Dashboard() {
   const canWriteReport = can('report:write');
 
   const sections: Record<string, () => React.ReactNode> = {
-    governance: () =>
-      governance ? (
-        <section className="panel governance-panel" key="governance">
-          <PanelHead
-            title="平台治理"
-            description="角色、账号与审批流的健康度，先确认权限没有缺口"
-            link={{ to: '/system/roles', label: '角色设置' }}
-          />
-          <div className="governance-grid">
-            <div>
-              <span>角色</span>
-              <strong>{governance.roleCount}</strong>
-              <em>
-                内置 {governance.systemRoleCount} · 自定义 {governance.customRoleCount}
-              </em>
-            </div>
-            <div>
-              <span>账号</span>
-              <strong>{governance.userCount}</strong>
-              <em>{governance.disabledUsers} 个停用</em>
-            </div>
-            <div>
-              <span>未分配账号</span>
-              <strong>{governance.unassignedMembers}</strong>
-              <em>按开发工程师兜底</em>
-            </div>
-            <div>
-              <span>空角色</span>
-              <strong>{governance.emptyRoles.length}</strong>
-              <em>{governance.emptyRoles.slice(0, 2).join('、') || '每个角色都有成员'}</em>
-            </div>
-          </div>
-          <div className="governance-roles">
-            {governance.broadestRoles.map((role) => (
-              <span className="governance-role" key={role.label}>
-                <ShieldCheck size={13} />
-                <strong>{role.label}</strong>
-                <em>
-                  {role.permissionCount} 项权限 · {role.memberCount} 人
-                </em>
-              </span>
-            ))}
-          </div>
-          <ul className="governance-audit">
-            {governance.audit.slice(0, 4).map((entry) => (
-              <li key={entry.id}>
-                <strong>{entry.actor}</strong>
-                <span>{entry.detail}</span>
-                <time>{timeAgo(entry.createdAt)}</time>
-              </li>
-            ))}
-          </ul>
-          <div className="governance-links">
-            <Link to="/system/users" className="btn btn-secondary btn-sm">
-              <Users size={14} />
-              用户管理
-            </Link>
-            <Link to="/system/flows" className="btn btn-secondary btn-sm">
-              <Settings2 size={14} />
-              审批流设置
-            </Link>
-          </div>
-        </section>
-      ) : null,
-
     cockpit: () => null,
 
     approval: () => (management ? <ApprovalLedger key="approval" data={management} /> : null),
@@ -758,16 +688,6 @@ export default function Dashboard() {
       </section>
     ),
 
-    review: () =>
-      reviewLens ? (
-        <ReviewLensPanel
-          key="review"
-          lens={reviewLens}
-          canConfigure={can('system:flow')}
-          actorRoleLabel={actor?.roleLabel || ''}
-        />
-      ) : null,
-
     myrequirements: () => {
       const items = mine?.myRequirements ?? [];
       return (
@@ -998,14 +918,10 @@ export default function Dashboard() {
 
   const focusSections = plan.sections;
   const showCockpit = focusSections.includes('cockpit') && Boolean(management);
-  const focusKeys = focusSections.filter(
-    (key) => key !== 'todo' && key !== 'cockpit' && key !== 'governance' && sections[key]
-  );
+  const focusKeys = focusSections.filter((key) => key !== 'todo' && key !== 'cockpit' && sections[key]);
   const splitAt = Math.ceil(focusKeys.length / 2);
   const leftKeys = focusKeys.slice(0, splitAt);
   const rightKeys = focusKeys.slice(splitAt);
-  // 治理面板只对开放了系统设置权限的角色出现
-  const sideKeys = focusSections.includes('governance') && governance ? [...rightKeys, 'governance'] : rightKeys;
 
   const statsCards = buildStatCards(data, navigate, focusKey);
 
@@ -1066,7 +982,7 @@ export default function Dashboard() {
       <div className="dashboard-main-grid">
         <div className="dashboard-column">
           {leftKeys.map((key) => sections[key]())}
-          {!sideKeys.length && (
+          {!rightKeys.length && (
             <section className="panel activity-panel">
               <div className="panel-header">
                 <div>
@@ -1081,8 +997,8 @@ export default function Dashboard() {
         </div>
 
         <div className="dashboard-column dashboard-side">
-          {sideKeys.map((key) => sections[key]())}
-          {sideKeys.length > 0 && (
+          {rightKeys.map((key) => sections[key]())}
+          {rightKeys.length > 0 && (
             <section className="panel activity-panel">
               <div className="panel-header">
                 <div>
@@ -1105,7 +1021,7 @@ export default function Dashboard() {
                 <div className="team-load-row" key={member.name}>
                   <Avatar name={member.name} size={25} />
                   <span className="team-load-name">{member.name}</span>
-                  <span className="team-load-role">{member.role}</span>
+                  <span className="team-load-role">{roleOf(member.name)}</span>
                   <span className="team-load-count">
                     {member.openTasks}
                     {member.blockedTasks > 0 && <em>{member.blockedTasks} 阻塞</em>}
@@ -1115,7 +1031,7 @@ export default function Dashboard() {
             </div>
             <div className="team-pulse-foot">
               <AvatarGroup names={data.teamLoad.map((member) => member.name)} limit={4} />
-              <span>{getMember(actor?.name).role}视角</span>
+              <span>{roleOf(actor?.name)}视角</span>
             </div>
           </section>
         </div>

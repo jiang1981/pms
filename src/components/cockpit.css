@@ -284,6 +284,11 @@
   color: var(--ink-400);
 }
 
+/* 直接挂在零内边距面板上的指标行需要自己留出边距，否则会贴住卡片边框 */
+.cockpit-panel > .cockpit-metrics {
+  margin: 12px 22px 2px;
+}
+
 /* 停滞需求 */
 
 .cockpit-stalled {
