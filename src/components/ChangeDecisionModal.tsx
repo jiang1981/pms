@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, getMember } from '../lib/constants';
+import { CURRENT_USER, roleOf } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
 import type { ChangeNode, ProjectChange } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
@@ -144,7 +144,7 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
             <select className="select" value={reviewer} onChange={(event) => setReviewer(event.target.value)}>
               {node.reviewers.map((name) => (
                 <option key={name} value={name}>
-                  {name}（{getMember(name).role}）
+                  {name}（{roleOf(name)}）
                 </option>
               ))}
             </select>

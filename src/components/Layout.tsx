@@ -107,7 +107,7 @@ function IdentitySwitcher() {
   }, [open]);
 
   const displayName = actor?.name || '未分配账号';
-  const displayRole = actor ? `${actor.roleLabel} · ${actor.memberRole || '成员'}` : '正在读取身份…';
+  const displayRole = actor ? actor.roleLabel : '正在读取身份…';
   const unread = inbox?.unread ?? 0;
   const todos = (inbox?.todos ?? []).filter((item) => item.count > 0);
   const todoTotal = todos.reduce((sum, item) => sum + item.count, 0);

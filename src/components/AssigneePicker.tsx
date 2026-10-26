@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { MEMBERS } from '../lib/constants';
+import { MEMBERS, roleOf } from '../lib/constants';
 import { Avatar } from './ui';
 import './change.css';
 
@@ -29,7 +29,7 @@ export function AssigneePicker({
               type="button"
               key={member.name}
               className={`change-person-chip ${checked ? 'is-on' : ''}`}
-              title={member.role}
+              title={roleOf(member.name)}
               onClick={() => toggle(member.name)}
             >
               <Avatar name={member.name} size={20} />

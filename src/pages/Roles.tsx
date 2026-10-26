@@ -349,7 +349,6 @@ export default function Roles() {
                         className={`member-chip ${member.status !== 'active' ? 'disabled' : ''}`}
                       >
                         {member.name}
-                        <em>{member.memberRole}</em>
                       </span>
                     ))}
                   </div>

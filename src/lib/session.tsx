@@ -7,6 +7,7 @@ import {
   type ReactNode
 } from 'react';
 import { api } from './api';
+import { setAccountRoles } from './constants';
 import { getIdentity, setIdentity, subscribeIdentity } from './identity';
 import type { Actor, FocusMeta, PermissionGroup, SessionData } from './types';
 
@@ -48,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then((data) => {
         if (!active) return;
+        setAccountRoles(data.accounts);
         setSession(data);
         setError(null);
       })

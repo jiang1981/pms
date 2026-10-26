@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
-import { getMember, reviewEvidenceText } from '../lib/constants';
+import { reviewEvidenceText, roleOf } from '../lib/constants';
 import { useSession } from '../lib/session';
 import type { Requirement, RequirementFlowStep, RequirementReviewNode } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
@@ -194,7 +194,7 @@ export default function RequirementDecisionModal({
             <Avatar name={reviewerName} size={24} />
             <span>
               以「{node.roleLabel}」节点评审人 <strong>{reviewerName}</strong>（
-              {getMember(reviewerName).role}）身份提交；
+              {roleOf(reviewerName)}）身份提交；
               {decision === 'approved' ? '通过后自动进入下一节点。' : '驳回后本次评审结束。'}
             </span>
           </div>

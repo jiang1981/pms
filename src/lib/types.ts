@@ -24,7 +24,6 @@ export type ReviewFlowStatus = 'reviewing' | 'approved' | 'rejected';
 
 export interface Member {
   name: string;
-  role: string;
   color: string;
 }
 
@@ -247,6 +246,9 @@ export interface ReviewRoleConfig {
   label: string;
   sequence: number;
   focus: string;
+  duty: string;
+  defaultReviewers: string[];
+  candidateSource: 'member' | 'projectOwner';
   checklist: string[];
   evidence: ReviewEvidence;
   trialFields: TrialField[];
@@ -693,8 +695,6 @@ export interface OverviewData {
   focusMeta?: FocusMeta | null;
   canViewAllProjects?: boolean;
   mine?: MyWorkbench;
-  governance?: GovernanceSnapshot | null;
-  reviewLens?: ReviewLens | null;
   myStats?: MyStats;
   management?: ManagementOverview | null;
   scopeNote?: string;
@@ -788,29 +788,6 @@ export interface MyWorkbench {
   todoCount: number;
 }
 
-export interface ReviewLensStep {
-  key: string;
-  label: string;
-  sequence: number;
-  duty: string;
-  checklist: string[];
-  mine: boolean;
-  candidates: string[];
-  pending: number;
-}
-
-export interface ReviewLensFlow {
-  key: string;
-  label: string;
-  steps: ReviewLensStep[];
-  mySteps: ReviewLensStep[];
-}
-
-export interface ReviewLens {
-  flows: ReviewLensFlow[];
-  inChain: boolean;
-}
-
 export interface MyStats {
   openTasks: number;
   overdueTasks: number;
@@ -826,20 +803,6 @@ export interface MyStats {
   projectsOwned: number;
   averageOwnProgress: number;
 }
-
-export interface GovernanceSnapshot {
-  roleCount: number;
-  systemRoleCount: number;
-  customRoleCount: number;
-  userCount: number;
-  disabledUsers: number;
-  unassignedMembers: number;
-  broadestRoles: { label: string; permissionCount: number; memberCount: number }[];
-  emptyRoles: string[];
-  audit: AuditLogRow[];
-}
-
-
 
 export interface ReportDraft {
   weekStart: string;
@@ -948,6 +911,8 @@ export interface ChangeRoleConfig {
   label: string;
   sequence: number;
   duty: string;
+  defaultReviewers: string[];
+  candidateSource: 'member' | 'projectOwner';
   candidates: { name: string; role: string }[];
 }
 
@@ -997,7 +962,6 @@ export interface PermissionGroup {
 
 export interface Actor {
   name: string;
-  memberRole: string;
   color: string;
   roleKey: string;
   roleLabel: string;
@@ -1059,7 +1023,7 @@ export interface RoleView {
   permissionCount: number;
   createdAt?: string;
   updatedAt?: string;
-  members?: { name: string; memberRole: string; status: string }[];
+  members?: { name: string; status: string; roleKey: string }[];
   memberCount?: number;
   activeCount?: number;
 }
@@ -1067,7 +1031,6 @@ export interface RoleView {
 export interface SystemUserRow {
   id: number;
   name: string;
-  memberRole: string;
   employeeId: string;
   email: string;
   roleId: number;
@@ -1108,9 +1071,9 @@ export interface FlowStep {
   sequence: number;
   duty: string;
   focus?: string;
-  candidateRole: string;
-  candidateSource: 'role' | 'projectOwner';
+  candidateSource: 'member' | 'projectOwner';
   requiredPermission: string;
+  defaultReviewers: string[];
   skippable: boolean;
   active: boolean;
   checklist: string[];
@@ -1136,7 +1099,7 @@ export interface RequirementFlowStep extends FlowStep {
 
 export interface FlowsData {
   flows: FlowView[];
-  memberRoles: string[];
+  members: { name: string; role: string }[];
   permissionOptions: { key: string; label: string }[];
 }
 

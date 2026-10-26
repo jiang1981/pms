@@ -12,14 +12,21 @@ import {
   toDateStr
 } from './date.js';
 import { generateReportDraft } from './report-builder.js';
-import { defaultSteps, migrateRequirementReviewChain, seedFlowSteps } from './flow-config.js';
+import {
+  defaultSteps,
+  migrateDefaultFlowChains,
+  migrateDefaultReviewersColumn,
+  migrateRosterRoleColumns,
+  seedFlowSteps
+} from './flow-config.js';
 import {
   seedRbac,
   upgradeRbacGrants,
   alignRoleCatalog,
   convergeVisibilityGrants,
   grantRequirementReview,
-  convergeWorkbenchFoci
+  convergeWorkbenchFoci,
+  dropMemberRoleColumn
 } from './rbac.js';
 import { CURRENT_USER, assigneeColumns } from './domain.js';
 
@@ -269,7 +276,6 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS systemUsers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    memberRole TEXT NOT NULL DEFAULT '',
     employeeId TEXT NOT NULL DEFAULT '',
     email TEXT NOT NULL DEFAULT '',
     roleId INTEGER NOT NULL REFERENCES systemRoles(id),
@@ -287,8 +293,7 @@ db.exec(`
     label TEXT NOT NULL,
     sequence INTEGER NOT NULL,
     duty TEXT NOT NULL DEFAULT '',
-    candidateRole TEXT NOT NULL DEFAULT '',
-    candidateSource TEXT NOT NULL DEFAULT 'role',
+    candidateSource TEXT NOT NULL DEFAULT 'member',
     requiredPermission TEXT NOT NULL DEFAULT '',
     skippable INTEGER NOT NULL DEFAULT 0,
     active INTEGER NOT NULL DEFAULT 1,
@@ -1562,9 +1567,8 @@ const SEED_REVIEWERS = {
   test: ['顾行', '岑野'],
   scadaLead: ['罗川'],
   productProcess: ['谭静'],
-  device: ['吴畏'],
-  factoryProcess: ['邹楠'],
-  gm: ['邵宁']
+  gm: ['邵宁'],
+  releaseNotice: ['周扬']
 };
 
 function seedVersionReviewFlow() {
@@ -1630,9 +1634,8 @@ function seedVersionReviewFlow() {
       attachmentSize: null
     },
     { key: 'productProcess', decision: 'pending' },
-    { key: 'device', decision: 'pending' },
-    { key: 'factoryProcess', decision: 'pending' },
-    { key: 'gm', decision: 'pending' }
+    { key: 'gm', decision: 'pending' },
+    { key: 'releaseNotice', decision: 'pending' }
   ];
 
   for (const seed of nodeSeeds) {
@@ -1710,6 +1713,10 @@ ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('systemFlowSteps', 'defaultReviewers', "TEXT NOT NULL DEFAULT '[]'");
+migrateDefaultReviewersColumn(db);
+migrateRosterRoleColumns(db);
+dropMemberRoleColumn(db);
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);
@@ -1719,7 +1726,7 @@ alignRoleCatalog(db);
 upgradeRbacGrants(db);
 convergeVisibilityGrants(db);
 grantRequirementReview(db);
-migrateRequirementReviewChain(db);
+migrateDefaultFlowChains(db);
 convergeWorkbenchFoci(db);
 
 /** 存量任务只有单个 assignee，补齐 assignees 列表，让可见性收敛能按责任人匹配。 */

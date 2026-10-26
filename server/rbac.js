@@ -87,7 +87,7 @@ export const WORKBENCH_FOCI = {
   management: {
     label: '经营驾驶舱',
     description: '先看审批待办与交付风险，再用驾驶舱核对需求漏斗、项目完成比例与周报覆盖。',
-    sections: ['todo', 'cockpit', 'approval', 'review', 'tasks', 'software', 'risk', 'change', 'report'],
+    sections: ['todo', 'cockpit', 'approval', 'tasks', 'software', 'risk', 'change', 'report'],
     emphasis: ['cockpit', 'approval']
   },
   guest: {
@@ -98,9 +98,9 @@ export const WORKBENCH_FOCI = {
   },
   default: {
     label: '默认',
-    description: '先清掉自己的任务与评审待办，再看项目、风险与周报；平台治理面板只在有权限时出现。',
-    sections: ['todo', 'mytasks', 'review', 'myversions', 'verification', 'project', 'risk', 'report', 'governance'],
-    emphasis: ['mytasks', 'review']
+    description: '先清掉自己的任务与评审待办，再看项目、风险与周报。',
+    sections: ['todo', 'mytasks', 'myversions', 'verification', 'project', 'risk', 'report'],
+    emphasis: ['mytasks', 'myversions']
   }
 };
 
@@ -214,7 +214,7 @@ export const BUILTIN_ROLES = [
   }
 ];
 
-// 花名册岗位保留在 memberRole 上，系统角色只决定权限与工作台关注点
+// 系统角色是唯一的角色词汇，直接决定权限、工作台关注点与人员身份展示
 export const MEMBER_ROLE_KEYS = {
   罗川: 'roomLead',
   陈晨: 'developer',
@@ -230,7 +230,7 @@ export const MEMBER_ROLE_KEYS = {
   林一: 'admin'
 };
 
-// 岗位需要、但角色默认不含的权限，按账号单独开通
+// 角色默认不含、按账号单独开通的权限
 export const MEMBER_EXTRA_PERMISSIONS = {
   陈晨: ['requirement:review', 'requirement:convert', 'project:create', 'project:change:decide']
 };
@@ -291,7 +291,6 @@ export function actorView(db, name) {
     const fallback = BUILTIN_ROLES.find((role) => role.key === 'developer') || BUILTIN_ROLES[0];
     return {
       name: member.name,
-      memberRole: member.role,
       color: member.color,
       roleKey: fallback.key,
       roleLabel: `${fallback.label}（未分配账号）`,
@@ -304,7 +303,6 @@ export function actorView(db, name) {
   if (account.status !== 'active') {
     return {
       name: member.name,
-      memberRole: member.role,
       color: member.color,
       roleKey: role.key,
       roleLabel: `${role.label}（账号已停用）`,
@@ -315,7 +313,6 @@ export function actorView(db, name) {
   }
   return {
     name: member.name,
-    memberRole: member.role,
     color: member.color,
     roleKey: role.key,
     roleLabel: role.label,
@@ -435,6 +432,14 @@ export function convergeWorkbenchFoci(db, now = new Date().toISOString()) {
   return changed;
 }
 
+/** 花名册岗位列退役，人员身份只由系统角色决定。 */
+export function dropMemberRoleColumn(db) {
+  const columns = db.prepare('PRAGMA table_info(systemUsers)').all().map((column) => column.name);
+  if (!columns.includes('memberRole')) return false;
+  db.exec('ALTER TABLE systemUsers DROP COLUMN memberRole');
+  return true;
+}
+
 /**
  * 角色目录收敛：旧角色成员按 LEGACY_ROLE_KEYS 归口后删除废弃角色，
  * 保留角色同步新的名称/说明/关注点。已是新目录时不做任何改动，避免覆盖管理员的手工调整。
@@ -536,8 +541,8 @@ export function seedRbac(db, now = new Date().toISOString()) {
     }
 
     const insertUser = db.prepare(`
-      INSERT INTO systemUsers (name, memberRole, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+      INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
     `);
     MEMBERS.forEach((member, index) => {
       const roleKey = MEMBER_ROLE_KEYS[member.name] || 'developer';
@@ -545,7 +550,6 @@ export function seedRbac(db, now = new Date().toISOString()) {
       const employeeId = `PMS-${String(index + 1).padStart(3, '0')}`;
       insertUser.run(
         member.name,
-        member.role,
         employeeId,
         `${employeeId.toLowerCase()}@shixiang.tech`,
         roleId,

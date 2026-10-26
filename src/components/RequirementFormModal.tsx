@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, FileUp, Send, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CATEGORIES, MEMBERS, PRIORITIES, SOURCES } from '../lib/constants';
+import { CATEGORIES, memberWithRole, MEMBERS, PRIORITIES, SOURCES } from '../lib/constants';
 import { toDateInput } from '../lib/format';
 import type { Requirement } from '../lib/types';
 import { useSession } from '../lib/session';
@@ -17,7 +17,7 @@ interface Props {
 }
 
 /** 需求默认由室主任接收并组织评审 */
-const DEFAULT_RECIPIENT = MEMBERS.find((member) => member.role.includes('室主任'))?.name || MEMBERS[0].name;
+const defaultRecipient = () => memberWithRole('roomLead');
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
@@ -33,7 +33,7 @@ const emptyForm = {
   category: CATEGORIES[0],
   priority: 'P1',
   source: SOURCES[1],
-  recipient: DEFAULT_RECIPIENT,
+  recipient: '',
   businessValue: '',
   acceptanceCriteria: '',
   expectedDate: '',
@@ -53,7 +53,7 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
 
   useEffect(() => {
     if (open) {
-      setForm(emptyForm);
+      setForm({ ...emptyForm, recipient: defaultRecipient() });
       setDocMode('file');
       setAttachment(null);
       setError('');

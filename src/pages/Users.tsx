@@ -43,7 +43,7 @@ export default function Users() {
   const [deleting, setDeleting] = useState<SystemUserRow | null>(null);
   const [extraTarget, setExtraTarget] = useState<SystemUserRow | null>(null);
   const [extraDraft, setExtraDraft] = useState<string[]>([]);
-  const [form, setForm] = useState({ name: '', memberRole: '', employeeId: '', email: '', roleId: 0 });
+  const [form, setForm] = useState({ name: '', employeeId: '', email: '', roleId: 0 });
 
   const editable = can('system:user');
   const roles: RoleView[] = data?.roles || [];
@@ -55,7 +55,7 @@ export default function Users() {
     return users.filter((user) => {
       if (roleFilter !== 'all' && String(user.roleId) !== roleFilter) return false;
       if (!term) return true;
-      return [user.name, user.memberRole, user.employeeId, user.email, user.roleLabel]
+      return [user.name, user.employeeId, user.email, user.roleLabel]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -104,14 +104,13 @@ export default function Users() {
     try {
       const result = await api.createUser({
         name: form.name.trim(),
-        memberRole: form.memberRole.trim(),
         employeeId: form.employeeId.trim(),
         email: form.email.trim(),
         roleId: form.roleId || roles[0]?.id
       });
       setData(result);
       setCreateOpen(false);
-      setForm({ name: '', memberRole: '', employeeId: '', email: '', roleId: 0 });
+      setForm({ name: '', employeeId: '', email: '', roleId: 0 });
       toast('账号已创建，该成员即可在工作台左下角切换身份');
     } catch (createError) {
       toast((createError as Error).message, 'error');
@@ -143,13 +142,13 @@ export default function Users() {
       <PageHeader
         eyebrow="系统设置"
         title="用户管理"
-        description="为成员分配角色、开通附加权限、启停账号。岗位只影响评审选人，权限由角色与附加权限共同决定；停用账号会立即失去所有权限，但保留流程留痕。"
+        description="为成员分配角色、开通附加权限、启停账号。系统角色决定权限与工作台关注点；停用账号会立即失去所有权限，但保留流程留痕。"
         actions={
           editable ? (
             <button
               className="btn btn-primary"
               onClick={() => {
-                setForm({ name: '', memberRole: '', employeeId: '', email: '', roleId: roles[0]?.id || 0 });
+                setForm({ name: '', employeeId: '', email: '', roleId: roles[0]?.id || 0 });
                 setCreateOpen(true);
               }}
             >
@@ -236,7 +235,6 @@ export default function Users() {
               <thead>
                 <tr>
                   <th>成员</th>
-                  <th>花名册角色</th>
                   <th>系统角色</th>
                   <th>状态</th>
                   <th>最近活跃</th>
@@ -253,14 +251,11 @@ export default function Users() {
                           <strong>
                             {user.name}
                             {user.name === actor?.name ? <em className="self-tag">当前身份</em> : null}
+                            {user.inRoster ? null : <Badge tone="neutral">非花名册</Badge>}
                           </strong>
                           <span>{user.employeeId || '—'} · {user.email || '未填邮箱'}</span>
                         </div>
                       </div>
-                    </td>
-                    <td>
-                      {user.memberRole || '—'}
-                      {user.inRoster ? null : <Badge tone="neutral">非花名册</Badge>}
                     </td>
                     <td>
                       <select
@@ -392,28 +387,13 @@ export default function Users() {
               className="input"
               list="roster-names"
               value={form.name}
-              onChange={(event) => {
-                const matched = MEMBERS.find((member) => member.name === event.target.value);
-                setForm({
-                  ...form,
-                  name: event.target.value,
-                  memberRole: matched ? matched.role : form.memberRole
-                });
-              }}
+              onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
             <datalist id="roster-names">
               {rosterNames.map((name) => (
                 <option key={name} value={name} />
               ))}
             </datalist>
-          </FormField>
-          <FormField label="花名册角色">
-            <input
-              className="input"
-              placeholder="例如：测试工程师"
-              value={form.memberRole}
-              onChange={(event) => setForm({ ...form, memberRole: event.target.value })}
-            />
           </FormField>
           <FormField label="系统角色" required>
             <select
@@ -472,11 +452,9 @@ export default function Users() {
         <div className="extra-context">
           <Avatar name={extraTarget?.name || ''} size={34} />
           <div>
-            <strong>
-              {extraTarget?.name} · {extraTarget?.memberRole || '未填岗位'}
-            </strong>
+            <strong>{extraTarget?.name}</strong>
             <span>
-              系统角色「{extraTarget?.roleLabel}」，花名册岗位只影响评审选人，权限由角色 + 附加权限决定。
+              系统角色「{extraTarget?.roleLabel}」决定基础权限，附加权限只开通该成员额外需要的能力。
             </span>
           </div>
         </div>

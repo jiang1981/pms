@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, ArrowRightLeft } from 'lucide-react';
 import { api } from '../lib/api';
-import { MEMBERS } from '../lib/constants';
+import { MEMBERS, roleOf } from '../lib/constants';
 import type { Requirement } from '../lib/types';
 import { Avatar, FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
@@ -91,7 +91,7 @@ export default function RequirementTransferModal({ open, onClose, requirement, o
               <option value="">请选择接收人</option>
               {options.map((member) => (
                 <option key={member.name} value={member.name}>
-                  {member.name} · {member.role}
+                  {member.name} · {roleOf(member.name)}
                 </option>
               ))}
             </select>

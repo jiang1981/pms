@@ -1,4 +1,5 @@
 import type {
+  AccountOption,
   ChangeDecision,
   ChangeItemKind,
   ChangeStatus,
@@ -19,19 +20,20 @@ import type {
   Tone
 } from './types';
 
+// 花名册只保留姓名与头像色，人员身份一律取自系统角色
 export const MEMBERS: Member[] = [
-  { name: '陈晨', role: '产品负责人', color: '#2f6b5f' },
-  { name: '林一', role: '前端开发', color: '#5268b0' },
-  { name: '周扬', role: '后端开发', color: '#a06a21' },
-  { name: '沈悦', role: '产品设计', color: '#a45572' },
-  { name: '顾行', role: '测试工程师', color: '#39748d' },
-  { name: '苏禾', role: '运营', color: '#70624d' },
-  { name: '岑野', role: '测试工程师', color: '#4a7fa6' },
-  { name: '罗川', role: '工控软件室主任', color: '#2f5f8f' },
-  { name: '谭静', role: '工艺设计部产品工艺人员', color: '#8d5a86' },
-  { name: '吴畏', role: '设备仪表部人员', color: '#5c7a4f' },
-  { name: '邹楠', role: '工艺部工艺人员', color: '#9c6b3f' },
-  { name: '邵宁', role: '工艺设计部总经理', color: '#42536b' }
+  { name: '陈晨', color: '#2f6b5f' },
+  { name: '林一', color: '#5268b0' },
+  { name: '周扬', color: '#a06a21' },
+  { name: '沈悦', color: '#a45572' },
+  { name: '顾行', color: '#39748d' },
+  { name: '苏禾', color: '#70624d' },
+  { name: '岑野', color: '#4a7fa6' },
+  { name: '罗川', color: '#2f5f8f' },
+  { name: '谭静', color: '#8d5a86' },
+  { name: '吴畏', color: '#5c7a4f' },
+  { name: '邹楠', color: '#9c6b3f' },
+  { name: '邵宁', color: '#42536b' }
 ];
 
 export const CURRENT_USER = MEMBERS[0];
@@ -188,10 +190,30 @@ export function getMember(name?: string | null): Member {
   return (
     MEMBERS.find((member) => member.name === name) || {
       name: name || '未分配',
-      role: '项目成员',
       color: '#7c857f'
     }
   );
+}
+
+const accountRoles = new Map<string, AccountOption>();
+
+/** 会话加载后写入，人员身份一律取自系统角色 */
+export function setAccountRoles(accounts: AccountOption[]) {
+  accountRoles.clear();
+  accounts.forEach((account) => accountRoles.set(account.name, account));
+}
+
+export function roleOf(name?: string | null): string {
+  if (!name) return '';
+  return accountRoles.get(name)?.roleLabel || '';
+}
+
+/** 按系统角色找到在岗成员，用于默认接收人这类业务默认值 */
+export function memberWithRole(roleKey: string): string {
+  const matched = [...accountRoles.values()].find(
+    (account) => account.roleKey === roleKey && account.status === 'active'
+  );
+  return matched?.name || MEMBERS[0].name;
 }
 
 export function memberOptions() {

@@ -59,6 +59,7 @@ import {
   flowStepByKey,
   flowView,
   flowsPayload,
+  memberDirectory,
   resetFlowSteps,
   saveFlowSteps
 } from './flow-config.js';
@@ -786,60 +787,6 @@ app.get(
         };
       });
 
-    const reviewLens = (() => {
-      const pendingGroups = {
-        requirement: (() => {
-          const ids = requirements.map((item) => item.id);
-          if (!ids.length) return new Map();
-          const rows = db
-            .prepare(
-              `SELECT n.roleKey, COUNT(*) AS count FROM requirementReviewNodes n
-               WHERE n.decision = 'pending' AND n.requirementId IN (${ids.map(() => '?').join(',')})
-               GROUP BY n.roleKey`
-            )
-            .all(...ids);
-          return new Map(rows.map((row) => [row.roleKey, row.count]));
-        })(),
-        projectChange: new Map(
-          db
-            .prepare(
-              `SELECT n.roleKey, COUNT(*) AS count FROM projectChangeNodes n
-               JOIN projectChanges c ON c.id = n.changeId
-               WHERE n.decision = 'pending' AND c.status = 'reviewing' GROUP BY n.roleKey`
-            )
-            .all().map((row) => [row.roleKey, row.count])
-        ),
-        softwareRelease: new Map(
-          db
-            .prepare(
-              `SELECT n.roleKey, COUNT(*) AS count FROM softwareReviewNodes n
-               JOIN softwareReviews s ON s.id = n.reviewId
-               WHERE n.decision = 'pending' AND s.status = 'reviewing' GROUP BY n.roleKey`
-            )
-            .all().map((row) => [row.roleKey, row.count])
-        )
-      };
-      const flows = ['requirement', 'projectChange', 'softwareRelease'].map((flowKey) => {
-        const steps = flowChain(flowKey, {}).map((step) => ({
-            key: step.key,
-            label: step.label,
-            sequence: step.sequence,
-            duty: step.duty || '',
-            checklist: step.checklist || [],
-            mine: step.candidates.some((candidate) => candidate.name === actorName),
-            candidates: step.candidates.slice(0, 3).map((candidate) => candidate.name),
-            pending: pendingGroups[flowKey].get(step.key) || 0
-          }));
-        return {
-          key: flowKey,
-          label: FLOW_META[flowKey]?.label || flowKey,
-          steps,
-          mySteps: steps.filter((step) => step.mine)
-        };
-      });
-      return { flows, inChain: flows.some((flow) => flow.mySteps.length > 0) };
-    })();
-
     const myReportDue =
       can(req.actor, 'report:write') &&
       !db
@@ -872,30 +819,6 @@ app.get(
         : 0
     };
 
-    const governance =
-      can(req.actor, 'system:role') || can(req.actor, 'system:user')
-        ? (() => {
-            const roles = roleRowsWithMembers();
-            const users = db.prepare('SELECT * FROM systemUsers').all();
-            return {
-              roleCount: roles.length,
-              systemRoleCount: roles.filter((role) => role.scope === 'system').length,
-              customRoleCount: roles.filter((role) => role.scope === 'custom').length,
-              userCount: users.length,
-              disabledUsers: users.filter((user) => user.status !== 'active').length,
-              unassignedMembers: MEMBERS.filter(
-                (member) => !users.some((user) => user.name === member.name)
-              ).length,
-              broadestRoles: [...roles]
-                .sort((a, b) => b.permissionCount - a.permissionCount)
-                .slice(0, 3)
-                .map((role) => ({ label: role.label, permissionCount: role.permissionCount, memberCount: role.memberCount })),
-              emptyRoles: roles.filter((role) => role.memberCount === 0).map((role) => role.label),
-              audit: db.prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 5').all()
-            };
-          })()
-        : null;
-
     res.json({
       actor: req.actor,
       focusMeta: WORKBENCH_FOCI[req.actor.focus] || null,
@@ -919,8 +842,6 @@ app.get(
           myRequirementApprovals.length +
           myTasks.filter((task) => task.isOverdue || task.blocked).length
       },
-      governance,
-      reviewLens,
       myStats,
       stats: {
         pendingRequirements,
@@ -1013,7 +934,7 @@ app.get(
     res.json({
       steps: flowChain('requirement', {}),
       statuses: REQUIREMENT_STATUS,
-      members: MEMBERS.map((member) => ({ name: member.name, role: member.role }))
+      members: memberDirectory()
     });
   })
 );
@@ -1264,8 +1185,11 @@ app.post(
           ? []
           : Array.from(new Set((Array.isArray(input.reviewers) ? input.reviewers : []).map((item) => text(item)).filter(Boolean)));
         if (!skipped) {
-          if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
           const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+          if (!reviewers.length) {
+            reviewers.push(...step.defaultReviewers.filter((name) => allowed.has(name)));
+          }
+          if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
           for (const reviewer of reviewers) {
             if (!allowed.has(reviewer)) throw httpError(400, `${reviewer} 不是「${step.label}」节点的可选评审人`);
           }
@@ -1895,9 +1819,13 @@ app.post(
       if (seen.has(role.key)) throw httpError(400, `「${role.label}」重复选择`);
       seen.add(role.key);
       const reviewers = uniqueNames(input.reviewers);
+      const allowed = new Set(role.candidates.map((candidate) => candidate.name));
+      if (!reviewers.length) {
+        reviewers.push(...role.defaultReviewers.filter((name) => allowed.has(name)));
+      }
       if (!reviewers.length) throw httpError(400, `请为「${role.label}」选择审批人`);
       for (const name of reviewers) {
-        if (!role.candidates.some((candidate) => candidate.name === name)) {
+        if (!allowed.has(name)) {
           throw httpError(400, `${name} 不能作为「${role.label}」节点的审批人`);
         }
       }
@@ -2014,7 +1942,6 @@ app.post(
 
     const now = new Date().toISOString();
     const link = `/projects/${project.id}`;
-    const role = changeRoleByKey(node.roleKey);
     db.exec('BEGIN');
     try {
       db.prepare(
@@ -3130,12 +3057,13 @@ app.post(
     const notifiers = uniqueNames(body.notifiers);
     if (!notifiers.length) throw httpError(400, '请至少选择一位下发通知人');
 
+    const chain = flowChain('softwareRelease', {});
     const inputs = Array.isArray(body.nodes) ? body.nodes : [];
     if (!inputs.length) throw httpError(400, '请至少选择一个评审角色');
     const prepared = [];
     const seen = new Set();
     for (const input of inputs) {
-      const role = roleByKey(text(input.roleKey));
+      const role = chain.find((item) => item.key === text(input.roleKey));
       if (!role) throw httpError(400, '评审角色不存在，请重新选择');
       if (seen.has(role.key)) throw httpError(400, `「${role.label}」重复选择`);
       seen.add(role.key);
@@ -3143,12 +3071,14 @@ app.post(
       const skipReason = text(input.skipReason);
       const reviewers = skipped ? [] : uniqueNames(input.reviewers);
       if (skipped && skipReason.length < 2) throw httpError(400, `跳过「${role.label}」需要写明原因`);
-      if (!skipped && !reviewers.length) throw httpError(400, `请为「${role.label}」选择评审人，或跳过该角色`);
-      for (const name of reviewers) {
-        const member = MEMBERS.find((item) => item.name === name);
-        if (!member) throw httpError(400, `评审人 ${name} 不是有效成员`);
-        if (member.role !== role.label) {
-          throw httpError(400, `${name} 的角色是「${member.role}」，不能作为「${role.label}」的评审人`);
+      if (!skipped) {
+        const allowed = new Set(role.candidates.map((candidate) => candidate.name));
+        if (!reviewers.length) {
+          reviewers.push(...role.defaultReviewers.filter((name) => allowed.has(name)));
+        }
+        if (!reviewers.length) throw httpError(400, `请为「${role.label}」选择评审人，或跳过该角色`);
+        for (const name of reviewers) {
+          if (!allowed.has(name)) throw httpError(400, `${name} 不是「${role.label}」节点的可选评审人`);
         }
       }
       prepared.push({ role, reviewers, skipped, skipReason });
@@ -3225,12 +3155,14 @@ function reviewTaskBody(role, initiator) {
   );
 }
 
-function reviewAdvanceBody(fromLabel, role) {
+function reviewAdvanceBody(fromLabel, role, fallbackLabel) {
   const evidence = [];
-  if (role.evidence.attachmentRequired) evidence.push(`通过时必须上传${role.evidence.attachmentRequired}`);
-  if (role.evidence.trial === 'required') evidence.push('通过时必须提交试流结论');
+  if (role?.evidence.attachmentRequired) evidence.push(`通过时必须上传${role.evidence.attachmentRequired}`);
+  if (role?.evidence.trial === 'required') evidence.push('通过时必须提交试流结论');
+  const checklist = role?.checklist || [];
   return (
-    `「${fromLabel}」节点已通过，轮到你作为「${role.label}」节点评审人。需确认：${role.checklist.join('；')}。` +
+    `「${fromLabel}」节点已通过，轮到你作为「${role?.label || fallbackLabel}」节点评审人。` +
+    (checklist.length ? `需确认：${checklist.join('；')}。` : '') +
     (evidence.length ? `${evidence.join('，')}。` : '')
   );
 }
@@ -3335,7 +3267,7 @@ app.post(
             notify({
               kind: 'review_todo',
               title: `待评审：${software.name} v${version.version}`,
-              body: reviewAdvanceBody(node.roleLabel, nextRole),
+              body: reviewAdvanceBody(node.roleLabel, nextRole, remaining.roleLabel),
               recipient: name,
               sender: reviewer,
               link,
@@ -3935,7 +3867,7 @@ function roleRowsWithMembers() {
     });
   const users = db
     .prepare(
-      `SELECT u.name, u.memberRole, u.status, r.key AS roleKey
+      `SELECT u.name, u.status, r.key AS roleKey
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId`
     )
     .all();
@@ -3967,7 +3899,6 @@ function rbacPayload() {
         return {
           id: row.id,
           name: row.name,
-          memberRole: row.memberRole || '',
           employeeId: row.employeeId || '',
           email: row.email || '',
           roleId: row.roleId,
@@ -4113,18 +4044,16 @@ app.post(
     if (db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(name)) {
       throw httpError(409, `${name} 已有账号，请直接调整角色或状态`);
     }
-    const member = memberOf(name);
     const now = new Date().toISOString();
     const extraPermissions =
       body.extraPermissions === undefined ? [] : normalizePermissions(body.extraPermissions);
     const result = db
       .prepare(
-        `INSERT INTO systemUsers (name, memberRole, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+        `INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
       )
       .run(
         name,
-        text(body.memberRole) || member.role,
         text(body.employeeId),
         text(body.email),
         role.id,
@@ -4178,9 +4107,8 @@ app.patch(
         : normalizePermissions(body.extraPermissions);
 
     db.prepare(
-      'UPDATE systemUsers SET memberRole = ?, employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
+      'UPDATE systemUsers SET employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
     ).run(
-      text(body.memberRole) || existing.memberRole,
       body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
       body.email === undefined ? existing.email : text(body.email),
       role.id,

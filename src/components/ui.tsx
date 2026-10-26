@@ -25,7 +25,8 @@ import {
   SOFTWARE_VERSION_STATUS_META,
   TASK_STATUS_META,
   assigneeNames,
-  getMember
+  getMember,
+  roleOf
 } from '../lib/constants';
 import { initials } from '../lib/format';
 
@@ -39,10 +40,11 @@ export function Avatar({
   className?: string;
 }) {
   const member = getMember(name);
+  const role = roleOf(member.name);
   return (
     <span
       className={`avatar ${className}`}
-      title={`${member.name} · ${member.role}`}
+      title={role ? `${member.name} · ${role}` : member.name}
       style={
         {
           width: size,
