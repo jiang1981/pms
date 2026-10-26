@@ -3,7 +3,7 @@ import { assigneesOf, safeJson } from './domain.js';
 import { can } from './rbac.js';
 import { httpError } from './validate.js';
 
-/** 只有室主任、总经理保留「查看全部」权限，其余角色只看与自己相关的数据。 */
+/** 项目与 Issue 只有室主任、总经理保留「查看全部」；审批类数据（需求、工控软件、项目变更）对所有人一律按参与方收敛。 */
 export { GLOBAL_SCOPE_PERMISSIONS, GLOBAL_SCOPE_ROLE_KEYS } from './rbac.js';
 
 export function hasGlobalScope(req) {
@@ -102,14 +102,13 @@ export function relatedRequirementMap(actorName) {
   return map;
 }
 
+/** 需求是审批载体，室主任与总经理也只看自己参与的那几条 */
 export function scopeRequirements(req, requirements) {
-  if (hasGlobalScope(req)) return requirements;
   const related = relatedRequirementMap(req.actorName);
   return requirements.filter((requirement) => related.has(requirement.id));
 }
 
 export function assertRequirementVisible(req, requirementId) {
-  if (hasGlobalScope(req)) return;
   if (relatedRequirementMap(req.actorName).has(Number(requirementId))) return;
   throw httpError(403, '这条需求与你无关，仅可查看自己提交、自己评审或与关联项目相关的需求');
 }
@@ -164,24 +163,42 @@ export function relatedSoftwareIds(actorName) {
   return ids;
 }
 
+/** 版本评审同样是审批载体，不看全局 */
 export function scopeSoftware(req, items) {
-  if (hasGlobalScope(req)) return items;
   const ids = relatedSoftwareIds(req.actorName);
   return items.filter((item) => ids.has(item.id));
 }
 
 export function assertSoftwareVisible(req, softwareId) {
-  if (hasGlobalScope(req)) return;
   if (relatedSoftwareIds(req.actorName).has(Number(softwareId))) return;
   throw httpError(403, '这套工控软件不在你的范围内，仅可查看自己负责、自己登记版本或需要自己评审的软件');
 }
 
+/** 我发起的变更，以及我在审批链上（含已给结论）的变更 */
+export function relatedChangeIds(actorName) {
+  const ids = new Set();
+  for (const row of db.prepare('SELECT id, applicant FROM projectChanges').all()) {
+    if (row.applicant === actorName) ids.add(row.id);
+  }
+  for (const node of db.prepare('SELECT changeId, reviewer, reviewers FROM projectChangeNodes').all()) {
+    if (node.reviewer === actorName || safeJson(node.reviewers, []).includes(actorName)) ids.add(node.changeId);
+  }
+  return ids;
+}
+
+export function assertChangeVisible(req, changeId) {
+  if (relatedChangeIds(req.actorName).has(Number(changeId))) return;
+  throw httpError(403, '这条变更申请与你无关，仅可查看自己发起或需要自己审批的变更');
+}
+
 export function scopeHint(req, subject) {
-  if (hasGlobalScope(req)) return '';
   const labels = {
     requirement: '仅显示与你相关的需求（你提交的、你评审的、以及你参与项目对应的需求）',
     issue: '仅显示与你相关的 Issue（你登记的、你负责的、以及来自你参与项目的）',
     software: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
   };
-  return labels[subject] || '';
+  if (!labels[subject]) return '';
+  // 审批类数据对所有角色都是个人口径，只有 Issue 仍区分「查看全部」
+  if (subject === 'issue' && hasGlobalScope(req)) return '';
+  return labels[subject];
 }

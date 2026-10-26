@@ -601,6 +601,8 @@ export interface CockpitIssueBlock {
 
 export type ApprovalKind = 'requirement' | 'change' | 'software';
 
+export type ApprovalResult = 'approved' | 'rejected' | 'withdrawn';
+
 export interface CockpitApprovalItem {
   kind: ApprovalKind;
   id: number;
@@ -620,6 +622,27 @@ export interface CockpitApprovalItem {
   priority?: Priority;
 }
 
+/** 已审结的审批：我只保留自己参与过的链路 */
+export interface CockpitApprovalDoneItem {
+  kind: ApprovalKind;
+  id: number;
+  code: string;
+  title: string;
+  applicant: string;
+  result: ApprovalResult;
+  createdAt: string;
+  decidedAt: string;
+  durationDays: number;
+  totalNodes: number;
+  decidedCount: number;
+  myRoleLabel: string;
+  myDecision: 'approved' | 'rejected' | 'skipped' | '';
+  queued: boolean;
+  link: string;
+  itemCount?: number;
+  priority?: Priority;
+}
+
 export interface CockpitApprovalBlock {
   total: number;
   mine: number;
@@ -627,6 +650,7 @@ export interface CockpitApprovalBlock {
   avgWaitingDays: number;
   blockedOverWeek: number;
   items: CockpitApprovalItem[];
+  done: CockpitApprovalDoneItem[];
 }
 
 export interface CockpitReportBlock {
@@ -669,7 +693,6 @@ export interface ManagementOverview {
   projects: CockpitProjectBlock;
   tasks: CockpitTaskBlock;
   issues: CockpitIssueBlock;
-  approvals: CockpitApprovalBlock;
   reports: CockpitReportBlock;
   software: CockpitSoftwareBlock;
   delivery: CockpitDeliveryBlock;
@@ -696,6 +719,8 @@ export interface OverviewData {
   canViewAllProjects?: boolean;
   mine?: MyWorkbench;
   myStats?: MyStats;
+  /** 审批台账对所有角色都按本人参与口径下发 */
+  approvals?: CockpitApprovalBlock;
   management?: ManagementOverview | null;
   scopeNote?: string;
 }

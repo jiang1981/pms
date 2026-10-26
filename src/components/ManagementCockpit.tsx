@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -18,14 +19,18 @@ import {
   assigneeSummary
 } from '../lib/constants';
 import { formatDate } from '../lib/format';
+import { usePagination } from '../lib/usePagination';
+import { Pager } from './Pager';
 import type {
+  ApprovalResult,
   ChartSlice,
+  CockpitApprovalBlock,
   CockpitApprovalItem,
   IssueType,
   ManagementOverview,
   Tone
 } from '../lib/types';
-import { Avatar, HealthBadge, PriorityBadge } from './ui';
+import { Avatar, Badge, HealthBadge, PriorityBadge } from './ui';
 import './cockpit.css';
 
 interface Labeled {
@@ -430,9 +435,26 @@ const APPROVAL_KIND_LABEL: Record<CockpitApprovalItem['kind'], string> = {
   software: '版本评审'
 };
 
-export function ApprovalLedger({ data }: { data: ManagementOverview }) {
+const APPROVAL_RESULT_META: Record<ApprovalResult, { label: string; tone: Tone }> = {
+  approved: { label: '已通过', tone: 'success' },
+  rejected: { label: '已驳回', tone: 'danger' },
+  withdrawn: { label: '已撤回', tone: 'neutral' }
+};
+
+const MY_DECISION_WORD: Record<string, string> = {
+  approved: '给出通过',
+  rejected: '给出驳回',
+  skipped: '选择跳过'
+};
+
+/** 只统计本人参与过的审批链路，三种工作台焦点共用 */
+export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock }) {
   const navigate = useNavigate();
-  const approvals = data.approvals;
+  const [tab, setTab] = useState<'active' | 'done'>('active');
+  const done = approvals.done;
+  const donePaging = usePagination(done, 6, 'approval-ledger-done');
+  const myDecided = done.filter((item) => item.myDecision).length;
+
   return (
     <section className="panel cockpit-panel">
       <header className="cockpit-head">
@@ -442,42 +464,99 @@ export function ApprovalLedger({ data }: { data: ManagementOverview }) {
         <div>
           <h2>审批台账</h2>
           <p>
-            {approvals.total} 条在途 · 待你 {approvals.mine} 条 · 平均等待 {approvals.avgWaitingDays} 天
-            {approvals.blockedOverWeek > 0 ? ` · ${approvals.blockedOverWeek} 条超一周` : ''}
+            {tab === 'active'
+              ? `${approvals.total} 条与你相关 · 待你 ${approvals.mine} 条 · 平均等待 ${approvals.avgWaitingDays} 天` +
+                (approvals.blockedOverWeek > 0 ? ` · ${approvals.blockedOverWeek} 条超一周` : '')
+              : `${done.length} 条你参与过的已审结 · 其中 ${myDecided} 条由你给出结论`}
           </p>
         </div>
       </header>
-      {approvals.items.length === 0 ? (
-        <p className="cockpit-empty pad">需求评审、项目变更与版本发布都没有在途条目，流程很干净。</p>
+      <div className="cockpit-tabs">
+        <button
+          type="button"
+          className={tab === 'active' ? 'is-on' : ''}
+          onClick={() => setTab('active')}
+        >
+          待审 {approvals.total}
+        </button>
+        <button type="button" className={tab === 'done' ? 'is-on' : ''} onClick={() => setTab('done')}>
+          已完成 {done.length}
+        </button>
+      </div>
+
+      {tab === 'active' ? (
+        approvals.items.length === 0 ? (
+          <p className="cockpit-empty pad">
+            没有轮到你、也没有你发起或接收的待审条目，流程很干净。
+          </p>
+        ) : (
+          <div className="cockpit-approvals">
+            {approvals.items.map((item) => (
+              <button
+                key={`${item.kind}-${item.id}`}
+                className={item.mine ? 'cockpit-approval is-mine' : 'cockpit-approval'}
+                onClick={() => navigate(item.link)}
+              >
+                <div className="cockpit-approval-top">
+                  <span className="cockpit-approval-kind">{APPROVAL_KIND_LABEL[item.kind]}</span>
+                  <span className="project-code">{item.code}</span>
+                  {item.priority ? <PriorityBadge priority={item.priority} /> : null}
+                  {item.mine ? <em className="cockpit-approval-mine">待你审批</em> : null}
+                </div>
+                <strong>{item.title}</strong>
+                <p>
+                  {item.applicant} 发起
+                  {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
+                  {item.totalNodes
+                    ? ` · 当前在「${item.roleLabel}」第 ${item.sequence}/${item.totalNodes} 节点`
+                    : ` · ${item.roleLabel}`}
+                  {item.reviewers.length ? ` · ${item.reviewers.join('、')}` : ''}
+                </p>
+                <span className={item.waitingDays >= 7 ? 'cockpit-approval-wait is-long' : 'cockpit-approval-wait'}>
+                  已等 {item.waitingDays} 天
+                </span>
+              </button>
+            ))}
+          </div>
+        )
+      ) : done.length === 0 ? (
+        <p className="cockpit-empty pad">你参与过的评审都还在途，结束后会留在这里。</p>
       ) : (
-        <div className="cockpit-approvals">
-          {approvals.items.map((item) => (
-            <button
-              key={`${item.kind}-${item.id}`}
-              className={item.mine ? 'cockpit-approval is-mine' : 'cockpit-approval'}
-              onClick={() => navigate(item.link)}
-            >
-              <div className="cockpit-approval-top">
-                <span className="cockpit-approval-kind">{APPROVAL_KIND_LABEL[item.kind]}</span>
-                <span className="project-code">{item.code}</span>
-                {item.priority ? <PriorityBadge priority={item.priority} /> : null}
-                {item.mine ? <em className="cockpit-approval-mine">待你审批</em> : null}
-              </div>
-              <strong>{item.title}</strong>
-              <p>
-                {item.applicant} 发起
-                {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
-                {item.totalNodes
-                  ? ` · 当前在「${item.roleLabel}」第 ${item.sequence}/${item.totalNodes} 节点`
-                  : ` · ${item.roleLabel}`}
-                {item.reviewers.length ? ` · ${item.reviewers.join('、')}` : ''}
-              </p>
-              <span className={item.waitingDays >= 7 ? 'cockpit-approval-wait is-long' : 'cockpit-approval-wait'}>
-                已等 {item.waitingDays} 天
-              </span>
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="cockpit-approvals">
+            {donePaging.items.map((item) => {
+              const meta = APPROVAL_RESULT_META[item.result];
+              return (
+                <button key={`${item.kind}-${item.id}`} className="cockpit-approval" onClick={() => navigate(item.link)}>
+                  <div className="cockpit-approval-top">
+                    <span className="cockpit-approval-kind">{APPROVAL_KIND_LABEL[item.kind]}</span>
+                    <span className="project-code">{item.code}</span>
+                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                    {item.priority ? <PriorityBadge priority={item.priority} /> : null}
+                    {item.queued ? <em className="cockpit-approval-mine">未轮到你</em> : null}
+                  </div>
+                  <strong>{item.title}</strong>
+                  <p>
+                    {item.applicant} 发起
+                    {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
+                    {item.myDecision
+                      ? ` · 我在「${item.myRoleLabel}」节点${MY_DECISION_WORD[item.myDecision]}`
+                      : item.myRoleLabel
+                        ? ` · 你被指派在「${item.myRoleLabel}」节点`
+                        : ' · 由你发起'}
+                    {item.totalNodes ? ` · ${item.decidedCount}/${item.totalNodes} 节点有结论` : ''}
+                  </p>
+                  <span className="cockpit-approval-wait">
+                    {item.durationDays > 0 ? `用时 ${item.durationDays} 天` : '当日审结'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="cockpit-ledger-foot">
+            <Pager state={donePaging} unit="条已审结" sizes={[6, 12, 24]} />
+          </div>
+        </>
       )}
     </section>
   );

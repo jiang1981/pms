@@ -40,19 +40,21 @@ import {
   unfinishedLeaves
 } from './project-lifecycle.js';
 import {
+  assertChangeVisible,
   assertIssueVisible,
   assertProjectOwned,
   assertProjectVisible,
   assertRequirementVisible,
   assertSoftwareVisible,
   hasGlobalScope,
+  relatedChangeIds,
   scopeHint,
   scopeIssues,
   scopeProjects,
   scopeRequirements,
   scopeSoftware
 } from './data-scope.js';
-import { managementOverview } from './management.js';
+import { approvalBlock, managementOverview } from './management.js';
 import {
   FLOW_META,
   flowChain,
@@ -486,17 +488,16 @@ app.get(
     const weekEndMs = new Date(`${weekEnd}T23:59:59.999`).getTime();
     const today = toDateStr();
 
-    const requirements = scopeRequirements(
-      req,
-      db
-        .prepare(
-          `SELECT r.*, p.code AS projectCode, p.name AS projectName
+    // 经营驾驶舱按部门全量统计，需求列表按参与方收敛
+    const allRequirements = db
+      .prepare(
+        `SELECT r.*, p.code AS projectCode, p.name AS projectName
          FROM requirements r
          LEFT JOIN projects p ON p.id = r.projectId
          ORDER BY r.createdAt DESC`
-        )
-        .all()
-    );
+      )
+      .all();
+    const requirements = scopeRequirements(req, allRequirements);
     const projects = scopeProjects(req, projectRows());
     const canViewAllProjects = can(req.actor, 'project:viewAll');
     const visibleProjectIds = new Set(projects.map((project) => project.id));
@@ -509,7 +510,7 @@ app.get(
         const statusRank = { in_progress: 0, planning: 1, on_hold: 2, aborted: 3, completed: 4 };
         return (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || b.progress - a.progress;
       });
-    const activeChanges = activeChangeMap();
+    const activeChanges = activeChangeMap(req.actorName);
     for (const project of viewedProjects) project.activeChange = activeChanges.get(project.id) ?? null;
     const reviewingChanges = db
       .prepare("SELECT COUNT(*) AS count FROM projectChanges WHERE status = 'reviewing'")
@@ -574,7 +575,8 @@ app.get(
       )
       .slice(0, 4);
 
-    const visibleSoftware = scopeSoftware(req, softwareRows().map(softwareView));
+    const allSoftware = softwareRows().map(softwareView);
+    const visibleSoftware = scopeSoftware(req, allSoftware);
     const visibleSoftwareIds = new Set(visibleSoftware.map((item) => item.id));
     const licenseAlertCount = visibleSoftware.filter(
       (item) => item.status !== 'retired' && (item.licenseExpired || item.licenseExpiring)
@@ -885,15 +887,15 @@ app.get(
       scopeNote: hasGlobalScope(req)
         ? ''
         : '工作台只统计与你相关的需求、项目、任务、Issue 与周报，待你评审或审批的条目会始终可见。',
+      approvals: approvalBlock(actorName, today),
       management: hasGlobalScope(req)
         ? managementOverview({
-            requirements,
+            requirements: allRequirements,
             projects: viewedProjects,
             tasks,
             issues: issueRows().map(issueView),
-            visibleSoftware,
+            visibleSoftware: allSoftware,
             checkins: allCheckins,
-            actorName,
             weekStart,
             weekEnd,
             today
@@ -1430,7 +1432,7 @@ app.get(
   route((req, res) => {
     const status = text(req.query.status);
     const tasks = allTasks();
-    const activeChanges = activeChangeMap();
+    const activeChanges = activeChangeMap(req.actorName);
     let projects = scopeProjects(
       req,
       projectRows()
@@ -1581,10 +1583,12 @@ function changeView(change, nodes, items) {
   };
 }
 
-function projectChangeRows(projectId) {
+function projectChangeRows(projectId, actorName) {
+  const related = relatedChangeIds(actorName);
   const rows = db
     .prepare('SELECT * FROM projectChanges WHERE projectId = ? ORDER BY id DESC')
-    .all(projectId);
+    .all(projectId)
+    .filter((row) => related.has(row.id));
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
   const placeholders = ids.map(() => '?').join(',');
@@ -1703,7 +1707,7 @@ function siblingsOf(requirement) {
   return rows.map(requirementBrief);
 }
 
-function projectPayload(projectId) {
+function projectPayload(projectId, actorName) {
   const project = db
     .prepare(
       `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus
@@ -1712,7 +1716,7 @@ function projectPayload(projectId) {
     .get(projectId);
   if (!project) throw httpError(404, '项目不存在');
   const tasks = allTasks().filter((task) => task.projectId === project.id);
-  const changes = projectChangeRows(project.id);
+  const changes = projectChangeRows(project.id, actorName);
   const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
   const locked = isProjectLocked(project);
   const mergedRequirements = mergedRequirementRows(project);
@@ -1740,7 +1744,8 @@ function projectPayload(projectId) {
   };
 }
 
-function activeChangeMap() {
+function activeChangeMap(actorName) {
+  const related = relatedChangeIds(actorName);
   const rows = db
     .prepare(
       `SELECT c.*, (SELECT COUNT(*) FROM projectChangeItems i WHERE i.changeId = c.id) AS itemCount
@@ -1749,6 +1754,7 @@ function activeChangeMap() {
     .all();
   const map = new Map();
   for (const row of rows) {
+    if (!related.has(row.id)) continue;
     map.set(row.projectId, {
       id: row.id,
       code: row.code,
@@ -1902,7 +1908,7 @@ app.post(
       throw error;
     }
 
-    res.status(201).json(projectPayload(project.id));
+    res.status(201).json(projectPayload(project.id, req.actorName));
   })
 );
 
@@ -1912,6 +1918,7 @@ app.post(
     assertPermission(req, 'project:change:decide');
     const change = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(req.params.changeId);
     if (!change) throw httpError(404, '变更申请不存在');
+    assertChangeVisible(req, change.id);
     if (change.status !== 'reviewing') {
       const label = CHANGE_STATUS[change.status]?.label || change.status;
       throw httpError(409, `该变更申请已「${label}」，不能再次提交审批结论`);
@@ -2025,7 +2032,7 @@ app.post(
       throw error;
     }
 
-    res.json(projectPayload(project.id));
+    res.json(projectPayload(project.id, req.actorName));
   })
 );
 
@@ -2070,7 +2077,7 @@ app.post(
       throw error;
     }
 
-    res.json(projectPayload(project.id));
+    res.json(projectPayload(project.id, req.actorName));
   })
 );
 
@@ -2078,7 +2085,7 @@ app.get(
   '/api/projects/:id',
   route((req, res) => {
     assertProjectVisible(req, req.params.id);
-    res.json(projectPayload(req.params.id));
+    res.json(projectPayload(req.params.id, req.actorName));
   })
 );
 
@@ -2194,7 +2201,7 @@ app.post(
       now,
       project.id
     );
-    res.json({ document: doc, documents: projectPayload(project.id).documents });
+    res.json({ document: doc, documents: projectPayload(project.id, req.actorName).documents });
   })
 );
 
@@ -2212,7 +2219,7 @@ app.delete(
       now,
       project.id
     );
-    res.json({ documents: projectPayload(project.id).documents });
+    res.json({ documents: projectPayload(project.id, req.actorName).documents });
   })
 );
 
@@ -3173,6 +3180,7 @@ app.post(
     assertPermission(req, 'software:review');
     const review = db.prepare('SELECT * FROM softwareReviews WHERE id = ?').get(req.params.reviewId);
     if (!review) throw httpError(404, '评审流程不存在');
+    assertSoftwareVisible(req, review.softwareId);
     if (review.status !== 'reviewing') {
       throw httpError(409, `该评审流程已${review.status === 'approved' ? '通过' : '驳回'}结束，不能再次提交结论`);
     }

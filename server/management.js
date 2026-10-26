@@ -181,13 +181,22 @@ function issueBlock(issues, weekStart) {
   };
 }
 
-/** 三条审批流当前卡在谁手上、等了多久 */
-function approvalBlock(actorName, today) {
+/** 三条审批流当前卡在谁手上、等了多久。只保留我参与的条目：当前轮到我、我在链路里给过结论、或我发起/接收。 */
+export function approvalBlock(actorName, today) {
   const items = [];
+
+  // 发起人与接收人（需求由接收人组织评审）都算参与方
+  const involvedWith = (nodes, people) =>
+    people.some((name) => name && name === actorName) ||
+    nodes.some((node) => node.reviewer === actorName || safeJson(node.reviewers, []).includes(actorName));
 
   for (const requirement of db
     .prepare("SELECT * FROM requirements WHERE status IN ('pending', 'reviewing') ORDER BY createdAt")
     .all()) {
+    const nodes = db
+      .prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ? ORDER BY sequence, id')
+      .all(requirement.id);
+
     if (requirement.status === 'pending') {
       items.push({
         kind: 'requirement',
@@ -201,14 +210,12 @@ function approvalBlock(actorName, today) {
         waitingDays: daysBetween(dayPart(requirement.createdAt), today),
         mine: false,
         reviewers: [],
+        involved: involvedWith(nodes, [requirement.proposer, requirement.recipient]),
         priority: requirement.priority,
         link: `/requirements/${requirement.id}`
       });
       continue;
     }
-    const nodes = db
-      .prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ? ORDER BY sequence, id')
-      .all(requirement.id);
     const active = nextPendingNode(orderedNodes(nodes));
     if (!active) continue;
     const done = orderedNodes(nodes).filter((node) => node.decision !== 'pending');
@@ -225,6 +232,7 @@ function approvalBlock(actorName, today) {
       waitingDays: Math.max(0, daysBetween(since, today)),
       mine: safeJson(active.reviewers, []).includes(actorName),
       reviewers: safeJson(active.reviewers, []),
+      involved: involvedWith(nodes, [requirement.proposer, requirement.recipient]),
       priority: requirement.priority,
       link: `/requirements/${requirement.id}`
     });
@@ -255,6 +263,7 @@ function approvalBlock(actorName, today) {
       waitingDays: Math.max(0, daysBetween(since, today)),
       mine: safeJson(active.reviewers, []).includes(actorName),
       reviewers: safeJson(active.reviewers, []),
+      involved: involvedWith(nodes, [change.applicant]),
       link: project ? `/projects/${project.id}` : '/projects'
     });
   }
@@ -281,11 +290,13 @@ function approvalBlock(actorName, today) {
       waitingDays: Math.max(0, daysBetween(since, today)),
       mine: safeJson(active.reviewers, []).includes(actorName),
       reviewers: safeJson(active.reviewers, []),
+      involved: involvedWith(nodes, [review.initiator]),
       link: software ? `/software/${software.id}` : '/software'
     });
   }
 
-  items.sort(
+  const visible = items.filter((item) => item.involved);
+  visible.sort(
     (a, b) =>
       Number(b.mine) - Number(a.mine) ||
       b.waitingDays - a.waitingDays ||
@@ -293,19 +304,123 @@ function approvalBlock(actorName, today) {
   );
 
   return {
-    total: items.length,
-    mine: items.filter((item) => item.mine).length,
+    total: visible.length,
+    mine: visible.filter((item) => item.mine).length,
     byKind: {
-      requirement: items.filter((item) => item.kind === 'requirement').length,
-      change: items.filter((item) => item.kind === 'change').length,
-      software: items.filter((item) => item.kind === 'software').length
+      requirement: visible.filter((item) => item.kind === 'requirement').length,
+      change: visible.filter((item) => item.kind === 'change').length,
+      software: visible.filter((item) => item.kind === 'software').length
     },
-    avgWaitingDays: items.length
-      ? Math.round((items.reduce((sum, item) => sum + item.waitingDays, 0) / items.length) * 10) / 10
+    avgWaitingDays: visible.length
+      ? Math.round((visible.reduce((sum, item) => sum + item.waitingDays, 0) / visible.length) * 10) / 10
       : 0,
-    blockedOverWeek: items.filter((item) => item.waitingDays > 7).length,
-    items: items.slice(0, 12)
+    blockedOverWeek: visible.filter((item) => item.waitingDays > 7).length,
+    items: visible.slice(0, 12),
+    done: finishedApprovals(actorName, today)
   };
+}
+
+const APPROVAL_RESULT = {
+  approved: 'approved',
+  converted: 'approved',
+  completed: 'approved',
+  rejected: 'rejected',
+  withdrawn: 'withdrawn'
+};
+
+/** 已审结的审批：只看我参与过的链路，按结论时间倒序 */
+function finishedApprovals(actorName, today) {
+  const rows = [];
+
+  const collect = ({ kind, id, code, title, applicant, createdAt, nodes, result, finishedAt, link, ...extra }) => {
+    const ordered = orderedNodes(nodes);
+    const decided = ordered.filter((node) => node.decision !== 'pending');
+    const mineNode = ordered.find((node) => node.reviewer === actorName);
+    const candidateNode = ordered.find((node) => safeJson(node.reviewers, []).includes(actorName));
+    const initiated = applicant === actorName;
+    if (!mineNode && !candidateNode && !initiated) return;
+    const lastDecidedAt = decided.length ? decided[decided.length - 1].decidedAt : finishedAt;
+    rows.push({
+      kind,
+      id,
+      code,
+      title,
+      applicant,
+      result,
+      createdAt,
+      decidedAt: lastDecidedAt || finishedAt || '',
+      durationDays: Math.max(0, daysBetween(dayPart(createdAt), dayPart(lastDecidedAt || finishedAt || ''))),
+      totalNodes: ordered.length,
+      decidedCount: decided.length,
+      // 我在链路里的位置：给过结论的节点 > 被指派的节点 > 只是发起人
+      myRoleLabel: mineNode?.roleLabel || candidateNode?.roleLabel || '',
+      myDecision: mineNode ? mineNode.decision : '',
+      // 流程在我提交结论之前就结束了（多为下游节点被驳回截断）
+      queued: Boolean(candidateNode && !mineNode && candidateNode.decision === 'pending'),
+      link,
+      ...extra
+    });
+  };
+
+  for (const requirement of db
+    .prepare("SELECT * FROM requirements WHERE status IN ('approved', 'converted', 'completed', 'rejected', 'withdrawn')")
+    .all()) {
+    collect({
+      kind: 'requirement',
+      id: requirement.id,
+      code: requirement.code,
+      title: requirement.title,
+      applicant: requirement.proposer,
+      createdAt: requirement.createdAt,
+      nodes: db.prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ?').all(requirement.id),
+      result: APPROVAL_RESULT[requirement.status] || 'approved',
+      finishedAt: requirement.reviewedAt || requirement.updatedAt,
+      priority: requirement.priority,
+      link: `/requirements/${requirement.id}`
+    });
+  }
+
+  for (const change of db
+    .prepare("SELECT * FROM projectChanges WHERE status IN ('approved', 'rejected', 'withdrawn')")
+    .all()) {
+    const project = db.prepare('SELECT id, code, name FROM projects WHERE id = ?').get(change.projectId);
+    collect({
+      kind: 'change',
+      id: change.id,
+      code: change.code,
+      title: project?.name || '项目变更',
+      applicant: change.applicant,
+      createdAt: change.createdAt,
+      nodes: db.prepare('SELECT * FROM projectChangeNodes WHERE changeId = ?').all(change.id),
+      result: APPROVAL_RESULT[change.status] || 'approved',
+      finishedAt: change.finishedAt,
+      itemCount: db.prepare('SELECT COUNT(*) AS count FROM projectChangeItems WHERE changeId = ?').get(change.id)
+        .count,
+      link: project ? `/projects/${project.id}` : '/projects'
+    });
+  }
+
+  for (const review of db
+    .prepare("SELECT * FROM softwareReviews WHERE status IN ('approved', 'rejected')")
+    .all()) {
+    const software = db.prepare('SELECT id, code, name FROM controlSoftware WHERE id = ?').get(review.softwareId);
+    const version = db.prepare('SELECT version FROM softwareVersions WHERE id = ?').get(review.versionId);
+    collect({
+      kind: 'software',
+      id: review.id,
+      code: software?.code || '',
+      title: `${software?.name || '工控软件'} ${version?.version || ''}`.trim(),
+      applicant: review.initiator,
+      createdAt: review.createdAt,
+      nodes: db.prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ?').all(review.id),
+      result: APPROVAL_RESULT[review.status] || 'approved',
+      finishedAt: review.finishedAt,
+      link: software ? `/software/${software.id}` : '/software'
+    });
+  }
+
+  rows.sort((a, b) => String(b.decidedAt).localeCompare(String(a.decidedAt)));
+  return rows;
 }
 
 /** 周报提交率：有 report:write 权限的账号应当每人一篇 */
@@ -393,6 +508,7 @@ function deliveryBlock(checkins, today) {
   };
 }
 
+/** 驾驶舱只做部门整体统计，审批台账由 /api/dashboard 用 approvalBlock 单独按人下发 */
 export function managementOverview({
   requirements,
   projects,
@@ -400,7 +516,6 @@ export function managementOverview({
   issues,
   visibleSoftware,
   checkins,
-  actorName,
   weekStart,
   weekEnd,
   today = toDateStr()
@@ -410,7 +525,6 @@ export function managementOverview({
     projects: projectBlock(projects, today),
     tasks: taskBlock(tasks, projects, today),
     issues: issueBlock(issues, weekStart),
-    approvals: approvalBlock(actorName, today),
     reports: reportBlock(weekStart, weekEnd),
     software: softwareBlock(visibleSoftware),
     delivery: deliveryBlock(checkins, today)

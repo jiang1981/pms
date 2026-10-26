@@ -102,12 +102,12 @@ const FOCUS_PLANS: Record<string, { label: string; sections: string[]; brief: st
   },
   guest: {
     label: '游客',
-    sections: ['myrequirements', 'requirement', 'project', 'risk'],
+    sections: ['myrequirements', 'approval', 'requirement', 'project', 'risk'],
     brief: '提出需求、登记问题，然后跟进它们被谁处理、走到了哪一步。'
   },
   default: {
     label: '默认',
-    sections: ['mytasks', 'myversions', 'verification', 'project', 'risk', 'report'],
+    sections: ['mytasks', 'approval', 'myversions', 'verification', 'project', 'risk', 'report'],
     brief: '先清掉手上的任务与评审待办，再看版本回归、项目风险与本周沉淀。'
   }
 };
@@ -117,7 +117,7 @@ function buildStatCards(
   navigate: (path: string) => void,
   focus: string
 ): React.ReactNode[] {
-  const { stats, mine, management } = data;
+  const { stats, mine, management, approvals } = data;
   const my = data.myStats;
   const cards: React.ReactNode[] = [];
   const push = (
@@ -148,8 +148,8 @@ function buildStatCards(
   if (focus === 'management') {
     const completion = management?.projects.completionRate ?? stats.averageProgress;
     const conversion = management?.requirements.conversionRate ?? 0;
-    push('approval', ShieldCheck, '待我终审', management?.approvals.mine ?? my?.approvals ?? 0, ' 项',
-      `平均等待 ${management?.approvals.avgWaitingDays ?? 0} 天 · 需求、变更与发布`, 'gold', '/requirements');
+    push('approval', ShieldCheck, '待我终审', approvals?.mine ?? my?.approvals ?? 0, ' 项',
+      `平均等待 ${approvals?.avgWaitingDays ?? 0} 天 · 需求、变更与发布`, 'gold', '/requirements');
     push('completion', FolderKanban, '项目完成率', completion, '%',
       `${management?.projects.running ?? stats.activeProjects} 个项目在途 · 平均进度 ${stats.averageProgress}%`, 'accent', '/projects');
     push('conversion', Inbox, '需求转化率', conversion, '%',
@@ -376,7 +376,8 @@ export default function Dashboard() {
     currentWeekReport,
     mine,
     management,
-    myStats
+    myStats,
+    approvals
   } = data;
   const weekMetrics = currentWeekReport?.snapshot?.metrics;
   const maxTrend = Math.max(1, ...data.trend.map((day) => day.count));
@@ -386,7 +387,7 @@ export default function Dashboard() {
   const sections: Record<string, () => React.ReactNode> = {
     cockpit: () => null,
 
-    approval: () => (management ? <ApprovalLedger key="approval" data={management} /> : null),
+    approval: () => (approvals ? <ApprovalLedger key="approval" approvals={approvals} /> : null),
 
     tasks: () => (management ? <TaskRiskBoard key="tasks" data={management} /> : null),
 

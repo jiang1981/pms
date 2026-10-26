@@ -446,6 +446,40 @@
   padding: 2px 22px 8px;
 }
 
+/* 台账只收本人参与的链路，用「在途 / 已完成」两档切换 */
+.cockpit-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 22px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.cockpit-tabs button {
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.cockpit-tabs button.is-on {
+  background: var(--surface);
+  color: var(--ink-900);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.cockpit-ledger-foot {
+  padding: 4px 22px 14px;
+}
+
 .cockpit-approval {
   position: relative;
   display: block;
