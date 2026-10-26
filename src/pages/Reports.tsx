@@ -17,7 +17,8 @@ import {
   Trash2
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { WeeklyReport } from '../lib/types';
+import type { Project, ProjectStatus, WeeklyReport } from '../lib/types';
+import { PROJECT_STATUS_META } from '../lib/constants';
 import {
   formatDateRange,
   timeAgo,
@@ -34,6 +35,7 @@ import {
   LoadingBlock,
   PageHeader,
   ProgressBar,
+  ProjectStatusBadge,
   ReportStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
@@ -41,11 +43,33 @@ import './reports.css';
 
 type ReportTab = 'all' | 'draft' | 'published';
 
+type ReportGroupMode = 'week' | 'project' | 'owner' | 'status';
+
+type ReportGroup = {
+  key: string;
+  title: string;
+  owner?: string;
+  status?: ProjectStatus;
+  reports: WeeklyReport[];
+  projects: Project[];
+};
+
 const tabs: { key: ReportTab; label: string }[] = [
   { key: 'all', label: '全部周报' },
   { key: 'draft', label: '草稿' },
   { key: 'published', label: '已发布' }
 ];
+
+const GROUP_MODES: { key: ReportGroupMode; label: string }[] = [
+  { key: 'week', label: '按统计周期' },
+  { key: 'project', label: '按项目名称' },
+  { key: 'owner', label: '按负责人' },
+  { key: 'status', label: '按项目状态' }
+];
+
+const STATUS_ORDER: ProjectStatus[] = ['planning', 'in_progress', 'on_hold', 'aborted', 'completed'];
+
+const UNKNOWN_GROUP_KEY = 'unknown-project';
 
 function dateParts(value: string) {
   const date = new Date(`${value}T00:00:00`);
@@ -58,7 +82,9 @@ function dateParts(value: string) {
 
 export default function Reports() {
   const { data, loading, error, reload } = useApi(() => api.getReports(), []);
+  const { data: projectData } = useApi(() => api.getProjects(), []);
   const [activeTab, setActiveTab] = useState<ReportTab>('all');
+  const [groupMode, setGroupMode] = useState<ReportGroupMode>('week');
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState<WeeklyReport | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -67,20 +93,99 @@ export default function Reports() {
 
   const reports = data?.reports ?? [];
   const current = data?.currentWeekReport ?? null;
+  const projects = useMemo(() => projectData?.projects ?? [], [projectData]);
+  const projectById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects]
+  );
+  const relatedProjects = (report: WeeklyReport) =>
+    report.projectIds
+      .map((id) => projectById.get(id))
+      .filter((project): project is Project => Boolean(project));
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return reports.filter((report) => {
       if (activeTab !== 'all' && report.status !== activeTab) return false;
       if (!term) return true;
-      return [report.title, report.summary, weekLabel(report.weekStart), report.weekStart]
+      const related = report.projectIds
+        .map((id) => projectById.get(id))
+        .map((project) => (project ? `${project.name} ${project.code} ${project.owner}` : ''))
+        .join(' ');
+      return [report.title, report.summary, weekLabel(report.weekStart), report.weekStart, related]
         .join(' ')
         .toLowerCase()
         .includes(term);
     });
-  }, [reports, activeTab, search]);
+  }, [reports, activeTab, search, projectById]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
+  const groups = useMemo(() => {
+    if (groupMode === 'week') return [];
+    const bucket = new Map<string, ReportGroup>();
+    const push = (key: string, seed: Omit<ReportGroup, 'reports' | 'projects'>, report: WeeklyReport, project?: Project) => {
+      let group = bucket.get(key);
+      if (!group) {
+        group = { ...seed, reports: [], projects: [] };
+        bucket.set(key, group);
+      }
+      if (!group.reports.some((item) => item.id === report.id)) group.reports.push(report);
+      if (project && !group.projects.some((item) => item.id === project.id)) group.projects.push(project);
+    };
+    const unknown = (report: WeeklyReport) =>
+      push(UNKNOWN_GROUP_KEY, { key: UNKNOWN_GROUP_KEY, title: '未关联可见项目' }, report);
+
+    for (const report of filtered) {
+      const related = relatedProjects(report);
+      if (!related.length) {
+        unknown(report);
+        continue;
+      }
+      if (groupMode === 'project') {
+        for (const project of related) {
+          push(`project-${project.id}`, {
+            key: `project-${project.id}`,
+            title: project.name,
+            owner: project.owner,
+            status: project.status
+          }, report, project);
+        }
+      } else if (groupMode === 'owner') {
+        for (const project of related) {
+          push(`owner-${project.owner}`, {
+            key: `owner-${project.owner}`,
+            title: project.owner,
+            owner: project.owner
+          }, report, project);
+        }
+      } else {
+        for (const project of related) {
+          push(`status-${project.status}`, {
+            key: `status-${project.status}`,
+            title: PROJECT_STATUS_META[project.status].label,
+            status: project.status
+          }, report, project);
+        }
+      }
+    }
+
+    const list = [...bucket.values()];
+    const statusRank = (status?: ProjectStatus) =>
+      status ? STATUS_ORDER.indexOf(status) : STATUS_ORDER.length;
+    list.sort((a, b) => {
+      if (groupMode === 'owner') return b.reports.length - a.reports.length || a.title.localeCompare(b.title, 'zh');
+      const rank = statusRank(a.status) - statusRank(b.status);
+      if (groupMode === 'status') return rank || b.reports.length - a.reports.length;
+      return (
+        rank ||
+        a.title.localeCompare(b.title, 'zh') ||
+        (a.key === UNKNOWN_GROUP_KEY ? 1 : b.key === UNKNOWN_GROUP_KEY ? -1 : 0)
+      );
+    });
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, groupMode, projectById]);
+
+  const paging = usePagination(filtered, 6, `${activeTab}|${search}|${groupMode}`);
 
   const publishedCount = data?.counts.published ?? 0;
   const totalCount = data?.counts.all ?? 0;
@@ -263,10 +368,23 @@ export default function Reports() {
                 className="input"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索周报标题或内容"
+                placeholder="搜索标题、内容或项目"
                 aria-label="搜索周报"
               />
             </div>
+            <select
+              className="select reports-group-select"
+              value={groupMode}
+              onChange={(event) => setGroupMode(event.target.value as ReportGroupMode)}
+              aria-label="周报展示维度"
+              title="切换周报的展示维度"
+            >
+              {GROUP_MODES.map((mode) => (
+                <option key={mode.key} value={mode.key}>
+                  {mode.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {loading && !data ? (
@@ -301,7 +419,7 @@ export default function Reports() {
                 }
               />
             </div>
-          ) : (
+          ) : groupMode === 'week' ? (
             <div className="panel report-list-panel">
               <div className="report-list-head">
                 <span>统计周期</span>
@@ -398,6 +516,90 @@ export default function Reports() {
                 <span>每一次复盘，都是下一次交付的起点</span>
                 <Pager state={paging} unit="份周报" sizes={[6, 12, 24]} />
               </div>
+            </div>
+          ) : (
+            <div className="panel report-group-panel">
+              {groups.map((group) => (
+                <section className="report-group" key={group.key}>
+                  <header className="report-group-title">
+                    {group.owner && groupMode !== 'status' ? <Avatar name={group.owner} size={22} /> : null}
+                    {groupMode === 'status' && group.status ? (
+                      <span className={`report-group-dot tone-${group.status}`} />
+                    ) : null}
+                    <h3>{group.title}</h3>
+                    {group.status && groupMode === 'project' ? (
+                      <ProjectStatusBadge status={group.status} />
+                    ) : null}
+                    <span className="report-group-count">
+                      {group.projects.length ? `${group.projects.length} 个项目 · ` : ''}
+                      {group.reports.length} 份周报
+                    </span>
+                  </header>
+                  <div className="report-group-list">
+                    {group.reports.map((report) => {
+                      const parts = dateParts(report.weekStart);
+                      const related = relatedProjects(report);
+                      const scoped = group.projects.filter((project) =>
+                        report.projectIds.includes(project.id)
+                      );
+                      return (
+                        <div
+                          className="report-group-row"
+                          key={`${group.key}-${report.id}`}
+                          role="link"
+                          tabIndex={0}
+                          onClick={() => navigate(`/reports/${report.id}`)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') navigate(`/reports/${report.id}`);
+                          }}
+                        >
+                          <div className="report-group-week">
+                            <strong>
+                              {parts.month} {parts.day}
+                            </strong>
+                            <span>{parts.week}</span>
+                          </div>
+                          <div className="report-group-main">
+                            <h4>{report.title}</h4>
+                            <p>{report.summary}</p>
+                            <div className="report-group-projects">
+                              {groupMode === 'project' ? (
+                                <span className="project-tag is-count">
+                                  共 {Math.max(related.length, 1)} 个关联项目
+                                </span>
+                              ) : scoped.length ? (
+                                scoped.map((project) => (
+                                  <span
+                                    className={`project-tag tone-${project.status}`}
+                                    key={project.id}
+                                  >
+                                    {project.name}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="project-tag is-unknown">未关联可见项目</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="report-group-right">
+                            <ReportStatusBadge status={report.status} />
+                            <span className="owner-chip">
+                              <Avatar name={report.author} size={20} />
+                              {report.author}
+                            </span>
+                            <strong className="report-group-progress">
+                              {report.snapshot?.metrics.averageProgress ?? 0}%
+                            </strong>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+              <p className="report-group-note">
+                {GROUP_MODES.find((mode) => mode.key === groupMode)?.label} · 同一份周报覆盖多个项目时，会同时出现在相关分组中。
+              </p>
             </div>
           )}
         </div>
