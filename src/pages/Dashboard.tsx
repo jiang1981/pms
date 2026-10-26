@@ -193,41 +193,7 @@ function buildTodos(data: OverviewData, navigate: (path: string) => void): TodoI
   if (!mine) return [];
   const items: TodoItem[] = [];
 
-  for (const approval of mine.requirementApprovals || []) {
-    items.push({
-      key: `req-${approval.nodeId}`,
-      icon: Inbox,
-      label: `需求评审 · ${approval.code}`,
-      detail: `${approval.title}｜${approval.roleLabel}节点等你给出结论`,
-      action: '去评审',
-      tone: 'urgent',
-      onClick: () => navigate(approval.link)
-    });
-  }
-
-  for (const change of mine.changeApprovals) {
-    items.push({
-      key: `change-${change.nodeId}`,
-      icon: GitBranch,
-      label: `变更审批 · ${change.code}`,
-      detail: `${change.projectName || '项目'}由 ${change.applicant} 发起，${change.itemCount} 项改动待${change.roleLabel}审批`,
-      action: '去审批',
-      tone: 'urgent',
-      onClick: () => navigate(change.link)
-    });
-  }
-
-  for (const review of mine.softwareReviews) {
-    items.push({
-      key: `review-${review.nodeId}`,
-      icon: Cpu,
-      label: `版本评审 · ${review.softwareName || '工控软件'}`,
-      detail: `${review.version || ''}｜${review.roleLabel}节点等你提交结论与证据`,
-      action: '去评审',
-      tone: 'urgent',
-      onClick: () => navigate(review.link)
-    });
-  }
+  // 需求评审、变更审批与版本评审不进待办条，统一由「审批台账」按待审/已完成展示
 
   for (const task of mine.tasks.filter((item) => item.isOverdue || item.blocked)) {
     items.push({
@@ -949,7 +915,7 @@ export default function Dashboard() {
             待我处理
           </span>
           <span className="todo-strip-count">
-            {todos.length ? `${mine?.todoCount ?? todos.length} 项等你推进` : '当前没有待办，节奏很好'}
+            {todos.length ? `${todos.length} 项等你推进` : '当前没有待办，节奏很好'}
           </span>
         </div>
         {todos.length ? (
@@ -971,7 +937,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <p className="todo-empty">
-            评审结论、变更审批、逾期任务与周报都不在你名下时，这里会保持空白。可以先看看团队进展。
+            逾期任务、Issue、周报与未读通知都不在你名下时，这里会保持空白。要给的审批结论去下方「审批台账」看。
           </p>
         )}
       </section>

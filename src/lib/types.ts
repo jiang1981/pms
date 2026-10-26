@@ -766,20 +766,6 @@ export interface MyWorkbench {
     projectId?: number;
     link: string;
   }[];
-  requirementApprovals?: {
-    requirementId: number;
-    nodeId: number;
-    roleKey: string;
-    roleLabel: string;
-    sequence: number;
-    duty: string;
-    checklist: string[];
-    code: string;
-    title: string;
-    priority?: Priority;
-    proposer: string;
-    link: string;
-  }[];
   myVersions: {
     id: number;
     softwareId: number;
@@ -810,7 +796,6 @@ export interface MyWorkbench {
   verifyQueue: Issue[];
   reportDue: boolean;
   unreadNotifications: number;
-  todoCount: number;
 }
 
 export interface MyStats {

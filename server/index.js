@@ -830,19 +830,13 @@ app.get(
         softwareReviews: mySoftwareReviews,
         myVersions,
         changeApprovals: myChangeApprovals,
-        requirementApprovals: myRequirementApprovals,
         issues: myIssues,
         verifyQueue,
         myRequirements,
         reportDue: Boolean(myReportDue),
         unreadNotifications: db
           .prepare('SELECT COUNT(*) AS count FROM notifications WHERE read = 0 AND recipient = ?')
-          .get(actorName).count,
-        todoCount:
-          mySoftwareReviews.length +
-          myChangeApprovals.length +
-          myRequirementApprovals.length +
-          myTasks.filter((task) => task.isOverdue || task.blocked).length
+          .get(actorName).count
       },
       myStats,
       stats: {
