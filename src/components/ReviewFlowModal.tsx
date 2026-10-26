@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Check, Route, SkipForward, Users } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, getMember, reviewEvidenceText } from '../lib/constants';
+import { CURRENT_USER, reviewEvidenceText, roleOf } from '../lib/constants';
 import type { ControlSoftware, ReviewConfig, ReviewRoleConfig, SoftwareVersion } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
@@ -25,7 +25,12 @@ interface NodeState {
 function initialState(roles: ReviewRoleConfig[]) {
   const state: Record<string, NodeState> = {};
   roles.forEach((role) => {
-    state[role.key] = { reviewers: role.candidates.map((item) => item.name), skip: false, skipReason: '' };
+    const allowed = new Set(role.candidates.map((candidate) => candidate.name));
+    state[role.key] = {
+      reviewers: role.defaultReviewers.filter((name) => allowed.has(name)),
+      skip: false,
+      skipReason: ''
+    };
   });
   return state;
 }
@@ -142,7 +147,7 @@ export default function ReviewFlowModal({
       open={open}
       onClose={onClose}
       title={`发起版本评审 ${version?.version ?? ''}`}
-      subtitle={`${software.name} · 按角色顺序评审，每个节点可选择多名评审人或跳过`}
+      subtitle={`${software.name} · 按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可`}
       width={720}
       footer={
         <>
@@ -170,7 +175,7 @@ export default function ReviewFlowModal({
               <p>{version.notes || '未填写变更内容'}</p>
             </div>
             <div className="review-flow-brief-meta">
-              <span>发起人 {CURRENT_USER.name}（{CURRENT_USER.role}）</span>
+              <span>发起人 {CURRENT_USER.name}（{roleOf(CURRENT_USER.name)}）</span>
               <span>申请人 {version.operator}</span>
               <span>计划发布 {version.releaseDate}</span>
             </div>
@@ -229,6 +234,11 @@ export default function ReviewFlowModal({
                           type="button"
                           key={candidate.name}
                           className={`review-person-chip ${checked ? 'is-on' : ''}`}
+                          title={
+                            role.defaultReviewers.includes(candidate.name)
+                              ? `${candidate.role} · 该节点默认候选人`
+                              : candidate.role
+                          }
                           onClick={() => toggleReviewer(role, candidate.name)}
                         >
                           <Avatar name={candidate.name} size={20} />
@@ -262,7 +272,7 @@ export default function ReviewFlowModal({
                   key={person.name}
                   className={`review-person-chip ${checked ? 'is-on' : ''}`}
                   onClick={() => toggleNotifier(person.name)}
-                  title={getMember(person.name).role}
+                  title={roleOf(person.name)}
                 >
                   <Avatar name={person.name} size={20} />
                   <span>{person.name}</span>

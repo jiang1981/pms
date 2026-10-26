@@ -10,7 +10,7 @@ import {
   PRIORITIES,
   PROJECT_STATUS_META,
   assigneeNames,
-  getMember
+  roleOf
 } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
 import type { ChangeItemKind, ChangeRoleConfig, Project, ProjectStatus, Task } from '../lib/types';
@@ -99,11 +99,23 @@ export default function ProjectChangeModal({
     setDeleteTaskId('');
     setItems([]);
     setNodeStates(
-      Object.fromEntries(roles.map((role) => [role.key, role.candidates.map((item) => item.name)]))
+      Object.fromEntries(
+        roles.map((role) => {
+          const allowed = new Set(role.candidates.map((c) => c.name));
+          return [role.key, role.defaultReviewers.filter((name) => allowed.has(name))];
+        })
+      )
     );
     setNotifiers(
       Array.from(
-        new Set([project.owner, ...roles.flatMap((role) => role.candidates.map((c) => c.name))])
+        new Set([
+          project.owner,
+          ...roles.flatMap((role) =>
+            role.defaultReviewers.length
+              ? role.defaultReviewers
+              : role.candidates.map((c) => c.name)
+          )
+        ])
       ).filter((name) => name !== (getIdentity() || CURRENT_USER.name))
     );
     setError('');
@@ -672,7 +684,11 @@ export default function ProjectChangeModal({
                           type="button"
                           key={candidate.name}
                           className={`change-person-chip ${checked ? 'is-on' : ''}`}
-                          title={getMember(candidate.name).role}
+                          title={
+                            role.defaultReviewers.includes(candidate.name)
+                              ? `${roleOf(candidate.name)} · 该节点默认审批人`
+                              : roleOf(candidate.name)
+                          }
                           onClick={() =>
                             setNodeStates((prev) => ({
                               ...prev,
@@ -710,7 +726,7 @@ export default function ProjectChangeModal({
                   type="button"
                   key={member.name}
                   className={`change-person-chip ${checked ? 'is-on' : ''}`}
-                  title={member.role}
+                  title={roleOf(member.name)}
                   onClick={() => setNotifiers((prev) => toggle(prev, member.name))}
                 >
                   <Avatar name={member.name} size={20} />

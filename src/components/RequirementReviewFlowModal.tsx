@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Check, Route, SkipForward, Users } from 'lucide-react';
 import { api } from '../lib/api';
-import { getMember, reviewEvidenceText } from '../lib/constants';
+import { reviewEvidenceText, roleOf } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import type { Member, Requirement, RequirementFlowStep } from '../lib/types';
@@ -28,8 +28,9 @@ interface NodeState {
 function buildState(steps: RequirementFlowStep[]) {
   const state: Record<string, NodeState> = {};
   steps.forEach((step) => {
+    const allowed = new Set(step.candidates.map((candidate) => candidate.name));
     state[step.key] = {
-      reviewers: step.candidates.map((candidate) => candidate.name),
+      reviewers: step.defaultReviewers.filter((name) => allowed.has(name)),
       skipped: false,
       skipReason: ''
     };
@@ -136,7 +137,7 @@ export default function RequirementReviewFlowModal({
       open={open}
       onClose={onClose}
       title={`发起需求评审 ${requirement?.code ?? ''}`}
-      subtitle="按审批流定义的节点顺序评审，同一节点可选多名评审人，评审人任一人提交结论即可"
+      subtitle="按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可"
       width={720}
       footer={
         <>
@@ -224,7 +225,11 @@ export default function RequirementReviewFlowModal({
                           key={candidate.name}
                           className={`req-person-chip ${checked ? 'is-on' : ''}`}
                           onClick={() => toggleReviewer(step, candidate.name)}
-                          title={candidate.role}
+                          title={
+                            step.defaultReviewers.includes(candidate.name)
+                              ? `${candidate.role} · 该节点默认候选人`
+                              : candidate.role
+                          }
                         >
                           <Avatar name={candidate.name} size={20} />
                           <span>{candidate.name}</span>
@@ -234,7 +239,9 @@ export default function RequirementReviewFlowModal({
                     })}
                     {!step.candidates.length && (
                       <span className="req-flow-no-candidate">
-                        暂无「{step.candidateRole}」角色的可选评审人
+                        {step.candidateSource === 'projectOwner'
+                          ? '未找到该项目的负责人，请确认负责人已开通账号'
+                          : '花名册中暂无具备评审权限的可选评审人，请在系统设置中调整账号权限'}
                       </span>
                     )}
                   </div>
@@ -266,7 +273,7 @@ export default function RequirementReviewFlowModal({
                           : [...prev, member.name]
                       )
                     }
-                    title={getMember(member.name).role}
+                    title={roleOf(member.name)}
                   >
                     <Avatar name={member.name} size={20} />
                     <span>{member.name}</span>

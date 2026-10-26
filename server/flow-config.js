@@ -38,6 +38,7 @@ const SOFTWARE_RELEASE_STEPS = [
     key: 'test',
     label: '测试工程师',
     sequence: 1,
+    candidateSource: 'member',
     duty: '系统测试与 SVN 结果上传',
     checklist: [
       '已参与需求评审，确认本次版本的变更范围',
@@ -51,14 +52,18 @@ const SOFTWARE_RELEASE_STEPS = [
     key: 'scadaLead',
     label: '工控软件室主任',
     sequence: 2,
+    candidateSource: 'member',
+    defaultReviewers: ['罗川'],
     duty: '需求评审决策与流程符合性',
     checklist: ['需求评审决策已给出明确结论', '审批流程符合性核查通过（节点、证据、留痕齐全）'],
     evidence: { attachmentRequired: '', trial: 'none' }
   },
   {
     key: 'productProcess',
-    label: '工艺设计部产品工艺人员',
+    label: '产品工艺',
     sequence: 3,
+    candidateSource: 'member',
+    defaultReviewers: ['谭静'],
     duty: '产品需求确认与产品试制',
     checklist: [
       '已提出产品端对工控软件的需求',
@@ -69,36 +74,26 @@ const SOFTWARE_RELEASE_STEPS = [
     evidence: { attachmentRequired: '', trial: 'required' }
   },
   {
-    key: 'device',
-    label: '设备仪表部人员',
+    key: 'gm',
+    label: '部门总经理',
     sequence: 4,
-    duty: '安装启动与仪表连接确认',
-    checklist: [
-      '已下载并安装工控软件，确认启动正常',
-      '已确认仪表连接正常',
-      '已确认上位机无设备相关问题'
-    ],
+    candidateSource: 'member',
+    defaultReviewers: ['邵宁'],
+    duty: '流程审批',
+    checklist: ['各节点评审结论与证据已查阅，同意流程审批通过'],
     evidence: { attachmentRequired: '', trial: 'none' }
   },
   {
-    key: 'factoryProcess',
-    label: '工艺部工艺人员',
+    key: 'releaseNotice',
+    label: '软件发布通知',
     sequence: 5,
-    duty: '工厂需求确认与生产试流',
+    candidateSource: 'member',
+    duty: '发布通知下发与现场接收确认',
     checklist: [
-      '已提出工厂端对工控软件的需求',
-      '已确认工控软件满足生产要求',
-      '已完成生产试流并整理试流报告',
-      '试流报告已提供给工控软件工程师，确认上位机满足产线生产'
+      '版本已走完全部评审节点，具备发布条件',
+      '已向下发通知人推送版本发布通知并确认接收',
+      '现场维护窗口与回滚方案已同步到位'
     ],
-    evidence: { attachmentRequired: '试流报告', trial: 'required' }
-  },
-  {
-    key: 'gm',
-    label: '工艺设计部总经理',
-    sequence: 6,
-    duty: '流程审批',
-    checklist: ['各节点评审结论与证据已查阅，同意流程审批通过'],
     evidence: { attachmentRequired: '', trial: 'none' }
   }
 ];
@@ -106,39 +101,42 @@ const SOFTWARE_RELEASE_STEPS = [
 const DEFAULT_STEPS = {
   requirement: [
     {
-      key: 'developer',
-      label: '开发工程师',
+      key: 'proposerLead',
+      label: '需求提出人室主任',
       sequence: 1,
-      duty: '评估技术可行性、实现成本与依赖风险',
+      candidateSource: 'member',
+      duty: '确认需求来源、优先级与本室排期',
+      checklist: [
+        '需求背景与现状问题属实，确为本室提出',
+        '优先级与期望完成时间已和提出人对齐',
+        '本室当期研发排期可以承接该需求'
+      ],
+      evidence: { attachmentRequired: '', trial: 'none' }
+    },
+    {
+      key: 'scadaEngineer',
+      label: '工控软件工程师',
+      sequence: 2,
+      candidateSource: 'member',
+      duty: '评估技术方案、实现成本与依赖风险',
       checklist: [
         '需求场景与现状问题描述清楚，可直接转成开发任务',
-        '技术方案可行，依赖与风险已评估',
+        '技术方案可行，与现有上位机的依赖与风险已评估',
         '实现成本与工作量已给出粗估',
         '验收口径与实现路径可以对齐'
       ],
       evidence: { attachmentRequired: '', trial: 'none' }
     },
     {
-      key: 'tester',
-      label: '测试工程师',
-      sequence: 2,
-      duty: '评估可测试性、验证方案与测试资源',
-      checklist: [
-        '已明确测试点与通过/失败判定标准',
-        '系统测试或试流方案可执行',
-        '测试环境、样机与线体资源可以安排',
-        '缺陷回归与现场验证路径已确认'
-      ],
-      evidence: { attachmentRequired: '', trial: 'none' }
-    },
-    {
-      key: 'roomLead',
-      label: '室主任',
+      key: 'scadaApprover',
+      label: '工控软件室主任',
       sequence: 3,
-      duty: '确认优先级、排期与资源投入，通过后进入立项',
+      candidateSource: 'member',
+      defaultReviewers: ['罗川'],
+      duty: '确认资源投入并批准立项',
       checklist: [
-        '优先级与本室版本排期匹配',
-        '开发、测试资源可以投入',
+        '与部门目标一致，同意投入开发、测试资源',
+        '版本排期与立项节奏已确定',
         '评审意见与留痕完整',
         '通过后在项目创建页关联该需求完成立项'
       ],
@@ -147,29 +145,17 @@ const DEFAULT_STEPS = {
   ],
   projectChange: [
     {
-      key: 'projectOwner',
-      label: '项目负责人',
-      sequence: 1,
-      duty: '确认变更对交付计划、任务分工与资源投入的影响',
-      candidateSource: 'projectOwner',
-      requiredPermission: '',
-      checklist: ['变更理由与影响范围已说明', '调整后的周期与任务分解可执行'],
-      evidence: { attachmentRequired: '', trial: 'none' }
-    },
-    {
-      key: 'productOwner',
-      label: '产品负责人',
-      sequence: 2,
-      duty: '确认变更对需求范围、验收标准与现场承诺的影响',
-      checklist: ['需求范围与验收标准未被削弱', '对客户的承诺已同步'],
-      evidence: { attachmentRequired: '', trial: 'none' }
-    },
-    {
       key: 'scadaLead',
       label: '工控软件室主任',
-      sequence: 3,
-      duty: '终审：变更理由与影响评估是否成立，流程是否留痕完整',
-      checklist: ['变更单内容与点检记录一致', '同意生效后由系统落地变更'],
+      sequence: 1,
+      candidateSource: 'member',
+      defaultReviewers: ['罗川'],
+      duty: '终审：确认变更对交付计划、任务分工与资源投入的影响',
+      checklist: [
+        '变更理由与影响范围已说明，调整后的周期、状态或任务分解可执行',
+        '需求范围、验收标准与现场承诺未被削弱',
+        '同意生效后由系统自动写入变更内容并通知相关人'
+      ],
       evidence: { attachmentRequired: '', trial: 'none' }
     }
   ],
@@ -210,10 +196,10 @@ export function defaultSteps(flowKey) {
     sequence: step.sequence,
     duty: step.duty || '',
     focus: step.duty || '',
-    candidateRole: step.candidateRole || step.label,
-    candidateSource: step.candidateSource || 'role',
+    candidateSource: step.candidateSource || 'member',
     requiredPermission:
       step.requiredPermission ?? DEFAULT_REQUIRED_PERMISSION[flowKey] ?? '',
+    defaultReviewers: [...(step.defaultReviewers || [])],
     skippable: DEFAULT_SKIPPABLE[flowKey] === true,
     active: true,
     checklist: [...(step.checklist || [])],
@@ -230,9 +216,9 @@ function rowView(row) {
     sequence: row.sequence,
     duty,
     focus: duty,
-    candidateRole: row.candidateRole || row.label,
-    candidateSource: row.candidateSource || 'role',
+    candidateSource: row.candidateSource === 'projectOwner' ? 'projectOwner' : 'member',
     requiredPermission: row.requiredPermission || '',
+    defaultReviewers: parseJson(row.defaultReviewers, []),
     skippable: row.skippable === 1,
     active: row.active === 1,
     checklist: parseJson(row.checklist, []),
@@ -279,28 +265,29 @@ function permissionMap() {
   return map;
 }
 
-function roleLabels(accounts) {
-  const labels = new Set();
-  for (const account of accounts.values()) {
-    if (account.roleLabel) labels.add(account.roleLabel);
-  }
-  return labels;
+/** 花名册成员的身份标签一律取自系统角色 */
+export function memberDirectory() {
+  const accounts = permissionMap();
+  return MEMBERS.map((member) => ({ name: member.name, role: accounts.get(member.name)?.roleLabel || '' }));
 }
 
 export function candidatesForStep(flowKey, step, context = {}) {
   if (!step) return [];
+  const accounts = permissionMap();
   let pool = [];
   if (step.candidateSource === 'projectOwner') {
     const owner = MEMBERS.find((member) => member.name === context?.project?.owner);
-    pool = owner ? [owner] : MEMBERS.filter((member) => member.role === '产品负责人');
+    // 项目负责人缺位时退回可立项的账号（持有创建项目权限）
+    pool = owner
+      ? [owner]
+      : MEMBERS.filter((member) => {
+          const account = accounts.get(member.name);
+          return Boolean(account && account.status === 'active' && account.permissions.has('project:create'));
+        });
   } else {
-    const accounts = permissionMap();
-    const wanted = step.candidateRole || step.label;
-    pool = roleLabels(accounts).has(wanted)
-      ? MEMBERS.filter((member) => accounts.get(member.name)?.roleLabel === wanted)
-      : MEMBERS.filter((member) => member.role === wanted);
+    // 阶段命名不与岗位绑定，评审人由提出人在发起时挑选
+    pool = MEMBERS;
   }
-  const accounts = permissionMap();
   const excluded = new Set(context.excluding || []);
   return pool
     .filter((member) => !excluded.has(member.name))
@@ -309,7 +296,7 @@ export function candidatesForStep(flowKey, step, context = {}) {
       const account = accounts.get(member.name);
       return Boolean(account && account.status === 'active' && account.permissions.has(step.requiredPermission));
     })
-    .map((member) => ({ name: member.name, role: member.role }));
+    .map((member) => ({ name: member.name, role: accounts.get(member.name)?.roleLabel || '' }));
 }
 
 export function flowChain(flowKey, context = {}) {
@@ -329,7 +316,7 @@ function runningInstances(flowKey) {
   return rows.reduce((map, row) => map.set(row.roleKey, (map.get(row.roleKey) || 0) + row.count), new Map());
 }
 
-function validateSteps(flowKey, input) {
+function validateSteps(input) {
   if (!Array.isArray(input) || input.length === 0) throw bad('审批流至少需要一个评审节点');
   if (input.length > 8) throw bad('审批流最多支持 8 个节点');
   const seen = new Set();
@@ -340,31 +327,40 @@ function validateSteps(flowKey, input) {
     if (seen.has(key)) throw bad(`节点标识「${key}」重复`);
     seen.add(key);
     if (label.length < 2) throw bad('请填写评审角色名称');
-    const candidateSource = raw?.candidateSource === 'projectOwner' ? 'projectOwner' : 'role';
+    const candidateSource = raw?.candidateSource === 'projectOwner' ? 'projectOwner' : 'member';
     const checklist = (Array.isArray(raw?.checklist) ? raw.checklist : [])
       .map((item) => text(item))
       .filter(Boolean)
       .slice(0, 8);
     const trial = raw?.evidence?.trial === 'required' ? 'required' : 'none';
     const attachmentRequired = text(raw?.evidence?.attachmentRequired).slice(0, 40);
-    if (candidateSource === 'role' && !MEMBERS.some((member) => member.role === text(raw?.candidateRole || label))) {
-      throw bad(`节点「${label}」的评审人角色在成员花名册中不存在，请调整角色名称或选人依据`);
+    const defaultReviewers = [
+      ...new Set(
+        (Array.isArray(raw?.defaultReviewers) ? raw.defaultReviewers : [])
+          .map((name) => text(name))
+          .filter(Boolean)
+      )
+    ].slice(0, 5);
+    for (const name of defaultReviewers) {
+      if (!MEMBERS.some((member) => member.name === name)) {
+        throw bad(`节点「${label}」的默认候选人「${name}」不在成员花名册中`);
+      }
     }
     return {
       key,
       label,
       sequence: index + 1,
       duty: text(raw?.duty).slice(0, 120),
-      candidateRole: text(raw?.candidateRole || label),
       candidateSource,
       requiredPermission: text(raw?.requiredPermission),
+      defaultReviewers,
       skippable: raw?.skippable === true,
-      active: raw?.active !== false,
+      // 审批流表只保存当前链路，不再保留停用节点
+      active: true,
       checklist,
       evidence: { attachmentRequired, trial }
     };
   });
-  if (!steps.some((step) => step.active)) throw bad('至少需要保留一个启用中的节点');
   return steps;
 }
 
@@ -374,51 +370,57 @@ function bad(message) {
   throw error;
 }
 
+let insertStepStmt = null;
+
+// db.js 与本模块互相引用，语句只能在首次使用时准备
+function insertStep(flowKey, step, now) {
+  insertStepStmt =
+    insertStepStmt ||
+    db.prepare(`
+      INSERT INTO systemFlowSteps
+        (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
+         skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+  insertStepStmt.run(
+    flowKey,
+    step.key,
+    step.label,
+    step.sequence,
+    step.duty,
+    step.candidateSource,
+    step.requiredPermission,
+    JSON.stringify(step.defaultReviewers),
+    step.skippable ? 1 : 0,
+    step.active ? 1 : 0,
+    JSON.stringify(step.checklist),
+    step.evidence.attachmentRequired,
+    step.evidence.trial === 'required' ? 1 : 0,
+    now,
+    now
+  );
+}
+
 export function saveFlowSteps(flowKey, input) {
   if (!FLOW_META[flowKey]) throw bad('审批流不存在');
   const previous = flowSteps(flowKey);
-  const steps = validateSteps(flowKey, input);
+  const steps = validateSteps(input);
   const inUse = runningInstances(flowKey);
   for (const old of previous) {
-    const next = steps.find((step) => step.key === old.key);
-    const removed = !next || !next.active;
-    if (removed && inUse.get(old.key)) {
+    // 本次提交中消失的节点会被删除，仍有在跑实例时不允许摘除
+    if (!steps.some((step) => step.key === old.key) && inUse.get(old.key)) {
       throw Object.assign(
-        new Error(`节点「${old.label}」还有 ${inUse.get(old.key)} 个进行中的评审，暂时不能删除或停用`),
+        new Error(`节点「${old.label}」还有 ${inUse.get(old.key)} 个进行中的评审，暂时不能删除`),
         { status: 409 }
       );
     }
   }
 
   const now = new Date().toISOString();
-  const insert = db.prepare(`
-    INSERT INTO systemFlowSteps
-      (flowKey, stepKey, label, sequence, duty, candidateRole, candidateSource, requiredPermission,
-       skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
   db.exec('BEGIN');
   try {
     db.prepare('DELETE FROM systemFlowSteps WHERE flowKey = ?').run(flowKey);
-    for (const step of steps) {
-      insert.run(
-        flowKey,
-        step.key,
-        step.label,
-        step.sequence,
-        step.duty,
-        step.candidateRole,
-        step.candidateSource,
-        step.requiredPermission,
-        step.skippable ? 1 : 0,
-        step.active ? 1 : 0,
-        JSON.stringify(step.checklist),
-        step.evidence.attachmentRequired,
-        step.evidence.trial === 'required' ? 1 : 0,
-        now,
-        now
-      );
-    }
+    for (const step of steps) insertStep(flowKey, step, now);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -430,8 +432,18 @@ export function saveFlowSteps(flowKey, input) {
 export function resetFlowSteps(flowKey) {
   if (!FLOW_META[flowKey]) throw bad('审批流不存在');
   const previous = flowSteps(flowKey);
-  db.prepare('DELETE FROM systemFlowSteps WHERE flowKey = ?').run(flowKey);
-  return { previous, steps: defaultSteps(flowKey) };
+  const steps = defaultSteps(flowKey);
+  const now = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM systemFlowSteps WHERE flowKey = ?').run(flowKey);
+    for (const step of steps) insertStep(flowKey, step, now);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { previous, steps };
 }
 
 export function flowView(flowKey) {
@@ -446,9 +458,9 @@ export function flowView(flowKey) {
         step.label,
         step.sequence,
         step.duty,
-        step.candidateRole,
         step.candidateSource,
         step.requiredPermission,
+        step.defaultReviewers,
         step.skippable,
         step.active,
         step.checklist,
@@ -472,8 +484,8 @@ export function flowView(flowKey) {
 export function flowsPayload() {
   return {
     flows: FLOW_KEYS.map(flowView),
-    memberRoles: Array.from(new Set(MEMBERS.map((member) => member.role))),
-    permissionOptions: [{ key: '', label: '不限（按花名册角色选人）' }].concat(
+    members: memberDirectory(),
+    permissionOptions: [{ key: '', label: '不限（全员可选）' }].concat(
       PERMISSION_GROUPS.flatMap((group) =>
         group.permissions.map((permission) => ({ key: permission.key, label: `${group.label} · ${permission.label}` }))
       )
@@ -481,54 +493,92 @@ export function flowsPayload() {
   };
 }
 
-const LEGACY_REQUIREMENT_KEYS = ['productOwner', 'scadaLead', 'gm'];
+const PREVIOUS_DEFAULT_CHAINS = {
+  requirement: [['productOwner', 'scadaLead', 'gm'], ['developer', 'tester', 'roomLead']],
+  projectChange: [['projectOwner', 'productOwner', 'scadaLead']],
+  softwareRelease: [['test', 'scadaLead', 'productProcess', 'device', 'factoryProcess', 'gm']]
+};
 
-/** 需求评审链切换为「开发工程师 → 测试工程师 → 室主任」，旧节点保留为停用状态以维持历史留痕。 */
-export function migrateRequirementReviewChain(dbInstance = db, now = new Date().toISOString()) {
+/** 默认候选人由单人改为多人：旧单值列迁成 JSON 数组列后删除。 */
+export function migrateDefaultReviewersColumn(dbInstance = db) {
+  const columns = dbInstance.prepare('PRAGMA table_info(systemFlowSteps)').all().map((column) => column.name);
+  if (!columns.includes('defaultReviewer')) return false;
   const rows = dbInstance
-    .prepare("SELECT stepKey FROM systemFlowSteps WHERE flowKey = 'requirement'")
+    .prepare("SELECT id, defaultReviewer FROM systemFlowSteps WHERE defaultReviewer <> ''")
     .all();
-  if (!rows.length) return false;
-  const keys = new Set(rows.map((row) => row.stepKey));
-  if (keys.has('developer')) return false;
-  if (!LEGACY_REQUIREMENT_KEYS.some((key) => keys.has(key))) return false;
+  const update = dbInstance.prepare('UPDATE systemFlowSteps SET defaultReviewers = ? WHERE id = ?');
+  for (const row of rows) update.run(JSON.stringify([row.defaultReviewer]), row.id);
+  dbInstance.exec('ALTER TABLE systemFlowSteps DROP COLUMN defaultReviewer');
+  return true;
+}
 
+/**
+ * 花名册岗位退役后只按阶段命名或项目负责人选人：
+ * 存量「按花名册角色」的节点统一转成阶段命名，候选角色列随之删除。
+ */
+export function migrateRosterRoleColumns(dbInstance = db) {
+  dbInstance
+    .prepare("UPDATE systemFlowSteps SET candidateSource = 'member' WHERE candidateSource <> 'projectOwner'")
+    .run();
+  const columns = dbInstance.prepare('PRAGMA table_info(systemFlowSteps)').all().map((column) => column.name);
+  if (!columns.includes('candidateRole')) return false;
+  dbInstance.exec('ALTER TABLE systemFlowSteps DROP COLUMN candidateRole');
+  return true;
+}
+
+/**
+ * 三条审批流的默认链统一改为阶段命名节点（候选人取自花名册），并把不再属于默认链的节点定义直接删除，
+ * 不保留停用行——历史评审记录靠节点自身的角色快照展示。
+ * 仅在存量链仍是已知的旧默认链时覆盖，管理员自定义过的不动。
+ */
+export function migrateDefaultFlowChains(dbInstance = db, now = new Date().toISOString()) {
   const insert = dbInstance.prepare(`
     INSERT INTO systemFlowSteps
-      (flowKey, stepKey, label, sequence, duty, candidateRole, candidateSource, requiredPermission,
+      (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
        skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  let changed = false;
   dbInstance.exec('BEGIN');
   try {
-    dbInstance
-      .prepare("UPDATE systemFlowSteps SET active = 0, updatedAt = ? WHERE flowKey = 'requirement'")
-      .run(now);
-    for (const step of defaultSteps('requirement')) {
-      insert.run(
-        'requirement',
-        step.key,
-        step.label,
-        step.sequence,
-        step.duty,
-        step.candidateRole,
-        step.candidateSource,
-        step.requiredPermission,
-        step.skippable ? 1 : 0,
-        step.active ? 1 : 0,
-        JSON.stringify(step.checklist),
-        step.evidence.attachmentRequired,
-        step.evidence.trial === 'required' ? 1 : 0,
-        now,
-        now
+    dbInstance.prepare('DELETE FROM systemFlowSteps WHERE active = 0').run();
+    for (const [flowKey, chains] of Object.entries(PREVIOUS_DEFAULT_CHAINS)) {
+      const keys = new Set(
+        dbInstance
+          .prepare('SELECT stepKey FROM systemFlowSteps WHERE flowKey = ?')
+          .all(flowKey)
+          .map((row) => row.stepKey)
       );
+      if (!keys.size) continue;
+      if (!chains.some((chain) => chain.every((key) => keys.has(key)))) continue;
+      dbInstance.prepare('DELETE FROM systemFlowSteps WHERE flowKey = ?').run(flowKey);
+      for (const step of defaultSteps(flowKey)) {
+        insert.run(
+          flowKey,
+          step.key,
+          step.label,
+          step.sequence,
+          step.duty,
+          step.candidateSource,
+          step.requiredPermission,
+          JSON.stringify(step.defaultReviewers),
+          step.skippable ? 1 : 0,
+          step.active ? 1 : 0,
+          JSON.stringify(step.checklist),
+          step.evidence.attachmentRequired,
+          step.evidence.trial === 'required' ? 1 : 0,
+          now,
+          now
+        );
+      }
+      changed = true;
     }
     dbInstance.exec('COMMIT');
   } catch (error) {
     dbInstance.exec('ROLLBACK');
     throw error;
   }
-  return true;
+  return changed;
 }
 
 export function seedFlowSteps(dbInstance = db, now = new Date().toISOString()) {
@@ -536,7 +586,7 @@ export function seedFlowSteps(dbInstance = db, now = new Date().toISOString()) {
   if (existing > 0) return;
   const insert = dbInstance.prepare(`
     INSERT INTO systemFlowSteps
-      (flowKey, stepKey, label, sequence, duty, candidateRole, candidateSource, requiredPermission,
+      (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
        skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
@@ -550,9 +600,9 @@ export function seedFlowSteps(dbInstance = db, now = new Date().toISOString()) {
           step.label,
           step.sequence,
           step.duty,
-          step.candidateRole,
           step.candidateSource,
           step.requiredPermission,
+          JSON.stringify(step.defaultReviewers),
           step.skippable ? 1 : 0,
           step.active ? 1 : 0,
           JSON.stringify(step.checklist),

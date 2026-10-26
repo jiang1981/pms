@@ -1,5 +1,4 @@
-import { MEMBERS } from './domain.js';
-import { TRIAL_FIELDS, activeFlowSteps, flowChain, flowStepByKey } from './flow-config.js';
+import { TRIAL_FIELDS, activeFlowSteps, flowChain, flowStepByKey, memberDirectory } from './flow-config.js';
 
 export { TRIAL_FIELDS };
 
@@ -32,14 +31,10 @@ export function roleByKey(key) {
   return flowStepByKey('softwareRelease', key);
 }
 
-export function membersForRole(label) {
-  return MEMBERS.filter((member) => member.role === label);
-}
-
 export function reviewConfig() {
   return {
     roles: flowChain('softwareRelease', {}),
-    notifiers: MEMBERS.map((member) => ({ name: member.name, role: member.role })),
+    notifiers: memberDirectory(),
     trialFields: TRIAL_FIELDS
   };
 }

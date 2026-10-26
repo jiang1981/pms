@@ -244,7 +244,6 @@ export interface RoleInput {
 
 export interface AccountInput {
   name?: string;
-  memberRole?: string;
   employeeId?: string;
   email?: string;
   roleId?: number;
@@ -257,9 +256,9 @@ export interface FlowStepInput {
   label: string;
   sequence: number;
   duty: string;
-  candidateRole: string;
-  candidateSource: 'role' | 'projectOwner';
+  candidateSource: 'member' | 'projectOwner';
   requiredPermission: string;
+  defaultReviewers: string[];
   skippable: boolean;
   active: boolean;
   checklist: string[];
