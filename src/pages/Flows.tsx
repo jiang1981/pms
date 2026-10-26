@@ -545,15 +545,6 @@ export default function Flows() {
                 <p className="checklist-empty">未配置要点，评审人只需给出结论。</p>
               ) : null}
             </div>
-
-            {step.candidates ? (
-              <p className="flow-candidates">
-                当前候选人：
-                {step.candidates.length
-                  ? step.candidates.map((candidate) => `${candidate.name}（${candidate.role}）`).join('、')
-                  : '暂无匹配成员，请检查所需权限与账号状态'}
-              </p>
-            ) : null}
           </section>
         ))}
 

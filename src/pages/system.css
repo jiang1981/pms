@@ -1001,15 +1001,6 @@
   color: var(--ink-400);
 }
 
-.flow-candidates {
-  margin: 14px 0 0;
-  padding-top: 12px;
-  border-top: 1px dashed var(--line);
-  font-size: 10px;
-  line-height: 1.7;
-  color: var(--ink-500);
-}
-
 .flow-add {
   align-self: flex-start;
 }
