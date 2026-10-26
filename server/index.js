@@ -3913,7 +3913,7 @@ function rbacPayload() {
         };
       }),
     audit: db
-      .prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 30')
+      .prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 200')
       .all()
   };
 }

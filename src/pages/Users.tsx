@@ -64,6 +64,7 @@ export default function Users() {
   }, [users, query, roleFilter]);
 
   const paging = usePagination(filtered, 8, `${roleFilter}|${query}`);
+  const auditPaging = usePagination(data?.audit || [], 10, 'audit');
 
   if (loading) return <LoadingBlock label="正在读取成员账号…" />;
   if (error) return <ErrorBlock message={error} onRetry={reload} />;
@@ -341,20 +342,25 @@ export default function Users() {
           <History size={17} />
         </header>
         {data?.audit?.length ? (
-          <ul className="audit-list">
-            {data.audit.map((entry) => (
-              <li key={entry.id}>
-                <span className="audit-action">{AUDIT_ACTION_LABELS[entry.action] || entry.action}</span>
-                <div>
-                  <strong>
-                    {entry.actor} · {entry.target}
-                  </strong>
-                  <p>{entry.detail}</p>
-                </div>
-                <time title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</time>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="audit-list">
+              {auditPaging.items.map((entry) => (
+                <li key={entry.id}>
+                  <span className="audit-action">{AUDIT_ACTION_LABELS[entry.action] || entry.action}</span>
+                  <div>
+                    <strong>
+                      {entry.actor} · {entry.target}
+                    </strong>
+                    <p>{entry.detail}</p>
+                  </div>
+                  <time title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</time>
+                </li>
+              ))}
+            </ul>
+            <div className="user-table-footer audit-footer">
+              <Pager state={auditPaging} unit="条留痕" sizes={[10, 20, 50]} />
+            </div>
+          </>
         ) : (
           <EmptyState icon={History} title="暂无留痕" description="调整角色或账号后会在这里出现记录。" compact />
         )}

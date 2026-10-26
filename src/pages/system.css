@@ -535,6 +535,10 @@
   overflow: hidden;
 }
 
+.audit-footer {
+  justify-content: flex-end;
+}
+
 .audit-list {
   margin: 0;
   padding: 6px 0 8px;
