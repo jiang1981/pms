@@ -301,10 +301,6 @@ export const api = {
     }>('/api/requirements/review-config'),
   createRequirement: (input: RequirementInput) =>
     request<{ requirement: Requirement }>('/api/requirements', json('POST', input)),
-  reviewRequirement: (
-    id: number | string,
-    input: { decision: 'approved' | 'rejected'; reviewer: string; note: string }
-  ) => request<{ requirement: Requirement }>(`/api/requirements/${id}/review`, json('POST', input)),
   startRequirementReviewFlow: (
     id: number | string,
     input: { chain: RequirementChainInput[]; notifiers: string[] }

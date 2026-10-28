@@ -1119,34 +1119,6 @@ app.get(
 );
 
 app.post(
-  '/api/requirements/:id/review',
-  route((req, res) => {
-    assertPermission(req, 'requirement:review');
-    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
-    if (!requirement) throw httpError(404, '需求不存在');
-    assertRequirementVisible(req, requirement.id);
-    assertReviewInitiator(req, requirement);
-    if (requirement.status !== 'pending') throw httpError(409, '该需求已完成评审，不能重复评审');
-
-    const decision = req.body?.decision;
-    if (!['approved', 'rejected'].includes(decision)) throw httpError(400, '评审结论无效');
-    const reviewer = text(req.body?.reviewer) || CURRENT_USER.name;
-    let note = text(req.body?.note);
-    if (decision === 'rejected' && !note) throw httpError(400, '驳回需求时请填写评审意见');
-    if (!note) note = '评审通过，进入待立项池。';
-
-    const now = new Date().toISOString();
-    db.prepare(
-      `UPDATE requirements SET status = ?, reviewer = ?, reviewNote = ?, reviewedAt = ?, updatedAt = ?
-       WHERE id = ?`
-    ).run(decision, reviewer, note, now, now, requirement.id);
-
-    const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
-    res.json({ requirement: updated });
-  })
-);
-
-app.post(
   '/api/requirements/:id/review-flow',
   route((req, res) => {
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -24,7 +24,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
-import { CURRENT_USER, MEMBERS } from '../lib/constants';
+import { MEMBERS } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
@@ -39,8 +39,7 @@ import {
   ErrorBlock,
   LoadingBlock,
   PriorityBadge,
-  RequirementStatusBadge,
-  Spinner
+  RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
 import type { RequirementReviewNode } from '../lib/types';
@@ -88,21 +87,11 @@ export default function RequirementDetail() {
   const { data, loading, error, reload } = useApi(() => api.getRequirement(id!), [id]);
   const { toast } = useToast();
   const { actor, can } = useSession();
-  const [reviewer, setReviewer] = useState(CURRENT_USER.name);
-  const [note, setNote] = useState('');
-  const [reviewing, setReviewing] = useState<'approved' | 'rejected' | null>(null);
-  const [reviewError, setReviewError] = useState('');
   const [flowOpen, setFlowOpen] = useState(false);
-  const [quickMode, setQuickMode] = useState(false);
   const [decideNode, setDecideNode] = useState<RequirementReviewNode | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-
-  useEffect(() => {
-    setNote('');
-    setReviewError('');
-  }, [data?.requirement.status]);
 
   if (loading && !data) {
     return (
@@ -171,21 +160,6 @@ export default function RequirementDetail() {
       toast((requestError as Error).message, 'error');
     } finally {
       setWithdrawBusy(false);
-    }
-  };
-
-  const submitReview = async (decision: 'approved' | 'rejected') => {
-    setReviewing(decision);
-    setReviewError('');
-    try {
-      await api.reviewRequirement(requirement.id, { decision, reviewer, note });
-      toast(decision === 'approved' ? '需求评审通过，请在项目创建页完成立项' : '需求已驳回并记录意见');
-      setNote('');
-      reload();
-    } catch (requestError) {
-      setReviewError((requestError as Error).message);
-    } finally {
-      setReviewing(null);
     }
   };
 
@@ -475,67 +449,12 @@ export default function RequirementDetail() {
                 <button className="btn btn-primary btn-block" onClick={() => setFlowOpen(true)}>
                   <Route size={14} /> 发起顺序评审
                 </button>
-                {canReview && (
-                  <button
-                    className="req-flow-link"
-                    type="button"
-                    onClick={() => setQuickMode((current) => !current)}
-                  >
-                    {quickMode ? '收起快速评审' : '单节点快速评审（一次给出最终结论）'}
-                  </button>
-                )}
-                {quickMode ? (
-                  <div className="review-form">
-                    {reviewError && <div className="form-error">{reviewError}</div>}
-                    <label className="form-field">
-                      <span className="field-label">评审人</span>
-                      <select
-                        className="select"
-                        value={reviewer}
-                        onChange={(event) => setReviewer(event.target.value)}
-                      >
-                        {MEMBERS.map((member) => (
-                          <option key={member.name}>{member.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="form-field">
-                      <span className="field-label">评审意见</span>
-                      <textarea
-                        className="textarea"
-                        rows={4}
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        placeholder="写下判断依据；驳回时请说明原因与后续建议"
-                      />
-                    </label>
-                    <div className="review-actions">
-                      <button
-                        className="btn btn-primary"
-                        disabled={reviewing !== null}
-                        onClick={() => submitReview('approved')}
-                      >
-                        {reviewing === 'approved' ? <Spinner /> : <CheckCircle2 size={14} />}
-                        评审通过
-                      </button>
-                      <button
-                        className="btn btn-danger-soft"
-                        disabled={reviewing !== null}
-                        onClick={() => submitReview('rejected')}
-                      >
-                        {reviewing === 'rejected' ? <Spinner /> : <XCircle size={14} />}
-                        驳回需求
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="review-tips">
-                    <BadgeCheck size={14} />
-                    <span>
-                      链路上的每个节点可选多名评审人，任一人提交结论即可流转；全部通过后需求进入待立项池。
-                    </span>
-                  </div>
-                )}
+                <div className="review-tips">
+                  <BadgeCheck size={14} />
+                  <span>
+                    链路上的每个节点可选多名评审人，任一人提交结论即可流转；全部通过后需求进入待立项池。
+                  </span>
+                </div>
               </>
             )}
 

@@ -452,26 +452,6 @@
   font-size: 10px;
 }
 
-.review-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.review-form .textarea {
-  min-height: 92px;
-}
-
-.review-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.review-actions .btn {
-  flex: 1;
-  padding: 0 9px;
-}
-
 .review-tips {
   display: flex;
   gap: 7px;
@@ -771,10 +751,6 @@
 
   .req-detail-side {
     display: flex;
-  }
-
-  .review-actions {
-    flex-direction: column;
   }
 }
 
