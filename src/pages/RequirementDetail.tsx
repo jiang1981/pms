@@ -145,7 +145,10 @@ export default function RequirementDetail() {
   const steps = data.reviewFlow;
   const activeNode = isReviewing ? nodes.find((node) => node.decision === 'pending') ?? null : null;
   const decidedCount = nodes.filter((node) => node.decision !== 'pending').length;
-  const canStartFlow = can('requirement:review') || can('requirement:create');
+  // 发起评审只属于这条需求的接收人；接收人为空的存量需求回退给具备评审权限的角色
+  const canStartFlow = requirement.recipient
+    ? isRecipient
+    : can('requirement:review') || can('requirement:create');
   const canReview = can('requirement:review');
   const goCreateProject = () => {
     navigate(`/projects/new?requirementId=${requirement.id}`);
@@ -332,7 +335,7 @@ export default function RequirementDetail() {
                     {isReviewing
                       ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
                       : isWithdrawn
-                        ? '提出人已撤回，可重新发起'
+                        ? '提出人已撤回，待接收人重新发起'
                         : requirement.reviewedAt
                           ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
                           : '等待业务评审'}
@@ -445,7 +448,11 @@ export default function RequirementDetail() {
             {isPending && !canStartFlow && (
               <div className="review-tips">
                 <BadgeCheck size={14} />
-                <span>当前角色「{actor?.roleLabel ?? '未分配'}」没有需求评审权限，可等待具备权限的同事发起。</span>
+                <span>
+                  {requirement.recipient
+                    ? `本需求由 ${requirement.recipient} 接收，评审只能由接收人发起。`
+                    : `当前角色「${actor?.roleLabel ?? '未分配'}」没有需求评审权限，可等待具备权限的同事发起。`}
+                </span>
               </div>
             )}
 

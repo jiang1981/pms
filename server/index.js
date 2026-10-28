@@ -924,6 +924,20 @@ function requirementNodeViewRows(requirementId) {
   return requirementNodeRows(requirementId).map(requirementNodeView);
 }
 
+/** 发起需求评审只属于这条需求的接收人 */
+function assertReviewInitiator(req, requirement) {
+  if (requirement.recipient) {
+    if (req.actorName !== requirement.recipient) {
+      throw httpError(403, `只有需求接收人「${requirement.recipient}」可以发起本需求的评审`);
+    }
+    return;
+  }
+  // 接收人为空的存量需求回退给具备评审权限的角色，避免无人可发起
+  if (!can(req.actor, 'requirement:review') && !can(req.actor, 'requirement:create')) {
+    throw httpError(403, '角色「' + req.actor.roleLabel + '」没有发起需求评审的权限');
+  }
+}
+
 app.get(
   '/api/requirements/review-config',
   route((req, res) => {
@@ -1111,6 +1125,7 @@ app.post(
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
+    assertReviewInitiator(req, requirement);
     if (requirement.status !== 'pending') throw httpError(409, '该需求已完成评审，不能重复评审');
 
     const decision = req.body?.decision;
@@ -1134,12 +1149,10 @@ app.post(
 app.post(
   '/api/requirements/:id/review-flow',
   route((req, res) => {
-    if (!can(req.actor, 'requirement:review') && !can(req.actor, 'requirement:create')) {
-      throw httpError(403, '角色「' + req.actor.roleLabel + '」没有发起需求评审的权限');
-    }
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
+    assertReviewInitiator(req, requirement);
     if (!['pending', 'withdrawn'].includes(requirement.status)) throw httpError(409, '该需求已发起过评审');
     if (requirement.status === 'withdrawn') {
       // 撤回后重新发起：上一轮未走完的节点作废，按当前审批流重建链路
