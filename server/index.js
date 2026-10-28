@@ -938,6 +938,42 @@ function assertReviewInitiator(req, requirement) {
   }
 }
 
+/** 录入/修改需求时由提出人预设的各节点评审人；发起评审时优先带出，接收人仍可改选 */
+function reviewDraftOf(requirement) {
+  return safeJson(requirement.reviewDraft, [])
+    .map((item) => ({
+      key: text(item?.key),
+      reviewers: Array.from(
+        new Set(
+          (Array.isArray(item?.reviewers) ? item.reviewers : [])
+            .map((name) => text(name))
+            .filter(Boolean)
+        )
+      )
+    }))
+    .filter((item) => item.key && item.reviewers.length);
+}
+
+/** 按当前审批流校验并归一化评审人草稿，不在候选人池里的名字直接丢弃 */
+function normalizeReviewDraft(input, steps) {
+  if (!Array.isArray(input)) return '';
+  const list = steps
+    .map((step) => {
+      const entry = input.find((item) => text(item?.key) === step.key) || {};
+      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+      const reviewers = Array.from(
+        new Set(
+          (Array.isArray(entry.reviewers) ? entry.reviewers : [])
+            .map((name) => text(name))
+            .filter((name) => allowed.has(name))
+        )
+      );
+      return { key: step.key, reviewers };
+    })
+    .filter((step) => step.reviewers.length);
+  return list.length ? JSON.stringify(list) : '';
+}
+
 app.get(
   '/api/requirements/review-config',
   route((req, res) => {
@@ -988,6 +1024,7 @@ app.get(
     res.json({
       requirements: requirements.map((requirement) => ({
         ...requirement,
+        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
         recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
@@ -1014,6 +1051,7 @@ app.get(
     res.json({
       requirement: {
         ...requirement,
+        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
         recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
@@ -1054,12 +1092,17 @@ app.post(
     // 需求文档：上传文件与文档链接二选一，同时给出时以文件为准
     const docUrl = normalizeDocUrl(body.docUrl);
     const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
+    // 提出人可在录入时预设各节点评审人，作为接收人发起评审的默认值
+    const reviewDraft = normalizeReviewDraft(
+      body.reviewChain,
+      flowChain('requirement', { excluding: [req.actorName] })
+    );
     const result = db
       .prepare(
         `INSERT INTO requirements
          (code, title, description, category, priority, source, proposer, recipient, businessValue, acceptanceCriteria,
-          expectedDate, docName, docStored, docSize, docUrl, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          expectedDate, docName, docStored, docSize, docUrl, reviewDraft, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         code,
@@ -1077,6 +1120,7 @@ app.post(
         doc?.storedName ?? null,
         doc?.size ?? null,
         doc ? '' : docUrl,
+        reviewDraft,
         status,
         now,
         now
@@ -1096,6 +1140,7 @@ app.post(
     res.status(201).json({
       requirement: {
         ...requirement,
+        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
         recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null
       }
@@ -1148,6 +1193,15 @@ app.post(
       )
     );
 
+    /** 未选评审人时先用提出人在录入/修改时预设的名单，再退回节点默认候选人 */
+    const draft = reviewDraftOf(requirement);
+    const presetFor = (step) => {
+      const item = draft.find((entry) => entry.key === step.key);
+      if (!item) return [];
+      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+      return item.reviewers.filter((name) => allowed.has(name));
+    };
+
     const now = new Date().toISOString();
     const insertNode = db.prepare(`
       INSERT INTO requirementReviewNodes
@@ -1168,7 +1222,8 @@ app.post(
         if (!skipped) {
           const allowed = new Set(step.candidates.map((candidate) => candidate.name));
           if (!reviewers.length) {
-            reviewers.push(...step.defaultReviewers.filter((name) => allowed.has(name)));
+            const preset = presetFor(step);
+            reviewers.push(...(preset.length ? preset : step.defaultReviewers.filter((name) => allowed.has(name))));
           }
           if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
           for (const reviewer of reviewers) {
@@ -1407,11 +1462,15 @@ app.patch(
             };
 
     const now = new Date().toISOString();
+    // 修改时同步刷新评审人草稿；未提交该字段则沿用原有预设
+    const reviewDraft = Array.isArray(body.reviewChain)
+      ? normalizeReviewDraft(body.reviewChain, flowChain('requirement', { excluding: [requirement.proposer] }))
+      : requirement.reviewDraft;
     db.prepare(
       `UPDATE requirements
        SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
            acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
-           updatedAt = ?
+           reviewDraft = ?, updatedAt = ?
        WHERE id = ?`
     ).run(
       title,
@@ -1426,6 +1485,7 @@ app.patch(
       nextDoc.stored,
       nextDoc.size,
       nextDoc.url,
+      reviewDraft,
       now,
       requirement.id
     );
@@ -1444,7 +1504,7 @@ app.patch(
     audit(req.actor, 'update_requirement', requirement.code, '提出人修改撤回需求，待重新发起评审');
     const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
     res.json({
-      requirement: updated,
+      requirement: { ...updated, reviewDraft: reviewDraftOf(updated) },
       reviewNodes: requirementNodeViewRows(requirement.id)
     });
   })

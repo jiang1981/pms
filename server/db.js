@@ -1709,6 +1709,7 @@ ensureColumn('requirements', 'docStored', 'TEXT');
 ensureColumn('requirements', 'docSize', 'INTEGER');
 ensureColumn('requirements', 'docUrl', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('requirements', 'reviewDraft', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");

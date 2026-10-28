@@ -84,6 +84,8 @@ export interface RequirementInput {
   /** 需求文档：上传文件与文档链接二选一，后端以文件优先 */
   docUrl?: string;
   attachment?: { name: string; data: string } | null;
+  /** 提出人为审批流各节点预设的评审人（接收人发起评审时作为默认值） */
+  reviewChain?: { key: string; reviewers: string[] }[];
 }
 
 export interface ProjectInput {

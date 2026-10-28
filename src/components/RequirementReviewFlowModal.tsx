@@ -25,12 +25,17 @@ interface NodeState {
   skipReason: string;
 }
 
-function buildState(steps: RequirementFlowStep[]) {
+function buildState(steps: RequirementFlowStep[], requirement: Requirement | null) {
+  const draft = requirement?.reviewDraft ?? [];
   const state: Record<string, NodeState> = {};
   steps.forEach((step) => {
     const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+    // 提出人在录入/修改时预设的评审人优先，没有预设才用节点默认候选人
+    const preset = (draft.find((item) => item.key === step.key)?.reviewers ?? []).filter((name) =>
+      allowed.has(name)
+    );
     state[step.key] = {
-      reviewers: step.defaultReviewers.filter((name) => allowed.has(name)),
+      reviewers: preset.length ? preset : step.defaultReviewers.filter((name) => allowed.has(name)),
       skipped: false,
       skipReason: ''
     };
@@ -51,7 +56,7 @@ export default function RequirementReviewFlowModal({
   const defaultNotifiers = Array.from(
     new Set([requirement?.proposer, requirement?.recipient].filter((name): name is string => Boolean(name)))
   );
-  const [state, setState] = useState(() => buildState(steps));
+  const [state, setState] = useState(() => buildState(steps, requirement));
   const [notifiers, setNotifiers] = useState<string[]>(defaultNotifiers);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -59,7 +64,7 @@ export default function RequirementReviewFlowModal({
 
   useEffect(() => {
     if (!open) return;
-    setState(buildState(steps));
+    setState(buildState(steps, requirement));
     setNotifiers(defaultNotifiers);
     setError('');
   }, [open, steps, requirement]);
@@ -137,7 +142,11 @@ export default function RequirementReviewFlowModal({
       open={open}
       onClose={onClose}
       title={`发起需求评审 ${requirement?.code ?? ''}`}
-      subtitle="按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可"
+      subtitle={
+        requirement?.reviewDraft?.length
+          ? '按审批流定义的节点顺序评审；已带出提出人预设的各节点评审人，可改选或加选，评审人任一人提交结论即可'
+          : '按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可'
+      }
       width={720}
       footer={
         <>

@@ -51,6 +51,8 @@ export interface Requirement {
   docStored?: string | null;
   docSize?: number | null;
   docUrl?: string;
+  /** 提出人在录入/修改需求时预设的各节点评审人，发起评审时作为默认值 */
+  reviewDraft?: RequirementReviewDraftItem[];
   status: RequirementStatus;
   reviewer: string | null;
   reviewNote: string | null;
@@ -64,6 +66,12 @@ export interface Requirement {
   proposerMember?: Member;
   recipientMember?: Member | null;
   reviewerMember?: Member | null;
+}
+
+/** 需求评审人草稿：按审批流节点标识带出提出人预设的评审人 */
+export interface RequirementReviewDraftItem {
+  key: string;
+  reviewers: string[];
 }
 
 /** 合并立项时挂在同一条项目下的需求摘要 */

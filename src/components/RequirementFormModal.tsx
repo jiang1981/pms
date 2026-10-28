@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Check, FileUp, Send, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApi } from '../hooks/useApi';
 import { CATEGORIES, memberWithRole, MEMBERS, PRIORITIES, SOURCES } from '../lib/constants';
 import { toDateInput } from '../lib/format';
-import type { Requirement } from '../lib/types';
+import type { Requirement, RequirementFlowStep, RequirementReviewDraftItem } from '../lib/types';
 import { useSession } from '../lib/session';
-import { FormField, Modal, Spinner } from './ui';
+import { Avatar, FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
 import './requirement-flow.css';
 
@@ -42,6 +43,21 @@ const emptyForm = {
   docUrl: ''
 };
 
+/** 节点评审人草稿：优先带出已存的预设，否则用该节点的默认候选人 */
+function buildChain(steps: RequirementFlowStep[], draft?: RequirementReviewDraftItem[]) {
+  const next: Record<string, string[]> = {};
+  steps.forEach((step) => {
+    const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+    const preset = (draft?.find((item) => item.key === step.key)?.reviewers ?? []).filter((name) =>
+      allowed.has(name)
+    );
+    next[step.key] = preset.length
+      ? preset
+      : step.defaultReviewers.filter((name) => allowed.has(name));
+  });
+  return next;
+}
+
 export default function RequirementFormModal({ open, onClose, onSaved, editing }: Props) {
   const [form, setForm] = useState(emptyForm);
   const [docMode, setDocMode] = useState<'file' | 'url'>('file');
@@ -55,6 +71,26 @@ export default function RequirementFormModal({ open, onClose, onSaved, editing }
   const { toast } = useToast();
   const { actor } = useSession();
   const isEdit = Boolean(editing);
+  const proposer = editing?.proposer ?? actor?.name ?? '';
+  const { data: flowConfig } = useApi(
+    () => (open ? api.getRequirementReviewConfig() : Promise.resolve(null)),
+    [open]
+  );
+  // 提出人不能评审自己提的需求，候选池与发起评审时保持一致
+  const steps = useMemo(
+    () =>
+      (flowConfig?.steps ?? []).map((step) => ({
+        ...step,
+        candidates: step.candidates.filter((candidate) => candidate.name !== proposer)
+      })),
+    [flowConfig, proposer]
+  );
+  const [chain, setChain] = useState<Record<string, string[]>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    setChain(buildChain(steps, editing?.reviewDraft));
+  }, [open, editing, steps]);
 
   useEffect(() => {
     if (!open) return;
@@ -137,7 +173,8 @@ export default function RequirementFormModal({ open, onClose, onSaved, editing }
       const input = {
         ...form,
         docUrl: docMode === 'url' ? form.docUrl.trim() : '',
-        attachment: docMode === 'file' ? attachment : null
+        attachment: docMode === 'file' ? attachment : null,
+        reviewChain: steps.map((step) => ({ key: step.key, reviewers: chain[step.key] ?? [] }))
       };
       const result = isEdit
         ? await api.updateRequirement(editing!.id, {
@@ -351,6 +388,69 @@ export default function RequirementFormModal({ open, onClose, onSaved, editing }
               </p>
             </div>
           </FormField>
+          {steps.length > 0 && (
+            <FormField
+              label="各节点评审人"
+              span={2}
+              hint="按审批流顺序预设评审人；接收人发起评审时默认带出这份名单，仍可改选。留空则由发起人选。"
+            >
+              <div className="req-flow-steps">
+                {steps.map((step) => {
+                  const selected = chain[step.key] ?? [];
+                  return (
+                    <div key={step.key} className="req-flow-step">
+                      <div className="req-flow-step-head">
+                        <span className="req-flow-seq">{step.sequence}</span>
+                        <div className="req-flow-step-title">
+                          <strong>{step.label}</strong>
+                          <p>{step.duty || '给出通过或驳回结论'}</p>
+                        </div>
+                      </div>
+                      <div className="req-flow-people">
+                        {step.candidates.map((candidate) => {
+                          const checked = selected.includes(candidate.name);
+                          return (
+                            <button
+                              type="button"
+                              key={candidate.name}
+                              className={`req-person-chip ${checked ? 'is-on' : ''}`}
+                              title={
+                                step.defaultReviewers.includes(candidate.name)
+                                  ? `${candidate.role} · 该节点默认候选人`
+                                  : candidate.role
+                              }
+                              onClick={() =>
+                                setChain((prev) => {
+                                  const current = prev[step.key] ?? [];
+                                  return {
+                                    ...prev,
+                                    [step.key]: current.includes(candidate.name)
+                                      ? current.filter((name) => name !== candidate.name)
+                                      : [...current, candidate.name]
+                                  };
+                                })
+                              }
+                            >
+                              <Avatar name={candidate.name} size={20} />
+                              <span>{candidate.name}</span>
+                              {checked && <Check size={12} />}
+                            </button>
+                          );
+                        })}
+                        {!step.candidates.length && (
+                          <span className="req-flow-no-candidate">
+                            {step.candidateSource === 'projectOwner'
+                              ? '未找到该项目的负责人，可在发起评审时再选'
+                              : '花名册中暂无具备评审权限的可选评审人，可在发起评审时再选'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </FormField>
+          )}
         </div>
       </form>
     </Modal>
