@@ -365,7 +365,7 @@ export default function Requirements() {
       <RequirementFormModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        onCreated={handleCreated}
+        onSaved={handleCreated}
       />
     </div>
   );

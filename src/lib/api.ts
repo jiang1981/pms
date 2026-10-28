@@ -301,6 +301,8 @@ export const api = {
     }>('/api/requirements/review-config'),
   createRequirement: (input: RequirementInput) =>
     request<{ requirement: Requirement }>('/api/requirements', json('POST', input)),
+  updateRequirement: (id: number | string, input: RequirementInput & { clearDoc?: boolean }) =>
+    request<{ requirement: Requirement }>(`/api/requirements/${id}`, json('PATCH', input)),
   startRequirementReviewFlow: (
     id: number | string,
     input: { chain: RequirementChainInput[]; notifiers: string[] }

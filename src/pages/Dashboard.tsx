@@ -1007,7 +1007,7 @@ export default function Dashboard() {
       <RequirementFormModal
         open={requirementModalOpen}
         onClose={() => setRequirementModalOpen(false)}
-        onCreated={handleRequirementCreated}
+        onSaved={handleRequirementCreated}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, FileUp, Send, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, FileUp, Send, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { CATEGORIES, memberWithRole, MEMBERS, PRIORITIES, SOURCES } from '../lib/constants';
 import { toDateInput } from '../lib/format';
@@ -13,7 +13,9 @@ import './requirement-flow.css';
 interface Props {
   open: boolean;
   onClose: () => void;
-  onCreated: (requirement: Requirement) => void;
+  onSaved: (requirement: Requirement) => void;
+  /** 传入则为修改已撤回的需求；不传为录入新需求 */
+  editing?: Requirement | null;
 }
 
 /** 需求默认由室主任接收并组织评审 */
@@ -40,26 +42,49 @@ const emptyForm = {
   docUrl: ''
 };
 
-export default function RequirementFormModal({ open, onClose, onCreated }: Props) {
+export default function RequirementFormModal({ open, onClose, onSaved, editing }: Props) {
   const [form, setForm] = useState(emptyForm);
   const [docMode, setDocMode] = useState<'file' | 'url'>('file');
   const [attachment, setAttachment] = useState<DocState | null>(null);
+  const [existingDoc, setExistingDoc] = useState<{ name: string; size: number } | null>(null);
+  const [clearDoc, setClearDoc] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const today = toDateInput(new Date());
   const { toast } = useToast();
   const { actor } = useSession();
+  const isEdit = Boolean(editing);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (editing) {
+      setForm({
+        title: editing.title,
+        description: editing.description,
+        category: editing.category,
+        priority: editing.priority,
+        source: editing.source,
+        recipient: editing.recipient || defaultRecipient(),
+        businessValue: editing.businessValue,
+        acceptanceCriteria: editing.acceptanceCriteria,
+        expectedDate: editing.expectedDate || '',
+        docUrl: editing.docUrl || ''
+      });
+      setDocMode(editing.docUrl ? 'url' : 'file');
+      setExistingDoc(
+        editing.docName ? { name: editing.docName, size: editing.docSize ?? 0 } : null
+      );
+    } else {
       setForm({ ...emptyForm, recipient: defaultRecipient() });
       setDocMode('file');
-      setAttachment(null);
-      setError('');
-      if (fileRef.current) fileRef.current.value = '';
+      setExistingDoc(null);
     }
-  }, [open]);
+    setAttachment(null);
+    setClearDoc(false);
+    setError('');
+    if (fileRef.current) fileRef.current.value = '';
+  }, [open, editing]);
 
   const update = (key: keyof typeof emptyForm, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -109,13 +134,19 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
     }
     setSubmitting(true);
     try {
-      const result = await api.createRequirement({
+      const input = {
         ...form,
         docUrl: docMode === 'url' ? form.docUrl.trim() : '',
         attachment: docMode === 'file' ? attachment : null
-      });
-      toast('需求已提交，等待评审');
-      onCreated(result.requirement);
+      };
+      const result = isEdit
+        ? await api.updateRequirement(editing!.id, {
+            ...input,
+            clearDoc: docMode === 'file' && clearDoc
+          })
+        : await api.createRequirement(input);
+      toast(isEdit ? '修改已保存，等待接收人重新发起评审' : '需求已提交，等待评审');
+      onSaved(result.requirement);
       onClose();
     } catch (requestError) {
       setError((requestError as Error).message);
@@ -128,8 +159,12 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
     <Modal
       open={open}
       onClose={onClose}
-      title="录入新需求"
-      subtitle="记录真实业务诉求，提交后将进入需求评审池。"
+      title={isEdit ? `修改已撤回的需求 ${editing?.code ?? ''}` : '录入新需求'}
+      subtitle={
+        isEdit
+          ? '保存后需求仍为「已撤回」，由接收人重新发起顺序评审。'
+          : '记录真实业务诉求，提交后将进入需求评审池。'
+      }
       width={720}
       footer={
         <>
@@ -137,8 +172,8 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
             取消
           </button>
           <button className="btn btn-primary" type="submit" form="requirement-form" disabled={submitting}>
-            {submitting ? <Spinner /> : <Send size={14} />}
-            提交评审
+            {submitting ? <Spinner /> : isEdit ? <Check size={14} /> : <Send size={14} />}
+            {isEdit ? '保存修改' : '提交评审'}
           </button>
         </>
       }
@@ -214,17 +249,25 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
           </FormField>
           <FormField
             label="接收人"
-            hint={`需求提交后由接收人组织评审；提出人自动记为当前账号${actor ? ` ${actor.name}` : ''}。`}
+            hint={
+              isEdit
+                ? `本需求仍由 ${form.recipient || '待指定'} 接收；如需更换请在详情页用「移交」，改完由接收人重新发起评审。`
+                : `需求提交后由接收人组织评审；提出人自动记为当前账号${actor ? ` ${actor.name}` : ''}。`
+            }
           >
-            <select
-              className="select"
-              value={form.recipient}
-              onChange={(event) => update('recipient', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+            {isEdit ? (
+              <input className="input" value={form.recipient || '待指定'} readOnly disabled />
+            ) : (
+              <select
+                className="select"
+                value={form.recipient}
+                onChange={(event) => update('recipient', event.target.value)}
+              >
+                {MEMBERS.map((member) => (
+                  <option key={member.name}>{member.name}</option>
+                ))}
+              </select>
+            )}
           </FormField>
           <FormField label="业务价值" required span={2} hint="说明解决后带来的业务收益，便于评审时评估优先级。">
             <textarea
@@ -267,16 +310,17 @@ export default function RequirementFormModal({ open, onClose, onCreated }: Props
                 </button>
               </div>
               {docMode === 'file' ? (
-                attachment ? (
+                attachment || existingDoc ? (
                   <div className="requirement-doc-row">
                     <FileUp size={14} />
-                    <strong>{attachment.name}</strong>
-                    <em>{(attachment.size / 1024).toFixed(0)} KB</em>
+                    <strong>{attachment?.name ?? existingDoc?.name}</strong>
+                    <em>{((attachment?.size ?? existingDoc?.size ?? 0) / 1024).toFixed(0)} KB</em>
                     <button
                       type="button"
                       className="icon-button requirement-doc-remove"
                       aria-label="移除需求文档"
                       onClick={() => {
+                        if (existingDoc && !attachment) setClearDoc(true);
                         setAttachment(null);
                         if (fileRef.current) fileRef.current.value = '';
                       }}

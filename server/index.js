@@ -1360,6 +1360,96 @@ app.post(
   })
 );
 
+// 已撤回的需求回到提出人手里：改完内容再由接收人重新发起评审
+app.patch(
+  '/api/requirements/:id',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (req.actorName !== requirement.proposer) throw httpError(403, '只有提出人本人可以修改撤回的需求');
+    if (requirement.status !== 'withdrawn') {
+      const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
+      throw httpError(409, `该需求当前为「${label}」，只有已撤回的需求可以修改`);
+    }
+
+    const body = req.body || {};
+    const title = text(body.title);
+    if (title.length < 2) throw httpError(400, '请填写需求标题');
+    const description = text(body.description);
+    if (!description) throw httpError(400, '请填写需求背景与描述');
+    const businessValue = text(body.businessValue);
+    if (!businessValue) throw httpError(400, '请填写业务价值');
+    const acceptanceCriteria = text(body.acceptanceCriteria);
+    if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+    const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : requirement.priority;
+    const category = text(body.category) || requirement.category;
+    const source = text(body.source) || requirement.source;
+    const expectedDate = parseDateInput(body.expectedDate, '期望完成时间');
+    if (!expectedDate) throw httpError(400, '请选择期望完成时间');
+    if (expectedDate < toDateStr()) throw httpError(400, '期望完成时间不能早于今天');
+
+    // 需求文档三态：换新文件 / 改为链接 / 沿用原文件；clearDoc 表示只保留空文档位
+    const docUrl = normalizeDocUrl(body.docUrl);
+    const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
+    const nextDoc = doc
+      ? { name: doc.name, stored: doc.storedName, size: doc.size, url: '' }
+      : docUrl
+        ? { name: null, stored: null, size: null, url: docUrl }
+        : body.clearDoc
+          ? { name: null, stored: null, size: null, url: '' }
+          : {
+              name: requirement.docName,
+              stored: requirement.docStored,
+              size: requirement.docSize,
+              url: requirement.docUrl
+            };
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE requirements
+       SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
+           acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
+           updatedAt = ?
+       WHERE id = ?`
+    ).run(
+      title,
+      description,
+      category,
+      priority,
+      source,
+      businessValue,
+      acceptanceCriteria,
+      expectedDate,
+      nextDoc.name,
+      nextDoc.stored,
+      nextDoc.size,
+      nextDoc.url,
+      now,
+      requirement.id
+    );
+
+    if (requirement.recipient && requirement.recipient !== req.actorName) {
+      notify({
+        kind: 'req_updated',
+        title: `需求已修改待重发：${requirement.code} ${title}`,
+        body: `${req.actorName} 修改了撤回的 ${requirement.code}，等你重新发起顺序评审。`,
+        recipient: requirement.recipient,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`,
+        createdAt: now
+      });
+    }
+    audit(req.actor, 'update_requirement', requirement.code, '提出人修改撤回需求，待重新发起评审');
+    const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
+    res.json({
+      requirement: updated,
+      reviewNodes: requirementNodeViewRows(requirement.id)
+    });
+  })
+);
+
 app.post(
   '/api/requirements/:id/transfer',
   route((req, res) => {
@@ -3333,6 +3423,7 @@ const NOTIFICATION_KIND = {
   req_rejected: { label: '需求驳回', tone: 'danger' },
   req_withdrawn: { label: '需求撤回', tone: 'neutral' },
   req_transferred: { label: '需求移交', tone: 'info' },
+  req_updated: { label: '需求修改', tone: 'info' },
   req_completed: { label: '需求完成', tone: 'success' },
   project_started: { label: '项目启动', tone: 'info' },
   project_in_progress: { label: '项目恢复', tone: 'info' },

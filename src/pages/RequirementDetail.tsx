@@ -17,6 +17,7 @@ import {
   FolderKanban,
   GitMerge,
   MessageSquareQuote,
+  Pencil,
   RotateCcw,
   Route,
   Undo2,
@@ -29,6 +30,7 @@ import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
+import RequirementFormModal from '../components/RequirementFormModal';
 import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementTransferModal from '../components/RequirementTransferModal';
@@ -88,6 +90,7 @@ export default function RequirementDetail() {
   const { toast } = useToast();
   const { actor, can } = useSession();
   const [flowOpen, setFlowOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [decideNode, setDecideNode] = useState<RequirementReviewNode | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
@@ -609,7 +612,7 @@ export default function RequirementDetail() {
                   <Undo2 size={25} />
                 </span>
                 <h3>需求已撤回</h3>
-                <p>提出人在评审结束前撤回了本需求，已提交的节点结论仍保留在流程中。</p>
+                <p>提出人在评审结束前撤回了本需求，已提交的节点结论仍保留在流程中；修改内容后由接收人重新发起评审。</p>
                 <div className="review-result-meta">
                   <span>
                     <Avatar name={requirement.proposer} size={21} />
@@ -617,6 +620,11 @@ export default function RequirementDetail() {
                   </span>
                   <span>{formatDate(requirement.updatedAt?.slice(0, 10))}</span>
                 </div>
+                {isProposer && can('requirement:create') && (
+                  <button className="btn btn-primary btn-block mt-16" onClick={() => setEditOpen(true)}>
+                    <Pencil size={14} /> 修改需求
+                  </button>
+                )}
                 {canStartFlow && (
                   <button className="btn btn-primary btn-block mt-16" onClick={() => setFlowOpen(true)}>
                     <Route size={14} /> 重新发起顺序评审
@@ -694,6 +702,13 @@ export default function RequirementDetail() {
         steps={steps}
         notifierOptions={MEMBERS}
         onStarted={reload}
+      />
+
+      <RequirementFormModal
+        open={editOpen}
+        editing={requirement}
+        onClose={() => setEditOpen(false)}
+        onSaved={reload}
       />
 
       <RequirementDecisionModal
