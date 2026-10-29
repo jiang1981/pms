@@ -441,15 +441,10 @@
     padding: 10px;
   }
 
+  /* 状态分类多于视口时换行整排显示，末尾分类不再被横向裁掉 */
   .requirements-toolbar .segmented {
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    padding-bottom: 2px;
-    scrollbar-width: none;
-  }
-
-  .requirements-toolbar .segmented::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
   .req-search {
