@@ -37,6 +37,7 @@ type FilterTab = 'all' | RequirementStatus;
 
 const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
+  { key: 'draft', label: '草稿' },
   { key: 'pending', label: '待评审' },
   { key: 'reviewing', label: '评审中' },
   { key: 'approved', label: '已通过' },
@@ -62,14 +63,7 @@ export default function Requirements() {
       const statusMatches = activeTab === 'all' || requirement.status === activeTab;
       if (!statusMatches) return false;
       if (!term) return true;
-      return [
-        requirement.title,
-        requirement.code,
-        requirement.description,
-        requirement.proposer,
-        requirement.recipient,
-        requirement.source
-      ]
+      return [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.source]
         .join(' ')
         .toLowerCase()
         .includes(term);
@@ -97,6 +91,13 @@ export default function Requirements() {
 
   const counts = data?.counts;
   const handleCreated = (requirement: Requirement) => {
+    // 草稿留在提出人手里，停在列表并切到「草稿」分类，方便接着完善
+    if (requirement.status === 'draft') {
+      setSelected([]);
+      setActiveTab('draft');
+      reload();
+      return;
+    }
     navigate(`/requirements/${requirement.id}`);
   };
   const startMerge = () => {
@@ -193,7 +194,7 @@ export default function Requirements() {
             className="input"
             value={search}
             onChange={(event) => changeSearch(event.target.value)}
-            placeholder="搜索需求、编号、提出人或接收人"
+            placeholder="搜索需求、编号或提出人"
             aria-label="搜索需求"
           />
         </div>
@@ -277,7 +278,7 @@ export default function Requirements() {
         <div className="panel requirement-table-panel">
           <div className="requirement-table-head">
             <span>需求</span>
-            <span>提出人 / 接收人 / 来源</span>
+            <span>提出人 / 来源</span>
             <span>状态</span>
             <span>提交时间</span>
             <span />
@@ -332,15 +333,7 @@ export default function Requirements() {
                 <div className="requirement-proposer">
                   <Avatar name={requirement.proposer} size={27} />
                   <div>
-                    <strong>
-                      {requirement.proposer}
-                      {requirement.recipient ? (
-                        <em>
-                          <ArrowRight size={11} />
-                          {requirement.recipient}
-                        </em>
-                      ) : null}
-                    </strong>
+                    <strong>{requirement.proposer}</strong>
                     <span>{requirement.source}</span>
                   </div>
                 </div>

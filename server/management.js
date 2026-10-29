@@ -3,7 +3,7 @@ import { daysBetween, isoWeekNumber, shiftWeek, toDateStr } from './date.js';
 import { assigneesOf, leafTasks, safeJson } from './domain.js';
 import { nextPendingNode, orderedNodes } from './review-flow.js';
 
-const REQUIREMENT_ORDER = ['pending', 'reviewing', 'approved', 'converted', 'completed', 'rejected', 'withdrawn'];
+const REQUIREMENT_ORDER = ['draft', 'pending', 'reviewing', 'approved', 'converted', 'completed', 'rejected', 'withdrawn'];
 const PROJECT_ORDER = ['in_progress', 'planning', 'on_hold', 'completed', 'aborted'];
 const ISSUE_STATUS_ORDER = ['open', 'in_progress', 'resolved', 'closed'];
 const ISSUE_SEVERITY_ORDER = ['P0', 'P1', 'P2', 'P3'];
@@ -185,7 +185,7 @@ function issueBlock(issues, weekStart) {
 export function approvalBlock(actorName, today) {
   const items = [];
 
-  // 发起人与接收人（需求由接收人组织评审）都算参与方
+  // 需求由提出人自己发起评审，所以提出人和链路上的评审人都算参与方
   const involvedWith = (nodes, people) =>
     people.some((name) => name && name === actorName) ||
     nodes.some((node) => node.reviewer === actorName || safeJson(node.reviewers, []).includes(actorName));
@@ -210,7 +210,7 @@ export function approvalBlock(actorName, today) {
         waitingDays: daysBetween(dayPart(requirement.createdAt), today),
         mine: false,
         reviewers: [],
-        involved: involvedWith(nodes, [requirement.proposer, requirement.recipient]),
+        involved: involvedWith(nodes, [requirement.proposer]),
         priority: requirement.priority,
         link: `/requirements/${requirement.id}`
       });
@@ -232,7 +232,7 @@ export function approvalBlock(actorName, today) {
       waitingDays: Math.max(0, daysBetween(since, today)),
       mine: safeJson(active.reviewers, []).includes(actorName),
       reviewers: safeJson(active.reviewers, []),
-      involved: involvedWith(nodes, [requirement.proposer, requirement.recipient]),
+      involved: involvedWith(nodes, [requirement.proposer]),
       priority: requirement.priority,
       link: `/requirements/${requirement.id}`
     });

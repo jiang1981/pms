@@ -1,6 +1,7 @@
 export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
 export type RequirementStatus =
+  | 'draft'
   | 'pending'
   | 'reviewing'
   | 'approved'
@@ -42,7 +43,6 @@ export interface Requirement {
   priority: Priority;
   source: string;
   proposer: string;
-  recipient?: string;
   businessValue: string;
   acceptanceCriteria: string;
   /** 需求提出时填写的期望完成时间（YYYY-MM-DD），存量数据可能为空 */
@@ -64,7 +64,6 @@ export interface Requirement {
   createdAt: string;
   updatedAt: string;
   proposerMember?: Member;
-  recipientMember?: Member | null;
   reviewerMember?: Member | null;
 }
 
@@ -72,6 +71,73 @@ export interface Requirement {
 export interface RequirementReviewDraftItem {
   key: string;
   reviewers: string[];
+}
+
+/** 当前卡在谁手里：等待时长由上一个已结论节点起算 */
+export interface RequirementStageReview {
+  nodeId: number;
+  label: string;
+  duty: string;
+  sequence: number;
+  reviewers: string[];
+  reviewerMembers: Member[];
+  decidedCount: number;
+  nodeCount: number;
+  waitingSince: string;
+  waitingDays: number;
+}
+
+export interface RequirementStageProject {
+  id: number;
+  code: string;
+  name: string;
+  owner: string;
+  ownerMember: Member;
+  status: ProjectStatus;
+  statusLabel: string;
+  startDate: string;
+  endDate: string;
+  progress: number;
+  taskStats: TaskStats;
+  completedAt: string | null;
+}
+
+/** 交付阶段关联的上位机版本 */
+export interface RequirementStageVersion {
+  id: number;
+  version: string;
+  status: SoftwareVersionStatus;
+  releaseDate: string;
+  releasedAt: string | null;
+  operator: string;
+  softwareId: number;
+  softwareName: string;
+  softwareCode: string;
+  statusMeta: { label: string; tone: Tone };
+}
+
+export type RequirementStageKey = 'draft' | 'review' | 'project' | 'delivery';
+
+export interface RequirementStage {
+  key: RequirementStageKey;
+  label: string;
+  index: number;
+  statusLabel: string;
+  review: RequirementStageReview | null;
+  project: RequirementStageProject | null;
+  versions: RequirementStageVersion[];
+}
+
+export interface NotifyChannel {
+  key: string;
+  label: string;
+  ready: boolean;
+}
+
+/** 一次投递里每个通道的结果：未接通的通道只回执待接入人数 */
+export interface NotifyChannelResult extends NotifyChannel {
+  delivered: number;
+  queued: number;
 }
 
 /** 合并立项时挂在同一条项目下的需求摘要 */
@@ -83,7 +149,6 @@ export interface RequirementBrief {
   category: string;
   priority: Priority;
   proposer: string;
-  recipient: string;
   expectedDate: string;
   docName: string | null;
   docStored: string | null;
@@ -143,6 +208,8 @@ export interface Project {
   endDate: string | null;
   createdAt: string;
   updatedAt: string;
+  /** 项目实际完成（交付）时间，未完成时为空 */
+  completedAt?: string | null;
   progress: number;
   taskStats: TaskStats;
   health: Health;
@@ -172,6 +239,8 @@ export interface LaunchCheck {
 export interface AutoCompletedProject {
   projectId: number;
   projectName: string;
+  /** 交付后收到「是否发布新版上位机」提醒的人数，0 表示已关联版本 */
+  releaseHint?: number;
   project: Project;
 }
 
@@ -352,6 +421,8 @@ export interface SoftwareVersion {
   reviewedAt: string | null;
   releasedAt: string | null;
   createdAt: string;
+  /** 由项目交付发起的版本会记住归属项目 */
+  projectId?: number | null;
   operatorMember: Member;
   reviewerMember: Member | null;
   statusMeta: { label: string; tone: Tone };
@@ -834,6 +905,7 @@ export interface ReportDraft {
 
 export interface RequirementCounts {
   all: number;
+  draft: number;
   pending: number;
   reviewing: number;
   approved: number;
@@ -961,6 +1033,7 @@ export interface ProjectDetailData {
   changeItemTypes: Record<ChangeItemKind, { label: string }>;
   documents: ProjectDocument[];
   manualDocCount: number;
+  releaseVersions: RequirementStageVersion[];
 }
 
 export interface PermissionMeta {

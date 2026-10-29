@@ -171,7 +171,7 @@ export function syncRequirementCompletion(project) {
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(id);
     if (!requirement || requirement.status !== 'converted') continue;
     db.prepare("UPDATE requirements SET status = 'completed', updatedAt = ? WHERE id = ?").run(now, id);
-    for (const recipient of new Set([requirement.proposer, requirement.recipient].filter(Boolean))) {
+    for (const recipient of new Set([requirement.proposer].filter(Boolean))) {
       notify({
         kind: 'req_completed',
         title: `需求已完成：${requirement.code} ${requirement.title}`,
@@ -187,7 +187,39 @@ export function syncRequirementCompletion(project) {
   return count;
 }
 
-export function syncProjectAutoComplete(projectId) {
+/** 项目交付后若还没关联上位机版本，提醒项目负责人与需求提出人考虑发布新版上位机 */
+export function notifyReleaseHint(project, operator = '') {
+  const linked = db
+    .prepare('SELECT COUNT(*) AS count FROM softwareVersions WHERE projectId = ?')
+    .get(project.id).count;
+  if (linked) return 0;
+  const ids = new Set(
+    [project.requirementId, ...safeJson(project.mergedRequirementIds, [])]
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value) && value > 0)
+  );
+  const recipients = new Set([project.owner].filter(Boolean));
+  for (const id of ids) {
+    const proposer = db.prepare('SELECT proposer FROM requirements WHERE id = ?').get(id)?.proposer;
+    if (proposer) recipients.add(proposer);
+  }
+  recipients.delete(operator);
+  const now = new Date().toISOString();
+  for (const recipient of recipients) {
+    notify({
+      kind: 'project_release_hint',
+      title: `项目已交付，是否发布新版上位机：${project.code} ${project.name}`,
+      body: '本次交付若涉及上位机变更，请提交新版本并走版本评审；关联后需求详情的交付阶段会显示版本号与发布时间。',
+      recipient,
+      sender: operator || project.owner,
+      link: `/projects/${project.id}`,
+      createdAt: now
+    });
+  }
+  return recipients.size;
+}
+
+export function syncProjectAutoComplete(projectId, operator = '') {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
   if (!project || project.status !== 'in_progress') return null;
   const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
@@ -195,7 +227,11 @@ export function syncProjectAutoComplete(projectId) {
   if (!leaves.length || leaves.some((task) => Number(task.progress) < 100)) return null;
 
   const now = new Date().toISOString();
-  db.prepare("UPDATE projects SET status = 'completed', updatedAt = ? WHERE id = ?").run(now, project.id);
+  db.prepare("UPDATE projects SET status = 'completed', completedAt = ?, updatedAt = ? WHERE id = ?").run(
+    now,
+    now,
+    project.id
+  );
   const recipients = new Set([project.owner, ...leaves.flatMap((task) => assigneesOf(task))]);
   for (const recipient of recipients) {
     notify({
@@ -208,8 +244,10 @@ export function syncProjectAutoComplete(projectId) {
     });
   }
   syncRequirementCompletion(db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id));
+  const finished = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
   return {
-    project: db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id),
-    notificationCount: recipients.size
+    project: finished,
+    notificationCount: recipients.size,
+    releaseHint: notifyReleaseHint(finished, operator)
   };
 }

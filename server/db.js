@@ -366,6 +366,12 @@ function ensureColumn(table, name, definition) {
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
 }
 
+function dropColumn(table, name) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((column) => column.name === name)) return;
+  db.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
+}
+
 function migrateSoftwareReleaseFlow() {
   for (const [name, definition] of Object.entries(SOFTWARE_VERSION_COLUMNS)) {
     ensureColumn('softwareVersions', name, definition);
@@ -1703,7 +1709,8 @@ function seedVersionReviewFlow() {
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
-ensureColumn('requirements', 'recipient', "TEXT NOT NULL DEFAULT ''");
+// 接收人已删除，评审由提出人自己发起
+dropColumn('requirements', 'recipient');
 ensureColumn('requirements', 'docName', 'TEXT');
 ensureColumn('requirements', 'docStored', 'TEXT');
 ensureColumn('requirements', 'docSize', 'INTEGER');
@@ -1712,6 +1719,10 @@ ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('requirements', 'reviewDraft', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
+// 需求阶段面板要读项目实际交付日，以及上位机版本归属哪个项目
+ensureColumn('projects', 'completedAt', 'TEXT');
+ensureColumn('softwareVersions', 'projectId', 'INTEGER');
+backfillProjectCompletedAt();
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('systemFlowSteps', 'defaultReviewers', "TEXT NOT NULL DEFAULT '[]'");
@@ -1746,3 +1757,8 @@ function backfillTaskAssignees() {
 }
 
 backfillTaskAssignees();
+
+/** 存量「已完成」项目补一个交付日，取最后一次状态写入时间，供需求交付阶段展示项目发布时间。 */
+function backfillProjectCompletedAt() {
+  db.prepare("UPDATE projects SET completedAt = updatedAt WHERE status = 'completed' AND completedAt IS NULL").run();
+}

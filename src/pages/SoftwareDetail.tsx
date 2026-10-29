@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Building2,
@@ -56,6 +56,21 @@ export default function SoftwareDetail() {
   const [publishTarget, setPublishTarget] = useState<SoftwareVersion | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<SoftwareVersion | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [versionProject, setVersionProject] = useState<{ id: number; name: string } | null>(null);
+
+  // 项目交付页跳转过来时直接打开新版本弹窗，并把归属项目带给版本记录
+  useEffect(() => {
+    if (searchParams.get('newVersion') !== '1') return;
+    const projectId = Number(searchParams.get('projectId'));
+    setVersionProject(
+      Number.isFinite(projectId) && projectId > 0
+        ? { id: projectId, name: searchParams.get('projectName') || '' }
+        : null
+    );
+    setVersionOpen(true);
+    setSearchParams(new URLSearchParams(), { replace: true });
+  }, [searchParams, setSearchParams]);
 
   if (loading && !data) {
     return (
@@ -543,8 +558,13 @@ export default function SoftwareDetail() {
       />
       <VersionFormModal
         open={versionOpen}
-        onClose={() => setVersionOpen(false)}
+        onClose={() => {
+          setVersionOpen(false);
+          setVersionProject(null);
+        }}
         software={software}
+        projectId={versionProject?.id ?? null}
+        projectLabel={versionProject?.name ?? ''}
         onPublished={() => reload()}
       />
       {reviewConfig && flowTarget && (

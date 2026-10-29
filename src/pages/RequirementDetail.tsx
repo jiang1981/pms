@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowRightLeft,
   BadgeCheck,
   Calendar,
   Check,
@@ -20,6 +19,7 @@ import {
   Pencil,
   RotateCcw,
   Route,
+  Send,
   Undo2,
   UserRound,
   XCircle
@@ -33,7 +33,8 @@ import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementFormModal from '../components/RequirementFormModal';
 import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
-import RequirementTransferModal from '../components/RequirementTransferModal';
+import RequirementRemindModal from '../components/RequirementRemindModal';
+import RequirementStagePanel from '../components/RequirementStagePanel';
 import {
   Avatar,
   Badge,
@@ -93,8 +94,9 @@ export default function RequirementDetail() {
   const [editOpen, setEditOpen] = useState(false);
   const [decideNode, setDecideNode] = useState<RequirementReviewNode | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
-  const [transferOpen, setTransferOpen] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
 
   if (loading && !data) {
     return (
@@ -121,6 +123,7 @@ export default function RequirementDetail() {
   }
 
   const requirement = data.requirement;
+  const isDraft = requirement.status === 'draft';
   const isPending = requirement.status === 'pending';
   const isReviewing = requirement.status === 'reviewing';
   const isApproved = requirement.status === 'approved';
@@ -129,18 +132,15 @@ export default function RequirementDetail() {
   const isCompleted = requirement.status === 'completed';
   const isWithdrawn = requirement.status === 'withdrawn';
   const isProposer = Boolean(actor && actor.name === requirement.proposer);
-  const isRecipient = Boolean(actor && requirement.recipient && actor.name === requirement.recipient);
-  const reviewSettled = !isPending && !isReviewing && !isWithdrawn;
+  const reviewSettled = !isDraft && !isPending && !isReviewing && !isWithdrawn;
   const mergedWith = data.mergedWith ?? [];
 
   const nodes = data.reviewNodes;
   const steps = data.reviewFlow;
   const activeNode = isReviewing ? nodes.find((node) => node.decision === 'pending') ?? null : null;
   const decidedCount = nodes.filter((node) => node.decision !== 'pending').length;
-  // 发起评审只属于这条需求的接收人；接收人为空的存量需求回退给具备评审权限的角色
-  const canStartFlow = requirement.recipient
-    ? isRecipient
-    : can('requirement:review') || can('requirement:create');
+  // 需求由提出人自己发起顺序评审
+  const canStartFlow = isProposer;
   const canReview = can('requirement:review');
   const goCreateProject = () => {
     navigate(`/projects/new?requirementId=${requirement.id}`);
@@ -150,7 +150,21 @@ export default function RequirementDetail() {
   );
   // 评审结束（通过/驳回/转项目）后提出人就不能再撤回了
   const canWithdraw = isProposer && can('requirement:create') && (isPending || isReviewing);
-  const canTransfer = isRecipient && canReview && (isPending || isReviewing || isApproved);
+  // 草稿只属于提出人：继续编辑或直接提交评审
+  const canEditDraft = isDraft && isProposer && can('requirement:create');
+
+  const submitDraft = async () => {
+    setDraftBusy(true);
+    try {
+      await api.submitRequirement(requirement.id);
+      toast('需求已提交，可发起顺序评审');
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setDraftBusy(false);
+    }
+  };
 
   const submitWithdraw = async () => {
     setWithdrawBusy(true);
@@ -193,6 +207,18 @@ export default function RequirementDetail() {
           </div>
         </div>
         <div className="req-detail-actions">
+          {isDraft && canEditDraft && (
+            <>
+              <button className="btn btn-ghost" onClick={() => setEditOpen(true)}>
+                <Pencil size={15} />
+                编辑草稿
+              </button>
+              <button className="btn btn-primary" onClick={submitDraft} disabled={draftBusy}>
+                <Send size={15} />
+                提交评审
+              </button>
+            </>
+          )}
           {canWithdraw && (
             <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
               <Undo2 size={15} />
@@ -292,27 +318,39 @@ export default function RequirementDetail() {
               )}
             </div>
             <div className="req-process-steps">
-              <div className="process-step done">
-                <span className="process-dot">
-                  <Check size={12} />
-                </span>
+              <div className={`process-step ${isDraft ? 'current' : 'done'}`}>
+                <span className="process-dot">{isDraft ? '1' : <Check size={12} />}</span>
                 <div>
-                  <strong>需求提出</strong>
-                  <span>{formatDateTime(requirement.createdAt)}</span>
+                  <strong>{isDraft ? '需求草稿' : '需求提出'}</strong>
+                  <span>
+                    {isDraft
+                      ? `暂存于 ${formatDateTime(requirement.updatedAt)}`
+                      : formatDateTime(requirement.createdAt)}
+                  </span>
                 </div>
               </div>
               <div className={`process-connector ${reviewSettled ? 'done' : ''}`} />
-              <div className={`process-step ${reviewSettled ? 'done' : 'current'}`}>
+              <div className={`process-step ${isDraft ? '' : reviewSettled ? 'done' : 'current'}`}>
                 <span className="process-dot">
-                  {reviewSettled ? <Check size={12} /> : isWithdrawn ? <Undo2 size={12} /> : <CircleDot size={13} />}
+                  {isDraft ? (
+                    '2'
+                  ) : reviewSettled ? (
+                    <Check size={12} />
+                  ) : isWithdrawn ? (
+                    <Undo2 size={12} />
+                  ) : (
+                    <CircleDot size={13} />
+                  )}
                 </span>
                 <div>
                   <strong>需求评审</strong>
                   <span>
-                    {isReviewing
+                    {isDraft
+                      ? '提交评审后进入需求池'
+                      : isReviewing
                       ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
                       : isWithdrawn
-                        ? '提出人已撤回，待接收人重新发起'
+                        ? '提出人已撤回，待重新发起评审'
                         : requirement.reviewedAt
                           ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
                           : '等待业务评审'}
@@ -360,23 +398,12 @@ export default function RequirementDetail() {
                 </div>
               </div>
             </div>
-            {requirement.projectId && (
-              <button
-                className="process-project-link"
-                onClick={() => navigate(`/projects/${requirement.projectId}`)}
-              >
-                <span>
-                  <FolderKanban size={17} />
-                </span>
-                <div>
-                  <em>已转化项目</em>
-                  <strong>
-                    {requirement.projectCode} · {requirement.projectName}
-                  </strong>
-                </div>
-                <ArrowRight size={15} />
-              </button>
-            )}
+            <RequirementStagePanel
+              stage={data.stage}
+              requirement={requirement}
+              isProposer={isProposer}
+              onRemind={() => setRemindOpen(true)}
+            />
           </section>
 
           {nodes.length > 0 && (
@@ -407,29 +434,61 @@ export default function RequirementDetail() {
                 <ClipboardList size={17} />
               </div>
               <div>
-                <h2>{isPending || isReviewing ? '需求评审' : isWithdrawn ? '需求已撤回' : '评审结论'}</h2>
-                <p>
-                  {isPending
-                    ? '按审批流定义的节点顺序发起评审'
-                    : isReviewing
-                      ? '顺序评审进行中'
+                <h2>
+                  {isDraft
+                    ? '需求草稿'
+                    : isPending || isReviewing
+                      ? '需求评审'
                       : isWithdrawn
-                        ? '评审结束前由提出人撤回'
-                        : isCompleted
-                          ? '关联项目已交付'
-                          : '评审意见已归档'}
+                        ? '需求已撤回'
+                        : '评审结论'}
+                </h2>
+                <p>
+                  {isDraft
+                    ? '暂存内容，尚未进入评审'
+                    : isPending
+                      ? '按审批流定义的节点顺序发起评审'
+                      : isReviewing
+                        ? '顺序评审进行中'
+                        : isWithdrawn
+                          ? '评审结束前由提出人撤回'
+                          : isCompleted
+                            ? '关联项目已交付'
+                            : '评审意见已归档'}
                 </p>
               </div>
             </div>
 
+            {isDraft && (
+              <>
+                <div className="review-tips">
+                  <FileText size={14} />
+                  <span>
+                    草稿只保存在你这里，不会进入评审流程；补齐需求背景、业务价值、验收标准与期望完成时间后即可提交评审。
+                  </span>
+                </div>
+                {canEditDraft ? (
+                  <>
+                    <button className="btn btn-secondary btn-block mt-16" onClick={() => setEditOpen(true)}>
+                      <Pencil size={14} /> 继续编辑草稿
+                    </button>
+                    <button className="btn btn-primary btn-block mt-16" onClick={submitDraft} disabled={draftBusy}>
+                      <Send size={14} /> 提交评审
+                    </button>
+                  </>
+                ) : (
+                  <div className="review-tips mt-16">
+                    <BadgeCheck size={14} />
+                    <span>只有提出人本人可以编辑并提交这条草稿。</span>
+                  </div>
+                )}
+              </>
+            )}
+
             {isPending && !canStartFlow && (
               <div className="review-tips">
                 <BadgeCheck size={14} />
-                <span>
-                  {requirement.recipient
-                    ? `本需求由 ${requirement.recipient} 接收，评审只能由接收人发起。`
-                    : `当前角色「${actor?.roleLabel ?? '未分配'}」没有需求评审权限，可等待具备权限的同事发起。`}
-                </span>
+                <span>本需求的顺序评审由提出人 {requirement.proposer} 本人发起。</span>
               </div>
             )}
 
@@ -478,10 +537,7 @@ export default function RequirementDetail() {
                     <ClipboardList size={14} /> 提交我的评审结论
                   </button>
                 ) : (
-                  <p>
-                    等待 {activeNode?.reviewers.join('、') || '—'} 在本节点提交结论，
-                    你可在左侧「评审流程」查看留痕。
-                  </p>
+                  <p>结论提交后会自动推进到下一个节点，可在左侧「评审流程」查看留痕。</p>
                 )}
               </div>
             )}
@@ -612,7 +668,7 @@ export default function RequirementDetail() {
                   <Undo2 size={25} />
                 </span>
                 <h3>需求已撤回</h3>
-                <p>提出人在评审结束前撤回了本需求，已提交的节点结论仍保留在流程中；修改内容后由接收人重新发起评审。</p>
+                <p>提出人在评审结束前撤回了本需求，已提交的节点结论仍保留在流程中；修改内容后由提出人重新发起评审。</p>
                 <div className="review-result-meta">
                   <span>
                     <Avatar name={requirement.proposer} size={21} />
@@ -655,35 +711,13 @@ export default function RequirementDetail() {
               </div>
               <div>
                 <span>期望完成</span>
-                <strong>{formatDate(requirement.expectedDate, true)}</strong>
+                <strong>{requirement.expectedDate ? formatDate(requirement.expectedDate, true) : '待补充'}</strong>
               </div>
               <div>
                 <span>提出人</span>
                 <span className="info-member">
                   <Avatar name={requirement.proposer} size={20} />
                   {requirement.proposer}
-                </span>
-              </div>
-              <div>
-                <span>接收人</span>
-                <span className="info-member">
-                  {requirement.recipient ? (
-                    <>
-                      <Avatar name={requirement.recipient} size={20} />
-                      {requirement.recipient}
-                    </>
-                  ) : (
-                    '待指定'
-                  )}
-                  {canTransfer && (
-                    <button
-                      type="button"
-                      className="info-member-action"
-                      onClick={() => setTransferOpen(true)}
-                    >
-                      <ArrowRightLeft size={12} /> 移交
-                    </button>
-                  )}
                 </span>
               </div>
               <div>
@@ -720,11 +754,12 @@ export default function RequirementDetail() {
         onDecided={reload}
       />
 
-      <RequirementTransferModal
-        open={transferOpen}
-        onClose={() => setTransferOpen(false)}
+      <RequirementRemindModal
+        open={remindOpen}
+        onClose={() => setRemindOpen(false)}
         requirement={requirement}
-        onTransferred={reload}
+        review={data.stage.review}
+        onDone={reload}
       />
 
       <ConfirmDialog

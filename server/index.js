@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, nextCode, notify, uploadsDir } from './db.js';
 import { generateReportDraft } from './report-builder.js';
+import { NOTIFY_CHANNELS, channelSummary, dispatchNotification } from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENT_BYTES,
@@ -35,6 +36,7 @@ import {
   PROJECT_TRANSITIONS,
   assertStatusTransition,
   launchCheck,
+  notifyReleaseHint,
   syncProjectAutoComplete,
   syncRequirementCompletion,
   unfinishedLeaves
@@ -85,7 +87,6 @@ import {
   PROJECT_STATUS,
   REQUIREMENT_STATUS,
   TASK_STATUS,
-  TRANSFERABLE_REQUIREMENT_STATUS,
   WITHDRAWABLE_REQUIREMENT_STATUS,
   assigneeColumns,
   assigneesOf,
@@ -765,8 +766,9 @@ app.get(
     );
     const verifyQueue = resolvedVisible.slice(0, 4);
 
+    // 草稿只在需求列表的「草稿」分类里，不进工作台「我提交的需求」
     const myRequirements = requirements
-      .filter((item) => item.proposer === actorName)
+      .filter((item) => item.proposer === actorName && item.status !== 'draft')
       .slice(0, 4)
       .map((item) => {
         const nodes = requirementNodeRows(item.id);
@@ -811,7 +813,8 @@ app.get(
       requirementReviews: myRequirementApprovals.length,
       bugs: activeIssues.filter((issue) => issue.type === 'bug' && issue.owner === actorName).length,
       pendingVerification: resolvedVisible.length,
-      submittedRequirements: requirements.filter((item) => item.proposer === actorName).length,
+      submittedRequirements: requirements.filter((item) => item.proposer === actorName && item.status !== 'draft')
+        .length,
       activeSubmittedRequirements: requirements.filter(
         (item) => item.proposer === actorName && (item.status === 'pending' || item.status === 'reviewing')
       ).length,
@@ -924,21 +927,102 @@ function requirementNodeViewRows(requirementId) {
   return requirementNodeRows(requirementId).map(requirementNodeView);
 }
 
-/** 发起需求评审只属于这条需求的接收人 */
+/** 需求四阶段归属：提出人在详情页按阶段看当前节点的详情 */
+const REQUIREMENT_STAGES = {
+  draft: { key: 'draft', label: '需求草稿', index: 1 },
+  pending: { key: 'review', label: '需求评审', index: 2 },
+  reviewing: { key: 'review', label: '需求评审', index: 2 },
+  withdrawn: { key: 'review', label: '需求评审', index: 2 },
+  rejected: { key: 'review', label: '评审结束', index: 2 },
+  approved: { key: 'project', label: '项目立项', index: 3 },
+  converted: { key: 'project', label: '项目立项', index: 3 },
+  completed: { key: 'delivery', label: '交付完成', index: 4 }
+};
+
+function stageProjectBrief(projectId) {
+  if (!projectId) return null;
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+  if (!project) return null;
+  const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
+  const view = viewProject(project, tasks);
+  return {
+    id: project.id,
+    code: project.code,
+    name: project.name,
+    owner: project.owner,
+    ownerMember: memberOf(project.owner),
+    status: project.status,
+    statusLabel: PROJECT_STATUS[project.status]?.label || project.status,
+    startDate: project.startDate || '',
+    endDate: project.endDate || '',
+    progress: view.progress,
+    taskStats: view.taskStats,
+    completedAt: project.completedAt || null
+  };
+}
+
+/** 交付阶段的上位机版本：由版本记录反向关联到本项目 */
+function stageVersionRows(projectId) {
+  if (!projectId) return [];
+  return db
+    .prepare(
+      `SELECT v.id, v.version, v.status, v.releaseDate, v.releasedAt, v.operator,
+              s.id AS softwareId, s.name AS softwareName, s.code AS softwareCode
+       FROM softwareVersions v
+       JOIN controlSoftware s ON s.id = v.softwareId
+       WHERE v.projectId = ?
+       ORDER BY v.id DESC`
+    )
+    .all(projectId)
+    .map((row) => ({
+      ...row,
+      statusMeta: SOFTWARE_VERSION_STATUS[row.status] || SOFTWARE_VERSION_STATUS.pending
+    }));
+}
+
+/** 当前卡在谁手里：等待时长从上一个已结论节点的提交时间起算，首节点用发起评审的时间 */
+function stageReviewBrief(requirement, nodes) {
+  if (requirement.status !== 'reviewing') return null;
+  const ordered = orderedNodes(nodes);
+  const active = nextPendingNode(ordered);
+  if (!active) return null;
+  const decided = ordered.filter((node) => node.decision !== 'pending' && node.decidedAt);
+  const since = decided.length
+    ? decided[decided.length - 1].decidedAt
+    : ordered[0]?.createdAt || requirement.updatedAt;
+  return {
+    nodeId: active.id,
+    label: active.roleLabel,
+    duty: active.roleDuty,
+    sequence: active.sequence,
+    reviewers: active.reviewers,
+    reviewerMembers: active.reviewerMembers,
+    decidedCount: ordered.filter((node) => node.decision !== 'pending').length,
+    nodeCount: ordered.length,
+    waitingSince: since,
+    waitingDays: Math.max(0, daysBetween(toDateStr(new Date(since)), toDateStr()))
+  };
+}
+
+function requirementStageView(requirement, nodes) {
+  const stage = REQUIREMENT_STAGES[requirement.status] || REQUIREMENT_STAGES.pending;
+  return {
+    ...stage,
+    statusLabel: REQUIREMENT_STATUS[requirement.status]?.label || requirement.status,
+    review: stageReviewBrief(requirement, nodes),
+    project: stageProjectBrief(requirement.projectId),
+    versions: stageVersionRows(requirement.projectId)
+  };
+}
+
+/** 发起需求评审只属于这条需求的提出人 */
 function assertReviewInitiator(req, requirement) {
-  if (requirement.recipient) {
-    if (req.actorName !== requirement.recipient) {
-      throw httpError(403, `只有需求接收人「${requirement.recipient}」可以发起本需求的评审`);
-    }
-    return;
-  }
-  // 接收人为空的存量需求回退给具备评审权限的角色，避免无人可发起
-  if (!can(req.actor, 'requirement:review') && !can(req.actor, 'requirement:create')) {
-    throw httpError(403, '角色「' + req.actor.roleLabel + '」没有发起需求评审的权限');
+  if (req.actorName !== requirement.proposer) {
+    throw httpError(403, `只有提出人「${requirement.proposer}」本人可以发起本需求的评审`);
   }
 }
 
-/** 录入/修改需求时由提出人预设的各节点评审人；发起评审时优先带出，接收人仍可改选 */
+/** 录入/修改需求时由提出人预设的各节点评审人；发起评审时优先带出，提出人仍可改选 */
 function reviewDraftOf(requirement) {
   return safeJson(requirement.reviewDraft, [])
     .map((item) => ({
@@ -996,7 +1080,7 @@ app.get(
          FROM requirements r
          LEFT JOIN projects p ON p.id = r.projectId
          ORDER BY
-           CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'converted' THEN 2 ELSE 3 END,
+           CASE r.status WHEN 'draft' THEN 0 WHEN 'pending' THEN 1 WHEN 'approved' THEN 2 WHEN 'converted' THEN 3 ELSE 4 END,
            r.createdAt DESC`
       )
       .all();
@@ -1008,7 +1092,7 @@ app.get(
     }
     if (q) {
       requirements = requirements.filter((requirement) =>
-        [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.recipient, requirement.source]
+        [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.source]
           .join(' ')
           .toLowerCase()
           .includes(q)
@@ -1017,7 +1101,7 @@ app.get(
 
     const counts = requirements.reduce(
       (acc, requirement) => ({ ...acc, [requirement.status]: (acc[requirement.status] || 0) + 1 }),
-      { all: 0, pending: 0, reviewing: 0, approved: 0, converted: 0, completed: 0, rejected: 0, withdrawn: 0 }
+      { all: 0, draft: 0, pending: 0, reviewing: 0, approved: 0, converted: 0, completed: 0, rejected: 0, withdrawn: 0 }
     );
     counts.all = requirements.length;
 
@@ -1026,7 +1110,6 @@ app.get(
         ...requirement,
         reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
-        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
       })),
       counts,
@@ -1048,18 +1131,19 @@ app.get(
       .get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
+    const reviewNodes = requirementNodeViewRows(requirement.id);
     res.json({
       requirement: {
         ...requirement,
         reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
-        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null,
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
       },
       mergedWith: siblingsOf(requirement),
-      reviewNodes: requirementNodeViewRows(requirement.id),
+      reviewNodes,
       reviewFlow: flowChain('requirement', { excluding: [requirement.proposer] }),
-      notifiers: safeJson(requirement.reviewNotifiers, [])
+      notifiers: safeJson(requirement.reviewNotifiers, []),
+      stage: requirementStageView(requirement, reviewNodes)
     });
   })
 );
@@ -1069,30 +1153,38 @@ app.post(
   route((req, res) => {
     assertPermission(req, 'requirement:create');
     const body = req.body || {};
+    // draft：只存标题等已填内容，需求留在提出人手里，不进入评审流程
+    const draft = body.draft === true;
     const title = text(body.title);
     if (title.length < 2) throw httpError(400, '请填写需求标题');
     const description = text(body.description);
-    if (!description) throw httpError(400, '请填写需求背景与描述');
     const businessValue = text(body.businessValue);
-    if (!businessValue) throw httpError(400, '请填写业务价值');
     const acceptanceCriteria = text(body.acceptanceCriteria);
-    if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+    if (!draft) {
+      if (!description) throw httpError(400, '请填写需求背景与描述');
+      if (!businessValue) throw httpError(400, '请填写业务价值');
+      if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+    }
 
     const now = new Date().toISOString();
     const code = nextCode('requirements', 'REQ', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
-    const status = 'pending';
+    const status = draft ? 'draft' : 'pending';
     const category = text(body.category) || '业务需求';
-    // 期望完成时间必填，且不能早于提交当天
-    const expectedDate = parseDateInput(body.expectedDate, '期望完成时间');
-    if (!expectedDate) throw httpError(400, '请选择期望完成时间');
-    if (expectedDate < toDateStr()) throw httpError(400, '期望完成时间不能早于今天');
-    // 提出人固定为当前登录账号，接收人由录入人指定（花名册内才接受）
-    const recipient = MEMBERS.some((member) => member.name === text(body.recipient)) ? text(body.recipient) : '';
+    // 期望完成时间提交评审时必填，草稿可以留空
+    const parsedExpectedDate = parseDateInput(body.expectedDate, '期望完成时间');
+    if (!parsedExpectedDate) {
+      if (!draft) throw httpError(400, '请选择期望完成时间');
+    } else if (parsedExpectedDate < toDateStr()) {
+      throw httpError(400, '期望完成时间不能早于今天');
+    }
+    // 该列是 NOT NULL DEFAULT ''，草稿留空时写空串而不是 null
+    const expectedDate = parsedExpectedDate || '';
+    // 提出人固定为当前登录账号
     // 需求文档：上传文件与文档链接二选一，同时给出时以文件为准
     const docUrl = normalizeDocUrl(body.docUrl);
     const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
-    // 提出人可在录入时预设各节点评审人，作为接收人发起评审的默认值
+    // 提出人可在录入时预设各节点评审人，发起评审时默认带出这份名单
     const reviewDraft = normalizeReviewDraft(
       body.reviewChain,
       flowChain('requirement', { excluding: [req.actorName] })
@@ -1100,9 +1192,9 @@ app.post(
     const result = db
       .prepare(
         `INSERT INTO requirements
-         (code, title, description, category, priority, source, proposer, recipient, businessValue, acceptanceCriteria,
+         (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
           expectedDate, docName, docStored, docSize, docUrl, reviewDraft, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         code,
@@ -1112,7 +1204,6 @@ app.post(
         priority,
         text(body.source) || '内部提出',
         req.actorName,
-        recipient,
         businessValue,
         acceptanceCriteria,
         expectedDate,
@@ -1127,22 +1218,11 @@ app.post(
       );
 
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(result.lastInsertRowid);
-    if (recipient && recipient !== req.actorName) {
-      notify({
-        kind: 'req_received',
-        title: `待接收需求：${code} ${title}`,
-        body: `${req.actorName} 提交了一条${priority}「${category}」需求，期望 ${expectedDate} 完成，指定你为接收人。`,
-        recipient,
-        sender: req.actorName,
-        link: `/requirements/${requirement.id}`
-      });
-    }
     res.status(201).json({
       requirement: {
         ...requirement,
         reviewDraft: reviewDraftOf(requirement),
-        proposerMember: memberOf(requirement.proposer),
-        recipientMember: requirement.recipient ? memberOf(requirement.recipient) : null
+        proposerMember: memberOf(requirement.proposer)
       }
     });
   })
@@ -1188,7 +1268,7 @@ app.post(
     const notifiers = Array.from(
       new Set(
         (Array.isArray(body.notifiers) ? body.notifiers.map((item) => text(item)).filter(Boolean) : []).concat(
-          [requirement.proposer, requirement.recipient].filter(Boolean)
+          [requirement.proposer]
         )
       )
     );
@@ -1376,6 +1456,7 @@ app.post(
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
+    if (requirement.status === 'draft') throw httpError(409, '草稿还没有提交评审，无需撤回');
     if (!WITHDRAWABLE_REQUIREMENT_STATUS.includes(requirement.status)) {
       const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
       throw httpError(409, `该需求已「${label}」，评审已结束，无需撤回`);
@@ -1388,11 +1469,8 @@ app.post(
 
     const active = nextPendingNode(orderedNodes(requirementNodeRows(requirement.id).map(requirementNodeView)));
     const recipients = new Set(
-      [
-        ...(Array.isArray(active?.reviewers) ? active.reviewers : []),
-        ...safeJson(requirement.reviewNotifiers, []),
-        requirement.recipient
-      ].filter(Boolean)
+      [...(Array.isArray(active?.reviewers) ? active.reviewers : []), ...safeJson(requirement.reviewNotifiers, [])]
+        .filter(Boolean)
     );
     recipients.delete(req.actorName);
     for (const recipient of recipients) {
@@ -1415,7 +1493,53 @@ app.post(
   })
 );
 
-// 已撤回的需求回到提出人手里：改完内容再由接收人重新发起评审
+// 提出人催评审：只提醒当前节点的评审人，邮件与信鸿通道走同一个通知服务但尚未接通
+app.post(
+  '/api/requirements/:id/remind',
+  route((req, res) => {
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (req.actorName !== requirement.proposer) {
+      throw httpError(403, `只有提出人「${requirement.proposer}」本人可以提醒本需求的评审人`);
+    }
+    if (requirement.status !== 'reviewing') {
+      throw httpError(409, '需求当前不在顺序评审中，没有需要提醒的评审人');
+    }
+    const nodes = requirementNodeViewRows(requirement.id);
+    const active = nextPendingNode(orderedNodes(nodes));
+    if (!active || !active.reviewers.length) {
+      throw httpError(409, `「${active?.roleLabel || '当前'}」节点还没有评审人，请先发起顺序评审`);
+    }
+    const note = text(req.body?.note).slice(0, 200);
+    const decidedCount = nodes.filter((node) => node.decision !== 'pending').length;
+    const results = dispatchNotification({
+      recipients: active.reviewers,
+      channels: req.body?.channels,
+      kind: 'req_review_remind',
+      title: `评审提醒：${requirement.code} ${requirement.title}`,
+      body: `${req.actorName} 提醒你提交「${active.roleLabel}」节点的结论${note ? `，附言：${note}` : ''}。前面 ${decidedCount}/${nodes.length} 个节点已完成评审。`,
+      sender: req.actorName,
+      link: `/requirements/${requirement.id}`,
+      createdAt: new Date().toISOString()
+    });
+    const summary = channelSummary(results);
+    audit(
+      req.actor,
+      'remind_requirement',
+      requirement.code,
+      `提醒 ${active.reviewers.join('、')} 完成「${active.roleLabel}」节点评审 · 站内 ${summary.delivered} 人${summary.note ? ` · ${summary.note}` : ''}`
+    );
+    res.json({
+      reviewers: active.reviewers,
+      channels: results,
+      notified: summary.delivered,
+      pendingChannels: summary.pendingChannels
+    });
+  })
+);
+
+// 草稿由提出人继续完善；已撤回的需求回到提出人手里：改完内容由提出人自己重新发起评审
 app.patch(
   '/api/requirements/:id',
   route((req, res) => {
@@ -1423,27 +1547,35 @@ app.patch(
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
-    if (req.actorName !== requirement.proposer) throw httpError(403, '只有提出人本人可以修改撤回的需求');
-    if (requirement.status !== 'withdrawn') {
+    if (req.actorName !== requirement.proposer) throw httpError(403, '只有提出人本人可以修改该需求');
+    if (!['withdrawn', 'draft'].includes(requirement.status)) {
       const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
-      throw httpError(409, `该需求当前为「${label}」，只有已撤回的需求可以修改`);
+      throw httpError(409, `该需求当前为「${label}」，只有草稿或已撤回的需求可以修改`);
     }
+    // 草稿允许只填一部分，字段完整性在提交评审时统一校验
+    const isDraft = requirement.status === 'draft';
 
     const body = req.body || {};
     const title = text(body.title);
     if (title.length < 2) throw httpError(400, '请填写需求标题');
     const description = text(body.description);
-    if (!description) throw httpError(400, '请填写需求背景与描述');
     const businessValue = text(body.businessValue);
-    if (!businessValue) throw httpError(400, '请填写业务价值');
     const acceptanceCriteria = text(body.acceptanceCriteria);
-    if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+    if (!isDraft) {
+      if (!description) throw httpError(400, '请填写需求背景与描述');
+      if (!businessValue) throw httpError(400, '请填写业务价值');
+      if (!acceptanceCriteria) throw httpError(400, '请填写验收标准');
+    }
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : requirement.priority;
     const category = text(body.category) || requirement.category;
     const source = text(body.source) || requirement.source;
-    const expectedDate = parseDateInput(body.expectedDate, '期望完成时间');
-    if (!expectedDate) throw httpError(400, '请选择期望完成时间');
-    if (expectedDate < toDateStr()) throw httpError(400, '期望完成时间不能早于今天');
+    const parsedDate = parseDateInput(body.expectedDate, '期望完成时间');
+    if (!parsedDate) {
+      if (!isDraft) throw httpError(400, '请选择期望完成时间');
+    } else if (parsedDate < toDateStr()) {
+      throw httpError(400, '期望完成时间不能早于今天');
+    }
+    const expectedDate = parsedDate || '';
 
     // 需求文档三态：换新文件 / 改为链接 / 沿用原文件；clearDoc 表示只保留空文档位
     const docUrl = normalizeDocUrl(body.docUrl);
@@ -1490,18 +1622,12 @@ app.patch(
       requirement.id
     );
 
-    if (requirement.recipient && requirement.recipient !== req.actorName) {
-      notify({
-        kind: 'req_updated',
-        title: `需求已修改待重发：${requirement.code} ${title}`,
-        body: `${req.actorName} 修改了撤回的 ${requirement.code}，等你重新发起顺序评审。`,
-        recipient: requirement.recipient,
-        sender: req.actorName,
-        link: `/requirements/${requirement.id}`,
-        createdAt: now
-      });
-    }
-    audit(req.actor, 'update_requirement', requirement.code, '提出人修改撤回需求，待重新发起评审');
+    audit(
+      req.actor,
+      'update_requirement',
+      requirement.code,
+      isDraft ? '提出人完善需求草稿' : '提出人修改撤回需求，待重新发起评审'
+    );
     const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
     res.json({
       requirement: { ...updated, reviewDraft: reviewDraftOf(updated) },
@@ -1511,47 +1637,45 @@ app.patch(
 );
 
 app.post(
-  '/api/requirements/:id/transfer',
+  '/api/requirements/:id/submit',
   route((req, res) => {
-    assertPermission(req, 'requirement:review');
+    assertPermission(req, 'requirement:create');
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
-    if (!TRANSFERABLE_REQUIREMENT_STATUS.includes(requirement.status)) {
+    if (req.actorName !== requirement.proposer) throw httpError(403, '只有提出人本人可以提交自己的草稿');
+    if (requirement.status !== 'draft') {
       const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
-      throw httpError(409, `该需求已「${label}」，无需再变更责任人`);
+      throw httpError(409, `该需求当前为「${label}」，无需提交`);
     }
-    if (requirement.recipient !== req.actorName) throw httpError(403, '只有当前接收人本人可以移交需求');
-    const recipient = text(req.body?.recipient);
-    if (!MEMBERS.some((member) => member.name === recipient)) throw httpError(400, '请选择移交对象');
-    if (recipient === requirement.recipient) throw httpError(400, '该需求已由当前接收人负责，无需移交');
-    const reason = text(req.body?.reason);
+    // 草稿可以缺字段，进入评审池前必须补齐录入时的必填项
+    const missing =
+      requirement.title.trim().length < 2
+        ? '请填写需求标题'
+        : !requirement.description
+          ? '请填写需求背景与描述'
+          : !requirement.businessValue
+            ? '请填写业务价值'
+            : !requirement.acceptanceCriteria
+              ? '请填写验收标准'
+              : !requirement.expectedDate
+                ? '请选择期望完成时间'
+                : requirement.expectedDate < toDateStr()
+                  ? '期望完成时间不能早于今天，请先修改草稿'
+                  : '';
+    if (missing) throw httpError(400, `需求还差一步：${missing}`);
 
-    const previous = requirement.recipient;
     const now = new Date().toISOString();
-    db.prepare('UPDATE requirements SET recipient = ?, updatedAt = ? WHERE id = ?').run(recipient, now, requirement.id);
-    notify({
-      kind: 'req_received',
-      title: `需求移交给你：${requirement.code} ${requirement.title}`,
-      body: `${previous} 将该需求的责任人移交给你${reason ? `，说明：${reason}` : ''}，请组织后续评审。`,
-      recipient,
-      sender: req.actorName,
-      link: `/requirements/${requirement.id}`,
-      createdAt: now
+    db.prepare("UPDATE requirements SET status = 'pending', updatedAt = ? WHERE id = ?").run(now, requirement.id);
+    audit(req.actor, 'submit_requirement', requirement.code, '提出人提交草稿，需求进入待评审池');
+    const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
+    res.json({
+      requirement: {
+        ...updated,
+        reviewDraft: reviewDraftOf(updated),
+        proposerMember: memberOf(updated.proposer)
+      }
     });
-    if (requirement.proposer && requirement.proposer !== req.actorName) {
-      notify({
-        kind: 'req_transferred',
-        title: `需求责任人变更：${requirement.code} ${requirement.title}`,
-        body: `${previous} 已将责任人变更为你，后续评审由 ${recipient} 组织${reason ? `。说明：${reason}` : '。'}`,
-        recipient: requirement.proposer,
-        sender: req.actorName,
-        link: `/requirements/${requirement.id}`,
-        createdAt: now
-      });
-    }
-    audit(req.actor, 'transfer_requirement', requirement.code, `${previous} → ${recipient}${reason ? ` · ${reason}` : ''}`);
-    res.json({ requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id) });
   })
 );
 
@@ -1759,7 +1883,6 @@ function requirementBrief(row) {
     category: row.category,
     priority: row.priority,
     proposer: row.proposer,
-    recipient: row.recipient || '',
     expectedDate: row.expectedDate || '',
     docName: row.docName || '',
     docStored: row.docStored || '',
@@ -1865,6 +1988,7 @@ function projectPayload(projectId, actorName) {
     },
     checkins: recentCheckins(100, project.id),
     issues: projectIssues(project.id),
+    releaseVersions: stageVersionRows(project.id),
     changes,
     documents: docs.documents,
     manualDocCount: docs.manualCount,
@@ -2444,7 +2568,12 @@ app.post(
     }
 
     const now = new Date().toISOString();
-    db.prepare('UPDATE projects SET status = ?, updatedAt = ? WHERE id = ?').run(status, now, project.id);
+    // 完成时间只在进入「已完成」时落库，交付阶段面板要读它
+    db.prepare(
+      `UPDATE projects
+       SET status = ?, completedAt = CASE WHEN ? = 'completed' THEN ? ELSE completedAt END, updatedAt = ?
+       WHERE id = ?`
+    ).run(status, status, status === 'completed' ? now : null, now, project.id);
     const label = PROJECT_STATUS[status].label;
     const recipients = new Set([project.owner, ...tasks.flatMap((task) => assigneesOf(task))]);
     recipients.delete(req.actorName);
@@ -2465,7 +2594,8 @@ app.post(
       project: projectWithContext(updated, tasks),
       transitions: PROJECT_TRANSITIONS,
       notified: recipients.size,
-      completedRequirements
+      completedRequirements,
+      releaseHint: status === 'completed' ? notifyReleaseHint(updated, req.actorName) : 0
     });
   })
 );
@@ -2655,7 +2785,7 @@ app.post(
     );
     db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
     const autoCompleted =
-      normalizedProgress >= 100 ? syncProjectAutoComplete(task.projectId) : null;
+      normalizedProgress >= 100 ? syncProjectAutoComplete(task.projectId, req.actorName) : null;
 
     const checkin = db
       .prepare(
@@ -2672,6 +2802,7 @@ app.post(
         ? {
             projectId: autoCompleted.project.id,
             projectName: autoCompleted.project.name,
+            releaseHint: autoCompleted.releaseHint,
             project: projectWithContext(
               autoCompleted.project,
               allTasks().filter((item) => item.projectId === autoCompleted.project.id)
@@ -3084,10 +3215,16 @@ app.post(
     if (duplicate > 0) throw httpError(409, '该版本号已存在，请使用新的版本号');
 
     const now = new Date().toISOString();
+    // 由项目交付发起的版本要记住归属项目，需求交付阶段才能显示版本号
+    const linkedProjectId = Number(body.projectId);
+    const projectId =
+      Number.isFinite(linkedProjectId) && linkedProjectId > 0
+        ? (db.prepare('SELECT id FROM projects WHERE id = ?').get(linkedProjectId)?.id ?? null)
+        : null;
     db.prepare(
       `INSERT INTO softwareVersions
-       (softwareId, version, releaseDate, notes, operator, status, risk, rollback, createdAt)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
+       (softwareId, version, releaseDate, notes, operator, status, risk, rollback, projectId, createdAt)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`
     ).run(
       software.id,
       version,
@@ -3096,6 +3233,7 @@ app.post(
       text(body.operator) || CURRENT_USER.name,
       text(body.risk),
       text(body.rollback),
+      projectId,
       now
     );
     db.prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?').run(now, software.id);
@@ -3478,18 +3616,17 @@ const NOTIFICATION_KIND = {
   change_rejected: { label: '变更驳回', tone: 'danger' },
   change_withdrawn: { label: '变更撤回', tone: 'neutral' },
   req_review_todo: { label: '待我评审', tone: 'warning' },
-  req_received: { label: '待接收需求', tone: 'info' },
   req_approved: { label: '需求通过', tone: 'success' },
   req_rejected: { label: '需求驳回', tone: 'danger' },
   req_withdrawn: { label: '需求撤回', tone: 'neutral' },
-  req_transferred: { label: '需求移交', tone: 'info' },
-  req_updated: { label: '需求修改', tone: 'info' },
   req_completed: { label: '需求完成', tone: 'success' },
+  req_review_remind: { label: '评审提醒', tone: 'warning' },
   project_started: { label: '项目启动', tone: 'info' },
   project_in_progress: { label: '项目恢复', tone: 'info' },
   project_on_hold: { label: '项目暂停', tone: 'warning' },
   project_aborted: { label: '项目中止', tone: 'danger' },
   project_completed: { label: '项目完成', tone: 'success' },
+  project_release_hint: { label: '上位机发布提醒', tone: 'info' },
   task_assigned: { label: '任务分配', tone: 'info' },
   issue_assigned: { label: 'Issue 指派', tone: 'warning' },
   issue_resolved: { label: 'Issue 已解决', tone: 'success' },

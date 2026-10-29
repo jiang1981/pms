@@ -13,6 +13,9 @@ interface Props {
   onClose: () => void;
   software: ControlSoftware | null;
   onPublished: (software: ControlSoftware) => void;
+  /** 由项目交付发起的版本会记住归属项目，需求交付阶段才能显示版本号 */
+  projectId?: number | null;
+  projectLabel?: string;
 }
 
 function initialForm() {
@@ -26,7 +29,14 @@ function initialForm() {
   };
 }
 
-export default function VersionFormModal({ open, onClose, software, onPublished }: Props) {
+export default function VersionFormModal({
+  open,
+  onClose,
+  software,
+  onPublished,
+  projectId = null,
+  projectLabel = ''
+}: Props) {
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -48,8 +58,10 @@ export default function VersionFormModal({ open, onClose, software, onPublished 
     setError('');
     setSubmitting(true);
     try {
-      const result = await api.submitSoftwareVersion(software.id, form);
-      toast(`版本 ${form.version} 已提交评审`);
+      const result = await api.submitSoftwareVersion(software.id, { ...form, projectId });
+      toast(
+        `版本 ${form.version} 已提交评审${projectLabel ? `，并关联项目「${projectLabel}」` : ''}`
+      );
       onPublished(result.software);
       onClose();
     } catch (requestError) {
@@ -68,8 +80,7 @@ export default function VersionFormModal({ open, onClose, software, onPublished 
         software
           ? `${software.name} · 当前版本 ${software.currentVersion}，新版本通过评审后才能发布到现场。`
           : ''
-      }
-      width={680}
+      }      width={680}
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose} disabled={submitting} type="button">
@@ -87,6 +98,11 @@ export default function VersionFormModal({ open, onClose, software, onPublished 
           <div className="form-error">
             <AlertCircle size={14} /> {error}
           </div>
+        )}
+        {projectLabel && (
+          <p className="version-form-note">
+            本次发布由项目「{projectLabel}」的交付发起，提交后需求详情的交付阶段会显示该版本号。
+          </p>
         )}
         <div className="form-grid">
           <FormField label="新版本号" required hint="版本号在同一个软件内不可重复。">

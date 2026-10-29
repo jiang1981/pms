@@ -33,7 +33,7 @@ const KIND_ICON: Record<string, typeof BellRing> = {
   review_approved: CheckCheck,
   review_rejected: ShieldX,
   req_review_todo: ClipboardCheck,
-  req_received: ClipboardCheck,
+  req_review_remind: BellRing,
   req_approved: CheckCheck,
   req_rejected: ShieldX,
   change_todo: GitCompareArrows,
@@ -45,6 +45,7 @@ const KIND_ICON: Record<string, typeof BellRing> = {
   project_in_progress: Play,
   project_on_hold: PauseCircle,
   project_aborted: OctagonX,
+  project_release_hint: Rocket,
   task_assigned: ClipboardCheck,
   issue_assigned: CircleAlert,
   issue_resolved: CheckCheck,
@@ -78,7 +79,7 @@ export default function Notifications() {
 
   const todoCount = notifications.filter(
     (item) =>
-      ['review_todo', 'change_todo', 'req_review_todo', 'req_received', 'task_assigned', 'issue_assigned'].includes(item.kind) &&
+      ['review_todo', 'change_todo', 'req_review_todo', 'task_assigned', 'issue_assigned'].includes(item.kind) &&
       !item.read
   ).length;
 

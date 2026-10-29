@@ -746,6 +746,87 @@
   }
 }
 
+/* ---------------- 上位机版本（交付关联） ---------------- */
+.project-release-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-release-action .select {
+  width: 168px;
+}
+
+.project-release-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-release-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.project-release-row:hover {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+
+.project-release-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: var(--accent-600);
+  background: var(--accent-50);
+}
+
+.project-release-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.project-release-main strong {
+  overflow: hidden;
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-release-main em {
+  color: var(--accent-700);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.project-release-date {
+  margin-left: auto;
+  flex: none;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.project-release-row > svg:last-child {
+  flex: none;
+  color: var(--ink-400);
+}
+
 .risk-row {
   display: flex;
   align-items: flex-start;

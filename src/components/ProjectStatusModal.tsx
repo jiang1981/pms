@@ -72,7 +72,11 @@ export default function ProjectStatusModal({ project, status, onClose, onDone }:
     setError('');
     try {
       const result = await api.updateProjectStatus(project.id, { status, reason: reason.trim() });
-      toast(`项目状态已更新为「${PROJECT_STATUS_META[status]?.label}」，已通知 ${result.notified} 位成员`);
+      toast(
+        `项目状态已更新为「${PROJECT_STATUS_META[status]?.label}」，已通知 ${result.notified} 位成员${
+          result.releaseHint ? '；如涉及上位机变更，请在项目页提交新版本' : ''
+        }`
+      );
       onDone();
       onClose();
     } catch (requestError) {

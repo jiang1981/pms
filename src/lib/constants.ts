@@ -6,6 +6,7 @@ import type {
   IssueStatus,
   IssueType,
   Member,
+  NotifyChannel,
   Priority,
   ProjectDocumentKind,
   ProjectStatus,
@@ -53,6 +54,7 @@ export const REQUIREMENT_STATUS_META: Record<
   RequirementStatus,
   { label: string; tone: Tone }
 > = {
+  draft: { label: '草稿', tone: 'neutral' },
   pending: { label: '待评审', tone: 'warning' },
   reviewing: { label: '评审中', tone: 'info' },
   approved: { label: '已通过', tone: 'success' },
@@ -126,6 +128,13 @@ export const REVIEW_FLOW_STATUS_META: Record<
   approved: { label: '评审通过', tone: 'success' },
   rejected: { label: '评审驳回', tone: 'danger' }
 };
+
+/** 通知通道注册表，需与 server/notification-service.js 的 NOTIFY_CHANNELS 保持一致 */
+export const NOTIFY_CHANNELS: NotifyChannel[] = [
+  { key: 'inbox', label: '站内通知', ready: true },
+  { key: 'email', label: '邮件通知', ready: false },
+  { key: 'xinhong', label: '信鸿通知', ready: false }
+];
 
 export const TRIAL_FIELD_LABELS: { key: keyof ReviewTrial; label: string }[] = [
   { key: 'time', label: '试流时间' },
@@ -206,14 +215,6 @@ export function setAccountRoles(accounts: AccountOption[]) {
 export function roleOf(name?: string | null): string {
   if (!name) return '';
   return accountRoles.get(name)?.roleLabel || '';
-}
-
-/** 按系统角色找到在岗成员，用于默认接收人这类业务默认值 */
-export function memberWithRole(roleKey: string): string {
-  const matched = [...accountRoles.values()].find(
-    (account) => account.roleKey === roleKey && account.status === 'active'
-  );
-  return matched?.name || MEMBERS[0].name;
 }
 
 export function memberOptions() {

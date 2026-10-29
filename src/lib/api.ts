@@ -9,6 +9,7 @@ import type {
   Issue,
   IssueCounts,
   LaunchCheck,
+  NotifyChannelResult,
   OverviewData,
   Project,
   ProjectDetailData,
@@ -20,6 +21,7 @@ import type {
   RequirementCounts,
   RequirementFlowStep,
   RequirementReviewNode,
+  RequirementStage,
   RequirementStatus,
   RbacData,
   ReviewConfig,
@@ -75,8 +77,6 @@ export interface RequirementInput {
   category: string;
   priority: string;
   source: string;
-  /** 提出人由后端取当前登录账号；接收人由录入人指定 */
-  recipient: string;
   businessValue: string;
   acceptanceCriteria: string;
   /** 期望完成时间，必填，YYYY-MM-DD */
@@ -84,8 +84,10 @@ export interface RequirementInput {
   /** 需求文档：上传文件与文档链接二选一，后端以文件优先 */
   docUrl?: string;
   attachment?: { name: string; data: string } | null;
-  /** 提出人为审批流各节点预设的评审人（接收人发起评审时作为默认值） */
+  /** 提出人为审批流各节点预设的评审人（发起评审时作为默认值） */
   reviewChain?: { key: string; reviewers: string[] }[];
+  /** 只保存内容，不进入评审流程 */
+  draft?: boolean;
 }
 
 export interface ProjectInput {
@@ -181,6 +183,7 @@ export interface SoftwareVersionInput {
   operator?: string;
   risk?: string;
   rollback?: string;
+  projectId?: number | null;
 }
 
 export interface ReviewFlowNodeInput {
@@ -294,6 +297,7 @@ export const api = {
       reviewNodes: RequirementReviewNode[];
       reviewFlow: RequirementFlowStep[];
       notifiers: string[];
+      stage: RequirementStage;
     }>(`/api/requirements/${id}`),
   getRequirementReviewConfig: () =>
     request<{
@@ -305,6 +309,11 @@ export const api = {
     request<{ requirement: Requirement }>('/api/requirements', json('POST', input)),
   updateRequirement: (id: number | string, input: RequirementInput & { clearDoc?: boolean }) =>
     request<{ requirement: Requirement }>(`/api/requirements/${id}`, json('PATCH', input)),
+  submitRequirement: (id: number | string) =>
+    request<{ requirement: Requirement }>(
+      `/api/requirements/${id}/submit`,
+      json('POST', {})
+    ),
   startRequirementReviewFlow: (
     id: number | string,
     input: { chain: RequirementChainInput[]; notifiers: string[] }
@@ -327,8 +336,14 @@ export const api = {
       `/api/requirements/${id}/withdraw`,
       json('POST', input)
     ),
-  transferRequirement: (id: number | string, input: { recipient: string; reason?: string }) =>
-    request<{ requirement: Requirement }>(`/api/requirements/${id}/transfer`, json('POST', input)),
+  /** 提出人催办当前节点评审人：通道由服务端通知服务分发 */
+  remindRequirementReviewers: (id: number | string, input: { channels: string[]; note?: string }) =>
+    request<{
+      reviewers: string[];
+      channels: NotifyChannelResult[];
+      notified: number;
+      pendingChannels: string[];
+    }>(`/api/requirements/${id}/remind`, json('POST', input)),
 
   getProjects: (status?: string) => {
     const suffix = status && status !== 'all' ? `?status=${status}` : '';
@@ -351,7 +366,7 @@ export const api = {
       json('POST', {})
     ),
   updateProjectStatus: (id: number | string, input: { status: ProjectStatus; reason?: string }) =>
-    request<{ project: Project; transitions: Record<string, ProjectStatus[]>; notified: number }>(
+    request<{ project: Project; transitions: Record<string, ProjectStatus[]>; notified: number; releaseHint?: number }>(
       `/api/projects/${id}/status`,
       json('POST', input)
     ),

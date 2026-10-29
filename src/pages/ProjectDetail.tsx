@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import type { FormEvent } from 'react';
 import {
   Activity,
@@ -23,10 +23,12 @@ import {
   Layers3,
   ListTree,
   Lock,
+  Package,
   Pause,
   PenTool,
   Play,
   Plus,
+  Send,
   Settings2,
   ShieldCheck,
   SquarePen,
@@ -410,6 +412,8 @@ function ProjectSettingsModal({
 export default function ProjectDetail() {
   const { id } = useParams();
   const { data, loading, error, reload } = useApi(() => api.getProject(id!), [id]);
+  const { data: softwareBook } = useApi(() => api.getSoftware(), []);
+  const navigate = useNavigate();
   const { can, actor } = useSession();
   const { toast } = useToast();
   const [tab, setTab] = useState<DetailTab>('overview');
@@ -422,6 +426,7 @@ export default function ProjectDetail() {
   const [changeModalOpen, setChangeModalOpen] = useState(false);
   const [changePrefill, setChangePrefill] = useState<ChangePrefill | null>(null);
   const [docModalOpen, setDocModalOpen] = useState(false);
+  const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
 
   const project = data?.project;
@@ -430,6 +435,7 @@ export default function ProjectDetail() {
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   const documents = data?.documents ?? [];
+  const releaseVersions = data?.releaseVersions ?? [];
   const openIssues = projectIssues.filter(
     (issue) => issue.status === 'open' || issue.status === 'in_progress'
   );
@@ -889,6 +895,78 @@ export default function ProjectDetail() {
               )}
             </section>
 
+            {(project.status === 'completed' || releaseVersions.length > 0) && (
+              <section className="panel project-release-panel">
+                <div className="panel-header">
+                  <div>
+                    <h2 className="panel-title">上位机版本</h2>
+                    <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
+                  </div>
+                  {project.status === 'completed' && can('software:version') && softwareBook?.software.length ? (
+                    <div className="project-release-action">
+                      <select
+                        className="select"
+                        value={releaseSoftware}
+                        onChange={(event) => setReleaseSoftware(event.target.value)}
+                        aria-label="选择要发布新版本的上位机"
+                      >
+                        <option value="">选择上位机</option>
+                        {softwareBook.software
+                          .filter((item) => item.status !== 'retired')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        disabled={!releaseSoftware}
+                        onClick={() =>
+                          navigate(
+                            `/software/${releaseSoftware}?newVersion=1&projectId=${project.id}&projectName=${encodeURIComponent(
+                              project.name
+                            )}`
+                          )
+                        }
+                      >
+                        <Send size={13} /> 提交新版本
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                {releaseVersions.length ? (
+                  <div className="project-release-list">
+                    {releaseVersions.map((item) => (
+                      <Link className="project-release-row" key={item.id} to={`/software/${item.softwareId}`}>
+                        <span className="project-release-icon">
+                          <Package size={14} />
+                        </span>
+                        <div className="project-release-main">
+                          <strong>{item.softwareName}</strong>
+                          <em>{item.version}</em>
+                        </div>
+                        <Badge tone={item.statusMeta.tone}>{item.statusMeta.label}</Badge>
+                        <span className="project-release-date">
+                          {item.releasedAt
+                            ? formatShortDateTime(item.releasedAt)
+                            : `计划 ${formatDate(item.releaseDate)}`}
+                        </span>
+                        <ArrowRight size={14} />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    icon={Package}
+                    compact
+                    title="本次交付还没有关联上位机版本"
+                    description="若交付内容涉及上位机程序变更，请选择上位机提交新版本并走版本评审；需求详情的交付阶段会自动显示版本号与发布时间。"
+                  />
+                )}
+              </section>
+            )}
+
             <section className="panel recent-checkins-panel">
               <div className="panel-header">
                 <div>
@@ -1311,7 +1389,11 @@ export default function ProjectDetail() {
         onSaved={(result) => {
           reload();
           if (result?.autoCompleted) {
-            toast(`全部任务已完成，项目「${result.autoCompleted.projectName}」自动更新为「已完成」`);
+            toast(
+              `全部任务已完成，项目「${result.autoCompleted.projectName}」自动更新为「已完成」${
+                result.autoCompleted.releaseHint ? '；已提醒是否发布新版上位机' : ''
+              }`
+            );
           }
         }}
       />

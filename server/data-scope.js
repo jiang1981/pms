@@ -82,11 +82,12 @@ export function relatedRequirementMap(actorName) {
   const map = new Map();
   const projectIds = new Set(relatedProjectMap(actorName).keys());
   const rows = db
-    .prepare('SELECT id, code, title, proposer, recipient, reviewer, projectId, reviewNotifiers, status FROM requirements')
+    .prepare('SELECT id, code, title, proposer, reviewer, projectId, reviewNotifiers, status FROM requirements')
     .all();
   for (const row of rows) {
+    // 草稿只属于提出人，其他同事在提交评审前看不到
+    if (row.status === 'draft' && row.proposer !== actorName) continue;
     if (row.proposer === actorName) map.set(row.id, '我提交的需求');
-    else if (row.recipient === actorName) map.set(row.id, '需求接收人');
     else if (row.reviewer === actorName) map.set(row.id, '需求评审人');
     else if (row.projectId && projectIds.has(row.projectId)) map.set(row.id, '关联项目需求');
     else if (safeJson(row.reviewNotifiers, []).includes(actorName)) map.set(row.id, '评审知会人');

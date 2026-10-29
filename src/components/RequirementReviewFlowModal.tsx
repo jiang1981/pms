@@ -53,9 +53,7 @@ export default function RequirementReviewFlowModal({
 }: Props) {
   const { actor } = useSession();
   const initiator = actor?.name ?? '';
-  const defaultNotifiers = Array.from(
-    new Set([requirement?.proposer, requirement?.recipient].filter((name): name is string => Boolean(name)))
-  );
+  const defaultNotifiers = requirement?.proposer ? [requirement.proposer] : [];
   const [state, setState] = useState(() => buildState(steps, requirement));
   const [notifiers, setNotifiers] = useState<string[]>(defaultNotifiers);
   const [submitting, setSubmitting] = useState(false);
