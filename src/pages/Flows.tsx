@@ -3,30 +3,21 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
-  Check,
   GitBranch,
   ListChecks,
   Plus,
   RotateCcw,
   Save,
   ShieldAlert,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react';
 import { api, type FlowStepInput } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
+import ReviewerFilterPicker from '../components/ReviewerFilterPicker';
 import type { FlowStep, FlowView } from '../lib/types';
-import {
-  Avatar,
-  Badge,
-  ErrorBlock,
-  FormField,
-  LoadingBlock,
-  Modal,
-  PageHeader
-} from '../components/ui';
+import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import './system.css';
 
 type DraftStep = FlowStep & { keyDraft: string };
@@ -65,100 +56,6 @@ function permissionLabel(options: { key: string; label: string }[], key: string)
 }
 
 const MAX_DEFAULT_REVIEWERS = 5;
-
-/** 默认候选人：输入姓名或系统角色过滤后点选，不再平铺全量花名册 */
-function DefaultReviewerPicker({
-  members,
-  value,
-  disabled,
-  onChange
-}: {
-  members: { name: string; role: string }[];
-  value: string[];
-  disabled: boolean;
-  onChange: (names: string[]) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const keyword = query.trim();
-  const selected = members.filter((member) => value.includes(member.name));
-  const matches = keyword
-    ? members
-        .filter(
-          (member) =>
-            !value.includes(member.name) &&
-            (member.name.includes(keyword) || member.role.includes(keyword))
-        )
-        .slice(0, 8)
-    : [];
-  const isFull = value.length >= MAX_DEFAULT_REVIEWERS;
-
-  return (
-    <div className="flow-picker">
-      {selected.length ? (
-        <div className="flow-people flow-people-selected">
-          {selected.map((member) => (
-            <button
-              type="button"
-              key={member.name}
-              className="flow-person-chip is-on"
-              disabled={disabled}
-              title={`${member.role} · 点击移除`}
-              onClick={() => onChange(value.filter((name) => name !== member.name))}
-            >
-              <Avatar name={member.name} size={20} />
-              <span>{member.name}</span>
-              {disabled ? <Check size={12} /> : <X size={12} />}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="flow-people-search">
-        <input
-          className="input"
-          placeholder={
-            disabled
-              ? '当前身份不可调整默认候选人'
-              : isFull
-                ? `已选满 ${MAX_DEFAULT_REVIEWERS} 位，先移除一位再换人`
-                : '输入姓名或系统角色搜索，例如「罗川」「室主任」'
-          }
-          value={query}
-          disabled={disabled || isFull}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        {keyword ? (
-          <button type="button" className="flow-people-clear" onClick={() => setQuery('')}>
-            <X size={12} />
-            清空
-          </button>
-        ) : null}
-      </div>
-      {matches.length ? (
-        <div className="flow-people flow-people-matches">
-          {matches.map((member) => (
-            <button
-              type="button"
-              key={member.name}
-              className="flow-person-chip"
-              title={member.role}
-              onClick={() => {
-                onChange([...value, member.name]);
-              }}
-            >
-              <Avatar name={member.name} size={20} />
-              <span>{member.name}</span>
-              <em>{member.role}</em>
-              <Plus size={12} />
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {keyword && !matches.length ? (
-        <p className="flow-defaults-note">没有匹配「{keyword}」的可选成员，换个姓名或系统角色试试。</p>
-      ) : null}
-    </div>
-  );
-}
 
 export default function Flows() {
   const { can } = useSession();
@@ -425,10 +322,12 @@ export default function Flows() {
                     <p className="flow-defaults-note">该节点由项目负责人审批，不设默认候选人</p>
                   ) : (
                     <>
-                      <DefaultReviewerPicker
+                      <ReviewerFilterPicker
                         members={data?.members || []}
                         value={step.defaultReviewers}
                         disabled={!editable}
+                        max={MAX_DEFAULT_REVIEWERS}
+                        disabledHint="当前身份不可调整默认候选人"
                         onChange={(names) =>
                           update(index, { defaultReviewers: names.slice(0, MAX_DEFAULT_REVIEWERS) })
                         }
