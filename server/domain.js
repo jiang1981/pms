@@ -20,7 +20,6 @@ export const CURRENT_USER = MEMBERS[0];
 
 export const REQUIREMENT_STATUS = {
   draft: { label: '草稿', tone: 'neutral' },
-  pending: { label: '待评审', tone: 'warning' },
   reviewing: { label: '评审中', tone: 'info' },
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
@@ -30,7 +29,7 @@ export const REQUIREMENT_STATUS = {
 };
 
 /** 评审尚未结束、提出人可以撤回的状态 */
-export const WITHDRAWABLE_REQUIREMENT_STATUS = ['pending', 'reviewing'];
+export const WITHDRAWABLE_REQUIREMENT_STATUS = ['reviewing'];
 
 export const PROJECT_STATUS = {
   planning: { label: '规划中', tone: 'neutral' },

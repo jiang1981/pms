@@ -15,12 +15,16 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Requirement, RequirementStatus } from '../lib/types';
+import type { RequirementFlowStartInput, RequirementInput } from '../lib/api';
+import type { Requirement, RequirementFlowStep, RequirementStatus } from '../lib/types';
 import { formatDate, timeAgo } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
+import { MEMBERS } from '../lib/constants';
 import { useSession } from '../lib/session';
 import RequirementFormModal from '../components/RequirementFormModal';
+import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
+import type { RequirementFlowBrief } from '../components/RequirementReviewFlowModal';
 import { Pager } from '../components/Pager';
 import {
   Avatar,
@@ -31,6 +35,7 @@ import {
   PriorityBadge,
   RequirementStatusBadge
 } from '../components/ui';
+import { useToast } from '../components/Toast';
 import './requirements.css';
 
 type FilterTab = 'all' | RequirementStatus;
@@ -38,7 +43,6 @@ type FilterTab = 'all' | RequirementStatus;
 const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
   { key: 'draft', label: '草稿' },
-  { key: 'pending', label: '待评审' },
   { key: 'reviewing', label: '评审中' },
   { key: 'approved', label: '已通过' },
   { key: 'converted', label: '已转项目' },
@@ -49,12 +53,48 @@ const tabs: { key: FilterTab; label: string }[] = [
 
 export default function Requirements() {
   const { data, loading, error, reload } = useApi(() => api.getRequirements(), []);
-  const { can } = useSession();
+  const { can, actor } = useSession();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
+  /** 录入弹窗点「提交评审」后先暂存内容，选好各节点评审人再一次性落库 */
+  const [reviewInput, setReviewInput] = useState<RequirementInput | null>(null);
+  const [flowSteps, setFlowSteps] = useState<RequirementFlowStep[]>([]);
   const navigate = useNavigate();
+
+  const reviewBrief = useMemo<RequirementFlowBrief | null>(() => {
+    if (!reviewInput) return null;
+    return {
+      description: reviewInput.description,
+      category: reviewInput.category,
+      priority: reviewInput.priority,
+      expectedDate: reviewInput.expectedDate,
+      proposer: actor?.name ?? ''
+    };
+    // reviewBrief 参与评审弹窗的重置依赖，必须只在内容变化时重建
+  }, [reviewInput, actor]);
+
+  const startReview = async (input: RequirementInput) => {
+    try {
+      if (!flowSteps.length) setFlowSteps((await api.getRequirementReviewConfig()).steps);
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+      return;
+    }
+    setReviewInput(input);
+  };
+
+  const submitReview = async ({ chain, notifiers }: RequirementFlowStartInput) => {
+    if (!reviewInput) return;
+    const result = await api.submitRequirementDraft({ ...reviewInput, chain, notifiers });
+    setReviewInput(null);
+    setModalOpen(false);
+    setSelected([]);
+    reload();
+    navigate(`/requirements/${result.requirement.id}`);
+  };
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -137,15 +177,15 @@ export default function Requirements() {
           </div>
         </button>
         <button
-          className={`req-metric ${activeTab === 'pending' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('pending')}
+          className={`req-metric ${activeTab === 'reviewing' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('reviewing')}
         >
           <span className="req-metric-icon req-icon-warning">
             <Clock3 size={16} />
           </span>
           <div>
-            <span>待评审</span>
-            <strong>{counts?.pending ?? 0}</strong>
+            <span>评审中</span>
+            <strong>{counts?.reviewing ?? 0}</strong>
           </div>
           <em>需要处理</em>
         </button>
@@ -357,8 +397,23 @@ export default function Requirements() {
 
       <RequirementFormModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        // 评审选人弹窗打开期间不关闭录入弹窗，取消选人后内容仍在
+        onClose={() => {
+          if (reviewInput) return;
+          setModalOpen(false);
+        }}
         onSaved={handleCreated}
+        onSubmitReview={startReview}
+      />
+
+      <RequirementReviewFlowModal
+        open={reviewInput !== null}
+        onClose={() => setReviewInput(null)}
+        requirement={reviewBrief}
+        steps={flowSteps}
+        notifierOptions={MEMBERS}
+        submitLabel="提交评审"
+        onStart={submitReview}
       />
     </div>
   );

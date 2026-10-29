@@ -120,7 +120,7 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
 }
 
 export function RequirementStatusBadge({ status }: { status: RequirementStatus }) {
-  const meta = REQUIREMENT_STATUS_META[status] || REQUIREMENT_STATUS_META.pending;
+  const meta = REQUIREMENT_STATUS_META[status] || REQUIREMENT_STATUS_META.draft;
   return (
     <Badge tone={meta.tone} dot>
       {meta.label}

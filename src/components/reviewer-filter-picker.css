@@ -89,9 +89,3 @@
   border-color: var(--accent-200);
   color: var(--ink-900);
 }
-
-.rp-note {
-  margin: 0;
-  color: var(--ink-400);
-  font-size: 9.5px;
-}

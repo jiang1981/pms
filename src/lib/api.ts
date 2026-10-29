@@ -84,8 +84,6 @@ export interface RequirementInput {
   /** 需求文档：上传文件与文档链接二选一，后端以文件优先 */
   docUrl?: string;
   attachment?: { name: string; data: string } | null;
-  /** 提出人为审批流各节点预设的评审人（发起评审时作为默认值） */
-  reviewChain?: { key: string; reviewers: string[] }[];
   /** 只保存内容，不进入评审流程 */
   draft?: boolean;
 }
@@ -276,6 +274,15 @@ export interface RequirementChainInput {
   skipReason?: string;
 }
 
+/** 发起顺序评审时要带的链路选择：每个节点一批评审人 + 结论知会人 */
+export interface RequirementFlowStartInput {
+  chain: RequirementChainInput[];
+  notifiers: string[];
+}
+
+/** 提交评审 = 建需求 + 立刻按这条链路进入评审中 */
+export type RequirementStartInput = RequirementInput & RequirementFlowStartInput;
+
 export type RbacMutation = RbacData & { role?: RoleView; user?: unknown };
 
 export const api = {
@@ -305,19 +312,21 @@ export const api = {
       statuses: Record<string, { label: string; tone: Tone }>;
       members: { name: string; role: string }[];
     }>('/api/requirements/review-config'),
-  createRequirement: (input: RequirementInput) =>
-    request<{ requirement: Requirement }>('/api/requirements', json('POST', input)),
+  saveRequirementDraft: (input: RequirementInput) =>
+    request<{ requirement: Requirement }>('/api/requirements', json('POST', { ...input, draft: true })),
+  submitRequirementDraft: (input: RequirementStartInput) =>
+    request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[] }>(
+      '/api/requirements',
+      json('POST', input)
+    ),
   updateRequirement: (id: number | string, input: RequirementInput & { clearDoc?: boolean }) =>
     request<{ requirement: Requirement }>(`/api/requirements/${id}`, json('PATCH', input)),
-  submitRequirement: (id: number | string) =>
-    request<{ requirement: Requirement }>(
+  submitRequirement: (id: number | string, input: RequirementFlowStartInput) =>
+    request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[] }>(
       `/api/requirements/${id}/submit`,
-      json('POST', {})
+      json('POST', input)
     ),
-  startRequirementReviewFlow: (
-    id: number | string,
-    input: { chain: RequirementChainInput[]; notifiers: string[] }
-  ) =>
+  startRequirementReviewFlow: (id: number | string, input: RequirementFlowStartInput) =>
     request<{ requirement: Requirement; reviewNodes: RequirementReviewNode[] }>(
       `/api/requirements/${id}/review-flow`,
       json('POST', input)

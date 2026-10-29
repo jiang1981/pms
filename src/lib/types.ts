@@ -2,7 +2,6 @@ export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
 export type RequirementStatus =
   | 'draft'
-  | 'pending'
   | 'reviewing'
   | 'approved'
   | 'rejected'
@@ -51,8 +50,6 @@ export interface Requirement {
   docStored?: string | null;
   docSize?: number | null;
   docUrl?: string;
-  /** 提出人在录入/修改需求时预设的各节点评审人，发起评审时作为默认值 */
-  reviewDraft?: RequirementReviewDraftItem[];
   status: RequirementStatus;
   reviewer: string | null;
   reviewNote: string | null;
@@ -65,12 +62,6 @@ export interface Requirement {
   updatedAt: string;
   proposerMember?: Member;
   reviewerMember?: Member | null;
-}
-
-/** 需求评审人草稿：按审批流节点标识带出提出人预设的评审人 */
-export interface RequirementReviewDraftItem {
-  key: string;
-  reviewers: string[];
 }
 
 /** 当前卡在谁手里：等待时长由上一个已结论节点起算 */
@@ -471,7 +462,7 @@ export interface SoftwareCounts {
 }
 
 export interface OverviewStats {
-  pendingRequirements: number;
+  reviewingRequirements: number;
   approvedRequirements: number;
   activeProjects: number;
   totalProjects: number;
@@ -592,7 +583,6 @@ export interface ChartSlice {
 export interface CockpitRequirementBlock {
   total: number;
   byStatus: ChartSlice[];
-  pending: number;
   reviewing: number;
   approved: number;
   converted: number;
@@ -906,7 +896,6 @@ export interface ReportDraft {
 export interface RequirementCounts {
   all: number;
   draft: number;
-  pending: number;
   reviewing: number;
   approved: number;
   converted: number;

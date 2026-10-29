@@ -179,7 +179,7 @@ function buildStatCards(
         : `本周新增 ${stats.weeklyCheckins} 条进度点检`,
     my?.overdueTasks ? 'red' : 'accent', '/projects');
   push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, ' 项',
-    `全局 ${stats.pendingRequirements} 项待评审 · ${stats.approvedRequirements} 项已通过`, 'gold', '/requirements');
+    `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项已通过`, 'gold', '/requirements');
   push('version', Cpu, '待我评审版本', reviewVersions, ' 个',
     '试流、安装与发布链上的节点等你提交结论', 'accent', '/software');
   push('verify', ClipboardCheck, '待回归验证', my?.pendingVerification ?? 0, ' 项',

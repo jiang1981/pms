@@ -596,8 +596,8 @@ app.get(
       ? Math.round(activeProjects.reduce((sum, project) => sum + project.progress, 0) / activeProjects.length)
       : 0;
 
-    const reviewQueue = requirements.filter((item) => item.status === 'pending').slice(0, 4);
-    const pendingRequirements = requirements.filter((item) => item.status === 'pending').length;
+    const reviewQueue = requirements.filter((item) => item.status === 'reviewing').slice(0, 4);
+    const reviewingRequirements = requirements.filter((item) => item.status === 'reviewing').length;
     const approvedRequirements = requirements.filter((item) => item.status === 'approved').length;
 
     const trend = [];
@@ -816,7 +816,7 @@ app.get(
       submittedRequirements: requirements.filter((item) => item.proposer === actorName && item.status !== 'draft')
         .length,
       activeSubmittedRequirements: requirements.filter(
-        (item) => item.proposer === actorName && (item.status === 'pending' || item.status === 'reviewing')
+        (item) => item.proposer === actorName && item.status === 'reviewing'
       ).length,
       projectsOwned: myProjectsOwned.length,
       averageOwnProgress: myProjectsOwned.length
@@ -843,7 +843,7 @@ app.get(
       },
       myStats,
       stats: {
-        pendingRequirements,
+        reviewingRequirements,
         approvedRequirements,
         activeProjects: activeProjects.length,
         totalProjects: projects.filter((project) => !isProjectClosed(project.status)).length,
@@ -929,8 +929,7 @@ function requirementNodeViewRows(requirementId) {
 
 /** 需求四阶段归属：提出人在详情页按阶段看当前节点的详情 */
 const REQUIREMENT_STAGES = {
-  draft: { key: 'draft', label: '需求草稿', index: 1 },
-  pending: { key: 'review', label: '需求评审', index: 2 },
+  draft: { key: 'draft', label: '提出需求', index: 1 },
   reviewing: { key: 'review', label: '需求评审', index: 2 },
   withdrawn: { key: 'review', label: '需求评审', index: 2 },
   rejected: { key: 'review', label: '评审结束', index: 2 },
@@ -1005,7 +1004,7 @@ function stageReviewBrief(requirement, nodes) {
 }
 
 function requirementStageView(requirement, nodes) {
-  const stage = REQUIREMENT_STAGES[requirement.status] || REQUIREMENT_STAGES.pending;
+  const stage = REQUIREMENT_STAGES[requirement.status] || REQUIREMENT_STAGES.draft;
   return {
     ...stage,
     statusLabel: REQUIREMENT_STATUS[requirement.status]?.label || requirement.status,
@@ -1022,47 +1021,90 @@ function assertReviewInitiator(req, requirement) {
   }
 }
 
-/** 录入/修改需求时由提出人预设的各节点评审人；发起评审时优先带出，提出人仍可改选 */
-function reviewDraftOf(requirement) {
-  return safeJson(requirement.reviewDraft, [])
-    .map((item) => ({
-      key: text(item?.key),
-      reviewers: Array.from(
-        new Set(
-          (Array.isArray(item?.reviewers) ? item.reviewers : [])
-            .map((name) => text(name))
-            .filter(Boolean)
-        )
-      )
-    }))
-    .filter((item) => item.key && item.reviewers.length);
+/**
+ * 把发起弹窗里选好的各节点评审人落成评审节点。
+ * 调用方负责开事务并写入 requirements.status，这里只做校验与插入。
+ */
+function insertRequirementReviewNodes(requirement, body, now) {
+  const chain = Array.isArray(body.chain) ? body.chain : [];
+  const steps = flowChain('requirement', { excluding: [requirement.proposer] });
+  if (chain.length !== steps.length) {
+    throw httpError(400, '评审链路需覆盖流程配置的 ' + steps.length + ' 个节点，请在系统设置中调整审批流');
+  }
+  const insertNode = db.prepare(`
+      INSERT INTO requirementReviewNodes
+        (requirementId, roleKey, roleLabel, sequence, skipped, skipReason, reviewers, decision, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const plans = [];
+  steps.forEach((step, index) => {
+    const input = chain[index] || {};
+    const skipped = step.skippable && input.skipped === true;
+    const skipReason = skipped ? text(input.skipReason) : '';
+    if (skipped && skipReason.length < 2) throw httpError(400, `跳过「${step.label}」节点需要填写跳过原因`);
+    const reviewers = skipped
+      ? []
+      : Array.from(
+          new Set((Array.isArray(input.reviewers) ? input.reviewers : []).map((item) => text(item)).filter(Boolean))
+        );
+    if (!skipped) {
+      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+      if (!reviewers.length) reviewers.push(...step.defaultReviewers.filter((name) => allowed.has(name)));
+      if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
+      for (const reviewer of reviewers) {
+        if (!allowed.has(reviewer)) throw httpError(400, `${reviewer} 不是「${step.label}」节点的可选评审人`);
+      }
+    }
+    insertNode.run(
+      requirement.id,
+      step.key,
+      step.label,
+      step.sequence,
+      skipped ? 1 : 0,
+      skipReason,
+      JSON.stringify(reviewers),
+      skipped ? 'skipped' : 'pending',
+      now
+    );
+    plans.push({ step, reviewers });
+  });
+  if (!plans.some((plan) => plan.reviewers.length > 0)) throw httpError(400, '至少需要保留一个评审节点');
+
+  const reviewNotifiers = Array.from(
+    new Set(
+      (Array.isArray(body.notifiers) ? body.notifiers.map((item) => text(item)).filter(Boolean) : []).concat([
+        requirement.proposer
+      ])
+    )
+  );
+  return { plans, reviewNotifiers };
 }
 
-/** 按当前审批流校验并归一化评审人草稿，不在候选人池里的名字直接丢弃 */
-function normalizeReviewDraft(input, steps) {
-  if (!Array.isArray(input)) return '';
-  const list = steps
-    .map((step) => {
-      const entry = input.find((item) => text(item?.key) === step.key) || {};
-      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
-      const reviewers = Array.from(
-        new Set(
-          (Array.isArray(entry.reviewers) ? entry.reviewers : [])
-            .map((name) => text(name))
-            .filter((name) => allowed.has(name))
-        )
-      );
-      return { key: step.key, reviewers };
-    })
-    .filter((step) => step.reviewers.length);
-  return list.length ? JSON.stringify(list) : '';
+/** 评审链落地后通知第一个节点的评审人，返回带成员的节点视图 */
+function notifyFirstReviewNode(requirement, actorName) {
+  const reviewNodes = requirementNodeViewRows(requirement.id);
+  const first = nextPendingNode(reviewNodes);
+  if (first) {
+    for (const reviewer of first.reviewers) {
+      notify({
+        kind: 'req_review_todo',
+        title: `待评审：${requirement.code} ${requirement.title}`,
+        body: `需求评审流程已发起，你是「${first.roleLabel}」节点评审人。需确认：${first.roleDuty || '给出通过或驳回结论'}。`,
+        recipient: reviewer,
+        sender: actorName,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+  }
+  return reviewNodes;
 }
 
 app.get(
   '/api/requirements/review-config',
   route((req, res) => {
     res.json({
-      steps: flowChain('requirement', {}),
+      // 录入新需求时提出人就是当前账号，候选人要与创建接口同一口径排除本人
+      steps: flowChain('requirement', { excluding: [req.actorName] }),
       statuses: REQUIREMENT_STATUS,
       members: memberDirectory()
     });
@@ -1080,7 +1122,7 @@ app.get(
          FROM requirements r
          LEFT JOIN projects p ON p.id = r.projectId
          ORDER BY
-           CASE r.status WHEN 'draft' THEN 0 WHEN 'pending' THEN 1 WHEN 'approved' THEN 2 WHEN 'converted' THEN 3 ELSE 4 END,
+           CASE r.status WHEN 'draft' THEN 0 WHEN 'reviewing' THEN 1 WHEN 'approved' THEN 2 WHEN 'converted' THEN 3 ELSE 4 END,
            r.createdAt DESC`
       )
       .all();
@@ -1101,14 +1143,13 @@ app.get(
 
     const counts = requirements.reduce(
       (acc, requirement) => ({ ...acc, [requirement.status]: (acc[requirement.status] || 0) + 1 }),
-      { all: 0, draft: 0, pending: 0, reviewing: 0, approved: 0, converted: 0, completed: 0, rejected: 0, withdrawn: 0 }
+      { all: 0, draft: 0, reviewing: 0, approved: 0, converted: 0, completed: 0, rejected: 0, withdrawn: 0 }
     );
     counts.all = requirements.length;
 
     res.json({
       requirements: requirements.map((requirement) => ({
         ...requirement,
-        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
       })),
@@ -1135,7 +1176,6 @@ app.get(
     res.json({
       requirement: {
         ...requirement,
-        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer),
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
       },
@@ -1169,7 +1209,8 @@ app.post(
     const now = new Date().toISOString();
     const code = nextCode('requirements', 'REQ', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
-    const status = draft ? 'draft' : 'pending';
+    // 提交评审即发起顺序评审，需求直接落到「评审中」；只有暂存才留在草稿
+    const status = draft ? 'draft' : 'reviewing';
     const category = text(body.category) || '业务需求';
     // 期望完成时间提交评审时必填，草稿可以留空
     const parsedExpectedDate = parseDateInput(body.expectedDate, '期望完成时间');
@@ -1184,46 +1225,57 @@ app.post(
     // 需求文档：上传文件与文档链接二选一，同时给出时以文件为准
     const docUrl = normalizeDocUrl(body.docUrl);
     const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
-    // 提出人可在录入时预设各节点评审人，发起评审时默认带出这份名单
-    const reviewDraft = normalizeReviewDraft(
-      body.reviewChain,
-      flowChain('requirement', { excluding: [req.actorName] })
-    );
-    const result = db
-      .prepare(
-        `INSERT INTO requirements
+    // 需求与评审链路要一起落库，选人校验不过时不能留下没有节点的「评审中」需求
+    let requirement;
+    db.exec('BEGIN');
+    try {
+      const result = db
+        .prepare(
+          `INSERT INTO requirements
          (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
-          expectedDate, docName, docStored, docSize, docUrl, reviewDraft, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        code,
-        title,
-        description,
-        category,
-        priority,
-        text(body.source) || '内部提出',
-        req.actorName,
-        businessValue,
-        acceptanceCriteria,
-        expectedDate,
-        doc?.name ?? null,
-        doc?.storedName ?? null,
-        doc?.size ?? null,
-        doc ? '' : docUrl,
-        reviewDraft,
-        status,
-        now,
-        now
-      );
+          expectedDate, docName, docStored, docSize, docUrl, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          code,
+          title,
+          description,
+          category,
+          priority,
+          text(body.source) || '内部提出',
+          req.actorName,
+          businessValue,
+          acceptanceCriteria,
+          expectedDate,
+          doc?.name ?? null,
+          doc?.storedName ?? null,
+          doc?.size ?? null,
+          doc ? '' : docUrl,
+          status,
+          now,
+          now
+        );
+      requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(result.lastInsertRowid);
+      if (!draft) {
+        const { reviewNotifiers } = insertRequirementReviewNodes(requirement, body, now);
+        db.prepare('UPDATE requirements SET reviewNotifiers = ? WHERE id = ?').run(
+          JSON.stringify(reviewNotifiers),
+          requirement.id
+        );
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
 
-    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(result.lastInsertRowid);
+    requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
     res.status(201).json({
       requirement: {
         ...requirement,
-        reviewDraft: reviewDraftOf(requirement),
         proposerMember: memberOf(requirement.proposer)
-      }
+      },
+      reviewNodes: draft ? [] : notifyFirstReviewNode(requirement, req.actorName)
     });
   })
 );
@@ -1250,105 +1302,28 @@ app.post(
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
     assertReviewInitiator(req, requirement);
-    if (!['pending', 'withdrawn'].includes(requirement.status)) throw httpError(409, '该需求已发起过评审');
-    if (requirement.status === 'withdrawn') {
-      // 撤回后重新发起：上一轮未走完的节点作废，按当前审批流重建链路
-      db.prepare('DELETE FROM requirementReviewNodes WHERE requirementId = ?').run(requirement.id);
-    } else if (requirementNodeRows(requirement.id).length) {
-      throw httpError(409, '该需求已有评审流程记录');
-    }
+    if (requirement.status !== 'withdrawn') throw httpError(409, '该需求已发起过评审');
 
     const body = req.body || {};
-    const chain = Array.isArray(body.chain) ? body.chain : [];
-    const steps = flowChain('requirement', { excluding: [requirement.proposer] });
-    if (chain.length !== steps.length) {
-      throw httpError(400, '评审链路需覆盖流程配置的 ' + steps.length + ' 个节点，请在系统设置中调整审批流');
-    }
-
-    const notifiers = Array.from(
-      new Set(
-        (Array.isArray(body.notifiers) ? body.notifiers.map((item) => text(item)).filter(Boolean) : []).concat(
-          [requirement.proposer]
-        )
-      )
-    );
-
-    /** 未选评审人时先用提出人在录入/修改时预设的名单，再退回节点默认候选人 */
-    const draft = reviewDraftOf(requirement);
-    const presetFor = (step) => {
-      const item = draft.find((entry) => entry.key === step.key);
-      if (!item) return [];
-      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
-      return item.reviewers.filter((name) => allowed.has(name));
-    };
-
     const now = new Date().toISOString();
-    const insertNode = db.prepare(`
-      INSERT INTO requirementReviewNodes
-        (requirementId, roleKey, roleLabel, sequence, skipped, skipReason, reviewers, decision, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const nodePlans = [];
+    let reviewNotifiers;
     db.exec('BEGIN');
     try {
-      steps.forEach((step, index) => {
-        const input = chain[index] || {};
-        const skipped = step.skippable && input.skipped === true;
-        const skipReason = skipped ? text(input.skipReason) : '';
-        if (skipped && skipReason.length < 2) throw httpError(400, `跳过「${step.label}」节点需要填写跳过原因`);
-        const reviewers = skipped
-          ? []
-          : Array.from(new Set((Array.isArray(input.reviewers) ? input.reviewers : []).map((item) => text(item)).filter(Boolean)));
-        if (!skipped) {
-          const allowed = new Set(step.candidates.map((candidate) => candidate.name));
-          if (!reviewers.length) {
-            const preset = presetFor(step);
-            reviewers.push(...(preset.length ? preset : step.defaultReviewers.filter((name) => allowed.has(name))));
-          }
-          if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
-          for (const reviewer of reviewers) {
-            if (!allowed.has(reviewer)) throw httpError(400, `${reviewer} 不是「${step.label}」节点的可选评审人`);
-          }
-        }
-        insertNode.run(
-          requirement.id,
-          step.key,
-          step.label,
-          step.sequence,
-          skipped ? 1 : 0,
-          skipReason,
-          JSON.stringify(reviewers),
-          skipped ? 'skipped' : 'pending',
-          now
-        );
-        nodePlans.push({ step, reviewers });
-      });
-
-      if (!nodePlans.some((plan) => plan.reviewers.length > 0)) throw httpError(400, '至少需要保留一个评审节点');
+      // 撤回后重新发起：上一轮未走完的节点作废，按当前审批流重建链路
+      db.prepare('DELETE FROM requirementReviewNodes WHERE requirementId = ?').run(requirement.id);
+      ({ reviewNotifiers } = insertRequirementReviewNodes(requirement, body, now));
       db.prepare("UPDATE requirements SET status = 'reviewing', reviewNotifiers = ?, updatedAt = ? WHERE id = ?")
-        .run(JSON.stringify(notifiers), now, requirement.id);
+        .run(JSON.stringify(reviewNotifiers), now, requirement.id);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
     }
 
-    const nodes = requirementNodeRows(requirement.id).map(requirementNodeView);
-    const first = nextPendingNode(nodes);
-    const link = `/requirements/${requirement.id}`;
-    if (first) {
-      for (const reviewer of first.reviewers) {
-        notify({
-          kind: 'req_review_todo',
-          title: `待评审：${requirement.code} ${requirement.title}`,
-          body: `需求评审流程已发起，你是「${first.roleLabel}」节点评审人。需确认：${first.roleDuty || '给出通过或驳回结论'}。`,
-          recipient: reviewer,
-          sender: req.actorName,
-          link
-        });
-      }
-    }
-    res.status(201).json({ requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id), reviewNodes: nodes });
+    const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
+    res
+      .status(201)
+      .json({ requirement: updated, reviewNodes: notifyFirstReviewNode(updated, req.actorName) });
   })
 );
 
@@ -1594,15 +1569,11 @@ app.patch(
             };
 
     const now = new Date().toISOString();
-    // 修改时同步刷新评审人草稿；未提交该字段则沿用原有预设
-    const reviewDraft = Array.isArray(body.reviewChain)
-      ? normalizeReviewDraft(body.reviewChain, flowChain('requirement', { excluding: [requirement.proposer] }))
-      : requirement.reviewDraft;
     db.prepare(
       `UPDATE requirements
        SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
            acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
-           reviewDraft = ?, updatedAt = ?
+           updatedAt = ?
        WHERE id = ?`
     ).run(
       title,
@@ -1617,7 +1588,6 @@ app.patch(
       nextDoc.stored,
       nextDoc.size,
       nextDoc.url,
-      reviewDraft,
       now,
       requirement.id
     );
@@ -1630,7 +1600,7 @@ app.patch(
     );
     const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
     res.json({
-      requirement: { ...updated, reviewDraft: reviewDraftOf(updated) },
+      requirement: updated,
       reviewNodes: requirementNodeViewRows(requirement.id)
     });
   })
@@ -1666,15 +1636,24 @@ app.post(
     if (missing) throw httpError(400, `需求还差一步：${missing}`);
 
     const now = new Date().toISOString();
-    db.prepare("UPDATE requirements SET status = 'pending', updatedAt = ? WHERE id = ?").run(now, requirement.id);
-    audit(req.actor, 'submit_requirement', requirement.code, '提出人提交草稿，需求进入待评审池');
+    db.exec('BEGIN');
+    try {
+      const { reviewNotifiers } = insertRequirementReviewNodes(requirement, req.body || {}, now);
+      db.prepare("UPDATE requirements SET status = 'reviewing', reviewNotifiers = ?, updatedAt = ? WHERE id = ?")
+        .run(JSON.stringify(reviewNotifiers), now, requirement.id);
+      audit(req.actor, 'submit_requirement', requirement.code, '提出人提交草稿并发起顺序评审');
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
     const updated = db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id);
     res.json({
       requirement: {
         ...updated,
-        reviewDraft: reviewDraftOf(updated),
         proposerMember: memberOf(updated.proposer)
-      }
+      },
+      reviewNodes: notifyFirstReviewNode(updated, req.actorName)
     });
   })
 );
@@ -4085,7 +4064,7 @@ app.get(
       'requirementReviewNodes',
       'requirements',
       'requirementId',
-      ['pending', 'reviewing']
+      ['reviewing']
     );
     const changeTodos = countActivePending('projectChangeNodes', 'projectChanges', 'changeId', ['reviewing']);
     const versionTodos = countActivePending('softwareReviewNodes', 'softwareReviews', 'reviewId', ['reviewing']);

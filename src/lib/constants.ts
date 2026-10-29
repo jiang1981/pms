@@ -55,7 +55,6 @@ export const REQUIREMENT_STATUS_META: Record<
   { label: string; tone: Tone }
 > = {
   draft: { label: '草稿', tone: 'neutral' },
-  pending: { label: '待评审', tone: 'warning' },
   reviewing: { label: '评审中', tone: 'info' },
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },

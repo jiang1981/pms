@@ -3,7 +3,7 @@ import { daysBetween, isoWeekNumber, shiftWeek, toDateStr } from './date.js';
 import { assigneesOf, leafTasks, safeJson } from './domain.js';
 import { nextPendingNode, orderedNodes } from './review-flow.js';
 
-const REQUIREMENT_ORDER = ['draft', 'pending', 'reviewing', 'approved', 'converted', 'completed', 'rejected', 'withdrawn'];
+const REQUIREMENT_ORDER = ['draft', 'reviewing', 'approved', 'converted', 'completed', 'rejected', 'withdrawn'];
 const PROJECT_ORDER = ['in_progress', 'planning', 'on_hold', 'completed', 'aborted'];
 const ISSUE_STATUS_ORDER = ['open', 'in_progress', 'resolved', 'closed'];
 const ISSUE_SEVERITY_ORDER = ['P0', 'P1', 'P2', 'P3'];
@@ -29,20 +29,20 @@ function dayPart(value) {
 }
 
 function requirementBlock(requirements, today, weekStart) {
-  const pending = requirements.filter((item) => item.status === 'pending');
   const reviewing = requirements.filter((item) => item.status === 'reviewing');
   const reviewed = requirements.filter((item) => item.reviewedAt);
   const reviewDays = reviewed.map((item) =>
     Math.max(0, daysBetween(dayPart(item.createdAt), dayPart(item.reviewedAt)))
   );
-  const stalled = pending
+  // 提交评审即发起顺序评审，不再有「待评审」；停滞改看评审中已经多久没有新结论
+  const stalled = reviewing
     .map((item) => ({
       id: item.id,
       code: item.code,
       title: item.title,
       proposer: item.proposer,
       priority: item.priority,
-      waitingDays: daysBetween(dayPart(item.createdAt), today)
+      waitingDays: daysBetween(dayPart(item.updatedAt), today)
     }))
     .filter((item) => item.waitingDays >= 7)
     .sort((a, b) => b.waitingDays - a.waitingDays)
@@ -51,7 +51,6 @@ function requirementBlock(requirements, today, weekStart) {
   return {
     total: requirements.length,
     byStatus: countBy(requirements, (item) => item.status, REQUIREMENT_ORDER),
-    pending: pending.length,
     reviewing: reviewing.length,
     approved: requirements.filter((item) => item.status === 'approved').length,
     // 「已完成」的需求也是从「已转项目」推进来的，转化率按已立项口径统计
@@ -191,31 +190,12 @@ export function approvalBlock(actorName, today) {
     nodes.some((node) => node.reviewer === actorName || safeJson(node.reviewers, []).includes(actorName));
 
   for (const requirement of db
-    .prepare("SELECT * FROM requirements WHERE status IN ('pending', 'reviewing') ORDER BY createdAt")
+    .prepare("SELECT * FROM requirements WHERE status = 'reviewing' ORDER BY createdAt")
     .all()) {
     const nodes = db
       .prepare('SELECT * FROM requirementReviewNodes WHERE requirementId = ? ORDER BY sequence, id')
       .all(requirement.id);
 
-    if (requirement.status === 'pending') {
-      items.push({
-        kind: 'requirement',
-        id: requirement.id,
-        code: requirement.code,
-        title: requirement.title,
-        applicant: requirement.proposer,
-        roleLabel: '待发起评审',
-        sequence: 0,
-        totalNodes: 0,
-        waitingDays: daysBetween(dayPart(requirement.createdAt), today),
-        mine: false,
-        reviewers: [],
-        involved: involvedWith(nodes, [requirement.proposer]),
-        priority: requirement.priority,
-        link: `/requirements/${requirement.id}`
-      });
-      continue;
-    }
     const active = nextPendingNode(orderedNodes(nodes));
     if (!active) continue;
     const done = orderedNodes(nodes).filter((node) => node.decision !== 'pending');

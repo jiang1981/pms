@@ -52,7 +52,7 @@ db.exec(`
     proposer TEXT NOT NULL,
     businessValue TEXT NOT NULL DEFAULT '',
     acceptanceCriteria TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending',
+    status TEXT NOT NULL DEFAULT 'draft',
     reviewer TEXT,
     reviewNote TEXT,
     reviewedAt TEXT,
@@ -482,7 +482,7 @@ function seedDatabase() {
         businessValue: '预计将合同平均签署周期从 5.2 天缩短至 1 天内，同时降低纸质合同管理成本。',
         acceptanceCriteria:
           '1. 支持企业主体实名与自动签章\n2. 签署过程可追溯并生成存证报告\n3. 合同完成后自动归档并通知相关人',
-        status: 'pending',
+        status: 'draft',
         createdAt: offsetIso(-1, 9, 35)
       },
       {
@@ -496,7 +496,7 @@ function seedDatabase() {
         businessValue: '优化高频审批路径，减少无效操作，提升移动审批的日活与处理效率。',
         acceptanceCriteria:
           '1. 审批详情核心信息首屏可见\n2. 新增左右滑动快捷通过/驳回\n3. 附件懒加载，首屏时间低于 1.5 秒',
-        status: 'pending',
+        status: 'draft',
         createdAt: offsetIso(-2, 14, 10)
       },
       {
@@ -510,7 +510,7 @@ function seedDatabase() {
         businessValue: '提升管理决策时效性，让项目风险在周度会议前被及时发现。',
         acceptanceCriteria:
           '1. 核心指标支持 60 秒自动刷新\n2. 展示数据更新时间戳\n3. 异常指标支持下钻至项目详情',
-        status: 'pending',
+        status: 'draft',
         createdAt: offsetIso(-4, 11, 5)
       },
       {
@@ -1716,7 +1716,8 @@ ensureColumn('requirements', 'docStored', 'TEXT');
 ensureColumn('requirements', 'docSize', 'INTEGER');
 ensureColumn('requirements', 'docUrl', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
-ensureColumn('requirements', 'reviewDraft', "TEXT NOT NULL DEFAULT ''");
+// 各节点评审人改为只在发起评审弹窗里选，录入/修改不再预设
+dropColumn('requirements', 'reviewDraft');
 ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
 // 需求阶段面板要读项目实际交付日，以及上位机版本归属哪个项目
@@ -1740,6 +1741,9 @@ convergeVisibilityGrants(db);
 grantRequirementReview(db);
 migrateDefaultFlowChains(db);
 convergeWorkbenchFoci(db);
+
+/** 提交评审即发起顺序评审，不再有「待评审」中间态；存量未发起的需求退回提出人草稿 */
+db.prepare("UPDATE requirements SET status = 'draft' WHERE status = 'pending'").run();
 
 /** 存量任务只有单个 assignee，补齐 assignees 列表，让可见性收敛能按责任人匹配。 */
 function backfillTaskAssignees() {

@@ -260,7 +260,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
                 <span className="project-code">{item.code}</span>
                 <strong>{item.title}</strong>
                 <em>
-                  {item.proposer} 提交，已等待 {item.waitingDays} 天
+                  {item.proposer} 提出，评审 {item.waitingDays} 天没有新结论
                 </em>
               </li>
             ))}

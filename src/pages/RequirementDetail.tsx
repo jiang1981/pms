@@ -25,6 +25,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
+import type { RequirementFlowStartInput } from '../lib/api';
 import { MEMBERS } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
@@ -96,7 +97,6 @@ export default function RequirementDetail() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
-  const [draftBusy, setDraftBusy] = useState(false);
 
   if (loading && !data) {
     return (
@@ -124,7 +124,6 @@ export default function RequirementDetail() {
 
   const requirement = data.requirement;
   const isDraft = requirement.status === 'draft';
-  const isPending = requirement.status === 'pending';
   const isReviewing = requirement.status === 'reviewing';
   const isApproved = requirement.status === 'approved';
   const isRejected = requirement.status === 'rejected';
@@ -132,7 +131,7 @@ export default function RequirementDetail() {
   const isCompleted = requirement.status === 'completed';
   const isWithdrawn = requirement.status === 'withdrawn';
   const isProposer = Boolean(actor && actor.name === requirement.proposer);
-  const reviewSettled = !isDraft && !isPending && !isReviewing && !isWithdrawn;
+  const reviewSettled = !isDraft && !isReviewing && !isWithdrawn;
   const mergedWith = data.mergedWith ?? [];
 
   const nodes = data.reviewNodes;
@@ -149,22 +148,31 @@ export default function RequirementDetail() {
     activeNode && canReview && actor && activeNode.reviewers.includes(actor.name)
   );
   // 评审结束（通过/驳回/转项目）后提出人就不能再撤回了
-  const canWithdraw = isProposer && can('requirement:create') && (isPending || isReviewing);
+  const canWithdraw = isProposer && can('requirement:create') && isReviewing;
   // 草稿只属于提出人：继续编辑或直接提交评审
   const canEditDraft = isDraft && isProposer && can('requirement:create');
 
-  const submitDraft = async () => {
-    setDraftBusy(true);
-    try {
-      await api.submitRequirement(requirement.id);
-      toast('需求已提交，可发起顺序评审');
-      reload();
-    } catch (requestError) {
-      toast((requestError as Error).message, 'error');
-    } finally {
-      setDraftBusy(false);
-    }
+  /** 草稿提交与撤回后重发都先选各节点评审人，确认后才进入评审中 */
+  const startFlow = async ({ chain, notifiers }: RequirementFlowStartInput) => {
+    if (isDraft) await api.submitRequirement(requirement.id, { chain, notifiers });
+    else await api.startRequirementReviewFlow(requirement.id, { chain, notifiers });
+    reload();
   };
+
+  const chainPreview = (
+    <div className="req-review-chain">
+      {steps.length ? (
+        steps.map((step, index) => (
+          <span key={step.key}>
+            {index > 0 ? '→ ' : ''}
+            {step.label}
+          </span>
+        ))
+      ) : (
+        <span>审批流当前没有启用中的节点，请先在系统设置中配置</span>
+      )}
+    </div>
+  );
 
   const submitWithdraw = async () => {
     setWithdrawBusy(true);
@@ -213,7 +221,7 @@ export default function RequirementDetail() {
                 <Pencil size={15} />
                 编辑草稿
               </button>
-              <button className="btn btn-primary" onClick={submitDraft} disabled={draftBusy}>
+              <button className="btn btn-primary" onClick={() => setFlowOpen(true)}>
                 <Send size={15} />
                 提交评审
               </button>
@@ -346,7 +354,7 @@ export default function RequirementDetail() {
                   <strong>需求评审</strong>
                   <span>
                     {isDraft
-                      ? '提交评审后进入需求池'
+                      ? '提交评审后进入顺序评审'
                       : isReviewing
                       ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
                       : isWithdrawn
@@ -437,7 +445,7 @@ export default function RequirementDetail() {
                 <h2>
                   {isDraft
                     ? '需求草稿'
-                    : isPending || isReviewing
+                    : isReviewing
                       ? '需求评审'
                       : isWithdrawn
                         ? '需求已撤回'
@@ -446,15 +454,13 @@ export default function RequirementDetail() {
                 <p>
                   {isDraft
                     ? '暂存内容，尚未进入评审'
-                    : isPending
-                      ? '按审批流定义的节点顺序发起评审'
-                      : isReviewing
-                        ? '顺序评审进行中'
-                        : isWithdrawn
-                          ? '评审结束前由提出人撤回'
-                          : isCompleted
-                            ? '关联项目已交付'
-                            : '评审意见已归档'}
+                    : isReviewing
+                      ? '顺序评审进行中'
+                      : isWithdrawn
+                        ? '评审结束前由提出人撤回'
+                        : isCompleted
+                          ? '关联项目已交付'
+                          : '评审意见已归档'}
                 </p>
               </div>
             </div>
@@ -464,15 +470,16 @@ export default function RequirementDetail() {
                 <div className="review-tips">
                   <FileText size={14} />
                   <span>
-                    草稿只保存在你这里，不会进入评审流程；补齐需求背景、业务价值、验收标准与期望完成时间后即可提交评审。
+                    草稿只保存在你这里，不会进入评审流程；提交评审时选好各节点评审人，需求直接进入评审中。
                   </span>
                 </div>
                 {canEditDraft ? (
                   <>
+                    {chainPreview}
                     <button className="btn btn-secondary btn-block mt-16" onClick={() => setEditOpen(true)}>
                       <Pencil size={14} /> 继续编辑草稿
                     </button>
-                    <button className="btn btn-primary btn-block mt-16" onClick={submitDraft} disabled={draftBusy}>
+                    <button className="btn btn-primary btn-block mt-16" onClick={() => setFlowOpen(true)}>
                       <Send size={14} /> 提交评审
                     </button>
                   </>
@@ -482,41 +489,6 @@ export default function RequirementDetail() {
                     <span>只有提出人本人可以编辑并提交这条草稿。</span>
                   </div>
                 )}
-              </>
-            )}
-
-            {isPending && !canStartFlow && (
-              <div className="review-tips">
-                <BadgeCheck size={14} />
-                <span>本需求的顺序评审由提出人 {requirement.proposer} 本人发起。</span>
-              </div>
-            )}
-
-            {isPending && canStartFlow && (
-              <>
-                {steps.length ? (
-                  <div className="req-review-chain">
-                    {steps.map((step, index) => (
-                      <span key={step.key}>
-                        {index > 0 ? '→ ' : ''}
-                        {step.label}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="req-review-chain">
-                    <span>审批流当前没有启用中的节点，请先在系统设置中配置</span>
-                  </div>
-                )}
-                <button className="btn btn-primary btn-block" onClick={() => setFlowOpen(true)}>
-                  <Route size={14} /> 发起顺序评审
-                </button>
-                <div className="review-tips">
-                  <BadgeCheck size={14} />
-                  <span>
-                    链路上的每个节点可选多名评审人，任一人提交结论即可流转；全部通过后需求进入待立项池。
-                  </span>
-                </div>
               </>
             )}
 
@@ -735,7 +707,8 @@ export default function RequirementDetail() {
         requirement={requirement}
         steps={steps}
         notifierOptions={MEMBERS}
-        onStarted={reload}
+        submitLabel={isDraft ? '提交评审' : '发起评审'}
+        onStart={startFlow}
       />
 
       <RequirementFormModal

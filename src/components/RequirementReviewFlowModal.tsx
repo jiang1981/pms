@@ -1,22 +1,36 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, Check, Route, SkipForward, Users } from 'lucide-react';
-import { api } from '../lib/api';
+import { AlertCircle, Route, SkipForward, Users } from 'lucide-react';
 import { reviewEvidenceText, roleOf } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
-import type { Member, Requirement, RequirementFlowStep } from '../lib/types';
-import { Avatar, Modal, Spinner } from './ui';
+import type { Member, RequirementFlowStep } from '../lib/types';
+import type { RequirementFlowStartInput } from '../lib/api';
+import { Modal, Spinner } from './ui';
+import ReviewerFilterPicker from './ReviewerFilterPicker';
 import { useToast } from './Toast';
 import './requirement-flow.css';
+
+/** 弹窗只需要需求摘要，所以还没落库的新需求也能直接用它 */
+export interface RequirementFlowBrief {
+  code?: string;
+  description: string;
+  category: string;
+  priority: string;
+  expectedDate?: string;
+  proposer: string;
+}
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  requirement: Requirement | null;
+  requirement: RequirementFlowBrief | null;
   steps: RequirementFlowStep[];
   notifierOptions?: Member[];
-  onStarted: () => void;
+  /** 底部主按钮文案：新需求与草稿用「提交评审」，撤回后重发用「发起评审」 */
+  submitLabel?: string;
+  /** 由调用方发起接口并负责刷新，弹窗只做校验与人员选择 */
+  onStart: (input: RequirementFlowStartInput) => Promise<unknown>;
 }
 
 interface NodeState {
@@ -25,17 +39,12 @@ interface NodeState {
   skipReason: string;
 }
 
-function buildState(steps: RequirementFlowStep[], requirement: Requirement | null) {
-  const draft = requirement?.reviewDraft ?? [];
+function buildState(steps: RequirementFlowStep[]) {
   const state: Record<string, NodeState> = {};
   steps.forEach((step) => {
     const allowed = new Set(step.candidates.map((candidate) => candidate.name));
-    // 提出人在录入/修改时预设的评审人优先，没有预设才用节点默认候选人
-    const preset = (draft.find((item) => item.key === step.key)?.reviewers ?? []).filter((name) =>
-      allowed.has(name)
-    );
     state[step.key] = {
-      reviewers: preset.length ? preset : step.defaultReviewers.filter((name) => allowed.has(name)),
+      reviewers: step.defaultReviewers.filter((name) => allowed.has(name)),
       skipped: false,
       skipReason: ''
     };
@@ -49,12 +58,13 @@ export default function RequirementReviewFlowModal({
   requirement,
   steps,
   notifierOptions,
-  onStarted
+  submitLabel = '发起评审',
+  onStart
 }: Props) {
   const { actor } = useSession();
   const initiator = actor?.name ?? '';
   const defaultNotifiers = requirement?.proposer ? [requirement.proposer] : [];
-  const [state, setState] = useState(() => buildState(steps, requirement));
+  const [state, setState] = useState(() => buildState(steps));
   const [notifiers, setNotifiers] = useState<string[]>(defaultNotifiers);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -62,7 +72,7 @@ export default function RequirementReviewFlowModal({
 
   useEffect(() => {
     if (!open) return;
-    setState(buildState(steps, requirement));
+    setState(buildState(steps));
     setNotifiers(defaultNotifiers);
     setError('');
   }, [open, steps, requirement]);
@@ -71,16 +81,6 @@ export default function RequirementReviewFlowModal({
     () => steps.filter((step) => !state[step.key]?.skipped),
     [steps, state]
   );
-
-  const toggleReviewer = (step: RequirementFlowStep, name: string) => {
-    setState((prev) => {
-      const current = prev[step.key] ?? { reviewers: [], skipped: false, skipReason: '' };
-      const reviewers = current.reviewers.includes(name)
-        ? current.reviewers.filter((item) => item !== name)
-        : [...current.reviewers, name];
-      return { ...prev, [step.key]: { ...current, reviewers } };
-    });
-  };
 
   const toggleSkip = (step: RequirementFlowStep) => {
     setState((prev) => {
@@ -115,7 +115,7 @@ export default function RequirementReviewFlowModal({
 
     setSubmitting(true);
     try {
-      await api.startRequirementReviewFlow(requirement.id, {
+      await onStart({
         chain: steps.map((step) => ({
           reviewers: state[step.key]?.reviewers ?? [],
           skipped: step.skippable && Boolean(state[step.key]?.skipped),
@@ -123,10 +123,8 @@ export default function RequirementReviewFlowModal({
         })),
         notifiers
       });
-      toast(
-        `已发起 ${requirement.code} 的顺序评审：${activeSteps.map((step) => step.label).join(' → ')}`
-      );
-      onStarted();
+      const code = requirement.code ? `${requirement.code} ` : '';
+      toast(`已发起 ${code}顺序评审：${activeSteps.map((step) => step.label).join(' → ')}`);
       onClose();
     } catch (requestError) {
       setError((requestError as Error).message);
@@ -139,12 +137,8 @@ export default function RequirementReviewFlowModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`发起需求评审 ${requirement?.code ?? ''}`}
-      subtitle={
-        requirement?.reviewDraft?.length
-          ? '按审批流定义的节点顺序评审；已带出提出人预设的各节点评审人，可改选或加选，评审人任一人提交结论即可'
-          : '按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可'
-      }
+      title={requirement?.code ? `发起需求评审 ${requirement.code}` : '提交评审 · 选择节点评审人'}
+      subtitle="按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可"
       width={720}
       footer={
         <>
@@ -153,7 +147,7 @@ export default function RequirementReviewFlowModal({
           </button>
           <button className="btn btn-primary" type="submit" form="requirement-flow-form" disabled={submitting}>
             {submitting ? <Spinner /> : <Route size={14} />}
-            发起评审
+            {submitLabel}
           </button>
         </>
       }
@@ -222,36 +216,24 @@ export default function RequirementReviewFlowModal({
                     }
                     placeholder={`填写跳过「${step.label}」的原因，将记入评审留痕`}
                   />
+                ) : step.candidates.length ? (
+                  <ReviewerFilterPicker
+                    members={step.candidates}
+                    value={item.reviewers}
+                    placeholder="输入姓名或系统角色搜索该节点候选人"
+                    onChange={(names) =>
+                      setState((prev) => ({
+                        ...prev,
+                        [step.key]: { ...prev[step.key], reviewers: names }
+                      }))
+                    }
+                  />
                 ) : (
-                  <div className="req-flow-people">
-                    {step.candidates.map((candidate) => {
-                      const checked = item.reviewers.includes(candidate.name);
-                      return (
-                        <button
-                          type="button"
-                          key={candidate.name}
-                          className={`req-person-chip ${checked ? 'is-on' : ''}`}
-                          onClick={() => toggleReviewer(step, candidate.name)}
-                          title={
-                            step.defaultReviewers.includes(candidate.name)
-                              ? `${candidate.role} · 该节点默认候选人`
-                              : candidate.role
-                          }
-                        >
-                          <Avatar name={candidate.name} size={20} />
-                          <span>{candidate.name}</span>
-                          {checked && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                    {!step.candidates.length && (
-                      <span className="req-flow-no-candidate">
-                        {step.candidateSource === 'projectOwner'
-                          ? '未找到该项目的负责人，请确认负责人已开通账号'
-                          : '花名册中暂无具备评审权限的可选评审人，请在系统设置中调整账号权限'}
-                      </span>
-                    )}
-                  </div>
+                  <span className="req-flow-no-candidate">
+                    {step.candidateSource === 'projectOwner'
+                      ? '未找到该项目的负责人，请确认负责人已开通账号'
+                      : '花名册中暂无具备评审权限的可选评审人，请在系统设置中调整账号权限'}
+                  </span>
                 )}
               </div>
             );
@@ -265,30 +247,12 @@ export default function RequirementReviewFlowModal({
               <strong>结论知会人</strong>
               <span>评审链路走完后，向这些人推送最终结论</span>
             </div>
-            <div className="req-flow-people">
-              {(notifierOptions ?? []).map((member) => {
-                const checked = notifiers.includes(member.name);
-                return (
-                  <button
-                    type="button"
-                    key={member.name}
-                    className={`req-person-chip ${checked ? 'is-on' : ''}`}
-                    onClick={() =>
-                      setNotifiers((prev) =>
-                        prev.includes(member.name)
-                          ? prev.filter((item) => item !== member.name)
-                          : [...prev, member.name]
-                      )
-                    }
-                    title={roleOf(member.name)}
-                  >
-                    <Avatar name={member.name} size={20} />
-                    <span>{member.name}</span>
-                    {checked && <Check size={12} />}
-                  </button>
-                );
-              })}
-            </div>
+            <ReviewerFilterPicker
+              members={(notifierOptions ?? []).map((member) => ({ name: member.name, role: roleOf(member.name) }))}
+              value={notifiers}
+              placeholder="输入姓名或系统角色搜索知会人"
+              onChange={setNotifiers}
+            />
           </div>
         )}
 
