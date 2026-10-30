@@ -73,10 +73,8 @@ import {
   BUILTIN_ROLES,
   PERMISSION_GROUPS,
   PERMISSION_META,
-  WORKBENCH_FOCI,
   actorView,
   can,
-  focusKeyFor,
   mergePermissions,
   normalizePermissions,
   roleView
@@ -826,7 +824,6 @@ app.get(
 
     res.json({
       actor: req.actor,
-      focusMeta: WORKBENCH_FOCI[req.actor.focus] || null,
       canViewAllProjects: canViewAllProjects,
       mine: {
         tasks: myTasks,
@@ -885,19 +882,6 @@ app.get(
         ? ''
         : '工作台只统计与你相关的需求、项目、任务、Issue 与周报，待你评审或审批的条目会始终可见。',
       approvals: approvalBlock(actorName, today),
-      management: hasGlobalScope(req)
-        ? managementOverview({
-            requirements: allRequirements,
-            projects: viewedProjects,
-            tasks,
-            issues: issueRows().map(issueView),
-            visibleSoftware: allSoftware,
-            checkins: allCheckins,
-            weekStart,
-            weekEnd,
-            today
-          })
-        : null,
       generatedAt: new Date().toISOString()
     });
   })
@@ -3982,11 +3966,395 @@ app.get('/api/dashboard/range', (req, res) => {
   });
 });
 
+// ---------------- Team (团队管理) ----------------
+function teamMemberNames() {
+  return db
+    .prepare('SELECT u.name FROM teamMembers m JOIN systemUsers u ON u.id = m.userId')
+    .all()
+    .map((row) => row.name);
+}
+
+function teamAccountView(row) {
+  return {
+    membershipId: row.membershipId,
+    userId: row.userId,
+    name: row.name,
+    employeeId: row.employeeId || '',
+    roleLabel: row.roleLabel,
+    roleKey: row.roleKey,
+    position: row.position || '',
+    accountStatus: row.accountStatus
+  };
+}
+
+/** 部门口径：系统管理员可跨部门，团队管理角色只能维护自己所属部门的团队 */
+function departmentScope(req) {
+  if (can(req.actor, 'system:team')) return null;
+  return db
+    .prepare(
+      `SELECT DISTINCT t.departmentId AS departmentId
+       FROM teamMembers m
+       JOIN teams t ON t.id = m.teamId
+       JOIN systemUsers u ON u.id = m.userId
+       WHERE u.name = ? AND t.departmentId IS NOT NULL`
+    )
+    .all(req.actor.name)
+    .map((row) => Number(row.departmentId));
+}
+
+function scopeDenied() {
+  return httpError(403, '只能维护自己所属部门的团队，跨部门调整请联系系统管理员');
+}
+
+function assertTeamScope(req, departmentId) {
+  const scope = departmentScope(req);
+  if (!scope) return;
+  if (departmentId !== null && scope.includes(Number(departmentId))) return;
+  throw scopeDenied();
+}
+
+function assertTeamAccess(req) {
+  if (can(req.actor, 'team:members') || can(req.actor, 'system:team')) return;
+  assertPermission(req, 'team:members');
+}
+
+/** 新建团队的归属部门：管理员显式挑选，团队管理角色固定落在自己所属部门 */
+function resolveTeamDepartment(req, requested) {
+  const scope = departmentScope(req);
+  const id = Number(requested) || null;
+  if (!scope) {
+    if (!id) throw httpError(400, '请选择团队所属部门');
+    if (!db.prepare('SELECT id FROM departments WHERE id = ?').get(id)) throw httpError(404, '部门不存在');
+    return id;
+  }
+  if (!scope.length) throw httpError(403, '你还不在任何团队名下，先由系统管理员把你加入团队');
+  if (id && !scope.includes(id)) throw scopeDenied();
+  return id || scope[0];
+}
+
+function teamViews(scope = null) {
+  const departments = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const teamRows = db
+    .prepare('SELECT * FROM teams ORDER BY departmentId IS NULL, departmentId, id')
+    .all();
+  const members = db
+    .prepare(
+      `SELECT m.id AS membershipId, m.userId, m.position, m.teamId,
+              u.name, u.employeeId, u.status AS accountStatus,
+              r.label AS roleLabel, r.key AS roleKey
+       FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       JOIN systemRoles r ON r.id = u.roleId
+       ORDER BY m.teamId, m.id`
+    )
+    .all();
+  const unassigned = db
+    .prepare(
+      `SELECT u.id AS userId, u.name, u.employeeId, u.status AS accountStatus,
+              r.label AS roleLabel, r.key AS roleKey
+       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+       WHERE u.id NOT IN (SELECT userId FROM teamMembers)
+       ORDER BY u.id`
+    )
+    .all();
+  const visibleTeams = (scope
+    ? teamRows.filter((team) => team.departmentId !== null && scope.includes(Number(team.departmentId)))
+    : teamRows
+  ).map((team) => ({
+    ...team,
+    departmentId: team.departmentId === null ? null : Number(team.departmentId),
+    members: members.filter((row) => row.teamId === team.id).map(teamAccountView)
+  }));
+  const visibleDepartments = scope
+    ? departments.filter((department) => scope.includes(Number(department.id)))
+    : departments;
+  return {
+    departments: visibleDepartments.map((department) => {
+      const owned = visibleTeams.filter((team) => team.departmentId === Number(department.id));
+      return {
+        ...department,
+        teamCount: owned.length,
+        memberCount: owned.reduce((sum, team) => sum + team.members.length, 0)
+      };
+    }),
+    teams: visibleTeams,
+    unassigned: unassigned.map((row) => teamAccountView({ ...row, membershipId: null, position: '' }))
+  };
+}
+
+app.get(
+  '/api/team/members',
+  route((req, res) => {
+    assertTeamAccess(req);
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.post(
+  '/api/team/departments',
+  route((req, res) => {
+    assertPermission(req, 'system:team');
+    const name = text(req.body?.name);
+    if (name.length < 2) throw httpError(400, '请填写部门名称');
+    if (db.prepare('SELECT id FROM departments WHERE name = ?').get(name)) {
+      throw httpError(409, `「${name}」已经存在`);
+    }
+    const now = new Date().toISOString();
+    db
+      .prepare('INSERT INTO departments (name, lead, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)')
+      .run(name, text(req.body?.lead), text(req.body?.description), now, now);
+    audit(req.actor, 'create_department', name, '新建部门');
+    res.status(201).json(teamViews(departmentScope(req)));
+  })
+);
+
+app.patch(
+  '/api/team/departments/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:team');
+    const department = db.prepare('SELECT * FROM departments WHERE id = ?').get(Number(req.params.id));
+    if (!department) throw httpError(404, '部门不存在');
+    const body = req.body || {};
+    const name = body.name === undefined ? department.name : text(body.name);
+    if (name.length < 2) throw httpError(400, '请填写部门名称');
+    const duplicated = db
+      .prepare('SELECT id FROM departments WHERE name = ? AND id <> ?')
+      .get(name, department.id);
+    if (duplicated) throw httpError(409, `「${name}」已经存在`);
+    db.prepare('UPDATE departments SET name = ?, lead = ?, description = ?, updatedAt = ? WHERE id = ?').run(
+      name,
+      body.lead === undefined ? department.lead : text(body.lead),
+      body.description === undefined ? department.description : text(body.description),
+      new Date().toISOString(),
+      department.id
+    );
+    audit(req.actor, 'update_department', name, '调整部门信息');
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.delete(
+  '/api/team/departments/:id',
+  route((req, res) => {
+    assertPermission(req, 'system:team');
+    const department = db.prepare('SELECT * FROM departments WHERE id = ?').get(Number(req.params.id));
+    if (!department) throw httpError(404, '部门不存在');
+    const teamCount = db
+      .prepare('SELECT COUNT(*) AS count FROM teams WHERE departmentId = ?')
+      .get(department.id).count;
+    if (teamCount > 0) {
+      throw httpError(409, `「${department.name}」下还有 ${teamCount} 个团队，先把它们移到其他部门`);
+    }
+    db.prepare('DELETE FROM departments WHERE id = ?').run(department.id);
+    audit(req.actor, 'delete_department', department.name, '删除部门');
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.post(
+  '/api/team/teams',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const name = text(req.body?.name);
+    if (name.length < 2) throw httpError(400, '请填写团队名称');
+    if (db.prepare('SELECT id FROM teams WHERE name = ?').get(name)) {
+      throw httpError(409, `「${name}」已经存在`);
+    }
+    const departmentId = resolveTeamDepartment(req, req.body?.departmentId);
+    const departmentName = db
+      .prepare('SELECT name FROM departments WHERE id = ?')
+      .get(departmentId).name;
+    const now = new Date().toISOString();
+    db
+      .prepare(
+        'INSERT INTO teams (departmentId, name, lead, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(departmentId, name, text(req.body?.lead), text(req.body?.description), now, now);
+    audit(req.actor, 'create_team', name, `在「${departmentName}」下新建团队`);
+    res.status(201).json(teamViews(departmentScope(req)));
+  })
+);
+
+app.patch(
+  '/api/team/teams/:id',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const team = db.prepare('SELECT * FROM teams WHERE id = ?').get(Number(req.params.id));
+    if (!team) throw httpError(404, '团队不存在');
+    assertTeamScope(req, team.departmentId);
+    const body = req.body || {};
+    const name = body.name === undefined ? team.name : text(body.name);
+    if (name.length < 2) throw httpError(400, '请填写团队名称');
+    const duplicated = db.prepare('SELECT id FROM teams WHERE name = ? AND id <> ?').get(name, team.id);
+    if (duplicated) throw httpError(409, `「${name}」已经存在`);
+    let departmentId = team.departmentId === null ? null : Number(team.departmentId);
+    if (body.departmentId !== undefined) {
+      const next = Number(body.departmentId) || null;
+      if (next !== departmentId) {
+        assertPermission(req, 'system:team');
+        if (!next) throw httpError(400, '请选择目标部门');
+        if (!db.prepare('SELECT id FROM departments WHERE id = ?').get(next)) {
+          throw httpError(404, '部门不存在');
+        }
+        departmentId = next;
+      }
+    }
+    db.prepare(
+      'UPDATE teams SET departmentId = ?, name = ?, lead = ?, description = ?, updatedAt = ? WHERE id = ?'
+    ).run(
+      departmentId,
+      name,
+      body.lead === undefined ? team.lead : text(body.lead),
+      body.description === undefined ? team.description : text(body.description),
+      new Date().toISOString(),
+      team.id
+    );
+    audit(req.actor, 'update_team', name, '调整团队信息');
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.delete(
+  '/api/team/teams/:id',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const team = db.prepare('SELECT * FROM teams WHERE id = ?').get(Number(req.params.id));
+    if (!team) throw httpError(404, '团队不存在');
+    assertTeamScope(req, team.departmentId);
+    const memberCount = db
+      .prepare('SELECT COUNT(*) AS count FROM teamMembers WHERE teamId = ?')
+      .get(team.id).count;
+    db.prepare('DELETE FROM teams WHERE id = ?').run(team.id);
+    audit(req.actor, 'delete_team', team.name, `删除团队，${memberCount} 名成员回到未分配`);
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.post(
+  '/api/team/teams/:id/members',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const team = db.prepare('SELECT * FROM teams WHERE id = ?').get(Number(req.params.id));
+    if (!team) throw httpError(404, '团队不存在');
+    assertTeamScope(req, team.departmentId);
+    const user = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(Number(req.body?.userId));
+    if (!user) throw httpError(404, '成员账号不存在');
+    const now = new Date().toISOString();
+    // 一人只归属一个团队，加入新团队即从原团队移出
+    db.prepare('DELETE FROM teamMembers WHERE userId = ?').run(user.id);
+    db.prepare('INSERT INTO teamMembers (teamId, userId, position, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(
+      team.id,
+      user.id,
+      text(req.body?.position),
+      now,
+      now
+    );
+    audit(req.actor, 'add_team_member', team.name, `${user.name} 加入团队`);
+    res.status(201).json(teamViews(departmentScope(req)));
+  })
+);
+
+app.patch(
+  '/api/team/members/:id',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const membership = db
+      .prepare(
+        `SELECT m.*, u.name, t.departmentId AS departmentId
+         FROM teamMembers m
+         JOIN systemUsers u ON u.id = m.userId
+         JOIN teams t ON t.id = m.teamId
+         WHERE m.id = ?`
+      )
+      .get(Number(req.params.id));
+    if (!membership) throw httpError(404, '成员不在任何团队');
+    assertTeamScope(req, membership.departmentId);
+    db.prepare('UPDATE teamMembers SET position = ?, updatedAt = ? WHERE id = ?').run(
+      text(req.body?.position),
+      new Date().toISOString(),
+      membership.id
+    );
+    audit(req.actor, 'update_team_position', membership.name, `岗位改为「${text(req.body?.position) || '未设定'}」`);
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.delete(
+  '/api/team/members/:id',
+  route((req, res) => {
+    assertTeamAccess(req);
+    const membership = db
+      .prepare(
+        `SELECT m.*, u.name, t.departmentId AS departmentId
+         FROM teamMembers m
+         JOIN systemUsers u ON u.id = m.userId
+         JOIN teams t ON t.id = m.teamId
+         WHERE m.id = ?`
+      )
+      .get(Number(req.params.id));
+    if (!membership) throw httpError(404, '成员不在任何团队');
+    assertTeamScope(req, membership.departmentId);
+    db.prepare('DELETE FROM teamMembers WHERE id = ?').run(membership.id);
+    audit(req.actor, 'remove_team_member', membership.name, '移出团队');
+    res.json(teamViews(departmentScope(req)));
+  })
+);
+
+app.get(
+  '/api/team/cockpit',
+  route((req, res) => {
+    assertPermission(req, 'team:view');
+    const weekStart = startOfWeek();
+    const weekEnd = endOfWeek();
+    const today = toDateStr();
+    const memberNames = new Set(teamMemberNames());
+    const isMember = (name) => Boolean(name) && memberNames.has(name);
+    const tasks = allTasks();
+    const requirements = db
+      .prepare(
+        `SELECT r.*, p.code AS projectCode, p.name AS projectName
+         FROM requirements r
+         LEFT JOIN projects p ON p.id = r.projectId
+         ORDER BY r.createdAt DESC`
+      )
+      .all()
+      .filter((row) => isMember(row.proposer));
+    const projects = projectRows()
+      .filter((row) => isMember(row.owner))
+      .map((row) => projectWithContext(row, tasks));
+    const issues = issueRows()
+      .filter((row) => isMember(row.owner) || isMember(row.reporter))
+      .map(issueView);
+    const software = softwareRows()
+      .filter((row) => isMember(row.owner))
+      .map(softwareView);
+    const checkins = db
+      .prepare('SELECT * FROM checkins ORDER BY createdAt DESC')
+      .all()
+      .filter((row) => isMember(row.author));
+
+    res.json({
+      scope: { memberCount: memberNames.size, teamCount: db.prepare('SELECT COUNT(*) AS c FROM teams').get().c },
+      management: managementOverview({
+        requirements,
+        projects,
+        tasks: tasks.filter((task) => assigneesOf(task).some(isMember)),
+        issues,
+        visibleSoftware: software,
+        checkins,
+        weekStart,
+        weekEnd,
+        today
+      })
+    });
+  })
+);
+
 // ---------------- System settings (RBAC) ----------------
 function sessionPayload(req) {
   const accounts = db
     .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel, r.focus
+      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
        WHERE u.status = 'active'
        ORDER BY u.id`
@@ -4009,8 +4377,6 @@ function sessionPayload(req) {
           lastActiveAt: profileRow.lastActiveAt || ''
         }
       : null,
-    focusMeta: WORKBENCH_FOCI[req.actor.focus] || null,
-    foci: WORKBENCH_FOCI,
     permissionGroups: PERMISSION_GROUPS,
     permissions: ALL_PERMISSIONS,
     accounts
@@ -4139,11 +4505,10 @@ function roleRowsWithMembers() {
 function rbacPayload() {
   return {
     permissionGroups: PERMISSION_GROUPS,
-    foci: WORKBENCH_FOCI,
     roles: roleRowsWithMembers(),
     users: db
       .prepare(
-        `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.focus AS roleFocus, r.permissions AS rolePermissions
+        `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.permissions AS rolePermissions
          FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
          ORDER BY u.id`
       )
@@ -4158,7 +4523,6 @@ function rbacPayload() {
           roleId: row.roleId,
           roleKey: row.roleKey,
           roleLabel: row.roleLabel,
-          roleFocus: row.roleFocus,
           extraPermissions,
           permissionKeys: mergePermissions(row.rolePermissions, extraPermissions),
           status: row.status,
@@ -4189,7 +4553,6 @@ app.post(
     const body = req.body || {};
     const label = text(body.label);
     if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const focus = focusKeyFor(body.focus);
     const permissions = normalizePermissions(body.permissions);
     if (!permissions.length) throw httpError(400, '至少需要勾选一项权限');
     const key = (() => {
@@ -4207,12 +4570,12 @@ app.post(
     const now = new Date().toISOString();
     const result = db
       .prepare(
-        `INSERT INTO systemRoles (key, label, description, scope, focus, permissions, createdAt, updatedAt)
-         VALUES (?, ?, ?, 'custom', ?, ?, ?, ?)`
+        `INSERT INTO systemRoles (key, label, description, scope, permissions, createdAt, updatedAt)
+         VALUES (?, ?, ?, 'custom', ?, ?, ?)`
       )
-      .run(key, label, text(body.description), focus, JSON.stringify(permissions), now, now);
+      .run(key, label, text(body.description), JSON.stringify(permissions), now, now);
     const role = roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(result.lastInsertRowid));
-    audit(req.actor, 'create_role', role.label, `授予 ${permissions.length} 项权限 · 工作台关注点：${role.focusLabel}`);
+    audit(req.actor, 'create_role', role.label, `授予 ${permissions.length} 项权限`);
     res.status(201).json({ role, ...rbacPayload() });
   })
 );
@@ -4227,7 +4590,6 @@ app.patch(
 
     const label = body.label === undefined ? existing.label : text(body.label);
     if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const focus = focusKeyFor(body.focus === undefined ? existing.focus : text(body.focus));
     const permissions =
       body.permissions === undefined
         ? normalizePermissions(existing.permissions)
@@ -4245,11 +4607,10 @@ app.patch(
     }
 
     db.prepare(
-      'UPDATE systemRoles SET label = ?, description = ?, focus = ?, permissions = ?, updatedAt = ? WHERE id = ?'
+      'UPDATE systemRoles SET label = ?, description = ?, permissions = ?, updatedAt = ? WHERE id = ?'
     ).run(
       label,
       body.description === undefined ? existing.description : text(body.description),
-      focus,
       JSON.stringify(permissions),
       new Date().toISOString(),
       existing.id
@@ -4264,7 +4625,7 @@ app.patch(
     ]
       .filter(Boolean)
       .join(' · ');
-    audit(req.actor, 'update_role', label, detail || '更新角色说明或工作台关注点');
+    audit(req.actor, 'update_role', label, detail || '更新角色名称或说明');
     res.json({ role: roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.id)), ...rbacPayload() });
   })
 );

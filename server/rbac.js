@@ -55,12 +55,22 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'team',
+    label: '团队管理',
+    hint: '部门驾驶舱与团队成员维护',
+    permissions: [
+      { key: 'team:view', label: '查看经营驾驶舱', hint: '按团队成员口径统计需求、项目、任务与周报' },
+      { key: 'team:members', label: '维护团队成员', hint: '在自己所属部门内建立团队、增减成员并设定岗位' }
+    ]
+  },
+  {
     key: 'system',
     label: '系统设置',
     hint: '角色、成员账号与配置审计',
     permissions: [
       { key: 'system:role', label: '角色与权限设置', hint: '调整角色权限矩阵、新建自定义角色' },
       { key: 'system:user', label: '成员账号管理', hint: '分配角色、启用或停用账号' },
+      { key: 'system:team', label: '部门与团队管理', hint: '建立部门、为部门创建团队并跨部门调整归属' },
       { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布的角色链路与证据要求' },
       { key: 'system:audit', label: '查看配置留痕', hint: '查看权限变更历史' }
     ]
@@ -78,55 +88,15 @@ PERMISSION_GROUPS.forEach((group) => {
   });
 });
 
-/** 全局可见权限：只有室主任与总经理保留，其余角色按「与自己相关」收敛 */
+/** 全局可见权限：只有团队管理角色保留，其余角色按「与自己相关」收敛 */
 export const GLOBAL_SCOPE_PERMISSIONS = ['project:viewAll', 'report:viewAll'];
-export const GLOBAL_SCOPE_ROLE_KEYS = ['roomLead', 'generalManager'];
-
-/** 工作台样式只有三种：经营驾驶舱（全量视角）、游客（提需求/登记问题）、默认（执行视角） */
-export const WORKBENCH_FOCI = {
-  management: {
-    label: '经营驾驶舱',
-    description: '先看审批待办与交付风险，再用驾驶舱核对需求漏斗、项目完成比例与周报覆盖。',
-    sections: ['todo', 'cockpit', 'approval', 'tasks', 'software', 'risk', 'change', 'report'],
-    emphasis: ['cockpit', 'approval']
-  },
-  guest: {
-    label: '游客',
-    description: '提出需求、登记问题，然后跟进它们被谁处理、走到了哪一步。',
-    sections: ['todo', 'myrequirements', 'requirement', 'project', 'risk'],
-    emphasis: ['myrequirements', 'requirement']
-  },
-  default: {
-    label: '默认',
-    description: '先清掉自己的任务与评审待办，再看项目、风险与周报。',
-    sections: ['todo', 'mytasks', 'myversions', 'verification', 'project', 'risk', 'report'],
-    emphasis: ['mytasks', 'myversions']
-  }
-};
-
-/** 旧关注点目录 → 三种样式，用于存量角色就地改写 */
-export const LEGACY_WORKBENCH_FOCI = {
-  platform: 'default',
-  requirement: 'default',
-  delivery: 'default',
-  test: 'default',
-  process: 'default',
-  software: 'default',
-  executive: 'management',
-  operation: 'guest'
-};
-
-export function focusKeyFor(value) {
-  if (WORKBENCH_FOCI[value]) return value;
-  return LEGACY_WORKBENCH_FOCI[value] || 'default';
-}
+export const GLOBAL_SCOPE_ROLE_KEYS = ['teamManager'];
 
 export const BUILTIN_ROLES = [
   {
-    key: 'roomLead',
-    label: '室主任',
-    description: '主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，可查看全量数据。',
-    focus: 'management',
+    key: 'teamManager',
+    label: '团队管理',
+    description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看团队口径的经营驾驶舱。',
     permissions: [
       'requirement:create',
       'requirement:review',
@@ -145,14 +115,15 @@ export const BUILTIN_ROLES = [
       'software:review',
       'software:release',
       'report:write',
-      'report:viewAll'
+      'report:viewAll',
+      'team:view',
+      'team:members'
     ]
   },
   {
     key: 'developer',
     label: '开发工程师',
     description: '参与需求技术评审，承接任务分解与进度点检，登记软件版本并在试流、设备安装节点提交结论。',
-    focus: 'default',
     permissions: [
       'requirement:create',
       'requirement:review',
@@ -171,7 +142,6 @@ export const BUILTIN_ROLES = [
     key: 'tester',
     label: '测试工程师',
     description: '参与需求可测试性评审，上传系统测试报告参与版本评审，跟进缺陷与阻塞。',
-    focus: 'default',
     permissions: [
       'requirement:create',
       'requirement:review',
@@ -184,39 +154,22 @@ export const BUILTIN_ROLES = [
     ]
   },
   {
-    key: 'generalManager',
-    label: '总经理',
-    description: '审阅流程合规与整体交付节奏，给出需求与发布的最终审批结论，可查看全量数据。',
-    focus: 'management',
-    permissions: [
-      'requirement:review',
-      'project:change:decide',
-      'project:viewAll',
-      'issue:update',
-      'software:review',
-      'software:release',
-      'report:viewAll'
-    ]
-  },
-  {
     key: 'guest',
     label: '游客',
     description: '只读浏览与自己相关的需求、项目、Issue 与周报，可登记 Issue、录入需求。',
-    focus: 'guest',
     permissions: ['requirement:create', 'issue:create']
   },
   {
     key: 'admin',
     label: '系统管理员',
-    description: '维护角色、成员账号与审批流，拥有全部业务操作权限；业务数据默认只看到与自己相关的部分。',
-    focus: 'default',
+    description: '维护角色、成员账号、部门与团队和审批流，拥有全部业务操作权限；业务数据默认只看到与自己相关的部分。',
     permissions: ALL_PERMISSIONS.filter((key) => !GLOBAL_SCOPE_PERMISSIONS.includes(key))
   }
 ];
 
-// 系统角色是唯一的角色词汇，直接决定权限、工作台关注点与人员身份展示
+// 系统角色是唯一的角色词汇，直接决定权限与人员身份展示
 export const MEMBER_ROLE_KEYS = {
-  罗川: 'roomLead',
+  罗川: 'teamManager',
   陈晨: 'developer',
   周扬: 'developer',
   谭静: 'developer',
@@ -224,7 +177,7 @@ export const MEMBER_ROLE_KEYS = {
   吴畏: 'developer',
   顾行: 'tester',
   岑野: 'tester',
-  邵宁: 'generalManager',
+  邵宁: 'teamManager',
   沈悦: 'guest',
   苏禾: 'guest',
   林一: 'admin'
@@ -235,9 +188,57 @@ export const MEMBER_EXTRA_PERMISSIONS = {
   陈晨: ['requirement:review', 'requirement:convert', 'project:create', 'project:change:decide']
 };
 
+/** 首次建库时的团队划分：岗位是团队内的分工，与系统角色相互独立 */
+export const MEMBER_TEAMS = [
+  {
+    name: '工控软件组',
+    lead: '罗川',
+    description: '上位机开发、系统测试与现场试制支持',
+    members: {
+      罗川: '室主任',
+      陈晨: '项目经理',
+      周扬: '上位机开发',
+      谭静: '产品工艺',
+      邹楠: '现场支持',
+      吴畏: '上位机开发',
+      顾行: '系统测试',
+      岑野: '系统测试',
+      沈悦: '需求方'
+    }
+  },
+  {
+    name: '部门经营组',
+    lead: '邵宁',
+    description: '部门经营、流程审批与系统管理',
+    members: {
+      邵宁: '部门总经理',
+      林一: '系统管理员',
+      苏禾: '需求方'
+    }
+  }
+];
+
+/** 首次建库时的部门划分：团队归属部门，部门只由系统管理员维护 */
+export const MEMBER_DEPARTMENTS = [
+  {
+    name: '工控软件室',
+    lead: '罗川',
+    description: '上位机研发、系统测试与现场试制支持',
+    teams: ['工控软件组']
+  },
+  {
+    name: '综合管理室',
+    lead: '邵宁',
+    description: '部门经营、流程审批与系统管理',
+    teams: ['部门经营组']
+  }
+];
+
 // 角色目录收敛后，旧角色成员的归口
 export const LEGACY_ROLE_KEYS = {
-  scadaLead: 'roomLead',
+  roomLead: 'teamManager',
+  generalManager: 'teamManager',
+  scadaLead: 'teamManager',
   productOwner: 'developer',
   designer: 'guest',
   processEngineer: 'developer',
@@ -247,15 +248,12 @@ export const LEGACY_ROLE_KEYS = {
 
 export function roleView(role) {
   const permissions = Array.isArray(role.permissions) ? role.permissions : safePermissions(role.permissions);
-  const focus = focusKeyFor(role.focus);
   return {
     id: role.id,
     key: role.key,
     label: role.label,
     description: role.description || '',
     scope: role.scope,
-    focus,
-    focusLabel: WORKBENCH_FOCI[focus].label,
     permissions,
     permissionCount: permissions.length,
     createdAt: role.createdAt,
@@ -294,7 +292,6 @@ export function actorView(db, name) {
       color: member.color,
       roleKey: fallback.key,
       roleLabel: `${fallback.label}（未分配账号）`,
-      focus: fallback.focus,
       permissions: fallback.permissions.slice(),
       accountStatus: 'unassigned'
     };
@@ -306,7 +303,6 @@ export function actorView(db, name) {
       color: member.color,
       roleKey: role.key,
       roleLabel: `${role.label}（账号已停用）`,
-      focus: role.focus,
       permissions: [],
       accountStatus: 'disabled'
     };
@@ -316,7 +312,6 @@ export function actorView(db, name) {
     color: member.color,
     roleKey: role.key,
     roleLabel: role.label,
-    focus: role.focus,
     permissions: mergePermissions(role.permissions, account.extraPermissions),
     accountStatus: 'active'
   };
@@ -361,12 +356,10 @@ export function upgradeRbacGrants(db) {
 }
 
 /**
- * 数据可见范围收敛：撤销非管理者的「查看全部」权限，并把室主任、总经理的工作台焦点
- * 升级为经营驾驶舱（仅在焦点仍是旧目录值时改写，不覆盖管理员的自定义）。
+ * 数据可见范围收敛：撤销非管理者的「查看全部」权限，只保留团队管理角色的全局口径。
  */
 export function convergeVisibilityGrants(db, now = new Date().toISOString()) {
-  const roles = db.prepare('SELECT id, key, focus, permissions FROM systemRoles').all();
-  const focusUpgrades = { roomLead: ['software', 'executive'], generalManager: ['executive'] };
+  const roles = db.prepare('SELECT id, key, permissions FROM systemRoles').all();
   const managerRoleIds = new Set();
 
   for (const role of roles) {
@@ -374,11 +367,9 @@ export function convergeVisibilityGrants(db, now = new Date().toISOString()) {
     if (isManager) managerRoleIds.add(role.id);
     const current = normalizePermissions(role.permissions);
     const kept = current.filter((key) => isManager || !GLOBAL_SCOPE_PERMISSIONS.includes(key));
-    const wantedFocus = isManager && focusUpgrades[role.key]?.includes(role.focus) ? 'management' : role.focus;
-    if (kept.length === current.length && wantedFocus === role.focus) continue;
-    db.prepare('UPDATE systemRoles SET permissions = ?, focus = ?, updatedAt = ? WHERE id = ?').run(
+    if (kept.length === current.length) continue;
+    db.prepare('UPDATE systemRoles SET permissions = ?, updatedAt = ? WHERE id = ?').run(
       JSON.stringify(kept),
-      wantedFocus,
       now,
       role.id
     );
@@ -415,23 +406,6 @@ export function grantRequirementReview(db, now = new Date().toISOString()) {
   }
 }
 
-/**
- * 工作台样式收敛为三种：把存量角色的旧关注点就地改写为 management / guest / default。
- * 只改 focus 与 updatedAt，权限、名称、说明等其它列保持原样。
- */
-export function convergeWorkbenchFoci(db, now = new Date().toISOString()) {
-  const builtinFocus = BUILTIN_ROLES.reduce((map, role) => ({ ...map, [role.key]: role.focus }), {});
-  const rows = db.prepare('SELECT id, key, focus FROM systemRoles').all();
-  let changed = 0;
-  for (const role of rows) {
-    if (WORKBENCH_FOCI[role.focus]) continue;
-    const wanted = builtinFocus[role.key] || focusKeyFor(role.focus);
-    db.prepare('UPDATE systemRoles SET focus = ?, updatedAt = ? WHERE id = ?').run(wanted, now, role.id);
-    changed += 1;
-  }
-  return changed;
-}
-
 /** 花名册岗位列退役，人员身份只由系统角色决定。 */
 export function dropMemberRoleColumn(db) {
   const columns = db.prepare('PRAGMA table_info(systemUsers)').all().map((column) => column.name);
@@ -442,10 +416,10 @@ export function dropMemberRoleColumn(db) {
 
 /**
  * 角色目录收敛：旧角色成员按 LEGACY_ROLE_KEYS 归口后删除废弃角色，
- * 保留角色同步新的名称/说明/关注点。已是新目录时不做任何改动，避免覆盖管理员的手工调整。
+ * 保留角色同步新的名称/说明。已是新目录时不做任何改动，避免覆盖管理员的手工调整。
  */
 export function alignRoleCatalog(db, now = new Date().toISOString()) {
-  const rows = db.prepare('SELECT id, key, label, description, focus FROM systemRoles').all();
+  const rows = db.prepare('SELECT id, key, label, description FROM systemRoles').all();
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const wantedKeys = BUILTIN_ROLES.map((role) => role.key);
   const legacyKeys = Object.keys(LEGACY_ROLE_KEYS);
@@ -460,10 +434,9 @@ export function alignRoleCatalog(db, now = new Date().toISOString()) {
     for (const role of BUILTIN_ROLES) {
       const existing = byKey.get(role.key);
       if (existing) {
-        db.prepare('UPDATE systemRoles SET label = ?, description = ?, focus = ?, updatedAt = ? WHERE id = ?').run(
+        db.prepare('UPDATE systemRoles SET label = ?, description = ?, updatedAt = ? WHERE id = ?').run(
           role.label,
           role.description,
-          role.focus,
           now,
           existing.id
         );
@@ -471,10 +444,10 @@ export function alignRoleCatalog(db, now = new Date().toISOString()) {
       }
       const insert = db
         .prepare(
-          `INSERT INTO systemRoles (key, label, description, scope, focus, permissions, createdAt, updatedAt)
-           VALUES (?, ?, ?, 'system', ?, ?, ?, ?)`
+          `INSERT INTO systemRoles (key, label, description, scope, permissions, createdAt, updatedAt)
+           VALUES (?, ?, ?, 'system', ?, ?, ?)`
         )
-        .run(role.key, role.label, role.description, role.focus, JSON.stringify(normalizePermissions(role.permissions)), now, now);
+        .run(role.key, role.label, role.description, JSON.stringify(normalizePermissions(role.permissions)), now, now);
       byKey.set(role.key, { id: Number(insert.lastInsertRowid), key: role.key });
     }
 
@@ -520,8 +493,8 @@ export function seedRbac(db, now = new Date().toISOString()) {
   if (existing > 0) return;
 
   const insertRole = db.prepare(`
-    INSERT INTO systemRoles (key, label, description, scope, focus, permissions, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO systemRoles (key, label, description, scope, permissions, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const roleIds = {};
   db.exec('BEGIN');
@@ -532,7 +505,6 @@ export function seedRbac(db, now = new Date().toISOString()) {
         role.label,
         role.description,
         'system',
-        role.focus,
         JSON.stringify(normalizePermissions(role.permissions)),
         now,
         now

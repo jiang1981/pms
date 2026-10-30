@@ -784,13 +784,11 @@ export interface OverviewData {
   currentWeekReport: WeeklyReport | null;
   generatedAt: string;
   actor?: Actor;
-  focusMeta?: FocusMeta | null;
   canViewAllProjects?: boolean;
   mine?: MyWorkbench;
   myStats?: MyStats;
   /** 审批台账对所有角色都按本人参与口径下发 */
   approvals?: CockpitApprovalBlock;
-  management?: ManagementOverview | null;
   scopeNote?: string;
 }
 
@@ -1045,7 +1043,6 @@ export interface Actor {
   color: string;
   roleKey: string;
   roleLabel: string;
-  focus: string;
   permissions: string[];
   accountStatus: 'active' | 'disabled' | 'unassigned';
 }
@@ -1055,14 +1052,6 @@ export interface AccountOption {
   status: string;
   roleKey: string;
   roleLabel: string;
-  focus: string;
-}
-
-export interface FocusMeta {
-  label: string;
-  description: string;
-  sections: string[];
-  emphasis: string[];
 }
 
 export interface SessionProfile {
@@ -1084,8 +1073,6 @@ export interface SessionInbox {
 export interface SessionData {
   actor: Actor;
   profile: SessionProfile | null;
-  focusMeta: FocusMeta | null;
-  foci: Record<string, FocusMeta>;
   permissionGroups: PermissionGroup[];
   permissions: string[];
   accounts: AccountOption[];
@@ -1097,8 +1084,6 @@ export interface RoleView {
   label: string;
   description: string;
   scope: 'system' | 'custom';
-  focus: string;
-  focusLabel: string;
   permissions: string[];
   permissionCount: number;
   createdAt?: string;
@@ -1134,10 +1119,49 @@ export interface AuditLogRow {
 
 export interface RbacData {
   permissionGroups: PermissionGroup[];
-  foci: Record<string, FocusMeta>;
   roles: RoleView[];
   users: SystemUserRow[];
   audit: AuditLogRow[];
+}
+
+export interface TeamMemberRow {
+  membershipId: number | null;
+  userId: number;
+  name: string;
+  employeeId: string;
+  roleLabel: string;
+  roleKey: string;
+  position: string;
+  accountStatus: 'active' | 'disabled' | 'unassigned';
+}
+
+export interface TeamRow {
+  id: number;
+  departmentId: number | null;
+  name: string;
+  lead: string;
+  description: string;
+  members: TeamMemberRow[];
+}
+
+export interface TeamDepartment {
+  id: number;
+  name: string;
+  lead: string;
+  description: string;
+  teamCount: number;
+  memberCount: number;
+}
+
+export interface TeamData {
+  departments: TeamDepartment[];
+  teams: TeamRow[];
+  unassigned: TeamMemberRow[];
+}
+
+export interface TeamCockpitData {
+  scope: { memberCount: number; teamCount: number };
+  management: ManagementOverview;
 }
 
 export interface FlowEvidence {

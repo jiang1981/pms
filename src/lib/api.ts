@@ -31,6 +31,8 @@ import type {
   SessionInbox,
   SoftwareCounts,
   Task,
+  TeamCockpitData,
+  TeamData,
   Tone,
   WeeklyReport
 } from './types';
@@ -241,8 +243,20 @@ export interface RoleInput {
   key?: string;
   label: string;
   description: string;
-  focus: string;
   permissions: string[];
+}
+
+export interface TeamInput {
+  name: string;
+  lead?: string;
+  description?: string;
+  departmentId?: number | null;
+}
+
+export interface DepartmentInput {
+  name: string;
+  lead?: string;
+  description?: string;
 }
 
 export interface AccountInput {
@@ -524,6 +538,22 @@ export const api = {
   updateUser: (id: number, input: AccountInput) =>
     request<RbacData>(`/api/system/users/${id}`, json('PATCH', input)),
   deleteUser: (id: number) => request<RbacData>(`/api/system/users/${id}`, json('DELETE')),
+
+  getTeam: () => request<TeamData>('/api/team/members'),
+  createTeam: (input: TeamInput) => request<TeamData>('/api/team/teams', json('POST', input)),
+  updateTeam: (id: number, input: Partial<TeamInput>) =>
+    request<TeamData>(`/api/team/teams/${id}`, json('PATCH', input)),
+  deleteTeam: (id: number) => request<TeamData>(`/api/team/teams/${id}`, json('DELETE')),
+  addTeamMember: (teamId: number, input: { userId: number; position?: string }) =>
+    request<TeamData>(`/api/team/teams/${teamId}/members`, json('POST', input)),
+  updateTeamMember: (membershipId: number, position: string) =>
+    request<TeamData>(`/api/team/members/${membershipId}`, json('PATCH', { position })),
+  removeTeamMember: (membershipId: number) => request<TeamData>(`/api/team/members/${membershipId}`, json('DELETE')),
+  createDepartment: (input: DepartmentInput) => request<TeamData>('/api/team/departments', json('POST', input)),
+  updateDepartment: (id: number, input: Partial<DepartmentInput>) =>
+    request<TeamData>(`/api/team/departments/${id}`, json('PATCH', input)),
+  deleteDepartment: (id: number) => request<TeamData>(`/api/team/departments/${id}`, json('DELETE')),
+  getTeamCockpit: () => request<TeamCockpitData>('/api/team/cockpit'),
 
   getFlows: () => request<FlowsData>('/api/system/flows'),
   updateFlow: (flowKey: string, steps: FlowStepInput[]) =>

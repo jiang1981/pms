@@ -4,11 +4,13 @@ import {
   ArrowUpRight,
   Bell,
   BookOpenText,
+  Building2,
   Check,
   ChevronUp,
   CircleAlert,
   Cpu,
   FolderKanban,
+  Gauge,
   GitBranch,
   Inbox,
   LayoutDashboard,
@@ -16,6 +18,7 @@ import {
   Settings,
   Sparkles,
   Users,
+  UsersRound,
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -40,7 +43,13 @@ const navigation: NavEntry[] = [
 const systemNavigation = [
   { to: '/system/roles', label: '角色设置', icon: Settings, permission: 'system:role' },
   { to: '/system/users', label: '用户管理', icon: Users, permission: 'system:user' },
+  { to: '/system/teams', label: '团队管理', icon: Building2, permission: 'system:team' },
   { to: '/system/flows', label: '审批流设置', icon: GitBranch, permission: 'system:flow' }
+];
+
+const teamNavigation = [
+  { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permission: 'team:view' },
+  { to: '/team/members', label: '团队成员', icon: UsersRound, permission: 'team:members' }
 ];
 
 function BrandMark() {
@@ -83,7 +92,7 @@ function NavItem({
 }
 
 function IdentitySwitcher() {
-  const { actor, accounts, identity, switchTo, can, profile, focusMeta, permissionGroups } = useSession();
+  const { actor, accounts, identity, switchTo, can, profile, permissionGroups } = useSession();
   const navigate = useNavigate();
   const inbox = useInbox(identity);
   const [open, setOpen] = useState(false);
@@ -166,10 +175,6 @@ function IdentitySwitcher() {
             <div>
               <dt>邮箱</dt>
               <dd>{profile?.email || '未登记'}</dd>
-            </div>
-            <div>
-              <dt>工作台视角</dt>
-              <dd>{focusMeta?.label || '默认'}</dd>
             </div>
             <div>
               <dt>权限</dt>
@@ -344,6 +349,7 @@ export default function Layout() {
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
   const systemItems = systemNavigation.filter((item) => can(item.permission));
+  const teamItems = teamNavigation.filter((item) => can(item.permission));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -397,6 +403,15 @@ export default function Layout() {
               badge={item.to === '/notifications' ? unread : undefined}
             />
           ))}
+
+          {teamItems.length > 0 && (
+            <>
+              <span className="nav-caption nav-caption-group">团队管理</span>
+              {teamItems.map((item) => (
+                <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} />
+              ))}
+            </>
+          )}
 
           {systemItems.length > 0 && (
             <>

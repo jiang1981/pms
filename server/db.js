@@ -25,8 +25,9 @@ import {
   alignRoleCatalog,
   convergeVisibilityGrants,
   grantRequirementReview,
-  convergeWorkbenchFoci,
-  dropMemberRoleColumn
+  dropMemberRoleColumn,
+  MEMBER_TEAMS,
+  MEMBER_DEPARTMENTS
 } from './rbac.js';
 import { CURRENT_USER, assigneeColumns } from './domain.js';
 
@@ -267,7 +268,6 @@ db.exec(`
     label TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     scope TEXT NOT NULL DEFAULT 'custom',
-    focus TEXT NOT NULL DEFAULT 'default',
     permissions TEXT NOT NULL DEFAULT '[]',
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL
@@ -282,6 +282,34 @@ db.exec(`
     extraPermissions TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'active',
     lastActiveAt TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS departments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    lead TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS teams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    departmentId INTEGER REFERENCES departments(id),
+    name TEXT NOT NULL UNIQUE,
+    lead TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS teamMembers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    teamId INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
+    position TEXT NOT NULL DEFAULT '',
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL
   );
@@ -345,6 +373,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_change_nodes ON projectChangeNodes(changeId);
   CREATE INDEX IF NOT EXISTS idx_change_items ON projectChangeItems(changeId);
   CREATE INDEX IF NOT EXISTS idx_system_users_role ON systemUsers(roleId);
+  CREATE INDEX IF NOT EXISTS idx_team_members_team ON teamMembers(teamId);
+  CREATE INDEX IF NOT EXISTS idx_team_members_user ON teamMembers(userId);
   CREATE INDEX IF NOT EXISTS idx_flow_steps ON systemFlowSteps(flowKey, sequence);
   CREATE INDEX IF NOT EXISTS idx_requirement_nodes ON requirementReviewNodes(requirementId);
   CREATE INDEX IF NOT EXISTS idx_audit_created ON systemAuditLogs(createdAt);
@@ -1547,6 +1577,62 @@ function seedOperationsDatabase() {
   }
 }
 
+/** 部门团队与岗位：只在首次建库时按 MEMBER_TEAMS 落一次，之后交给团队管理角色维护。 */
+function seedTeams() {
+  if (db.prepare('SELECT COUNT(*) AS count FROM teams').get().count > 0) return;
+  const now = new Date().toISOString();
+  const insertTeam = db.prepare(
+    'INSERT INTO teams (name, lead, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)'
+  );
+  const insertMember = db.prepare(
+    'INSERT INTO teamMembers (teamId, userId, position, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)'
+  );
+  const findUser = db.prepare('SELECT id FROM systemUsers WHERE name = ?');
+  db.exec('BEGIN');
+  try {
+    for (const team of MEMBER_TEAMS) {
+      const teamId = Number(insertTeam.run(team.name, team.lead, team.description, now, now).lastInsertRowid);
+      for (const [name, position] of Object.entries(team.members)) {
+        const user = findUser.get(name);
+        if (!user) continue;
+        insertMember.run(teamId, Number(user.id), position, now, now);
+      }
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** 部门层级：首次引入时建两个部门并把种子团队挂上，之后全部交给界面维护。 */
+function alignDepartments() {
+  ensureColumn('teams', 'departmentId', 'INTEGER REFERENCES departments(id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_teams_department ON teams(departmentId)');
+  if (db.prepare('SELECT COUNT(*) AS count FROM departments').get().count > 0) return;
+
+  const now = new Date().toISOString();
+  const insertDepartment = db.prepare(
+    'INSERT INTO departments (name, lead, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)'
+  );
+  const assignTeam = db.prepare('UPDATE teams SET departmentId = ? WHERE name = ?');
+  db.exec('BEGIN');
+  try {
+    for (const department of MEMBER_DEPARTMENTS) {
+      const departmentId = Number(
+        insertDepartment
+          .run(department.name, department.lead, department.description, now, now)
+          .lastInsertRowid
+      );
+      for (const teamName of department.teams) assignTeam.run(departmentId, teamName);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function notify(input) {
   const result = db
     .prepare(
@@ -1740,7 +1826,11 @@ upgradeRbacGrants(db);
 convergeVisibilityGrants(db);
 grantRequirementReview(db);
 migrateDefaultFlowChains(db);
-convergeWorkbenchFoci(db);
+seedTeams();
+alignDepartments();
+
+/** 角色 focus 列退役：工作台不再区分关注点。 */
+dropColumn('systemRoles', 'focus');
 
 /** 提交评审即发起顺序评审，不再有「待评审」中间态；存量未发起的需求退回提出人草稿 */
 db.prepare("UPDATE requirements SET status = 'draft' WHERE status = 'pending'").run();

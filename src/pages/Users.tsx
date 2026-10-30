@@ -28,6 +28,15 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   create_user: '新建账号',
   update_user: '调整账号',
   delete_user: '删除账号',
+  create_team: '新建团队',
+  update_team: '调整团队',
+  delete_team: '删除团队',
+  create_department: '新建部门',
+  update_department: '调整部门',
+  delete_department: '删除部门',
+  add_team_member: '成员加入团队',
+  remove_team_member: '成员移出团队',
+  update_team_position: '调整成员岗位',
   update_flow: '修改审批流',
   reset_flow: '重置审批流'
 };
@@ -143,7 +152,7 @@ export default function Users() {
       <PageHeader
         eyebrow="系统设置"
         title="用户管理"
-        description="为成员分配角色、开通附加权限、启停账号。系统角色决定权限与工作台关注点；停用账号会立即失去所有权限，但保留流程留痕。"
+        description="为成员分配角色、开通附加权限、启停账号。系统角色决定权限与可见范围；停用账号会立即失去所有权限，但保留流程留痕。"
         actions={
           editable ? (
             <button

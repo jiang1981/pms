@@ -1128,11 +1128,6 @@
 
 /* 分角色工作台 */
 
-.focus-inline {
-  color: var(--ink-900);
-  font-weight: 600;
-}
-
 .todo-strip {
   margin-bottom: 22px;
   padding: 16px 18px 18px;

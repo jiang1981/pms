@@ -19,6 +19,8 @@ import ReportEditor from './pages/ReportEditor';
 import Roles from './pages/Roles';
 import Users from './pages/Users';
 import Flows from './pages/Flows';
+import TeamCockpit from './pages/TeamCockpit';
+import TeamMembers from './pages/TeamMembers';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
 
@@ -76,6 +78,22 @@ export default function App() {
         <Route path="reports/:id" element={<ReportDetail />} />
         <Route path="reports/:id/edit" element={<ReportEditor />} />
         <Route
+          path="team/cockpit"
+          element={
+            <RequirePermission permission="team:view">
+              <TeamCockpit />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="team/members"
+          element={
+            <RequirePermission permission="team:members">
+              <TeamMembers />
+            </RequirePermission>
+          }
+        />
+        <Route
           path="system/roles"
           element={
             <RequirePermission permission="system:role">
@@ -88,6 +106,14 @@ export default function App() {
           element={
             <RequirePermission permission="system:user">
               <Users />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="system/teams"
+          element={
+            <RequirePermission permission="system:team">
+              <TeamMembers />
             </RequirePermission>
           }
         />

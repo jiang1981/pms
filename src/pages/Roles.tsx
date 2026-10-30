@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   KeyRound,
@@ -13,7 +13,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
-import type { FocusMeta, RbacData, RoleView } from '../lib/types';
+import type { RbacData, RoleView } from '../lib/types';
 import {
   Badge,
   EmptyState,
@@ -28,7 +28,6 @@ import './system.css';
 interface RoleDraft {
   label: string;
   description: string;
-  focus: string;
   permissions: string[];
 }
 
@@ -36,7 +35,6 @@ function draftOf(role: RoleView): RoleDraft {
   return {
     label: role.label,
     description: role.description,
-    focus: role.focus,
     permissions: [...role.permissions]
   };
 }
@@ -50,7 +48,7 @@ export default function Roles() {
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<RoleView | null>(null);
-  const [form, setForm] = useState({ key: '', label: '', description: '', focus: 'default' });
+  const [form, setForm] = useState({ key: '', label: '', description: '' });
 
   const editable = can('system:role');
   const roles = data?.roles || [];
@@ -69,13 +67,11 @@ export default function Roles() {
     setDraft(selected ? draftOf(selected) : null);
   }, [selected?.id, selected?.updatedAt]);
 
-  const foci = useMemo<Record<string, FocusMeta>>(() => data?.foci || {}, [data]);
   const dirty = Boolean(
     selected &&
       draft &&
       (draft.label !== selected.label ||
         draft.description !== selected.description ||
-        draft.focus !== selected.focus ||
         draft.permissions.length !== selected.permissions.length ||
         draft.permissions.some((key) => !selected.permissions.includes(key)))
   );
@@ -126,14 +122,13 @@ export default function Roles() {
         key: form.key.trim() || undefined,
         label: form.label.trim(),
         description: form.description.trim(),
-        focus: form.focus,
         permissions: ['report:write']
       });
       setData(result);
       const created = result.role;
       if (created) setSelectedId(created.id);
       setCreateOpen(false);
-      setForm({ key: '', label: '', description: '', focus: 'default' });
+      setForm({ key: '', label: '', description: '' });
       toast('自定义角色已创建，请勾选权限');
     } catch (createError) {
       toast((createError as Error).message, 'error');
@@ -200,7 +195,7 @@ export default function Roles() {
                   <div className="role-entry-main">
                     <strong>{role.label}</strong>
                     <span>
-                      {role.focusLabel} · {memberCount} 人 / {role.permissionCount} 项权限
+                      {memberCount} 人参与 · {role.permissionCount} 项权限
                     </span>
                   </div>
                   {disabledCount > 0 ? <Badge tone="warning">{disabledCount} 个停用</Badge> : null}
@@ -252,27 +247,13 @@ export default function Roles() {
               </header>
 
               <div className="role-meta form-grid">
-                <FormField label="角色名称" required>
+                <FormField label="角色名称" required span={2}>
                   <input
                     className="input"
                     value={draft.label}
                     disabled={!editable}
                     onChange={(event) => setDraft({ ...draft, label: event.target.value })}
                   />
-                </FormField>
-                <FormField label="工作台关注点" hint="决定该角色工作台优先展示哪些模块">
-                  <select
-                    className="select"
-                    value={draft.focus}
-                    disabled={!editable}
-                    onChange={(event) => setDraft({ ...draft, focus: event.target.value })}
-                  >
-                    {Object.entries(foci).map(([key, meta]) => (
-                      <option key={key} value={key}>
-                        {meta.label}
-                      </option>
-                    ))}
-                  </select>
                 </FormField>
                 <FormField label="角色说明" span={2}>
                   <textarea
@@ -284,8 +265,6 @@ export default function Roles() {
                   />
                 </FormField>
               </div>
-
-              <p className="focus-hint">{foci[draft.focus]?.description || '为工作台首页选择一块重点区域。'}</p>
 
               <div className="permission-matrix">
                 {data?.permissionGroups.map((group) => {
@@ -400,19 +379,6 @@ export default function Roles() {
               value={form.key}
               onChange={(event) => setForm({ ...form, key: event.target.value })}
             />
-          </FormField>
-          <FormField label="工作台关注点" span={2}>
-            <select
-              className="select"
-              value={form.focus}
-              onChange={(event) => setForm({ ...form, focus: event.target.value })}
-            >
-              {Object.entries(foci).map(([key, meta]) => (
-                <option key={key} value={key}>
-                  {meta.label}
-                </option>
-              ))}
-            </select>
           </FormField>
           <FormField label="角色说明" span={2}>
             <textarea

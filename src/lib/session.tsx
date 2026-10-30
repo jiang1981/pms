@@ -9,12 +9,11 @@ import {
 import { api } from './api';
 import { setAccountRoles } from './constants';
 import { getIdentity, setIdentity, subscribeIdentity } from './identity';
-import type { Actor, FocusMeta, PermissionGroup, SessionData } from './types';
+import type { Actor, PermissionGroup, SessionData } from './types';
 
 interface SessionValue {
   actor: Actor | null;
   profile: SessionData['profile'];
-  focusMeta: FocusMeta | null;
   permissionGroups: PermissionGroup[];
   accounts: SessionData['accounts'];
   identity: string;
@@ -69,7 +68,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return {
       actor: session?.actor || null,
       profile: session?.profile || null,
-      focusMeta: session?.focusMeta || null,
       permissionGroups: session?.permissionGroups || [],
       accounts: session?.accounts || [],
       identity,

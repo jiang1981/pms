@@ -23,7 +23,7 @@ export default function ReviewerFilterPicker({
   disabled = false,
   max,
   disabledHint = '当前身份不可调整',
-  placeholder = '输入姓名或系统角色搜索，例如「罗川」「室主任」'
+  placeholder = '输入姓名或系统角色搜索，例如「罗川」「团队管理」'
 }: Props) {
   const [query, setQuery] = useState('');
   const typed = query.trim();

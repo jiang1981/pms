@@ -3,7 +3,7 @@ import { assigneesOf, safeJson } from './domain.js';
 import { can } from './rbac.js';
 import { httpError } from './validate.js';
 
-/** 项目与 Issue 只有室主任、总经理保留「查看全部」；审批类数据（需求、工控软件、项目变更）对所有人一律按参与方收敛。 */
+/** 项目与 Issue 只有团队管理保留「查看全部」；审批类数据（需求、工控软件、项目变更）对所有人一律按参与方收敛。 */
 export { GLOBAL_SCOPE_PERMISSIONS, GLOBAL_SCOPE_ROLE_KEYS } from './rbac.js';
 
 export function hasGlobalScope(req) {
@@ -103,7 +103,7 @@ export function relatedRequirementMap(actorName) {
   return map;
 }
 
-/** 需求是审批载体，室主任与总经理也只看自己参与的那几条 */
+/** 需求是审批载体，团队管理也只看自己参与的那几条 */
 export function scopeRequirements(req, requirements) {
   const related = relatedRequirementMap(req.actorName);
   return requirements.filter((requirement) => related.has(requirement.id));

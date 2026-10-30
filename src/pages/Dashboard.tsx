@@ -11,12 +11,9 @@ import {
   CircleAlert,
   ClipboardCheck,
   Cpu,
-  FolderKanban,
-  GitBranch,
   Inbox,
   ListTodo,
   Plus,
-  ShieldCheck,
   Sparkles,
   Timer
 } from 'lucide-react';
@@ -34,7 +31,7 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import type { OverviewData, Requirement } from '../lib/types';
 import RequirementFormModal from '../components/RequirementFormModal';
-import { ApprovalLedger, ManagementCockpit, TaskRiskBoard } from '../components/ManagementCockpit';
+import { ApprovalLedger } from '../components/ManagementCockpit';
 import {
   Avatar,
   AvatarGroup,
@@ -93,31 +90,21 @@ interface TodoItem {
   onClick: () => void;
 }
 
-/** 工作台只有三种样式，与后端 WORKBENCH_FOCI 一一对应 */
-const FOCUS_PLANS: Record<string, { label: string; sections: string[]; brief: string }> = {
-  management: {
-    label: '经营驾驶舱',
-    sections: ['cockpit', 'approval', 'tasks', 'software', 'risk', 'change', 'report'],
-    brief: '先用驾驶舱核对整体节奏，再处理需要你给结论的审批、版本与变更节点。'
-  },
-  guest: {
-    label: '游客',
-    sections: ['myrequirements', 'approval', 'requirement', 'project', 'risk'],
-    brief: '提出需求、登记问题，然后跟进它们被谁处理、走到了哪一步。'
-  },
-  default: {
-    label: '默认',
-    sections: ['mytasks', 'approval', 'myversions', 'verification', 'project', 'risk', 'report'],
-    brief: '先清掉手上的任务与评审待办，再看版本回归、项目风险与本周沉淀。'
-  }
-};
+/** 工作台不再按角色分样式，所有人同一套内容，数据仍按各自可见范围收敛 */
+const WORKBENCH_SECTIONS = [
+  'myrequirements',
+  'mytasks',
+  'approval',
+  'myversions',
+  'verification',
+  'project',
+  'requirement',
+  'risk',
+  'report'
+];
 
-function buildStatCards(
-  data: OverviewData,
-  navigate: (path: string) => void,
-  focus: string
-): React.ReactNode[] {
-  const { stats, mine, management, approvals } = data;
+function buildStatCards(data: OverviewData, navigate: (path: string) => void): React.ReactNode[] {
+  const { stats, mine } = data;
   const my = data.myStats;
   const cards: React.ReactNode[] = [];
   const push = (
@@ -144,32 +131,6 @@ function buildStatCards(
     );
 
   const reviewVersions = mine?.softwareReviews.length ?? 0;
-
-  if (focus === 'management') {
-    const completion = management?.projects.completionRate ?? stats.averageProgress;
-    const conversion = management?.requirements.conversionRate ?? 0;
-    push('approval', ShieldCheck, '待我终审', approvals?.mine ?? my?.approvals ?? 0, ' 项',
-      `平均等待 ${approvals?.avgWaitingDays ?? 0} 天 · 需求、变更与发布`, 'gold', '/requirements');
-    push('completion', FolderKanban, '项目完成率', completion, '%',
-      `${management?.projects.running ?? stats.activeProjects} 个项目在途 · 平均进度 ${stats.averageProgress}%`, 'accent', '/projects');
-    push('conversion', Inbox, '需求转化率', conversion, '%',
-      `${management?.requirements.converted ?? stats.approvedRequirements} 条需求已立项`, 'blue', '/requirements');
-    push('risk', CircleAlert, '风险任务', management?.tasks.overdue ?? stats.riskTasks, ' 项',
-      `${stats.activeIssues} 个未关闭 Issue 需要关注`, stats.riskTasks > 0 ? 'red' : 'accent', '/issues');
-    return cards;
-  }
-
-  if (focus === 'guest') {
-    push('mine', Inbox, '我提交的需求', my?.submittedRequirements ?? 0, ' 条',
-      '评审队列与各节点结论都可查看', 'gold', '/requirements');
-    push('active', Timer, '正在评审中', my?.activeSubmittedRequirements ?? 0, ' 条',
-      my?.activeSubmittedRequirements ? '开发工程师先评技术可行性' : '等待新的需求输入', 'accent', '/requirements');
-    push('issue', CircleAlert, '我登记的 Issue', mine?.issues.length ?? 0, ' 个',
-      '风险、缺陷与外部依赖的跟进状态', 'blue', '/issues');
-    push('team', FolderKanban, '团队在推进', stats.activeProjects, ' 个',
-      `本周团队完成 ${stats.weeklyCompletedTasks} 项任务`, 'accent', '/projects');
-    return cards;
-  }
 
   push('open', ListTodo, '我的未完成任务', my?.openTasks ?? 0, ' 项',
     my && my.overdueTasks > 0
@@ -275,7 +236,7 @@ function PanelHead({
 
 export default function Dashboard() {
   const { data, loading, error, reload } = useApi(api.getOverview, []);
-  const { actor: sessionActor, focusMeta: sessionFocus, can } = useSession();
+  const { actor: sessionActor, can } = useSession();
   const navigate = useNavigate();
   const [requirementModalOpen, setRequirementModalOpen] = useState(false);
 
@@ -284,10 +245,6 @@ export default function Dashboard() {
   };
 
   const actor = data?.actor || sessionActor;
-  const focusMeta = data?.focusMeta || sessionFocus;
-  const actorFocus = actor?.focus;
-  const focusKey = actorFocus && FOCUS_PLANS[actorFocus] ? actorFocus : 'default';
-  const plan = FOCUS_PLANS[focusKey];
   const displayName = actor?.name || '同学';
   const header = (description: React.ReactNode) => (
     <PageHeader
@@ -316,7 +273,7 @@ export default function Dashboard() {
   if (loading && !data) {
     return (
       <div className="page">
-        {header('正在按你的角色汇总工作台。')}
+        {header('正在汇总你名下的任务、评审与版本。')}
         <div className="panel">
           <LoadingBlock label="正在加载工作台…" />
         </div>
@@ -341,7 +298,6 @@ export default function Dashboard() {
     dueSoon,
     currentWeekReport,
     mine,
-    management,
     myStats,
     approvals
   } = data;
@@ -351,11 +307,7 @@ export default function Dashboard() {
   const canWriteReport = can('report:write');
 
   const sections: Record<string, () => React.ReactNode> = {
-    cockpit: () => null,
-
     approval: () => (approvals ? <ApprovalLedger key="approval" approvals={approvals} /> : null),
-
-    tasks: () => (management ? <TaskRiskBoard key="tasks" data={management} /> : null),
 
     requirement: () => (
       <section className="panel review-panel" key="requirement">
@@ -567,91 +519,6 @@ export default function Dashboard() {
           </span>
           <span>{stats.activeIssues} 个未关闭</span>
         </div>
-      </section>
-    ),
-
-    software: () => (
-      <section className="panel software-panel" key="software">
-        <PanelHead
-          title="工控软件与版本评审"
-          description="待评审版本、试运行与授权到期一起看"
-          link={{ to: '/software', label: '软件台账' }}
-        />
-        <div className="software-metrics">
-          <div>
-            <span>待评审版本</span>
-            <strong>{stats.pendingVersionReviews}</strong>
-          </div>
-          <div>
-            <span>评审中</span>
-            <strong>{stats.reviewingVersions}</strong>
-          </div>
-          <div>
-            <span>评审通过待发布</span>
-            <strong>{stats.approvedVersions}</strong>
-          </div>
-          <div>
-            <span>授权临期</span>
-            <strong>{stats.licenseAlerts}</strong>
-          </div>
-        </div>
-        {mine && mine.softwareReviews.length > 0 ? (
-          <div className="software-todo">
-            {mine.softwareReviews.map((review) => (
-              <button key={review.nodeId} onClick={() => navigate(review.link)}>
-                <Cpu size={15} />
-                <div>
-                  <strong>
-                    {review.softwareName} {review.version}
-                  </strong>
-                  <span>{review.roleLabel}节点等你提交结论</span>
-                </div>
-                <ArrowUpRight size={14} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="software-note">
-            {stats.pendingVersionReviews > 0
-              ? `${stats.pendingVersionReviews} 个新版本正在等待对应角色的评审结论。`
-              : stats.licenseAlerts > 0
-                ? `${stats.licenseAlerts} 套授权临期或已过期，建议尽快续期。`
-                : '在用软件授权状态健康，暂无待评审版本。'}
-          </p>
-        )}
-      </section>
-    ),
-
-    change: () => (
-      <section className="panel change-panel" key="change">
-        <PanelHead
-          title="项目变更审批"
-          description={`平台共 ${stats.activeChanges} 个变更正在审批中`}
-          link={{ to: '/projects', label: '项目列表' }}
-        />
-        {mine && mine.changeApprovals.length > 0 ? (
-          <div className="change-list">
-            {mine.changeApprovals.map((change) => (
-              <button key={change.nodeId} onClick={() => navigate(change.link)}>
-                <GitBranch size={15} />
-                <div>
-                  <strong>
-                    {change.code} · {change.projectName || '项目'}
-                  </strong>
-                  <span>
-                    {change.applicant} 发起 · {change.itemCount} 项改动 · 你是「{change.roleLabel}」节点
-                  </span>
-                </div>
-                <ArrowUpRight size={14} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="review-empty">
-            <CheckCircle2 size={20} />
-            <span>没有需要你审批的变更</span>
-          </div>
-        )}
       </section>
     ),
 
@@ -883,22 +750,18 @@ export default function Dashboard() {
     )
   };
 
-  const focusSections = plan.sections;
-  const showCockpit = focusSections.includes('cockpit') && Boolean(management);
-  const focusKeys = focusSections.filter((key) => key !== 'todo' && key !== 'cockpit' && sections[key]);
-  const splitAt = Math.ceil(focusKeys.length / 2);
-  const leftKeys = focusKeys.slice(0, splitAt);
-  const rightKeys = focusKeys.slice(splitAt);
+  const sectionKeys = WORKBENCH_SECTIONS.filter((key) => sections[key]);
+  const splitAt = Math.ceil(sectionKeys.length / 2);
+  const leftKeys = sectionKeys.slice(0, splitAt);
+  const rightKeys = sectionKeys.slice(splitAt);
 
-  const statsCards = buildStatCards(data, navigate, focusKey);
+  const statsCards = buildStatCards(data, navigate);
 
   return (
     <div className="page dashboard-page">
       {header(
         <>
-          以「{actor?.roleLabel || '成员'}」身份进入，工作台按
-          <strong className="focus-inline"> {focusMeta?.label || plan.label} </strong>
-          组织。{plan.brief}
+          以「{actor?.roleLabel || '成员'}」身份进入，这里汇总你名下的任务、评审与版本。
           {data.scopeNote ? (
             <span className="scope-note">
               <CircleAlert size={13} />
@@ -943,8 +806,6 @@ export default function Dashboard() {
       </section>
 
       <div className="stats-grid">{statsCards}</div>
-
-      {showCockpit && management ? <ManagementCockpit data={management} /> : null}
 
       <div className="dashboard-main-grid">
         <div className="dashboard-column">
