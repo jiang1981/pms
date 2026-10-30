@@ -135,43 +135,6 @@
   font-style: normal;
 }
 
-.value-callout {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 15px 16px;
-  border: 1px solid var(--accent-100);
-  border-radius: 11px;
-  background:
-    radial-gradient(circle at 100% 0, rgba(60, 138, 113, 0.065), transparent 32%),
-    var(--accent-50);
-}
-
-.value-callout svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-  color: var(--accent-500);
-}
-
-.value-callout p {
-  color: var(--accent-900);
-  font-size: 11.5px;
-  line-height: 1.8;
-}
-
-.value-callout.is-empty {
-  background: var(--surface-soft);
-  border-color: var(--line);
-}
-
-.value-callout.is-empty svg {
-  color: var(--ink-300);
-}
-
-.value-callout.is-empty p {
-  color: var(--ink-400);
-}
-
 .criteria-list {
   display: flex;
   flex-direction: column;
@@ -696,19 +659,79 @@
   }
 }
 
-.req-review-flow {
-  padding: 22px 24px;
-  margin-top: 16px;
+/* 「需求流转」四个步骤均可点击，下方只展示选中步骤的状态信息 */
+.process-step.is-tab {
+  /* 内衬用负外边距抵消，保证圆点与其他步骤、连接线严格对齐 */
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 9px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease;
 }
 
-.req-review-flow .req-node-list,
-.req-review-flow .req-flow-cc {
+.process-step.is-tab:hover {
+  background: var(--surface-soft);
+}
+
+.process-step.is-tab.is-active {
+  background: var(--surface-soft);
+}
+
+.process-step.is-tab.is-active strong {
+  color: var(--ink-900);
+}
+
+.req-process-body {
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px dashed var(--line);
+}
+
+.req-process-body > .req-stage-grid {
+  margin-top: 0;
+}
+
+.req-process-review-note {
+  margin-bottom: 11px;
+  color: var(--ink-400);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.req-process-body .req-node-list,
+.req-process-body .req-flow-cc {
   margin: 0 -8px;
 }
 
-.req-review-flow .req-flow-cc {
+.req-process-body .req-flow-cc {
   padding-right: 8px;
   padding-left: 8px;
+}
+
+.req-process-review-tip {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-400);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* 窄卡片里等待时长与催办按钮各占一行 */
+@container (max-width: 520px) {
+  .req-node-wait {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .req-node-wait .btn {
+    width: 100%;
+  }
 }
 
 .req-doc-link {

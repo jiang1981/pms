@@ -15,7 +15,6 @@ import {
   FileText,
   FolderKanban,
   GitMerge,
-  MessageSquareQuote,
   Pencil,
   RotateCcw,
   Route,
@@ -26,7 +25,7 @@ import {
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
 import type { RequirementFlowStartInput } from '../lib/api';
-import { MEMBERS } from '../lib/constants';
+import { MEMBERS, roleOf } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
@@ -46,7 +45,7 @@ import {
   RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import type { RequirementReviewNode } from '../lib/types';
+import type { RequirementReviewNode, RequirementStageKey } from '../lib/types';
 import './requirement-detail.css';
 
 function CriteriaList({ value }: { value: string }) {
@@ -85,6 +84,16 @@ function docLinkLabel(url: string) {
   }
 }
 
+/** 「需求流转」的四个步骤，点哪个就在下方看哪个阶段的状态信息 */
+type FlowStepKey = 'propose' | 'review' | 'project' | 'delivery';
+
+const STAGE_TO_STEP: Record<RequirementStageKey, FlowStepKey> = {
+  draft: 'propose',
+  review: 'review',
+  project: 'project',
+  delivery: 'delivery'
+};
+
 export default function RequirementDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -97,6 +106,7 @@ export default function RequirementDetail() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
 
   if (loading && !data) {
     return (
@@ -173,6 +183,28 @@ export default function RequirementDetail() {
       )}
     </div>
   );
+
+  /** 四个步骤都可点击，下方只展示当前选中步骤的状态信息，默认跟着需求所处阶段走 */
+  const hasReviewNodes = nodes.length > 0;
+  const currentStep = STAGE_TO_STEP[data.stage.key];
+  const activeStep = stepSel ? stepSel.step : currentStep;
+  const stepOpen = stepSel ? stepSel.open : true;
+  const pickStep = (step: FlowStepKey) => {
+    setStepSel({ step, open: activeStep === step ? !stepOpen : true });
+  };
+  const stepProps = (step: FlowStepKey, stateClass: string) => ({
+    type: 'button' as const,
+    className: ['process-step', 'is-tab', activeStep === step && stepOpen ? 'is-active' : '', stateClass]
+      .filter(Boolean)
+      .join(' '),
+    'aria-expanded': activeStep === step && stepOpen,
+    onClick: () => pickStep(step)
+  });
+  const reviewTip = isWithdrawn
+    ? '本次评审已由提出人撤回，修改内容后重新发起才会再次通知评审人。'
+    : isRejected
+      ? '评审已在某个节点被驳回，本次流转结束，驳回意见见上方节点链路。'
+      : null;
 
   const submitWithdraw = async () => {
     setWithdrawBusy(true);
@@ -262,12 +294,9 @@ export default function RequirementDetail() {
             <div className="paper-section">
               <span className="paper-kicker">02 / 业务价值</span>
               <h2>解决后带来的改变</h2>
-              <div className={`value-callout ${requirement.businessValue ? '' : 'is-empty'}`}>
-                <MessageSquareQuote size={18} />
-                <p className={requirement.businessValue ? 'pre-line' : 'detail-empty'}>
-                  {requirement.businessValue || '暂未填写业务价值说明'}
-                </p>
-              </div>
+              <p className={requirement.businessValue ? 'detail-text' : 'detail-empty'}>
+                {requirement.businessValue || '暂未填写业务价值'}
+              </p>
             </div>
 
             <div className="paper-section">
@@ -326,7 +355,7 @@ export default function RequirementDetail() {
               )}
             </div>
             <div className="req-process-steps">
-              <div className={`process-step ${isDraft ? 'current' : 'done'}`}>
+              <button {...stepProps('propose', isDraft ? 'current' : 'done')}>
                 <span className="process-dot">{isDraft ? '1' : <Check size={12} />}</span>
                 <div>
                   <strong>{isDraft ? '需求草稿' : '需求提出'}</strong>
@@ -336,9 +365,9 @@ export default function RequirementDetail() {
                       : formatDateTime(requirement.createdAt)}
                   </span>
                 </div>
-              </div>
+              </button>
               <div className={`process-connector ${reviewSettled ? 'done' : ''}`} />
-              <div className={`process-step ${isDraft ? '' : reviewSettled ? 'done' : 'current'}`}>
+              <button {...stepProps('review', isDraft ? '' : reviewSettled ? 'done' : 'current')}>
                 <span className="process-dot">
                   {isDraft ? (
                     '2'
@@ -356,18 +385,18 @@ export default function RequirementDetail() {
                     {isDraft
                       ? '提交评审后进入顺序评审'
                       : isReviewing
-                      ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
-                      : isWithdrawn
-                        ? '提出人已撤回，待重新发起评审'
-                        : requirement.reviewedAt
-                          ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
-                          : '等待业务评审'}
+                        ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
+                        : isWithdrawn
+                          ? '提出人已撤回，待重新发起评审'
+                          : requirement.reviewedAt
+                            ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
+                            : '等待业务评审'}
                   </span>
                 </div>
-              </div>
+              </button>
               <div className={`process-connector ${reviewSettled && !isWithdrawn ? 'done' : ''}`} />
-              <div
-                className={`process-step ${isConverted || isCompleted ? 'done' : isApproved ? 'current' : ''}`}
+              <button
+                {...stepProps('project', isConverted || isCompleted ? 'done' : isApproved ? 'current' : '')}
               >
                 <span className="process-dot">
                   {isConverted || isCompleted ? (
@@ -388,9 +417,9 @@ export default function RequirementDetail() {
                         : '尚未进入'}
                   </span>
                 </div>
-              </div>
+              </button>
               <div className={`process-connector ${isCompleted ? 'done' : ''}`} />
-              <div className={`process-step ${isCompleted ? 'done' : isConverted ? 'current' : ''}`}>
+              <button {...stepProps('delivery', isCompleted ? 'done' : isConverted ? 'current' : '')}>
                 <span className="process-dot">
                   {isCompleted ? <Check size={12} /> : isConverted ? <BadgeCheck size={12} /> : '4'}
                 </span>
@@ -404,35 +433,80 @@ export default function RequirementDetail() {
                         : '尚未进入'}
                   </span>
                 </div>
-              </div>
+              </button>
             </div>
-            <RequirementStagePanel
-              stage={data.stage}
-              requirement={requirement}
-              isProposer={isProposer}
-              onRemind={() => setRemindOpen(true)}
-            />
-          </section>
+            {stepOpen && (
+              <div className="req-process-body">
+                {activeStep === 'propose' && (
+                  <div className="req-stage-grid">
+                    <div>
+                      <span className="req-stage-label">提出人</span>
+                      <strong className="req-stage-owner">
+                        <Avatar name={requirement.proposer} size={19} />
+                        {requirement.proposer}
+                        <i>{roleOf(requirement.proposer)}</i>
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">{isDraft ? '暂存时间' : '提出时间'}</span>
+                      <strong>{formatDateTime(isDraft ? requirement.updatedAt : requirement.createdAt)}</strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">期望完成</span>
+                      <strong>
+                        {requirement.expectedDate ? formatDate(requirement.expectedDate, true) : '待补充'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">需求文档</span>
+                      <strong>
+                        {requirement.docName || (requirement.docUrl ? docLinkLabel(requirement.docUrl) : '未上传')}
+                      </strong>
+                    </div>
+                  </div>
+                )}
 
-          {nodes.length > 0 && (
-            <section className="panel req-review-flow">
-              <div className="req-process-head">
-                <div>
-                  <h2>评审流程</h2>
-                  <p>按审批流定义的节点顺序提交结论，任意节点驳回即结束流程</p>
-                </div>
-                <Badge tone={isReviewing ? 'warning' : isRejected ? 'danger' : isWithdrawn ? 'neutral' : 'success'} dot>
-                  {decidedCount} / {nodes.length}
-                </Badge>
+                {activeStep === 'review' &&
+                  (hasReviewNodes ? (
+                    <>
+                      <p className="req-process-review-note">
+                        按审批流定义的节点顺序提交结论，任意节点驳回即结束流程
+                      </p>
+                      <RequirementReviewTimeline
+                        nodes={nodes}
+                        steps={steps}
+                        notifiers={data.notifiers}
+                        review={data.stage.review}
+                        isProposer={isProposer}
+                        proposer={requirement.proposer}
+                        onRemind={() => setRemindOpen(true)}
+                        onDecide={(node) => setDecideNode(node)}
+                      />
+                      {reviewTip && <p className="req-process-review-tip">{reviewTip}</p>}
+                    </>
+                  ) : (
+                    <p className="req-stage-idle">
+                      <ClipboardList size={13} />
+                      {isDraft
+                        ? '这条需求还是草稿，没有提交评审，暂时没有评审留痕。'
+                        : requirement.reviewer
+                          ? `顺序评审上线前由 ${requirement.reviewer} 单人评审${
+                              requirement.reviewedAt ? ` · ${formatDateTime(requirement.reviewedAt)}` : ''
+                            }，结论已记录在右侧评审结论里。`
+                          : '这条需求还没有评审留痕。'}
+                    </p>
+                  ))}
+
+                {(activeStep === 'project' || activeStep === 'delivery') && (
+                  <RequirementStagePanel
+                    stage={data.stage}
+                    requirement={requirement}
+                    step={activeStep}
+                  />
+                )}
               </div>
-              <RequirementReviewTimeline
-                nodes={nodes}
-                steps={steps}
-                notifiers={data.notifiers}
-                onDecide={(node) => setDecideNode(node)}
-              />
-            </section>
-          )}
+            )}
+          </section>
         </div>
 
         <aside className="req-detail-side">
@@ -509,7 +583,7 @@ export default function RequirementDetail() {
                     <ClipboardList size={14} /> 提交我的评审结论
                   </button>
                 ) : (
-                  <p>结论提交后会自动推进到下一个节点，可在左侧「评审流程」查看留痕。</p>
+                  <p>结论提交后会自动推进到下一个节点，可在上方「需求流转 · 需求评审」查看留痕。</p>
                 )}
               </div>
             )}

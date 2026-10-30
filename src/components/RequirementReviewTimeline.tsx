@@ -1,8 +1,8 @@
-import { Check, CircleSlash, ClipboardCheck, X } from 'lucide-react';
+import { BellRing, Check, CircleSlash, ClipboardCheck, Clock, X } from 'lucide-react';
 import { REVIEW_NODE_META } from '../lib/constants';
 import { useSession } from '../lib/session';
-import { formatShortDateTime } from '../lib/format';
-import type { RequirementFlowStep, RequirementReviewNode } from '../lib/types';
+import { formatDateTime, formatShortDateTime } from '../lib/format';
+import type { RequirementFlowStep, RequirementReviewNode, RequirementStageReview } from '../lib/types';
 import { Avatar, Badge } from './ui';
 import './requirement-flow.css';
 
@@ -10,10 +10,23 @@ interface Props {
   nodes: RequirementReviewNode[];
   steps: RequirementFlowStep[];
   notifiers: string[];
+  review: RequirementStageReview | null;
+  isProposer: boolean;
+  proposer: string;
+  onRemind: () => void;
   onDecide: (node: RequirementReviewNode) => void;
 }
 
-export default function RequirementReviewTimeline({ nodes, steps, notifiers, onDecide }: Props) {
+export default function RequirementReviewTimeline({
+  nodes,
+  steps,
+  notifiers,
+  review,
+  isProposer,
+  proposer,
+  onRemind,
+  onDecide
+}: Props) {
   const { actor, can } = useSession();
   const activeId = nodes.find((node) => node.decision === 'pending')?.id ?? null;
 
@@ -74,6 +87,21 @@ export default function RequirementReviewTimeline({ nodes, steps, notifiers, onD
                 )}
                 {!node.skipped && node.decision === 'pending' && node.roleDuty && (
                   <p className="req-node-duty">{node.roleDuty}</p>
+                )}
+
+                {review && node.id === review.nodeId && (
+                  <div className="req-node-wait">
+                    <span>
+                      <Clock size={12} /> 已等待 {review.waitingDays} 天 · 自 {formatDateTime(review.waitingSince)}
+                    </span>
+                    {isProposer ? (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={onRemind}>
+                        <BellRing size={13} /> 提醒审批人
+                      </button>
+                    ) : (
+                      <em>催办只限提出人 {proposer} 本人</em>
+                    )}
+                  </div>
                 )}
 
                 {!node.skipped && node.decision !== 'pending' && (

@@ -307,6 +307,26 @@
   line-height: 1.6;
 }
 
+/* 等待时长与催办入口挂在当前待评审节点上 */
+.req-node-wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.req-node-wait > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.req-node-wait em {
+  font-style: normal;
+}
+
 .req-node-skip {
   color: var(--ink-400);
   font-style: italic;
