@@ -1,5 +1,5 @@
 import { db, notify } from './db.js';
-import { safeJson } from './domain.js';
+import { isProjectClosed, PROJECT_STATUS, REQUIREMENT_STATUS, safeJson } from './domain.js';
 import { httpError, text } from './validate.js';
 
 /** 需求变更的状态：与需求本体状态解耦，需求可以已立项仍在做变更评审 */
@@ -217,10 +217,26 @@ export function requirementChangeView(change) {
   };
 }
 
-/** 需求变更是否还允许发起：已提交评审且尚未交付完成 */
-export function requirementChangeAllowed(requirement) {
-  if (['draft', 'rejected', 'withdrawn', 'completed'].includes(requirement.status)) return false;
-  return true;
+/**
+ * 还能不能发起变更：返回拦截原因，空串表示可以。
+ * 关联项目已经终结时，需求本身往往也已置为已完成，这时给「重新录入新需求」的口径
+ * 比「状态不允许」更能告诉提出人下一步该做什么。
+ */
+export function requirementChangeBlock(requirement) {
+  if (requirement.projectId) {
+    const project = db
+      .prepare('SELECT code, name, status FROM projects WHERE id = ?')
+      .get(requirement.projectId);
+    if (project && isProjectClosed(project.status)) {
+      const label = PROJECT_STATUS[project.status]?.label || project.status;
+      return `关联项目「${project.code} ${project.name}」当前${label}，这条需求不能再发起变更；如果诉求仍然成立，请到需求管理重新录入一条新需求走评审。`;
+    }
+  }
+  if (['draft', 'rejected', 'withdrawn', 'completed'].includes(requirement.status)) {
+    const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
+    return `该需求当前为「${label}」，只有已提交评审且尚未交付完成的需求可以发起变更`;
+  }
+  return '';
 }
 
 export function pendingRequirementChange(requirementId) {

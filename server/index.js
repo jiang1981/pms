@@ -37,7 +37,7 @@ import {
   buildRequirementChange,
   pendingRequirementChange,
   remindProjectOwner,
-  requirementChangeAllowed,
+  requirementChangeBlock,
   requirementChangeNodeRows,
   requirementChangeNodeView,
   requirementChangeView
@@ -1193,17 +1193,17 @@ app.get(
     assertRequirementVisible(req, requirement.id);
     const reviewNodes = requirementNodeViewRows(requirement.id);
     const activeChange = pendingRequirementChange(requirement.id);
+    const changeBlock = requirementChangeBlock(requirement);
+    const mayProposeChange =
+      !activeChange && req.actorName === requirement.proposer && can(req.actor, 'requirement:create');
     res.json({
       requirement: {
         ...requirement,
         proposerMember: memberOf(requirement.proposer),
         reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null,
         canConvert: requirement.status === 'approved' && convertibleRequirementIds(req).has(requirement.id),
-        canChange:
-          !activeChange &&
-          req.actorName === requirement.proposer &&
-          can(req.actor, 'requirement:create') &&
-          requirementChangeAllowed(requirement)
+        canChange: mayProposeChange && !changeBlock,
+        changeBlockReason: mayProposeChange ? changeBlock : ''
       },
       mergedWith: siblingsOf(requirement),
       reviewNodes,
@@ -1561,10 +1561,8 @@ app.post(
     if (req.actorName !== requirement.proposer) {
       throw httpError(403, `只有提出人「${requirement.proposer}」本人可以发起本需求的变更`);
     }
-    if (!requirementChangeAllowed(requirement)) {
-      const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
-      throw httpError(409, `该需求当前为「${label}」，只有已提交评审且尚未交付完成的需求可以发起变更`);
-    }
+    const block = requirementChangeBlock(requirement);
+    if (block) throw httpError(409, block);
     if (pendingRequirementChange(requirement.id)) {
       throw httpError(409, '这条需求已有一次变更正在评审中，请先完成或撤回后再发起新的变更');
     }

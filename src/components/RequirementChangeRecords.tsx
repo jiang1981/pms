@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Check,
+  CircleAlert,
   CircleDot,
   ClipboardCheck,
   Clock,
@@ -19,6 +20,8 @@ import './requirement-flow.css';
 interface Props {
   changes: RequirementChange[];
   activeChangeId: number | null;
+  /** 服务端判定当前提出人不能发起变更时给出的原因 */
+  blockReason?: string;
   onDecide: (change: RequirementChange, nodeId: number) => void;
   onWithdraw: (change: RequirementChange) => void;
 }
@@ -27,21 +30,33 @@ interface Props {
 export default function RequirementChangeRecords({
   changes,
   activeChangeId,
+  blockReason,
   onDecide,
   onWithdraw
 }: Props) {
   const { actor, can } = useSession();
   const navigate = useNavigate();
-  if (!changes.length) return null;
+  if (!changes.length && !blockReason) return null;
 
   return (
     <section className="panel req-change-records">
       <div className="req-change-records-head">
         <div>
           <h2>变更记录</h2>
-          <p>{changes.length} 次需求变更，改动内容、评审留痕与落地结果全程可追溯</p>
+          <p>
+            {changes.length
+              ? `${changes.length} 次需求变更，改动内容、评审留痕与落地结果全程可追溯`
+              : '这条需求还没有发起过变更'}
+          </p>
         </div>
       </div>
+
+      {blockReason && (
+        <p className="req-change-block">
+          <CircleAlert size={13} />
+          {blockReason}
+        </p>
+      )}
 
       <div className="req-change-list">
         {changes.map((change) => {

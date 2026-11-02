@@ -64,8 +64,10 @@ export interface Requirement {
   reviewerMember?: Member | null;
   /** 服务端判定：评审通过 + 当前账号有创建项目权限且在这条需求的审批链上提交过结论 */
   canConvert?: boolean;
-  /** 服务端判定：当前账号是提出人、需求已提交评审且未交付完成、且没有进行中的变更 */
+  /** 服务端判定：当前账号是提出人、有录入需求权限、需求已提交评审且未交付完成、关联项目没有终结、且没有进行中的变更 */
   canChange?: boolean;
+  /** 与 canChange 同时由服务端给出：不能发起变更时说明原因，用于把「重新录入新需求」告诉提出人 */
+  changeBlockReason?: string;
 }
 
 export type RequirementChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';
