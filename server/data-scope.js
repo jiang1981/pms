@@ -77,19 +77,17 @@ export function assertProjectOwned(req, projectId) {
   }
 }
 
-/** 我提交、我评审（含流程中被点名的节点）、或落在关联项目里的需求 */
+/** 我提交、我评审（含流程中被点名的节点）、或知会我的需求；在项目里担了任务不等于参与这条需求 */
 export function relatedRequirementMap(actorName) {
   const map = new Map();
-  const projectIds = new Set(relatedProjectMap(actorName).keys());
   const rows = db
-    .prepare('SELECT id, code, title, proposer, reviewer, projectId, reviewNotifiers, status FROM requirements')
+    .prepare('SELECT id, code, title, proposer, reviewer, reviewNotifiers, status FROM requirements')
     .all();
   for (const row of rows) {
     // 草稿只属于提出人，其他同事在提交评审前看不到
     if (row.status === 'draft' && row.proposer !== actorName) continue;
     if (row.proposer === actorName) map.set(row.id, '我提交的需求');
     else if (row.reviewer === actorName) map.set(row.id, '需求评审人');
-    else if (row.projectId && projectIds.has(row.projectId)) map.set(row.id, '关联项目需求');
     else if (safeJson(row.reviewNotifiers, []).includes(actorName)) map.set(row.id, '评审知会人');
   }
   const nodes = db
@@ -100,6 +98,18 @@ export function relatedRequirementMap(actorName) {
       map.set(node.requirementId, '需求评审人');
     }
   }
+  // 需求变更的评审人、知会人也算这条需求的参与方
+  for (const row of db
+    .prepare(
+      `SELECT rc.requirementId AS requirementId, rc.notifiers AS notifiers, rcn.reviewers AS reviewers
+       FROM requirementChanges rc
+       LEFT JOIN requirementChangeNodes rcn ON rcn.changeId = rc.id`
+    )
+    .all()) {
+    if (map.has(row.requirementId)) continue;
+    if (safeJson(row.reviewers, []).includes(actorName)) map.set(row.requirementId, '需求变更评审人');
+    else if (safeJson(row.notifiers, []).includes(actorName)) map.set(row.requirementId, '需求变更知会人');
+  }
   return map;
 }
 
@@ -109,9 +119,21 @@ export function scopeRequirements(req, requirements) {
   return requirements.filter((requirement) => related.has(requirement.id));
 }
 
+/** 这条需求立项到的项目归我负责或我承担任务，只用于详情可读，不进列表 */
+function projectLinkedRequirementIds(actorName) {
+  const projectIds = new Set(relatedProjectMap(actorName).keys());
+  const ids = new Set();
+  for (const row of db.prepare('SELECT id, projectId FROM requirements WHERE projectId IS NOT NULL').all()) {
+    if (projectIds.has(row.projectId)) ids.add(row.id);
+  }
+  return ids;
+}
+
 export function assertRequirementVisible(req, requirementId) {
-  if (relatedRequirementMap(req.actorName).has(Number(requirementId))) return;
-  throw httpError(403, '这条需求与你无关，仅可查看自己提交、自己评审或与关联项目相关的需求');
+  const id = Number(requirementId);
+  if (relatedRequirementMap(req.actorName).has(id)) return;
+  if (projectLinkedRequirementIds(req.actorName).has(id)) return;
+  throw httpError(403, '这条需求与你无关，仅可查看自己提交、自己评审或被知会的需求');
 }
 
 /** 我登记、我负责、或来自我参与项目的 Issue */
@@ -194,7 +216,7 @@ export function assertChangeVisible(req, changeId) {
 
 export function scopeHint(req, subject) {
   const labels = {
-    requirement: '仅显示与你相关的需求（你提交的、你评审的、以及你参与项目对应的需求）',
+    requirement: '仅显示与你相关的需求（你提交的、你评审的、以及知会你的）',
     issue: '仅显示与你相关的 Issue（你登记的、你负责的、以及来自你参与项目的）',
     software: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
   };

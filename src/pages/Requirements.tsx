@@ -53,7 +53,7 @@ const tabs: { key: FilterTab; label: string }[] = [
 
 export default function Requirements() {
   const { data, loading, error, reload } = useApi(() => api.getRequirements(), []);
-  const { can, actor } = useSession();
+  const { actor } = useSession();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
@@ -112,7 +112,10 @@ export default function Requirements() {
 
   const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
 
-  const canMerge = can('requirement:convert');
+  // 立项入口由服务端判定：这条需求审批流里提交过结论、且账号有创建项目权限
+  const mergeable = (data?.requirements || []).filter(
+    (requirement) => requirement.status === 'approved' && requirement.canConvert
+  );
   // 顺序按需求池排序，第一条作为项目的主需求
   const selectedList = (data?.requirements || []).filter((r) => selected.includes(r.id) && r.status === 'approved');
 
@@ -240,10 +243,10 @@ export default function Requirements() {
         </div>
       </div>
 
-      {canMerge && counts && counts.approved > 1 ? (
+      {mergeable.length > 1 ? (
         <p className="req-merge-hint">
           <GitMerge size={13} />
-          同一批「已通过」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定。
+          同一批「已通过」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定；只有在某条需求的审批链上给出过结论的人才能勾选它。
         </p>
       ) : null}
 
@@ -336,7 +339,7 @@ export default function Requirements() {
                 tabIndex={0}
               >
                 <div className="requirement-main-cell">
-                  {canMerge && requirement.status === 'approved' && (
+                  {requirement.canConvert && (
                     <label className="req-merge-check" onClick={(event) => event.stopPropagation()}>
                       <input
                         type="checkbox"

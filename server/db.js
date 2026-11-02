@@ -25,6 +25,7 @@ import {
   alignRoleCatalog,
   convergeVisibilityGrants,
   grantRequirementReview,
+  retirePermissions,
   dropMemberRoleColumn,
   MEMBER_TEAMS,
   MEMBER_DEPARTMENTS
@@ -248,6 +249,40 @@ db.exec(`
     createdAt TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS requirementChanges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requirementId INTEGER NOT NULL REFERENCES requirements(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'reviewing',
+    applicant TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    before TEXT NOT NULL DEFAULT '{}',
+    patch TEXT NOT NULL DEFAULT '{}',
+    projectId INTEGER,
+    projectChangeId INTEGER,
+    projectNotice TEXT NOT NULL DEFAULT '',
+    notifiers TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    finishedAt TEXT,
+    appliedAt TEXT,
+    applyNote TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS requirementChangeNodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changeId INTEGER NOT NULL REFERENCES requirementChanges(id) ON DELETE CASCADE,
+    roleKey TEXT NOT NULL,
+    roleLabel TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    reviewers TEXT NOT NULL DEFAULT '[]',
+    decision TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
   CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -371,6 +406,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient, read);
   CREATE INDEX IF NOT EXISTS idx_project_changes_project ON projectChanges(projectId, status);
   CREATE INDEX IF NOT EXISTS idx_change_nodes ON projectChangeNodes(changeId);
+  CREATE INDEX IF NOT EXISTS idx_requirement_changes ON requirementChanges(requirementId, status);
+  CREATE INDEX IF NOT EXISTS idx_requirement_change_nodes ON requirementChangeNodes(changeId);
   CREATE INDEX IF NOT EXISTS idx_change_items ON projectChangeItems(changeId);
   CREATE INDEX IF NOT EXISTS idx_system_users_role ON systemUsers(roleId);
   CREATE INDEX IF NOT EXISTS idx_team_members_team ON teamMembers(teamId);
@@ -1809,6 +1846,8 @@ ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
 // 需求阶段面板要读项目实际交付日，以及上位机版本归属哪个项目
 ensureColumn('projects', 'completedAt', 'TEXT');
 ensureColumn('softwareVersions', 'projectId', 'INTEGER');
+// 需求变更生效后由项目负责人发起的项目变更要能追回是哪条需求变更触发的
+ensureColumn('projectChanges', 'requirementChangeId', 'INTEGER');
 backfillProjectCompletedAt();
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
@@ -1825,6 +1864,7 @@ alignRoleCatalog(db);
 upgradeRbacGrants(db);
 convergeVisibilityGrants(db);
 grantRequirementReview(db);
+retirePermissions(db);
 migrateDefaultFlowChains(db);
 seedTeams();
 alignDepartments();

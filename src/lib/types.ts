@@ -62,6 +62,61 @@ export interface Requirement {
   updatedAt: string;
   proposerMember?: Member;
   reviewerMember?: Member | null;
+  /** 服务端判定：评审通过 + 当前账号有创建项目权限且在这条需求的审批链上提交过结论 */
+  canConvert?: boolean;
+  /** 服务端判定：当前账号是提出人、需求已提交评审且未交付完成、且没有进行中的变更 */
+  canChange?: boolean;
+}
+
+export type RequirementChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';
+
+export interface RequirementChangeNode {
+  id: number;
+  changeId: number;
+  roleKey: string;
+  roleLabel: string;
+  sequence: number;
+  reviewers: string[];
+  decision: 'pending' | 'approved' | 'rejected' | 'skipped';
+  reviewer: string | null;
+  note: string;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** 一次变更里每个被改动的字段：from/to 为截断展示值，full 给长文本对照 */
+export interface RequirementChangeDiffItem {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  full?: { from: string; to: string } | false;
+}
+
+/** 需求变更：需求本体状态不变，变更自带审批链，生效后差异才写回需求 */
+export interface RequirementChange {
+  id: number;
+  requirementId: number;
+  code: string;
+  status: RequirementChangeStatus;
+  statusLabel: string;
+  applicant: string;
+  reason: string;
+  summary: string;
+  before: Record<string, unknown>;
+  patch: Record<string, unknown>;
+  diff: RequirementChangeDiffItem[];
+  notifiers: string[];
+  projectId: number | null;
+  projectChangeId: number | null;
+  projectNotice: string;
+  createdAt: string;
+  finishedAt: string | null;
+  appliedAt: string | null;
+  applyNote: string;
+  project: { id: number; code: string; name: string } | null;
+  projectChange: { id: number; code: string; status: ChangeStatus } | null;
+  nodes: RequirementChangeNode[];
 }
 
 /** 当前卡在谁手里：等待时长由上一个已结论节点起算 */
@@ -668,7 +723,7 @@ export interface CockpitIssueBlock {
   }[];
 }
 
-export type ApprovalKind = 'requirement' | 'change' | 'software';
+export type ApprovalKind = 'requirement' | 'reqChange' | 'change' | 'software';
 
 export type ApprovalResult = 'approved' | 'rejected' | 'withdrawn';
 
@@ -688,6 +743,8 @@ export interface CockpitApprovalItem {
   projectCode?: string;
   reason?: string;
   itemCount?: number;
+  /** 需求变更条目：本次改动的可读差异 */
+  summary?: string;
   priority?: Priority;
 }
 
@@ -709,6 +766,7 @@ export interface CockpitApprovalDoneItem {
   queued: boolean;
   link: string;
   itemCount?: number;
+  summary?: string;
   priority?: Priority;
 }
 
@@ -972,6 +1030,17 @@ export interface ProjectChange {
   decidedCount: number;
   nodeCount: number;
   statusMeta: { label: string; tone: Tone };
+  /** 由哪次需求变更触发，项目变更与需求变更双向可追 */
+  requirementChangeId?: number | null;
+  requirementChange?: {
+    id: number;
+    code: string;
+    summary: string;
+    requirementId: number;
+    requirementCode: string;
+    requirementTitle: string;
+    applicant: string;
+  } | null;
 }
 
 export interface ActiveChangeBrief {
@@ -1011,6 +1080,18 @@ export interface ProjectDocument {
   requirementId: number | null;
 }
 
+/** 项目侧待跟进的需求变更：已生效但还没发起项目变更 */
+export interface PendingRequirementChange {
+  id: number;
+  code: string;
+  summary: string;
+  appliedAt: string | null;
+  applicant: string;
+  requirementId: number;
+  requirementCode: string;
+  requirementTitle: string;
+}
+
 export interface ProjectDetailData {
   project: Project;
   checkins: Checkin[];
@@ -1021,6 +1102,7 @@ export interface ProjectDetailData {
   documents: ProjectDocument[];
   manualDocCount: number;
   releaseVersions: RequirementStageVersion[];
+  pendingRequirementChanges: PendingRequirementChange[];
 }
 
 export interface PermissionMeta {

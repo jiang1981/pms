@@ -1,4 +1,5 @@
-import { ArrowRight, GitCompareArrows, RotateCcw, ShieldCheck, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, FileText, GitCompareArrows, RotateCcw, ShieldCheck, UserRound } from 'lucide-react';
 import { CHANGE_DECISION_META, CURRENT_USER } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
 import { formatDateTime, timeAgo } from '../lib/format';
@@ -48,6 +49,16 @@ function ChangeCard({ change, onDecide, onWithdraw }: Props & { change: ProjectC
           <p className="change-card-impact">
             <UserRound size={12} /> 影响评估：{change.impact}
           </p>
+        )}
+        {change.requirementChange && (
+          <Link
+            className="change-card-from"
+            to={`/requirements/${change.requirementChange.requirementId}`}
+            title="查看来源需求与变更记录"
+          >
+            <FileText size={12} />
+            由需求变更 {change.requirementChange.code} 触发 · {change.requirementChange.summary}
+          </Link>
         )}
       </div>
 

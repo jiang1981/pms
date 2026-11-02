@@ -32,6 +32,17 @@ import {
   validateChangeItem
 } from './project-change.js';
 import {
+  REQUIREMENT_CHANGE_STATUS,
+  applyRequirementChange,
+  buildRequirementChange,
+  pendingRequirementChange,
+  remindProjectOwner,
+  requirementChangeAllowed,
+  requirementChangeNodeRows,
+  requirementChangeNodeView,
+  requirementChangeView
+} from './requirement-change.js';
+import {
   PROJECT_LAUNCH_HINT,
   PROJECT_TRANSITIONS,
   assertStatusTransition,
@@ -1006,6 +1017,28 @@ function assertReviewInitiator(req, requirement) {
 }
 
 /**
+ * 可立项的需求集合：评审结束后，只有创建项目权限 + 在这条需求的审批链上提交过结论的账号能把需求转项目。
+ * 无创建项目权限时直接空集，前端据此隐藏转项目入口。
+ * requirements.reviewer 兜住早期单节点评审（没有节点记录，结论只写在需求上）。
+ */
+function convertibleRequirementIds(req) {
+  if (!can(req.actor, 'project:create')) return new Set();
+  return new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT requirementId AS id FROM requirementReviewNodes
+          WHERE reviewer = ? AND decision <> 'pending'
+          UNION SELECT DISTINCT rc.requirementId AS id FROM requirementChangeNodes rcn
+                JOIN requirementChanges rc ON rc.id = rcn.changeId
+           WHERE rcn.reviewer = ? AND rcn.decision <> 'pending'
+          UNION SELECT id FROM requirements WHERE reviewer = ?`
+      )
+      .all(req.actorName, req.actorName, req.actorName)
+      .map((row) => Number(row.id))
+  );
+}
+
+/**
  * 把发起弹窗里选好的各节点评审人落成评审节点。
  * 调用方负责开事务并写入 requirements.status，这里只做校验与插入。
  */
@@ -1131,11 +1164,13 @@ app.get(
     );
     counts.all = requirements.length;
 
+    const convertible = convertibleRequirementIds(req);
     res.json({
       requirements: requirements.map((requirement) => ({
         ...requirement,
         proposerMember: memberOf(requirement.proposer),
-        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
+        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null,
+        canConvert: requirement.status === 'approved' && convertible.has(requirement.id)
       })),
       counts,
       scopeNote: scopeHint(req, 'requirement')
@@ -1157,17 +1192,26 @@ app.get(
     if (!requirement) throw httpError(404, '需求不存在');
     assertRequirementVisible(req, requirement.id);
     const reviewNodes = requirementNodeViewRows(requirement.id);
+    const activeChange = pendingRequirementChange(requirement.id);
     res.json({
       requirement: {
         ...requirement,
         proposerMember: memberOf(requirement.proposer),
-        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null
+        reviewerMember: requirement.reviewer ? memberOf(requirement.reviewer) : null,
+        canConvert: requirement.status === 'approved' && convertibleRequirementIds(req).has(requirement.id),
+        canChange:
+          !activeChange &&
+          req.actorName === requirement.proposer &&
+          can(req.actor, 'requirement:create') &&
+          requirementChangeAllowed(requirement)
       },
       mergedWith: siblingsOf(requirement),
       reviewNodes,
       reviewFlow: flowChain('requirement', { excluding: [requirement.proposer] }),
       notifiers: safeJson(requirement.reviewNotifiers, []),
-      stage: requirementStageView(requirement, reviewNodes)
+      stage: requirementStageView(requirement, reviewNodes),
+      changes: requirementChangeRows(requirement.id),
+      activeChangeId: activeChange ? activeChange.id : null
     });
   })
 );
@@ -1498,6 +1542,270 @@ app.post(
   })
 );
 
+/** 需求变更列表视图：按发起时间倒序，含每次变更的审批链与差异 */
+function requirementChangeRows(requirementId) {
+  return db
+    .prepare('SELECT * FROM requirementChanges WHERE requirementId = ? ORDER BY createdAt DESC, id DESC')
+    .all(requirementId)
+    .map(requirementChangeView);
+}
+
+// 已提交评审、尚未交付完成的需求，由提出人发起变更，重新走一遍需求评审链
+app.post(
+  '/api/requirements/:id/change',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    if (req.actorName !== requirement.proposer) {
+      throw httpError(403, `只有提出人「${requirement.proposer}」本人可以发起本需求的变更`);
+    }
+    if (!requirementChangeAllowed(requirement)) {
+      const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
+      throw httpError(409, `该需求当前为「${label}」，只有已提交评审且尚未交付完成的需求可以发起变更`);
+    }
+    if (pendingRequirementChange(requirement.id)) {
+      throw httpError(409, '这条需求已有一次变更正在评审中，请先完成或撤回后再发起新的变更');
+    }
+
+    const body = req.body || {};
+    const docUrl = normalizeDocUrl(body.docUrl);
+    const docFile = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
+    let doc;
+    if (docFile) doc = { name: docFile.name, stored: docFile.storedName, size: docFile.size, url: '' };
+    else if (docUrl) doc = { name: null, stored: null, size: null, url: docUrl };
+    else if (body.clearDoc) doc = { name: null, stored: null, size: null, url: '' };
+
+    const { reason, before, patch, summary } = buildRequirementChange(requirement, body, doc);
+
+    const steps = flowChain('requirement', { excluding: [requirement.proposer] });
+    const chain = Array.isArray(body.chain) ? body.chain : [];
+    if (chain.length !== steps.length) {
+      throw httpError(400, `变更评审链需覆盖流程配置的 ${steps.map((step) => step.label).join('、')} 共 ${steps.length} 个节点`);
+    }
+    const prepared = steps.map((step, index) => {
+      const reviewers = uniqueNames(chain[index]?.reviewers);
+      const allowed = new Set(step.candidates.map((candidate) => candidate.name));
+      if (!reviewers.length) reviewers.push(...step.defaultReviewers.filter((name) => allowed.has(name)));
+      if (!reviewers.length) throw httpError(400, `请为「${step.label}」节点选择评审人`);
+      for (const name of reviewers) {
+        if (!allowed.has(name)) throw httpError(400, `${name} 不能作为「${step.label}」节点的评审人`);
+      }
+      return { step, reviewers };
+    });
+    const notifiers = uniqueNames(body.notifiers);
+
+    const now = new Date().toISOString();
+    const code = nextCode('requirementChanges', 'RC', new Date().getFullYear());
+    const insertNode = db.prepare(`
+      INSERT INTO requirementChangeNodes
+        (changeId, roleKey, roleLabel, sequence, reviewers, decision, createdAt)
+      VALUES (?, ?, ?, ?, ?, 'pending', ?)
+    `);
+    db.exec('BEGIN');
+    let changeId;
+    try {
+      const created = db
+        .prepare(
+          `INSERT INTO requirementChanges
+           (requirementId, code, status, applicant, reason, summary, before, patch, projectId, notifiers, createdAt)
+           VALUES (?, ?, 'reviewing', ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          requirement.id,
+          code,
+          req.actorName,
+          reason,
+          summary,
+          JSON.stringify(before),
+          JSON.stringify(patch),
+          requirement.projectId ?? null,
+          JSON.stringify(notifiers),
+          now
+        );
+      changeId = Number(created.lastInsertRowid);
+      for (const item of prepared) {
+        insertNode.run(changeId, item.step.key, item.step.label, item.step.sequence, JSON.stringify(item.reviewers), now);
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    for (const name of prepared[0].reviewers) {
+      notify({
+        kind: 'req_change_todo',
+        title: `待评审：需求变更 ${requirement.code} ${code}`,
+        body:
+          `${req.actorName} 对「${requirement.title}」发起变更，你是「${prepared[0].step.label}」节点评审人。` +
+          `变更原因：${reason}。改动：${summary}`,
+        recipient: name,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+    audit(req.actor, 'create_requirement_change', `${requirement.code}/${code}`, `提出人发起需求变更：${summary}`);
+
+    res.status(201).json({
+      requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id),
+      changes: requirementChangeRows(requirement.id),
+      activeChangeId: changeId
+    });
+  })
+);
+
+app.post(
+  '/api/requirements/changes/:changeId/nodes/:nodeId/decision',
+  route((req, res) => {
+    assertPermission(req, 'requirement:review');
+    const change = db.prepare('SELECT * FROM requirementChanges WHERE id = ?').get(req.params.changeId);
+    if (!change) throw httpError(404, '需求变更申请不存在');
+    if (change.status !== 'reviewing') {
+      const label = REQUIREMENT_CHANGE_STATUS[change.status]?.label || change.status;
+      throw httpError(409, `该变更已「${label}」，不能再次提交评审结论`);
+    }
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(change.requirementId);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+
+    const ordered = orderedNodes(requirementChangeNodeRows(change.id).map(requirementChangeNodeView));
+    const node = ordered.find((item) => item.id === Number(req.params.nodeId));
+    if (!node) throw httpError(404, '评审节点不存在');
+    const active = nextPendingNode(ordered);
+    if (!active || active.id !== node.id) throw httpError(409, '请按变更评审链路顺序提交结论');
+    if (!node.reviewers.includes(req.actorName)) throw httpError(403, '你不是该变更评审节点的评审人');
+
+    const decision = text(req.body?.decision);
+    if (!['approved', 'rejected'].includes(decision)) throw httpError(400, '评审结论无效');
+    const note = text(req.body?.note);
+    if (decision === 'rejected' && note.length < 2) throw httpError(400, '驳回需求变更时请填写评审意见');
+
+    const now = new Date().toISOString();
+    const link = `/requirements/${requirement.id}`;
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        'UPDATE requirementChangeNodes SET decision = ?, reviewer = ?, note = ?, decidedAt = ? WHERE id = ?'
+      ).run(decision, req.actorName, note, now, node.id);
+
+      if (decision === 'rejected') {
+        db.prepare("UPDATE requirementChanges SET status = 'rejected', finishedAt = ?, applyNote = ? WHERE id = ?").run(
+          now,
+          `【${node.roleLabel}】${req.actorName} 驳回：${note}`,
+          change.id
+        );
+        db.prepare('UPDATE requirements SET updatedAt = ? WHERE id = ?').run(now, requirement.id);
+        notify({
+          kind: 'req_change_rejected',
+          title: `需求变更被驳回：${requirement.code} ${change.code}`,
+          body: `「${node.roleLabel}」${req.actorName} 驳回了本次需求变更：${note}。需求内容维持变更前的版本。`,
+          recipient: change.applicant,
+          sender: req.actorName,
+          link
+        });
+      } else {
+        const latest = orderedNodes(requirementChangeNodeRows(change.id).map(requirementChangeNodeView));
+        const remaining = nextPendingNode(latest);
+        if (remaining) {
+          db.prepare('UPDATE requirements SET updatedAt = ? WHERE id = ?').run(now, requirement.id);
+          for (const reviewer of remaining.reviewers) {
+            notify({
+              kind: 'req_change_todo',
+              title: `待评审：需求变更 ${requirement.code} ${change.code}`,
+              body: `「${node.roleLabel}」节点已通过，轮到你作为「${remaining.roleLabel}」节点评审人。`,
+              recipient: reviewer,
+              sender: req.actorName,
+              link
+            });
+          }
+        } else {
+          const updated = applyRequirementChange(requirement, safeJson(change.patch, {}), now);
+          const path = latest.map((item) => item.roleLabel).join(' → ');
+          db.prepare(
+            `UPDATE requirementChanges
+             SET status = 'approved', finishedAt = ?, appliedAt = ?, applyNote = ? WHERE id = ?`
+          ).run(
+            now,
+            now,
+            `${latest.length} 个节点顺序审批通过（${path}），变更内容已写回需求：${change.summary}`,
+            change.id
+          );
+          const notice = remindProjectOwner({ change, requirement: updated, reviewer: req.actorName });
+          const recipients = new Set([
+            change.applicant,
+            ...safeJson(change.notifiers, []),
+            ...latest.flatMap((item) => item.reviewers)
+          ]);
+          for (const recipient of recipients) {
+            notify({
+              kind: 'req_change_approved',
+              title: `需求变更生效：${requirement.code} ${change.code}`,
+              body:
+                `变更已通过 ${latest.length} 个节点顺序审批（${path}）并写回需求：${change.summary}。` +
+                (notice ? `项目影响：${notice}。` : ''),
+              recipient,
+              sender: req.actorName,
+              link
+            });
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    audit(
+      req.actor,
+      decision === 'approved' ? 'approve_requirement_change' : 'reject_requirement_change',
+      `${requirement.code}/${change.code}`,
+      `「${node.roleLabel}」节点由 ${req.actorName} 提交${decision === 'approved' ? '通过' : '驳回'}${note ? `：${note}` : ''}`
+    );
+
+    res.json({
+      requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id),
+      changes: requirementChangeRows(requirement.id)
+    });
+  })
+);
+
+app.post(
+  '/api/requirements/changes/:changeId/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const change = db.prepare('SELECT * FROM requirementChanges WHERE id = ?').get(req.params.changeId);
+    if (!change) throw httpError(404, '需求变更申请不存在');
+    if (change.status !== 'reviewing') {
+      const label = REQUIREMENT_CHANGE_STATUS[change.status]?.label || change.status;
+      throw httpError(409, `该变更已「${label}」，无需撤回`);
+    }
+    if (req.actorName !== change.applicant) throw httpError(403, '只有变更发起人本人可以撤回申请');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(change.requirementId);
+    if (!requirement) throw httpError(404, '需求不存在');
+
+    const now = new Date().toISOString();
+    db.prepare("UPDATE requirementChanges SET status = 'withdrawn', finishedAt = ? WHERE id = ?").run(now, change.id);
+    const active = nextPendingNode(orderedNodes(requirementChangeNodeRows(change.id).map(requirementChangeNodeView)));
+    for (const name of active?.reviewers ?? []) {
+      notify({
+        kind: 'req_change_withdrawn',
+        title: `需求变更已撤回：${requirement.code} ${change.code}`,
+        body: `${req.actorName} 撤回了「${active.roleLabel}」节点之前的需求变更，无需继续评审。`,
+        recipient: name,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+    audit(req.actor, 'withdraw_requirement_change', `${requirement.code}/${change.code}`, '提出人撤回需求变更');
+    res.json({
+      requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(requirement.id),
+      changes: requirementChangeRows(requirement.id)
+    });
+  })
+);
+
 // 草稿由提出人继续完善；已撤回的需求回到提出人手里：改完内容由提出人自己重新发起评审
 app.patch(
   '/api/requirements/:id',
@@ -1681,7 +1989,8 @@ app.post(
           .filter((value) => Number.isInteger(value) && value > 0)
       )
     );
-    assertPermission(req, requestedIds.length ? 'requirement:convert' : 'project:create');
+    assertPermission(req, 'project:create');
+    const convertible = convertibleRequirementIds(req);
     const name = text(body.name);
     if (name.length < 2) throw httpError(400, '请填写项目名称');
     const owner = text(body.owner) || CURRENT_USER.name;
@@ -1694,6 +2003,10 @@ app.post(
       if (!row) throw httpError(404, '关联需求不存在');
       if (row.status !== 'approved') {
         throw httpError(409, `需求 ${row.code} 当前不是「评审通过」状态，不能合并立项`);
+      }
+      // 转项目只属于这条需求审批流里给出过结论的人
+      if (!convertible.has(row.id)) {
+        throw httpError(403, `只有「${row.code}」审批流中提交过结论的成员可以把它立项`);
       }
       return row;
     });
@@ -1785,6 +2098,16 @@ function changeView(change, nodes, items) {
   const notifiers = safeJson(change.notifiers, []);
   const ordered = orderedNodes(nodes);
   const active = change.status === 'reviewing' ? nextPendingNode(ordered) : null;
+  const trigger = change.requirementChangeId
+    ? db
+        .prepare(
+          `SELECT rc.id, rc.code, rc.summary, r.id AS requirementId, r.code AS requirementCode,
+                  r.title AS requirementTitle, rc.applicant
+           FROM requirementChanges rc JOIN requirements r ON r.id = rc.requirementId
+           WHERE rc.id = ?`
+        )
+        .get(change.requirementChangeId)
+    : null;
   return {
     ...change,
     statusMeta: CHANGE_STATUS[change.status] || CHANGE_STATUS.reviewing,
@@ -1795,7 +2118,8 @@ function changeView(change, nodes, items) {
     items: items.map(changeItemView),
     activeNode: active ? changeNodeView(active) : null,
     decidedCount: ordered.filter((node) => node.decision !== 'pending').length,
-    nodeCount: ordered.length
+    nodeCount: ordered.length,
+    requirementChange: trigger ? { ...trigger } : null
   };
 }
 
@@ -1922,6 +2246,19 @@ function siblingsOf(requirement) {
   return rows.map(requirementBrief);
 }
 
+/** 已生效但还没跟进项目变更的需求变更：项目负责人从这里发起项目变更并双向挂链 */
+function pendingRequirementChangeRows(projectId) {
+  return db
+    .prepare(
+      `SELECT rc.id, rc.code, rc.summary, rc.appliedAt, rc.applicant,
+              r.id AS requirementId, r.code AS requirementCode, r.title AS requirementTitle
+       FROM requirementChanges rc JOIN requirements r ON r.id = rc.requirementId
+       WHERE rc.projectId = ? AND rc.status = 'approved' AND rc.projectChangeId IS NULL
+       ORDER BY rc.id DESC`
+    )
+    .all(projectId);
+}
+
 function projectPayload(projectId, actorName) {
   const project = db
     .prepare(
@@ -1956,7 +2293,8 @@ function projectPayload(projectId, actorName) {
     documents: docs.documents,
     manualDocCount: docs.manualCount,
     changeRoles: changeChain(project),
-    changeItemTypes: CHANGE_ITEM_TYPES
+    changeItemTypes: CHANGE_ITEM_TYPES,
+    pendingRequirementChanges: pendingRequirementChangeRows(project.id)
   };
 }
 
@@ -2062,6 +2400,20 @@ app.post(
       throw httpError(400, '一份变更申请只能包含一条项目状态变更');
     }
 
+    // 由需求变更触发的项目变更：双向挂链，需求侧能看到「哪次项目变更跟进了它」
+    const triggerId = Number(body.requirementChangeId) || 0;
+    let trigger = null;
+    if (triggerId) {
+      trigger = db.prepare('SELECT * FROM requirementChanges WHERE id = ?').get(triggerId);
+      if (!trigger) throw httpError(404, '关联的需求变更申请不存在');
+      if (trigger.status !== 'approved') {
+        throw httpError(409, '只有已生效的需求变更可以关联到项目变更');
+      }
+      if (trigger.projectId !== project.id) {
+        throw httpError(400, '这条需求变更不属于当前项目，无法关联');
+      }
+    }
+
     const now = new Date().toISOString();
     const code = nextCode('projectChanges', 'PC', new Date().getFullYear());
     db.exec('BEGIN');
@@ -2069,8 +2421,8 @@ app.post(
       const created = db
         .prepare(
           `INSERT INTO projectChanges
-           (projectId, code, status, applicant, reason, impact, notifiers, createdAt)
-           VALUES (?, ?, 'reviewing', ?, ?, ?, ?, ?)`
+           (projectId, code, status, applicant, reason, impact, notifiers, requirementChangeId, createdAt)
+           VALUES (?, ?, 'reviewing', ?, ?, ?, ?, ?, ?)`
         )
         .run(
           project.id,
@@ -2079,6 +2431,7 @@ app.post(
           reason,
           text(body.impact),
           JSON.stringify(notifiers),
+          triggerId || null,
           now
         );
       const changeId = Number(created.lastInsertRowid);
@@ -2117,6 +2470,26 @@ app.post(
           link: `/projects/${project.id}`,
           changeId
         });
+      }
+      if (trigger) {
+        const notice = `${trigger.projectNotice ? `${trigger.projectNotice}；` : ''}已由项目变更 ${code} 跟进评估`;
+        db
+          .prepare('UPDATE requirementChanges SET projectChangeId = ?, projectNotice = ? WHERE id = ?')
+          .run(changeId, notice, trigger.id);
+        if (trigger.applicant !== applicant) {
+          const requirement = db
+            .prepare('SELECT code, title FROM requirements WHERE id = ?')
+            .get(trigger.requirementId);
+          notify({
+            kind: 'req_change_project_linked',
+            title: `项目变更已跟进需求变更：${requirement?.code || ''} ${trigger.code}`,
+            body: `${applicant} 针对这次需求变更发起了项目变更 ${code}，项目周期与任务分解的调整会在项目变更审批后落地。`,
+            recipient: trigger.applicant,
+            sender: applicant,
+            link: `/requirements/${trigger.requirementId}`,
+            changeId
+          });
+        }
       }
       db.exec('COMMIT');
     } catch (error) {
@@ -3584,6 +3957,12 @@ const NOTIFICATION_KIND = {
   req_withdrawn: { label: '需求撤回', tone: 'neutral' },
   req_completed: { label: '需求完成', tone: 'success' },
   req_review_remind: { label: '评审提醒', tone: 'warning' },
+  req_change_todo: { label: '待我评审', tone: 'warning' },
+  req_change_approved: { label: '变更生效', tone: 'success' },
+  req_change_rejected: { label: '变更驳回', tone: 'danger' },
+  req_change_withdrawn: { label: '变更撤回', tone: 'neutral' },
+  req_change_project_todo: { label: '项目影响提醒', tone: 'info' },
+  req_change_project_linked: { label: '项目变更跟进', tone: 'info' },
   project_started: { label: '项目启动', tone: 'info' },
   project_in_progress: { label: '项目恢复', tone: 'info' },
   project_on_hold: { label: '项目暂停', tone: 'warning' },
@@ -4426,12 +4805,9 @@ app.get(
       return [...active.values()].filter((node) => safeJson(node.reviewers, []).includes(recipient)).length;
     };
 
-    const requirementTodos = countActivePending(
-      'requirementReviewNodes',
-      'requirements',
-      'requirementId',
-      ['reviewing']
-    );
+    const requirementTodos =
+      countActivePending('requirementReviewNodes', 'requirements', 'requirementId', ['reviewing']) +
+      countActivePending('requirementChangeNodes', 'requirementChanges', 'changeId', ['reviewing']);
     const changeTodos = countActivePending('projectChangeNodes', 'projectChanges', 'changeId', ['reviewing']);
     const versionTodos = countActivePending('softwareReviewNodes', 'softwareReviews', 'reviewId', ['reviewing']);
 

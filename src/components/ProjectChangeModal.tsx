@@ -13,7 +13,14 @@ import {
   roleOf
 } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
-import type { ChangeItemKind, ChangeRoleConfig, Project, ProjectStatus, Task } from '../lib/types';
+import type {
+  ChangeItemKind,
+  ChangeRoleConfig,
+  PendingRequirementChange,
+  Project,
+  ProjectStatus,
+  Task
+} from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
 import { Avatar, FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
@@ -31,6 +38,8 @@ interface Props {
   roles: ChangeRoleConfig[];
   tasks: Task[];
   initial?: ChangePrefill | null;
+  /** 已生效但还没跟进的项目变更的需求变更，选中后双向挂链 */
+  pendingRequirementChanges?: PendingRequirementChange[];
   onCreated: () => void;
 }
 
@@ -67,10 +76,12 @@ export default function ProjectChangeModal({
   roles,
   tasks,
   initial,
+  pendingRequirementChanges,
   onCreated
 }: Props) {
   const [reason, setReason] = useState('');
   const [impact, setImpact] = useState('');
+  const [linkedChangeId, setLinkedChangeId] = useState(0);
   const [itemType, setItemType] = useState<ChangeItemKind>('project_period');
   const [period, setPeriod] = useState({
     startDate: dateValue(project.startDate),
@@ -91,6 +102,7 @@ export default function ProjectChangeModal({
     if (!open) return;
     setReason('');
     setImpact('');
+    setLinkedChangeId(0);
     setItemType(initial?.itemType ?? 'project_period');
     setPeriod({ startDate: dateValue(project.startDate), endDate: dateValue(project.endDate) });
     setStatusValue(initial?.status ?? '');
@@ -322,9 +334,15 @@ export default function ProjectChangeModal({
         impact: impact.trim(),
         notifiers,
         nodes: roles.map((role) => ({ roleKey: role.key, reviewers: nodeStates[role.key] || [] })),
-        items: items.map((item) => ({ type: item.type, payload: item.payload }))
+        items: items.map((item) => ({ type: item.type, payload: item.payload })),
+        requirementChangeId: linkedChangeId || undefined
       });
-      toast(`已发起项目变更，审批链：${roles.map((role) => role.label).join(' → ')}`);
+      const linked = pendingRequirementChanges?.find((item) => item.id === linkedChangeId);
+      toast(
+        linked
+          ? `已发起项目变更并关联需求变更 ${linked.code}，审批链：${roles.map((role) => role.label).join(' → ')}`
+          : `已发起项目变更，审批链：${roles.map((role) => role.label).join(' → ')}`
+      );
       onCreated();
       onClose();
     } catch (requestError) {
@@ -369,6 +387,33 @@ export default function ProjectChangeModal({
             <p>任务进度点检仍可正常记录，这里只调整项目周期、项目状态与任务分解。审批通过后系统自动生效。</p>
           </div>
         </div>
+
+        {(pendingRequirementChanges ?? []).length > 0 && (
+          <div className="change-source">
+            <div className="change-source-head">
+              <GitCompareArrows size={14} />
+              <strong>关联需求变更</strong>
+              <span>选中后需求侧会记录「由哪次项目变更跟进」；不选则作为普通项目变更</span>
+            </div>
+            <div className="change-source-list">
+              {(pendingRequirementChanges ?? []).map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={`change-source-item ${linkedChangeId === item.id ? 'is-on' : ''}`}
+                  onClick={() => setLinkedChangeId(linkedChangeId === item.id ? 0 : item.id)}
+                >
+                  <span className="change-code">{item.code}</span>
+                  <strong>
+                    {item.requirementCode} {item.requirementTitle}
+                  </strong>
+                  <p>{item.summary}</p>
+                  {linkedChangeId === item.id && <Check size={13} />}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="form-grid">
           <FormField label="变更原因" required span={2}>

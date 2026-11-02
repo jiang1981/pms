@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import type { FormEvent } from 'react';
 import {
   Activity,
@@ -81,6 +81,8 @@ import { useToast } from '../components/Toast';
 import './project-detail.css';
 
 type DetailTab = 'overview' | 'tasks' | 'checkins' | 'changes';
+
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'changes'];
 
 interface TaskModalState {
   open: boolean;
@@ -411,12 +413,17 @@ function ProjectSettingsModal({
 
 export default function ProjectDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const { data, loading, error, reload } = useApi(() => api.getProject(id!), [id]);
   const { data: softwareBook } = useApi(() => api.getSoftware(), []);
   const navigate = useNavigate();
   const { can, actor } = useSession();
   const { toast } = useToast();
-  const [tab, setTab] = useState<DetailTab>('overview');
+  const [tab, setTab] = useState<DetailTab>(() =>
+    DETAIL_TABS.includes(searchParams.get('tab') as DetailTab)
+      ? (searchParams.get('tab') as DetailTab)
+      : 'overview'
+  );
   const [taskModal, setTaskModal] = useState<TaskModalState>({ open: false });
   const [checkinTask, setCheckinTask] = useState<Task | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1338,6 +1345,30 @@ export default function ProjectDetail() {
               </button>
             )}
           </div>
+          {(data.pendingRequirementChanges?.length ?? 0) > 0 && (
+            <div className="change-req-todo">
+              <FileText size={15} />
+              <div>
+                <strong>
+                  {data.pendingRequirementChanges.length} 条需求变更已生效，还没有对应的项目变更
+                </strong>
+                <p>
+                  需求内容改了以后，由项目负责人发起项目变更评估周期与任务分解；发起时选中对应的需求变更，需求侧就能追到这次项目变更。
+                </p>
+              </div>
+              {locked && (
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setChangePrefill(null);
+                    setChangeModalOpen(true);
+                  }}
+                >
+                  <GitCompareArrows size={13} /> 去发起项目变更
+                </button>
+              )}
+            </div>
+          )}
           <ProjectChangeTimeline
             changes={changes}
             onDecide={(change, node) => setDecisionTarget({ changeId: change.id, nodeId: node.id })}
@@ -1370,6 +1401,7 @@ export default function ProjectDetail() {
         roles={data.changeRoles}
         tasks={project.tasks ?? []}
         initial={changePrefill}
+        pendingRequirementChanges={data.pendingRequirementChanges}
         onCreated={() => {
           reload();
           setTab('changes');

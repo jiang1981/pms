@@ -15,9 +15,11 @@ import type {
   ProjectDetailData,
   ProjectDocument,
   ProjectStatus,
+  Priority,
   ReportDraft,
   Requirement,
   RequirementBrief,
+  RequirementChange,
   RequirementCounts,
   RequirementFlowStep,
   RequirementReviewNode,
@@ -231,6 +233,8 @@ export interface ProjectChangeInput {
   notifiers: string[];
   nodes: ChangeNodeInput[];
   items: ChangeItemInput[];
+  /** 由需求变更触发的项目变更挂上来源，需求侧可追回跟进的项目变更 */
+  requirementChangeId?: number;
 }
 
 export interface ChangeDecisionInput {
@@ -319,6 +323,8 @@ export const api = {
       reviewFlow: RequirementFlowStep[];
       notifiers: string[];
       stage: RequirementStage;
+      changes: RequirementChange[];
+      activeChangeId: number | null;
     }>(`/api/requirements/${id}`),
   getRequirementReviewConfig: () =>
     request<{
@@ -367,6 +373,40 @@ export const api = {
       notified: number;
       pendingChannels: string[];
     }>(`/api/requirements/${id}/remind`, json('POST', input)),
+
+  /** 提出人发起需求变更：改动内容随评审链一起提交，生效后才写回需求 */
+  createRequirementChange: (
+    id: number | string,
+    input: {
+      reason: string;
+      title?: string;
+      description?: string;
+      businessValue?: string;
+      acceptanceCriteria?: string;
+      category?: string;
+      priority?: Priority;
+      expectedDate?: string;
+      docUrl?: string;
+      attachment?: { name: string; size: number; data: string } | null;
+      clearDoc?: boolean;
+      chain: { reviewers: string[] }[];
+      notifiers: string[];
+    }
+  ) =>
+    request<{ requirement: Requirement; changes: RequirementChange[]; activeChangeId: number }>(
+      `/api/requirements/${id}/change`,
+      json('POST', input)
+    ),
+  decideRequirementChangeNode: (changeId: number, nodeId: number, input: { decision: 'approved' | 'rejected'; note?: string }) =>
+    request<{ requirement: Requirement; changes: RequirementChange[] }>(
+      `/api/requirements/changes/${changeId}/nodes/${nodeId}/decision`,
+      json('POST', input)
+    ),
+  withdrawRequirementChange: (changeId: number) =>
+    request<{ requirement: Requirement; changes: RequirementChange[] }>(
+      `/api/requirements/changes/${changeId}/withdraw`,
+      json('POST', {})
+    ),
 
   getProjects: (status?: string) => {
     const suffix = status && status !== 'all' ? `?status=${status}` : '';

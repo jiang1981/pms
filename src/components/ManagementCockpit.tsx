@@ -431,6 +431,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
 
 const APPROVAL_KIND_LABEL: Record<CockpitApprovalItem['kind'], string> = {
   requirement: '需求评审',
+  reqChange: '需求变更',
   change: '变更审批',
   software: '版本评审'
 };
@@ -506,7 +507,11 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
                 <strong>{item.title}</strong>
                 <p>
                   {item.applicant} 发起
-                  {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
+                  {item.summary
+                    ? ` · ${item.summary}`
+                    : item.itemCount
+                      ? ` · ${item.itemCount} 项改动`
+                      : ''}
                   {item.totalNodes
                     ? ` · 当前在「${item.roleLabel}」第 ${item.sequence}/${item.totalNodes} 节点`
                     : ` · ${item.roleLabel}`}
@@ -538,7 +543,11 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
                   <strong>{item.title}</strong>
                   <p>
                     {item.applicant} 发起
-                    {item.itemCount ? ` · ${item.itemCount} 项改动` : ''}
+                    {item.summary
+                      ? ` · ${item.summary}`
+                      : item.itemCount
+                        ? ` · ${item.itemCount} 项改动`
+                        : ''}
                     {item.myDecision
                       ? ` · 我在「${item.myRoleLabel}」节点${MY_DECISION_WORD[item.myDecision]}`
                       : item.myRoleLabel

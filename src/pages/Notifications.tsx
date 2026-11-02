@@ -8,6 +8,7 @@ import {
   CircleAlert,
   ClipboardCheck,
   GitCompareArrows,
+  Link2,
   MailX,
   OctagonX,
   PauseCircle,
@@ -40,6 +41,12 @@ const KIND_ICON: Record<string, typeof BellRing> = {
   change_approved: CheckCheck,
   change_rejected: ShieldX,
   change_withdrawn: Undo2,
+  req_change_todo: GitCompareArrows,
+  req_change_approved: CheckCheck,
+  req_change_rejected: ShieldX,
+  req_change_withdrawn: Undo2,
+  req_change_project_todo: Rocket,
+  req_change_project_linked: Link2,
   project_started: Rocket,
   project_completed: CheckCheck,
   project_in_progress: Play,
@@ -79,8 +86,9 @@ export default function Notifications() {
 
   const todoCount = notifications.filter(
     (item) =>
-      ['review_todo', 'change_todo', 'req_review_todo', 'task_assigned', 'issue_assigned'].includes(item.kind) &&
-      !item.read
+      ['review_todo', 'change_todo', 'req_review_todo', 'req_change_todo', 'task_assigned', 'issue_assigned'].includes(
+        item.kind
+      ) && !item.read
   ).length;
 
   const tabs: { key: Filter; label: string; count: number }[] = [

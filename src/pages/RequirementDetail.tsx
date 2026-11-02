@@ -14,6 +14,7 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  GitCompareArrows,
   GitMerge,
   Pencil,
   RotateCcw,
@@ -29,6 +30,10 @@ import { MEMBERS, roleOf } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
+import RequirementChangeDecisionModal from '../components/RequirementChangeDecisionModal';
+import RequirementChangeModal from '../components/RequirementChangeModal';
+import type { RequirementChangeInput } from '../components/RequirementChangeModal';
+import RequirementChangeRecords from '../components/RequirementChangeRecords';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementFormModal from '../components/RequirementFormModal';
 import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
@@ -45,7 +50,7 @@ import {
   RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import type { RequirementReviewNode, RequirementStageKey } from '../lib/types';
+import type { RequirementChange, RequirementReviewNode, RequirementStageKey } from '../lib/types';
 import './requirement-detail.css';
 
 function CriteriaList({ value }: { value: string }) {
@@ -106,6 +111,9 @@ export default function RequirementDetail() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
+  const [changeToWithdraw, setChangeToWithdraw] = useState<RequirementChange | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
 
   if (loading && !data) {
@@ -167,6 +175,34 @@ export default function RequirementDetail() {
     if (isDraft) await api.submitRequirement(requirement.id, { chain, notifiers });
     else await api.startRequirementReviewFlow(requirement.id, { chain, notifiers });
     reload();
+  };
+
+  const changes = data.changes;
+  const activeChange = changes.find((item) => item.id === data.activeChangeId) ?? null;
+  const decideChange = changeDecide?.change ?? null;
+  const decideChangeNode =
+    changeDecide && decideChange
+      ? decideChange.nodes.find((node) => node.id === changeDecide.nodeId) ?? null
+      : null;
+
+  const createChange = async (input: RequirementChangeInput) => {
+    await api.createRequirementChange(requirement.id, input);
+    reload();
+  };
+
+  const submitChangeWithdraw = async () => {
+    if (!changeToWithdraw) return;
+    setWithdrawBusy(true);
+    try {
+      await api.withdrawRequirementChange(changeToWithdraw.id);
+      toast(`已撤回 ${changeToWithdraw.code}，需求内容保持不变`);
+      setChangeToWithdraw(null);
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setWithdrawBusy(false);
+    }
   };
 
   const chainPreview = (
@@ -265,13 +301,19 @@ export default function RequirementDetail() {
               撤回需求
             </button>
           )}
+          {requirement.canChange && (
+            <button className="btn btn-secondary" onClick={() => setChangeOpen(true)}>
+              <GitCompareArrows size={15} />
+              发起需求变更
+            </button>
+          )}
           {requirement.projectId && (
             <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
               <FolderKanban size={15} />
               查看关联项目
             </button>
           )}
-          {isApproved && (
+          {requirement.canConvert && (
             <button className="btn btn-primary" onClick={goCreateProject}>
               <CornerDownRight size={15} />
               审核通过并关联项目
@@ -483,6 +525,12 @@ export default function RequirementDetail() {
                         onDecide={(node) => setDecideNode(node)}
                       />
                       {reviewTip && <p className="req-process-review-tip">{reviewTip}</p>}
+                      {activeChange && (
+                        <p className="req-process-review-tip">
+                          <GitCompareArrows size={13} />
+                          {activeChange.code} 正在做需求变更评审：{activeChange.summary}。变更通过前需求保持当前内容。
+                        </p>
+                      )}
                     </>
                   ) : (
                     <p className="req-stage-idle">
@@ -507,6 +555,13 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
+
+          <RequirementChangeRecords
+            changes={changes}
+            activeChangeId={data.activeChangeId}
+            onDecide={(change, nodeId) => setChangeDecide({ change, nodeId })}
+            onWithdraw={(change) => setChangeToWithdraw(change)}
+          />
         </div>
 
         <aside className="req-detail-side">
@@ -606,10 +661,17 @@ export default function RequirementDetail() {
                   </span>
                   <span>{formatDate(requirement.reviewedAt?.slice(0, 10))}</span>
                 </div>
-                <button className="btn btn-primary btn-block mt-16" onClick={goCreateProject}>
-                  <CornerDownRight size={14} />
-                  审核通过并关联项目
-                </button>
+                {requirement.canConvert ? (
+                  <button className="btn btn-primary btn-block mt-16" onClick={goCreateProject}>
+                    <CornerDownRight size={14} />
+                    审核通过并关联项目
+                  </button>
+                ) : (
+                  <div className="reopen-hint">
+                    <CornerDownRight size={13} />
+                    立项由这条需求审批流中给出过结论、且有创建项目权限的成员发起。
+                  </div>
+                )}
               </div>
             )}
 
@@ -817,6 +879,34 @@ export default function RequirementDetail() {
         title="撤回需求"
         confirmText="确认撤回"
         description={`撤回后「${requirement.code}」不再推进评审，已提交的结论仍会留痕；重新发起评审时未走完的节点将作废。`}
+      />
+
+      <RequirementChangeModal
+        open={changeOpen}
+        onClose={() => setChangeOpen(false)}
+        requirement={requirement}
+        steps={steps}
+        notifierOptions={MEMBERS}
+        onCreate={createChange}
+      />
+
+      <RequirementChangeDecisionModal
+        open={Boolean(changeDecide)}
+        onClose={() => setChangeDecide(null)}
+        requirement={requirement}
+        change={decideChange}
+        node={decideChangeNode}
+        onDecided={reload}
+      />
+
+      <ConfirmDialog
+        open={Boolean(changeToWithdraw)}
+        onClose={() => setChangeToWithdraw(null)}
+        onConfirm={submitChangeWithdraw}
+        loading={withdrawBusy}
+        title="撤回需求变更"
+        confirmText="确认撤回"
+        description={`撤回后「${changeToWithdraw?.code ?? ''}」不再推进评审，已提交的节点结论仍会留痕；需求内容保持不变，可修改后重新发起变更。`}
       />
     </div>
   );

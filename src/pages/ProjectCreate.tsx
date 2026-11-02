@@ -75,6 +75,12 @@ export default function ProjectCreate() {
           navigate(`/requirements/${invalid.id}`, { replace: true });
           return;
         }
+        const outsider = items.find((item) => !item.canConvert);
+        if (outsider) {
+          toast(`只有「${outsider.code}」审批流中提交过结论的成员可以把它立项`, 'error');
+          navigate(`/requirements/${outsider.id}`, { replace: true });
+          return;
+        }
         setRequirements(items);
         const startDate = toDateInput(new Date());
         const highest = items.reduce<Priority>(
@@ -112,9 +118,10 @@ export default function ProjectCreate() {
   const mainRequirement = requirements[0] ?? null;
 
   const canSubmit = useMemo(() => {
-    if (requirements.length) return can('requirement:convert');
+    // 关联需求时以服务端判定为准：创建项目权限 + 本人在这条需求的审批链上给出过结论
+    if (requirements.length) return requirements.every((item) => item.canConvert);
     return can('project:create');
-  }, [can, requirements.length]);
+  }, [can, requirements]);
 
   const update = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -163,7 +170,7 @@ export default function ProjectCreate() {
           title="当前角色没有立项权限"
           description={
             requirements.length
-              ? '「需求转为项目」需要 requirement:convert 权限，请联系系统管理员在角色设置中开放。'
+              ? '需求立项只由这条需求审批流中提交过结论、且具备 project:create 权限的成员发起。'
               : '「创建项目」需要 project:create 权限，请联系系统管理员在角色设置中开放。'
           }
           action={

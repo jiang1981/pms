@@ -248,6 +248,37 @@ export function approvalBlock(actorName, today) {
     });
   }
 
+  // 需求变更走同一条需求评审链，变更本身也进台账
+  for (const change of db.prepare("SELECT * FROM requirementChanges WHERE status = 'reviewing' ORDER BY createdAt").all()) {
+    const nodes = db
+      .prepare('SELECT * FROM requirementChangeNodes WHERE changeId = ? ORDER BY sequence, id')
+      .all(change.id);
+    const active = nextPendingNode(orderedNodes(nodes));
+    if (!active) continue;
+    const requirement = db.prepare('SELECT id, code, title, priority FROM requirements WHERE id = ?').get(change.requirementId);
+    const done = orderedNodes(nodes).filter((node) => node.decision !== 'pending');
+    const since = done.length ? dayPart(done[done.length - 1].decidedAt) : dayPart(change.createdAt);
+    items.push({
+      kind: 'reqChange',
+      id: change.id,
+      code: change.code,
+      title: `${requirement?.code || ''} ${requirement?.title || '需求变更'}`.trim(),
+      requirementCode: requirement?.code || '',
+      applicant: change.applicant,
+      reason: change.reason,
+      summary: change.summary,
+      roleLabel: active.roleLabel,
+      sequence: active.sequence,
+      totalNodes: nodes.length,
+      waitingDays: Math.max(0, daysBetween(since, today)),
+      mine: safeJson(active.reviewers, []).includes(actorName),
+      reviewers: safeJson(active.reviewers, []),
+      involved: involvedWith(nodes, [change.applicant]),
+      priority: requirement?.priority || '',
+      link: requirement ? `/requirements/${requirement.id}` : '/requirements'
+    });
+  }
+
   for (const review of db.prepare("SELECT * FROM softwareReviews WHERE status = 'reviewing'").all()) {
     const nodes = db
       .prepare('SELECT * FROM softwareReviewNodes WHERE reviewId = ? ORDER BY sequence, id')
@@ -288,6 +319,7 @@ export function approvalBlock(actorName, today) {
     mine: visible.filter((item) => item.mine).length,
     byKind: {
       requirement: visible.filter((item) => item.kind === 'requirement').length,
+      reqChange: visible.filter((item) => item.kind === 'reqChange').length,
       change: visible.filter((item) => item.kind === 'change').length,
       software: visible.filter((item) => item.kind === 'software').length
     },
@@ -377,6 +409,26 @@ function finishedApprovals(actorName, today) {
       itemCount: db.prepare('SELECT COUNT(*) AS count FROM projectChangeItems WHERE changeId = ?').get(change.id)
         .count,
       link: project ? `/projects/${project.id}` : '/projects'
+    });
+  }
+
+  for (const change of db
+    .prepare("SELECT * FROM requirementChanges WHERE status IN ('approved', 'rejected', 'withdrawn')")
+    .all()) {
+    const requirement = db.prepare('SELECT id, code, title, priority FROM requirements WHERE id = ?').get(change.requirementId);
+    collect({
+      kind: 'reqChange',
+      id: change.id,
+      code: change.code,
+      title: `${requirement?.code || ''} ${requirement?.title || '需求变更'}`.trim(),
+      applicant: change.applicant,
+      createdAt: change.createdAt,
+      nodes: db.prepare('SELECT * FROM requirementChangeNodes WHERE changeId = ?').all(change.id),
+      result: APPROVAL_RESULT[change.status] || 'approved',
+      finishedAt: change.finishedAt,
+      summary: change.summary,
+      priority: requirement?.priority || '',
+      link: requirement ? `/requirements/${requirement.id}` : '/requirements'
     });
   }
 

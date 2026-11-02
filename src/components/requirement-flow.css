@@ -634,6 +634,352 @@
   line-height: 1.5;
 }
 
+/* 发起需求变更：内容改动 + 差异预览 + 变更评审链 */
+.req-change-context {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.req-change-context span {
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.req-change-context p {
+  margin-top: 3px;
+  color: var(--ink-900);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.6;
+}
+
+.req-change-context-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.req-change-context-meta span {
+  color: var(--ink-500);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.req-change-reason {
+  margin-bottom: 14px;
+}
+
+.req-change-section {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px dashed var(--line);
+  container-type: inline-size;
+}
+
+.req-change-section:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.req-change-section h3 {
+  margin: 0;
+  color: var(--ink-900);
+  font-size: 11.5px;
+  font-weight: 680;
+}
+
+.req-change-section-hint {
+  margin: -4px 0 0;
+  color: var(--ink-400);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-change-diff {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.req-change-diff li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 9px 11px;
+  border: 1px solid var(--accent-200);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.req-change-diff li > span {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.req-change-diff p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.req-change-diff p.is-from {
+  color: var(--ink-400);
+  text-decoration: line-through;
+}
+
+.req-change-diff p.is-to {
+  color: var(--accent-800);
+  font-weight: 600;
+}
+
+.req-change-diff-empty {
+  margin: 0;
+  padding: 10px 11px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.req-change-summary {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--accent-50);
+}
+
+.req-change-summary p {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.65;
+}
+
+.requirement-doc-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-700);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+@container (max-width: 560px) {
+  .req-change-diff li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 变更记录：一次变更 = 原因 + 差异 + 逐节点结论 + 落地结果 */
+.req-change-records {
+  margin-top: 16px;
+}
+
+.req-change-records-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 18px 0;
+}
+
+.req-change-records-head h2 {
+  margin: 0;
+  color: var(--ink-900);
+  font-size: 14px;
+  font-weight: 680;
+}
+
+.req-change-records-head p {
+  margin: 4px 0 0;
+  color: var(--ink-400);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.req-change-list {
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px 18px;
+}
+
+.req-change-item {
+  display: grid;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+  container-type: inline-size;
+}
+
+.req-change-item.is-reviewing {
+  border-color: var(--warning-100);
+  background: var(--warning-50);
+}
+
+.req-change-item.is-rejected {
+  border-color: var(--danger-50);
+}
+
+.req-change-item.is-approved {
+  border-color: var(--accent-200);
+}
+
+.req-change-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.req-change-item-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-600);
+  font-size: 9.5px;
+}
+
+.req-change-item-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.req-change-item-reason {
+  margin: 0;
+  color: var(--ink-700);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.req-change-item-reason span {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.req-change-diff.is-compact {
+  gap: 5px;
+}
+
+.req-change-diff.is-compact li {
+  grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
+  padding: 7px 10px;
+  background: var(--surface);
+}
+
+.req-change-nodes {
+  padding: 8px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.req-change-item-tip {
+  margin: 0;
+  color: var(--warning-700);
+  font-size: 9.5px;
+  line-height: 1.65;
+}
+
+.req-change-item-applied {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--accent-500);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface);
+  color: var(--ink-700);
+  font-size: 9.5px;
+  line-height: 1.65;
+}
+
+.req-change-item-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.req-change-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-700);
+  font-size: 9.5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.req-change-link:hover {
+  border-color: var(--accent-500);
+  color: var(--accent-800);
+}
+
+.req-change-link.is-change {
+  border-color: var(--accent-200);
+  color: var(--accent-700);
+}
+
+.req-change-notice {
+  color: var(--ink-400);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.req-change-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+@container (max-width: 460px) {
+  .req-change-diff li,
+  .req-change-diff.is-compact li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .req-change-item-time {
+    margin-left: 0;
+  }
+}
+
 /* 提醒审批人弹窗：站内已接通，邮件与信鸿先登记通道 */
 .req-remind-block {
   margin-bottom: 16px;

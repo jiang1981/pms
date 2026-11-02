@@ -4,11 +4,10 @@ export const PERMISSION_GROUPS = [
   {
     key: 'requirement',
     label: '需求管理',
-    hint: '需求从录入到立项的前半程',
+    hint: '需求从录入到评审结论',
     permissions: [
       { key: 'requirement:create', label: '录入需求', hint: '提交新需求进入评审队列' },
-      { key: 'requirement:review', label: '评审需求', hint: '给出通过或驳回结论并留痕' },
-      { key: 'requirement:convert', label: '需求转项目', hint: '把已通过的需求立项为项目' }
+      { key: 'requirement:review', label: '评审需求', hint: '给出通过或驳回结论并留痕' }
     ]
   },
   {
@@ -16,7 +15,7 @@ export const PERMISSION_GROUPS = [
     label: '项目管理',
     hint: '项目周期、任务分解与进度点检',
     permissions: [
-      { key: 'project:create', label: '创建项目', hint: '新建项目并设定周期与负责人' },
+      { key: 'project:create', label: '创建项目', hint: '新建项目并设定周期与负责人，也是把评审通过的需求立项为项目的权限' },
       { key: 'project:settings', label: '调整项目设置', hint: '修改阶段、负责人与未锁定时的交付周期' },
       { key: 'project:task', label: '维护任务分解', hint: '增删改任务与子任务' },
       { key: 'project:checkin', label: '提交进度点检', hint: '更新任务进度与阻塞说明' },
@@ -100,7 +99,6 @@ export const BUILTIN_ROLES = [
     permissions: [
       'requirement:create',
       'requirement:review',
-      'requirement:convert',
       'project:create',
       'project:settings',
       'project:task',
@@ -185,7 +183,7 @@ export const MEMBER_ROLE_KEYS = {
 
 // 角色默认不含、按账号单独开通的权限
 export const MEMBER_EXTRA_PERMISSIONS = {
-  陈晨: ['requirement:review', 'requirement:convert', 'project:create', 'project:change:decide']
+  陈晨: ['requirement:review', 'project:create', 'project:change:decide']
 };
 
 /** 首次建库时的团队划分：岗位是团队内的分工，与系统角色相互独立 */
@@ -403,6 +401,25 @@ export function grantRequirementReview(db, now = new Date().toISOString()) {
       now,
       role.id
     );
+  }
+}
+
+/** 退役权限键：「需求转项目」并入「创建项目」口径，存量角色与账号附加权限里残留的一律清除。 */
+export const RETIRED_PERMISSIONS = ['requirement:convert'];
+
+export function retirePermissions(db, now = new Date().toISOString()) {
+  for (const table of ['systemRoles', 'systemUsers']) {
+    const column = table === 'systemRoles' ? 'permissions' : 'extraPermissions';
+    for (const row of db.prepare(`SELECT id, ${column} AS granted FROM ${table}`).all()) {
+      const current = normalizePermissions(row.granted);
+      const stale = safePermissions(row.granted).filter((key) => !current.includes(key));
+      if (!stale.length) continue;
+      db.prepare(`UPDATE ${table} SET ${column} = ?, updatedAt = ? WHERE id = ?`).run(
+        JSON.stringify(current),
+        now,
+        row.id
+      );
+    }
   }
 }
 

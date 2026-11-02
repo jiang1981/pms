@@ -1887,6 +1887,41 @@
   padding-bottom: 15px;
 }
 
+.change-req-todo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border: 1px solid var(--warning-100);
+  border-radius: 10px;
+  background: var(--warning-50);
+  color: var(--warning-700);
+}
+
+.change-req-todo > div {
+  min-width: 0;
+}
+
+.change-req-todo strong {
+  display: block;
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.change-req-todo p {
+  margin-top: 3px;
+  color: var(--ink-600);
+  font-size: 9.5px;
+  line-height: 1.65;
+}
+
+.change-req-todo .btn {
+  margin-left: auto;
+  flex: none;
+}
+
 .icon-button:disabled {
   color: var(--ink-300);
   background: transparent;
