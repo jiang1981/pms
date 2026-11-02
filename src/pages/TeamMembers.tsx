@@ -501,28 +501,6 @@ export default function TeamMembers() {
         </section>
       ) : null}
 
-      <section className="panel team-unassigned">
-        <header className="team-card-head">
-          <div>
-            <h2>未分配团队</h2>
-            <p>这些账号不在任何团队名下，团队驾驶舱不会统计它们的需求、项目与周报。</p>
-          </div>
-        </header>
-        {unassigned.length === 0 ? (
-          <p className="team-empty-members">全部账号都已归属团队。</p>
-        ) : (
-          <ul className="team-chips">
-            {unassigned.map((member) => (
-              <li key={member.userId}>
-                <Avatar name={member.name} size={22} />
-                <span>{member.name}</span>
-                <em>{member.roleLabel}</em>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <Modal
         open={teamForm.open}
         onClose={() =>
