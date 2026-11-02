@@ -262,6 +262,7 @@ db.exec(`
     projectId INTEGER,
     projectChangeId INTEGER,
     projectNotice TEXT NOT NULL DEFAULT '',
+    abortedNodes TEXT NOT NULL DEFAULT '[]',
     notifiers TEXT NOT NULL DEFAULT '[]',
     createdAt TEXT NOT NULL,
     finishedAt TEXT,
@@ -279,6 +280,7 @@ db.exec(`
     decision TEXT NOT NULL DEFAULT 'pending',
     reviewer TEXT,
     note TEXT NOT NULL DEFAULT '',
+    checklist TEXT NOT NULL DEFAULT '[]',
     createdAt TEXT NOT NULL,
     decidedAt TEXT
   );
@@ -1848,6 +1850,10 @@ ensureColumn('projects', 'completedAt', 'TEXT');
 ensureColumn('softwareVersions', 'projectId', 'INTEGER');
 // 需求变更生效后由项目负责人发起的项目变更要能追回是哪条需求变更触发的
 ensureColumn('projectChanges', 'requirementChangeId', 'INTEGER');
+// 发起变更时中止的原需求评审节点，变更被驳回或撤回后按它把链路恢复到断点
+ensureColumn('requirementChanges', 'abortedNodes', "TEXT NOT NULL DEFAULT '[]'");
+// 变更评审与需求评审走同一套节点交互，通过前同样要逐项确认评审要点
+ensureColumn('requirementChangeNodes', 'checklist', "TEXT NOT NULL DEFAULT '[]'");
 backfillProjectCompletedAt();
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
@@ -1868,6 +1874,22 @@ retirePermissions(db);
 migrateDefaultFlowChains(db);
 seedTeams();
 alignDepartments();
+
+/** 每个用户的当前活动团队；首次从 teamMembers 里选第一个归属初始化。 */
+ensureColumn('systemUsers', 'activeTeamId', 'INTEGER REFERENCES teams(id)');
+{
+  const rows = db
+    .prepare(
+      `SELECT u.id, MIN(tm.teamId) AS firstTeam, u.activeTeamId
+       FROM systemUsers u
+       LEFT JOIN teamMembers tm ON tm.userId = u.id
+       WHERE u.activeTeamId IS NULL AND tm.teamId IS NOT NULL
+       GROUP BY u.id`
+    )
+    .all();
+  const updater = db.prepare('UPDATE systemUsers SET activeTeamId = ? WHERE id = ?');
+  for (const row of rows) updater.run(row.firstTeam, row.id);
+}
 
 /** 角色 focus 列退役：工作台不再区分关注点。 */
 dropColumn('systemRoles', 'focus');

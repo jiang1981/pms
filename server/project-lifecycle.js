@@ -171,6 +171,27 @@ export function syncRequirementCompletion(project) {
     const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(id);
     if (!requirement || requirement.status !== 'converted') continue;
     db.prepare("UPDATE requirements SET status = 'completed', updatedAt = ? WHERE id = ?").run(now, id);
+    // 需求随项目交付关闭，还在评审的变更不再推进，避免留下没人处理的待办
+    for (const change of db
+      .prepare("SELECT * FROM requirementChanges WHERE requirementId = ? AND status = 'reviewing'")
+      .all(id)) {
+      db.prepare("UPDATE requirementChanges SET status = 'withdrawn', finishedAt = ?, applyNote = ? WHERE id = ?").run(
+        now,
+        '关联项目已交付，需求关闭，本次变更自动结束',
+        change.id
+      );
+      for (const recipient of new Set([change.applicant, ...safeJson(change.notifiers, [])].filter(Boolean))) {
+        notify({
+          kind: 'req_change_withdrawn',
+          title: `需求变更已自动结束：${requirement.code} ${change.code}`,
+          body: `关联项目「${project.name}」已完成交付，需求关闭，这次变更不再推进。`,
+          recipient,
+          sender: project.owner,
+          link: `/requirements/${requirement.id}`,
+          createdAt: now
+        });
+      }
+    }
     for (const recipient of new Set([requirement.proposer].filter(Boolean))) {
       notify({
         kind: 'req_completed',

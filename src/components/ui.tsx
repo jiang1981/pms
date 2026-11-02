@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CircleDashed, Inbox, Loader2, X } from 'lucide-react';
@@ -265,6 +265,12 @@ export function ProgressRing({
   );
 }
 
+/**
+ * 滚动锁用引用计数：内容弹窗 + 选人弹窗叠在一起时，两个弹窗会在同一次提交里一起卸载，
+ * 逐个保存/恢复会让后卸载的那个把自己读到的 hidden 又写回 body，页面就再也滚不动了。
+ */
+let scrollLocks = 0;
+
 export function Modal({
   open,
   onClose,
@@ -282,19 +288,27 @@ export function Modal({
   footer?: ReactNode;
   width?: number;
 }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    scrollLocks += 1;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      scrollLocks -= 1;
+      if (scrollLocks === 0) document.body.style.overflow = '';
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') closeRef.current();
     };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKey);
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [open, onClose]);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open]);
 
   if (!open) return null;
   return createPortal(

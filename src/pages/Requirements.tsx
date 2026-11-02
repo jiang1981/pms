@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -15,16 +15,18 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { RequirementFlowStartInput, RequirementInput } from '../lib/api';
+import type { RequirementInput } from '../lib/api';
+import type { RequirementFormSubmitInput } from '../components/RequirementForm';
+import RequirementFlowModal from '../components/RequirementFlowModal';
+import type { RequirementFlowMode } from '../components/RequirementFlowModal';
+import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import type { Requirement, RequirementFlowStep, RequirementStatus } from '../lib/types';
 import { formatDate, timeAgo } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { MEMBERS } from '../lib/constants';
 import { useSession } from '../lib/session';
-import RequirementFormModal from '../components/RequirementFormModal';
-import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
-import type { RequirementFlowBrief } from '../components/RequirementReviewFlowModal';
+import RequirementForm from '../components/RequirementForm';
 import { Pager } from '../components/Pager';
 import {
   Avatar,
@@ -44,6 +46,7 @@ const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
   { key: 'draft', label: '草稿' },
   { key: 'reviewing', label: '评审中' },
+  { key: 'changing', label: '变更评审中' },
   { key: 'approved', label: '已通过' },
   { key: 'converted', label: '已转项目' },
   { key: 'completed', label: '已完成' },
@@ -53,48 +56,24 @@ const tabs: { key: FilterTab; label: string }[] = [
 
 export default function Requirements() {
   const { data, loading, error, reload } = useApi(() => api.getRequirements(), []);
-  const { actor } = useSession();
   const { toast } = useToast();
+  const { actor: sessionActor } = useSession();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
-  /** 录入弹窗点「提交评审」后先暂存内容，选好各节点评审人再一次性落库 */
-  const [reviewInput, setReviewInput] = useState<RequirementInput | null>(null);
-  const [flowSteps, setFlowSteps] = useState<RequirementFlowStep[]>([]);
+  const [steps, setSteps] = useState<RequirementFlowStep[]>([]);
+  const [pendingContent, setPendingContent] = useState<(Partial<RequirementInput> & { clearDoc?: boolean }) | null>(null);
   const navigate = useNavigate();
 
-  const reviewBrief = useMemo<RequirementFlowBrief | null>(() => {
-    if (!reviewInput) return null;
-    return {
-      description: reviewInput.description,
-      category: reviewInput.category,
-      priority: reviewInput.priority,
-      expectedDate: reviewInput.expectedDate,
-      proposer: actor?.name ?? ''
-    };
-    // reviewBrief 参与评审弹窗的重置依赖，必须只在内容变化时重建
-  }, [reviewInput, actor]);
-
-  const startReview = async (input: RequirementInput) => {
-    try {
-      if (!flowSteps.length) setFlowSteps((await api.getRequirementReviewConfig()).steps);
-    } catch (requestError) {
-      toast((requestError as Error).message, 'error');
-      return;
-    }
-    setReviewInput(input);
-  };
-
-  const submitReview = async ({ chain, notifiers }: RequirementFlowStartInput) => {
-    if (!reviewInput) return;
-    const result = await api.submitRequirementDraft({ ...reviewInput, chain, notifiers });
-    setReviewInput(null);
-    setModalOpen(false);
-    setSelected([]);
-    reload();
-    navigate(`/requirements/${result.requirement.id}`);
-  };
+  // 打开评审链路弹窗时拉一次评审链配置
+  useEffect(() => {
+    if (!flowOpen) return;
+    api.getRequirementReviewConfig()
+      .then((res) => setSteps(res.steps))
+      .catch((e) => toast(e.message, 'error'));
+  }, [flowOpen, toast]);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -133,16 +112,41 @@ export default function Requirements() {
   };
 
   const counts = data?.counts;
-  const handleCreated = (requirement: Requirement) => {
-    // 草稿留在提出人手里，停在列表并切到「草稿」分类，方便接着完善
-    if (requirement.status === 'draft') {
-      setSelected([]);
-      setActiveTab('draft');
-      reload();
-      return;
-    }
-    navigate(`/requirements/${requirement.id}`);
+
+  // 第一步：表单校验通过后存 content，打开链路选择
+  const handleSubmit = async ({ content }: RequirementFormSubmitInput) => {
+    setPendingContent(content);
+    setFormOpen(false);
+    setFlowOpen(true);
   };
+
+  const handleSaveDraft = async (content: Parameters<typeof api.saveRequirementDraft>[0]) => {
+    await api.saveRequirementDraft(content);
+  };
+
+  // 第二步：链路确认后调 API
+  const handleFlowConfirm = async (flow: import('../lib/api').RequirementFlowStartInput) => {
+    if (!pendingContent) return;
+    const result = await api.submitRequirementDraft({
+      ...(pendingContent as RequirementInput),
+      ...flow
+    });
+    setSelected([]);
+    reload();
+    setFlowOpen(false);
+    setPendingContent(null);
+    navigate(`/requirements/${result.requirement.id}`);
+  };
+
+  const formBrief: RequirementFlowBrief | null = pendingContent ? {
+    code: undefined,
+    title: pendingContent.title,
+    description: pendingContent.description || '',
+    category: pendingContent.category || '',
+    priority: pendingContent.priority || '',
+    expectedDate: pendingContent.expectedDate,
+    proposer: sessionActor?.name ?? ''
+  } : null;
   const startMerge = () => {
     if (selected.length < 2) return;
     navigate(`/projects/new?requirementIds=${selectedList.map((r) => r.id).join(',')}`);
@@ -155,7 +159,7 @@ export default function Requirements() {
         title="需求管理"
         description="收拢来自客户与团队的真实诉求，通过评审让值得做的需求进入交付。"
         actions={
-          <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+          <button className="btn btn-primary" onClick={() => setFormOpen(true)}>
             <Plus size={16} />
             录入需求
           </button>
@@ -227,7 +231,7 @@ export default function Requirements() {
               onClick={() => changeTab(tab.key)}
             >
               {tab.label}
-              <span className="count">{counts?.[tab.key] ?? 0}</span>
+              <span className="count">{(counts as Record<string, number> | undefined)?.[tab.key] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -310,7 +314,7 @@ export default function Requirements() {
                   清空搜索
                 </button>
               ) : (
-                <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
+                <button className="btn btn-primary btn-sm" onClick={() => setFormOpen(true)}>
                   <Plus size={14} /> 录入需求
                 </button>
               )
@@ -398,25 +402,24 @@ export default function Requirements() {
         </div>
       )}
 
-      <RequirementFormModal
-        open={modalOpen}
-        // 评审选人弹窗打开期间不关闭录入弹窗，取消选人后内容仍在
-        onClose={() => {
-          if (reviewInput) return;
-          setModalOpen(false);
-        }}
-        onSaved={handleCreated}
-        onSubmitReview={startReview}
+      <RequirementForm
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        mode="create"
+        onSubmit={handleSubmit}
+        onSaveDraft={handleSaveDraft}
       />
 
-      <RequirementReviewFlowModal
-        open={reviewInput !== null}
-        onClose={() => setReviewInput(null)}
-        requirement={reviewBrief}
-        steps={flowSteps}
+      <RequirementFlowModal
+        open={flowOpen}
+        onClose={() => { setFlowOpen(false); setPendingContent(null); }}
+        mode={'create' as RequirementFlowMode}
+        steps={steps}
         notifierOptions={MEMBERS}
-        submitLabel="提交评审"
-        onStart={submitReview}
+        brief={formBrief}
+        allowSkip
+        resetKey={flowOpen ? 'requirements' : 'closed'}
+        onConfirm={handleFlowConfirm}
       />
     </div>
   );

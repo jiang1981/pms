@@ -1,18 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  Check,
-  CircleAlert,
-  CircleDot,
-  ClipboardCheck,
-  Clock,
-  FileText,
-  Link2,
-  Undo2
-} from 'lucide-react';
-import { REVIEW_NODE_META } from '../lib/constants';
+import { ArrowRight, Check, CircleAlert, CircleDot, Clock, FileText, Link2, X } from 'lucide-react';
 import { formatDateTime, formatShortDateTime } from '../lib/format';
-import { useSession } from '../lib/session';
 import type { RequirementChange } from '../lib/types';
 import { Avatar, Badge } from './ui';
 import './requirement-flow.css';
@@ -22,31 +10,28 @@ interface Props {
   activeChangeId: number | null;
   /** 服务端判定当前提出人不能发起变更时给出的原因 */
   blockReason?: string;
-  onDecide: (change: RequirementChange, nodeId: number) => void;
-  onWithdraw: (change: RequirementChange) => void;
 }
 
-/** 需求变更记录：每一次变更的改动内容、逐节点结论和落地结果都留在这里 */
-export default function RequirementChangeRecords({
-  changes,
-  activeChangeId,
-  blockReason,
-  onDecide,
-  onWithdraw
-}: Props) {
-  const { actor, can } = useSession();
+/** 需求变更记录：时间轴样式，activeChange 在顶端，历史变更倒序 */
+export default function RequirementChangeRecords({ changes, activeChangeId, blockReason }: Props) {
   const navigate = useNavigate();
-  if (!changes.length && !blockReason) return null;
+
+  const historyChanges = changes
+    .filter((c) => !(c.id === activeChangeId && c.status === 'reviewing'))
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  const activeHere = changes.find((c) => c.id === activeChangeId && c.status === 'reviewing') ?? null;
+
+  if (!historyChanges.length && !blockReason && !activeHere) return null;
 
   return (
     <section className="panel req-change-records">
       <div className="req-change-records-head">
         <div>
-          <h2>变更记录</h2>
+          <h2>历史变更</h2>
           <p>
-            {changes.length
-              ? `${changes.length} 次需求变更，改动内容、评审留痕与落地结果全程可追溯`
-              : '这条需求还没有发起过变更'}
+            {activeHere
+              ? `「${activeHere.code}」评审进行中，以下共 ${historyChanges.length} 次已结束变更`
+              : `${historyChanges.length} 次已结束变更`}
           </p>
         </div>
       </div>
@@ -58,167 +43,113 @@ export default function RequirementChangeRecords({
         </p>
       )}
 
-      <div className="req-change-list">
-        {changes.map((change) => {
-          const activeNode =
-            change.status === 'reviewing'
-              ? change.nodes.find((node) => node.decision === 'pending') ?? null
-              : null;
-          const canDecide = Boolean(
-            activeNode && can('requirement:review') && activeNode.reviewers.includes(actor?.name ?? '')
-          );
-          const canWithdraw =
-            change.status === 'reviewing' && change.applicant === actor?.name && change.id === activeChangeId;
-          return (
-            <article key={change.id} className={`req-change-item is-${change.status}`}>
-              <div className="req-change-item-head">
-                <span className="requirement-code">{change.code}</span>
-                <Badge tone={change.status === 'approved' ? 'success' : change.status === 'rejected' ? 'danger' : change.status === 'withdrawn' ? 'neutral' : 'warning'} dot>
-                  {change.statusLabel}
-                </Badge>
-                <span className="req-change-item-who">
-                  <Avatar name={change.applicant} size={19} />
-                  {change.applicant} 发起
-                </span>
-                <span className="req-change-item-time">
-                  <Clock size={11} /> {formatDateTime(change.createdAt)}
+      <ol className="req-change-timeline">
+        {activeHere && (
+          <li className="req-change-tl-node is-active">
+            <span className="req-change-tl-dot" />
+            <div className="req-change-tl-body">
+              <div className="req-change-tl-head">
+                <span className="requirement-code">{activeHere.code}</span>
+                <Badge tone="warning" dot>评审中</Badge>
+                <span className="req-change-tl-time">
+                  <Clock size={11} /> {formatShortDateTime(activeHere.createdAt)}
                 </span>
               </div>
-
-              <p className="req-change-item-reason">
-                <span>变更原因</span>
-                {change.reason}
-              </p>
-
-              <ul className="req-change-diff is-compact">
-                {change.diff.map((item) => (
-                  <li key={item.key}>
-                    <span>{item.label}</span>
-                    <p className="is-from">{item.from}</p>
-                    <p className="is-to">{item.to}</p>
-                  </li>
-                ))}
-              </ul>
-
-              <ol className="req-node-list req-change-nodes">
-                {change.nodes.map((node) => {
-                  const meta = REVIEW_NODE_META[node.decision];
-                  const isActive = activeNode?.id === node.id;
-                  return (
-                    <li key={node.id} className={`req-node is-${node.decision} ${isActive ? 'is-active' : ''}`}>
-                      <span className="req-node-mark">
-                        {node.decision === 'approved' ? (
-                          <Check size={12} />
-                        ) : node.decision === 'rejected' ? (
-                          <Undo2 size={12} />
-                        ) : isActive ? (
-                          <CircleDot size={13} />
-                        ) : (
-                          node.sequence
-                        )}
-                      </span>
-                      <div className="req-node-body">
-                        <div className="req-node-top">
-                          <strong>{node.roleLabel}</strong>
-                          <Badge tone={meta.tone} dot>
-                            {meta.label}
-                          </Badge>
-                          <span className="req-node-people">
-                            {node.reviewers.map((name) => (
-                              <span className="req-node-person" key={name}>
-                                <Avatar name={name} size={18} />
-                                {name}
-                              </span>
-                            ))}
-                          </span>
-                          {isActive && canDecide && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm req-node-action"
-                              onClick={() => onDecide(change, node.id)}
-                            >
-                              <ClipboardCheck size={13} /> 去评审
-                            </button>
-                          )}
-                        </div>
-                        {node.decision !== 'pending' && (
-                          <>
-                            <div className="req-node-decided">
-                              {node.reviewer && <Avatar name={node.reviewer} size={18} />}
-                              <strong>{node.reviewer}</strong>
-                              {node.decidedAt && <em>{formatShortDateTime(node.decidedAt)}</em>}
-                            </div>
-                            {node.note && <p className="req-node-note">{node.note}</p>}
-                          </>
-                        )}
-                      </div>
+              <p className="req-change-tl-reason">{activeHere.reason}</p>
+              {activeHere.diff.length > 0 && (
+                <ul className="req-change-diff is-compact">
+                  {activeHere.diff.map((item) => (
+                    <li key={item.key}>
+                      <span>{item.label}</span>
+                      <p className="is-from">{item.from}</p>
+                      <p className="is-to">{item.to}</p>
                     </li>
-                  );
-                })}
-              </ol>
-
-              {change.status === 'reviewing' && (
-                <p className="req-change-item-tip">
-                  {activeNode
-                    ? `正在「${activeNode.roleLabel}」节点评审，通过后才会写回需求内容。`
-                    : '评审链路已全部提交，等待生效。'}
-                  {canWithdraw ? '发起人在评审结束前可以撤回本次变更。' : ''}
-                </p>
+                  ))}
+                </ul>
               )}
+              <p className="req-change-tl-note">
+                <CircleDot size={11} /> 评审现场在左侧「需求流转 · 变更评审」
+              </p>
+            </div>
+          </li>
+        )}
 
-              {change.applyNote && change.status !== 'reviewing' && (
-                <p className="req-change-item-applied">{change.applyNote}</p>
-              )}
+        {historyChanges.map((change) => {
+          const approvedNodes = change.nodes.filter((n) => n.decision === 'approved');
+          const rejectedNodes = change.nodes.filter((n) => n.decision === 'rejected');
+          const lastDecided = [...change.nodes]
+            .filter((n) => n.decision !== 'pending')
+            .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''))[0];
 
-              {(change.project || change.projectChange || change.projectNotice) && (
-                <div className="req-change-item-links">
-                  {change.project && (
-                    <button type="button" className="req-change-link" onClick={() => navigate(`/projects/${change.project?.id}`)}>
-                      <Link2 size={12} />
-                      关联项目 {change.project.code}
-                      <ArrowRight size={12} />
-                    </button>
+          return (
+            <li key={change.id} className={`req-change-tl-node is-${change.status}`}>
+              <span className="req-change-tl-dot" />
+              <div className="req-change-tl-body">
+                <div className="req-change-tl-head">
+                  <span className="requirement-code">{change.code}</span>
+                  <Badge
+                    tone={change.status === 'approved' ? 'success' : change.status === 'rejected' ? 'danger' : 'neutral'}
+                    dot
+                  >
+                    {change.statusLabel}
+                  </Badge>
+                  <span className="req-change-tl-who">
+                    <Avatar name={change.applicant} size={16} />
+                    {change.applicant}
+                  </span>
+                  <span className="req-change-tl-time">
+                    <Clock size={11} /> {formatShortDateTime(change.createdAt)}
+                  </span>
+                </div>
+
+                <p className="req-change-tl-reason">{change.reason}</p>
+
+                {change.diff.length > 0 && (
+                  <ul className="req-change-diff is-compact">
+                    {change.diff.map((item) => (
+                      <li key={item.key}>
+                        <span>{item.label}</span>
+                        <p className="is-from">{item.from}</p>
+                        <p className="is-to">{item.to}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="req-change-tl-footer">
+                  {change.status === 'approved' && (
+                    <span className="req-change-tl-stat is-ok">
+                      <Check size={11} />
+                      {approvedNodes.length}/{change.nodes.length} 节点通过
+                    </span>
                   )}
-                  {change.projectChange && (
+                  {change.status === 'rejected' && (
+                    <span className="req-change-tl-stat is-reject">
+                      <X size={11} />
+                      {rejectedNodes[0]?.roleLabel || '某节点'}驳回
+                      {lastDecided?.reviewer && ` · ${lastDecided.reviewer}`}
+                    </span>
+                  )}
+                  {change.applyNote && (
+                    <span className="req-change-tl-applied">{change.applyNote}</span>
+                  )}
+                  {(change.project || change.projectChange) && (
                     <button
                       type="button"
-                      className="req-change-link is-change"
-                      onClick={() => navigate(`/projects/${change.project?.id}?tab=changes`)}
+                      className="req-change-tl-link"
+                      onClick={() => navigate(`/projects/${change.project?.id}`)}
                     >
-                      <FileText size={12} />
-                      由本次变更触发的项目变更 {change.projectChange.code}
-                      <ArrowRight size={12} />
+                      <Link2 size={11} />
+                      查看关联
+                      <ArrowRight size={11} />
                     </button>
                   )}
-                  {!change.projectChange && change.projectNotice && (
-                    <span className="req-change-notice">{change.projectNotice}</span>
-                  )}
                 </div>
-              )}
-
-              {change.notifiers.length > 0 && (
-                <p className="req-flow-cc">
-                  结论知会
-                  {change.notifiers.map((name) => (
-                    <span className="req-flow-cc-person" key={name}>
-                      <Avatar name={name} size={18} />
-                      {name}
-                    </span>
-                  ))}
-                </p>
-              )}
-
-              {canWithdraw && (
-                <div className="req-change-item-actions">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => onWithdraw(change)}>
-                    <Undo2 size={13} /> 撤回本次变更
-                  </button>
-                </div>
-              )}
-            </article>
+              </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
     </section>
   );
 }

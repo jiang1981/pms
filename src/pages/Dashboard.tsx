@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -29,8 +29,12 @@ import {
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { OverviewData, Requirement } from '../lib/types';
-import RequirementFormModal from '../components/RequirementFormModal';
+import type { OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
+import { useToast } from '../components/Toast';
+import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
+import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
+import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
+import type { RequirementInput } from '../lib/api';
 import { ApprovalLedger } from '../components/ManagementCockpit';
 import {
   Avatar,
@@ -239,10 +243,50 @@ export default function Dashboard() {
   const { actor: sessionActor, can } = useSession();
   const navigate = useNavigate();
   const [requirementModalOpen, setRequirementModalOpen] = useState(false);
+  const [steps, setSteps] = useState<RequirementFlowStep[]>([]);
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
+  const [pendingContent, setPendingContent] = useState<(Partial<RequirementInput> & { clearDoc?: boolean }) | null>(null);
+  const { toast } = useToast();
 
-  const handleRequirementCreated = (requirement: Requirement) => {
-    navigate(`/requirements/${requirement.id}`);
+  // 打开评审链路弹窗时拉一次评审链配置
+  useEffect(() => {
+    if (!flowModalOpen) return;
+    api.getRequirementReviewConfig()
+      .then((res) => setSteps(res.steps))
+      .catch((e) => toast(e.message, 'error'));
+  }, [flowModalOpen, toast]);
+
+  // 第一步：RequirementForm 校验通过后只存 content，打开链路选择
+  const handleRequirementSubmit = async ({ content }: RequirementFormSubmitInput) => {
+    setPendingContent(content);
+    setRequirementModalOpen(false);
+    setFlowModalOpen(true);
   };
+  const handleRequirementDraft = async (content: Parameters<typeof api.saveRequirementDraft>[0]) => {
+    await api.saveRequirementDraft(content);
+  };
+
+  // 第二步：链路确认后才调 API
+  const handleFlowConfirm = async (flow: import('../lib/api').RequirementFlowStartInput) => {
+    if (!pendingContent) return;
+    const result = await api.submitRequirementDraft({
+      ...(pendingContent as RequirementInput),
+      ...flow
+    });
+    setFlowModalOpen(false);
+    setPendingContent(null);
+    navigate(`/requirements/${result.requirement.id}`);
+  };
+
+  const formBrief: RequirementFlowBrief | null = pendingContent ? {
+    code: undefined,
+    title: pendingContent.title,
+    description: pendingContent.description || '',
+    category: pendingContent.category || '',
+    priority: pendingContent.priority || '',
+    expectedDate: pendingContent.expectedDate,
+    proposer: sessionActor?.name ?? ''
+  } : null;
 
   const actor = data?.actor || sessionActor;
   const displayName = actor?.name || '同学';
@@ -865,10 +909,23 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <RequirementFormModal
+      <RequirementForm
         open={requirementModalOpen}
         onClose={() => setRequirementModalOpen(false)}
-        onSaved={handleRequirementCreated}
+        mode="create"
+        onSubmit={handleRequirementSubmit}
+        onSaveDraft={handleRequirementDraft}
+      />
+
+      <RequirementFlowModal
+        open={flowModalOpen}
+        onClose={() => { setFlowModalOpen(false); setPendingContent(null); }}
+        mode={'create' as RequirementFlowMode}
+        steps={steps}
+        brief={formBrief}
+        allowSkip
+        resetKey={flowModalOpen ? 'dashboard' : 'closed'}
+        onConfirm={handleFlowConfirm}
       />
     </div>
   );

@@ -3,6 +3,8 @@ export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
 export type RequirementStatus =
   | 'draft'
   | 'reviewing'
+  // changing 是「有进行中的需求变更」时的展示状态，由服务端派生，不会落库
+  | 'changing'
   | 'approved'
   | 'rejected'
   | 'converted'
@@ -19,7 +21,7 @@ export type SoftwareVersionStatus =
   | 'approved'
   | 'rejected'
   | 'released';
-export type ReviewNodeDecision = 'pending' | 'approved' | 'rejected' | 'skipped';
+export type ReviewNodeDecision = 'pending' | 'approved' | 'rejected' | 'skipped' | 'aborted';
 export type ReviewFlowStatus = 'reviewing' | 'approved' | 'rejected';
 
 export interface Member {
@@ -51,6 +53,10 @@ export interface Requirement {
   docSize?: number | null;
   docUrl?: string;
   status: RequirementStatus;
+  /** 有进行中变更时为 'changing'，页头徽章与列表分类按它显示 */
+  displayStatus?: RequirementStatus;
+  /** 进行中的需求变更编号 */
+  pendingChangeCode?: string | null;
   reviewer: string | null;
   reviewNote: string | null;
   reviewedAt: string | null;
@@ -79,9 +85,14 @@ export interface RequirementChangeNode {
   roleLabel: string;
   sequence: number;
   reviewers: string[];
-  decision: 'pending' | 'approved' | 'rejected' | 'skipped';
+  reviewerMembers: Member[];
+  decision: ReviewNodeDecision;
   reviewer: string | null;
   note: string;
+  checklist: string[];
+  roleDuty: string;
+  skipped: boolean;
+  skipReason: string;
   createdAt: string;
   decidedAt: string | null;
 }
@@ -109,6 +120,8 @@ export interface RequirementChange {
   patch: Record<string, unknown>;
   diff: RequirementChangeDiffItem[];
   notifiers: string[];
+  /** 发起这次变更时被中止的原需求评审节点，变更驳回或撤回后链路恢复到那里 */
+  abortedNodes: number[];
   projectId: number | null;
   projectChangeId: number | null;
   projectNotice: string;
@@ -133,6 +146,9 @@ export interface RequirementStageReview {
   nodeCount: number;
   waitingSince: string;
   waitingDays: number;
+  /** 评审现场是当前生效的变更链（原需求评审链已中止） */
+  isChange?: boolean;
+  changeCode?: string;
 }
 
 export interface RequirementStageProject {
@@ -1146,6 +1162,22 @@ export interface SessionProfile {
   lastActiveAt: string;
 }
 
+export interface WorkspaceTeam {
+  teamId: number;
+  teamName: string;
+  deptId: number | null;
+  deptName: string | null;
+  lead: string;
+  description: string;
+  position: string;
+  isCurrent: boolean;
+}
+
+export interface Workspace {
+  current: WorkspaceTeam | null;
+  teams: WorkspaceTeam[];
+}
+
 export interface SessionInbox {
   unread: number;
   total: number;
@@ -1157,6 +1189,7 @@ export interface SessionInbox {
 export interface SessionData {
   actor: Actor;
   profile: SessionProfile | null;
+  workspace: Workspace;
   permissionGroups: PermissionGroup[];
   permissions: string[];
   accounts: AccountOption[];
@@ -1290,6 +1323,9 @@ export interface FlowsData {
   members: { name: string; role: string }[];
   permissionOptions: { key: string; label: string }[];
 }
+
+/** 需求评审链与变更评审链的节点视图同形，详情页用同一套时间线渲染当前生效的那条 */
+export type ReviewChainNode = RequirementReviewNode | RequirementChangeNode;
 
 export interface RequirementReviewNode {
   id: number;

@@ -1,5 +1,6 @@
 import { db, notify } from './db.js';
-import { isProjectClosed, PROJECT_STATUS, REQUIREMENT_STATUS, safeJson } from './domain.js';
+import { isProjectClosed, memberOf, PROJECT_STATUS, REQUIREMENT_STATUS, safeJson } from './domain.js';
+import { flowStepByKey } from './flow-config.js';
 import { httpError, text } from './validate.js';
 
 /** 需求变更的状态：与需求本体状态解耦，需求可以已立项仍在做变更评审 */
@@ -167,11 +168,59 @@ export function requirementChangeNodeRows(changeId) {
 }
 
 export function requirementChangeNodeView(row) {
+  const role = flowStepByKey('requirement', row.roleKey);
+  const reviewers = safeJson(row.reviewers, []);
   return {
     ...row,
-    reviewers: safeJson(row.reviewers, []),
-    skipped: false
+    reviewers,
+    reviewerMembers: reviewers.map(memberOf),
+    checklist: safeJson(row.checklist, []),
+    skipped: false,
+    skipReason: '',
+    roleDuty: role?.duty || ''
   };
+}
+
+/**
+ * 发起变更即中止原需求评审链：还没结论的节点作废，已经提交的结论作为历史留痕。
+ * 作废后链路里没有 pending 节点，催办、待办、顺序评审守卫都会自然停下来，
+ * 不需要在每个接口上再加一层「有变更就别动原链」的判断。
+ */
+export function abortRequirementReviewChain(requirementId, changeCode) {
+  const rows = db
+    .prepare(
+      `SELECT id FROM requirementReviewNodes
+        WHERE requirementId = ? AND decision = 'pending' AND skipped = 0
+        ORDER BY sequence, id`
+    )
+    .all(requirementId);
+  if (!rows.length) return [];
+  const skipReason = `提出人发起需求变更 ${changeCode}，原需求评审链中止，改由变更评审链裁决`;
+  const update = db.prepare(`UPDATE requirementReviewNodes SET decision = 'aborted', skipReason = ? WHERE id = ?`);
+  for (const row of rows) update.run(skipReason, row.id);
+  return rows.map((row) => row.id);
+}
+
+/** 变更被驳回或撤回：需求内容没变，把中止的节点放回断点，原评审链从那里继续 */
+export function resumeRequirementReviewChain(change) {
+  const ids = safeJson(change.abortedNodes, [])
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (!ids.length) return null;
+  db.prepare(
+    `UPDATE requirementReviewNodes
+        SET decision = 'pending', skipReason = ''
+      WHERE id IN (${ids.map(() => '?').join(',')})`
+  ).run(...ids);
+  const active = db
+    .prepare(
+      `SELECT * FROM requirementReviewNodes
+        WHERE requirementId = ? AND decision = 'pending' AND skipped = 0
+        ORDER BY sequence, id`
+    )
+    .get(change.requirementId);
+  if (!active) return null;
+  return { ...active, reviewers: safeJson(active.reviewers, []) };
 }
 
 /** 变更差异的结构化视图：每条一个字段，前端按「旧 → 新」渲染 */
@@ -210,6 +259,7 @@ export function requirementChangeView(change) {
     patch,
     diff: requirementChangeDiff(before, patch),
     notifiers: safeJson(change.notifiers, []),
+    abortedNodes: safeJson(change.abortedNodes, []),
     statusLabel: REQUIREMENT_CHANGE_STATUS[change.status]?.label || change.status,
     project: project ? { ...project } : null,
     projectChange: linkedChange ? { ...linkedChange } : null,
@@ -224,25 +274,44 @@ export function requirementChangeView(change) {
  */
 export function requirementChangeBlock(requirement) {
   if (requirement.projectId) {
+    // 已立项的需求：只要项目没结束就可以发起变更
     const project = db
       .prepare('SELECT code, name, status FROM projects WHERE id = ?')
       .get(requirement.projectId);
-    if (project && isProjectClosed(project.status)) {
-      const label = PROJECT_STATUS[project.status]?.label || project.status;
-      return `关联项目「${project.code} ${project.name}」当前${label}，这条需求不能再发起变更；如果诉求仍然成立，请到需求管理重新录入一条新需求走评审。`;
+    if (!project) {
+      return '关联的项目记录已丢失，请联系管理员排查';
     }
+    if (isProjectClosed(project.status)) {
+      const label = PROJECT_STATUS[project.status]?.label || project.status;
+      return `关联项目「${project.code} ${project.name}」已${label}，不能再发起变更；如果诉求仍然成立，请到需求管理重新录入一条新需求走评审。`;
+    }
+    // 项目在规划中/进行中/已暂停 → 都允许
+    return '';
   }
-  if (['draft', 'rejected', 'withdrawn', 'completed'].includes(requirement.status)) {
+  // 未立项的需求：必须是已通过评审或评审中的需求才能发起变更
+  // draft 没通过评审过、rejected 被驳回、withdrawn 已撤回 → 不允许
+  if (['draft', 'rejected', 'withdrawn'].includes(requirement.status)) {
     const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;
-    return `该需求当前为「${label}」，只有已提交评审且尚未交付完成的需求可以发起变更`;
+    return `该需求当前为「${label}」，只有已提交评审或已立项的需求可以发起变更`;
   }
   return '';
 }
 
 export function pendingRequirementChange(requirementId) {
   return db
-    .prepare("SELECT * FROM requirementChanges WHERE requirementId = ? AND status = 'reviewing'")
+    .prepare(
+      "SELECT * FROM requirementChanges WHERE requirementId = ? AND status = 'reviewing' ORDER BY id DESC LIMIT 1"
+    )
     .get(requirementId);
+}
+
+/** 取某个需求所有 reviewing 状态的变更，按发起时间倒序 */
+export function allPendingRequirementChanges(requirementId) {
+  return db
+    .prepare(
+      "SELECT * FROM requirementChanges WHERE requirementId = ? AND status = 'reviewing' ORDER BY id DESC"
+    )
+    .all(requirementId);
 }
 
 /** 生效后若需求已立项，提醒项目负责人去评估项目影响 */

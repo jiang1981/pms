@@ -25,8 +25,100 @@ import { api } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { refreshInbox, useInbox } from '../lib/inbox';
 import { useSession } from '../lib/session';
+import type { WorkspaceTeam } from '../lib/types';
 import { Avatar } from './ui';
 import './layout.css';
+
+function WorkspaceSwitcher() {
+  const { workspace, switchWorkspace } = useSession();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const current = workspace.current;
+  const canSwitch = workspace.teams.length > 1;
+
+  const handleSwitch = async (team: WorkspaceTeam) => {
+    if (team.isCurrent || busy) {
+      setOpen(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      await switchWorkspace(team.teamId);
+    } finally {
+      setBusy(false);
+      setOpen(false);
+    }
+  };
+
+  if (!current) return null;
+
+  return (
+    <div className="workspace-switcher" ref={panelRef}>
+      <button
+        type="button"
+        className="workspace-trigger"
+        onClick={() => setOpen((o) => !o)}
+        disabled={!canSwitch}
+        title={canSwitch ? '点击切换团队' : `当前归属：${current.teamName}`}
+      >
+        <span className="workspace-avatar">{current.teamName.charAt(0)}</span>
+        <div>
+          <strong>{current.teamName}</strong>
+          <span>{current.deptName || '未分配部门'}</span>
+        </div>
+        {canSwitch && <ArrowUpRight size={14} />}
+      </button>
+
+      {open && canSwitch && (
+        <div className="workspace-dropdown">
+          <div className="workspace-dropdown-head">
+            <strong>切换工作团队</strong>
+            <span>你同时归属 {workspace.teams.length} 个团队，点击切换当前活动团队</span>
+          </div>
+          <div className="workspace-list">
+            {workspace.teams.map((team) => (
+              <button
+                key={team.teamId}
+                type="button"
+                className={`workspace-item ${team.isCurrent ? 'is-current' : ''}`}
+                onClick={() => handleSwitch(team)}
+                disabled={busy || team.isCurrent}
+              >
+                <span className="workspace-item-avatar">{team.teamName.charAt(0)}</span>
+                <div>
+                  <strong>{team.teamName}</strong>
+                  <span>
+                    {team.deptName || '未分配部门'}
+                    {team.position ? ` · ${team.position}` : ''}
+                  </span>
+                </div>
+                {team.isCurrent && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type NavEntry = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean };
 
@@ -381,14 +473,7 @@ export default function Layout() {
           </button>
         </div>
 
-        <div className="workspace-switcher">
-          <span className="workspace-avatar">视</span>
-          <div>
-            <strong>视像科技</strong>
-            <span>工艺设计部</span>
-          </div>
-          <ArrowUpRight size={15} />
-        </div>
+        <WorkspaceSwitcher />
 
         <nav className="sidebar-nav">
           <span className="nav-caption">工作空间</span>

@@ -73,7 +73,11 @@ export default function RequirementRemindModal({ open, onClose, requirement, rev
       open={open}
       onClose={onClose}
       title={`提醒评审人 · ${requirement.code}`}
-      subtitle={`当前节点：第 ${review.sequence} / ${review.nodeCount} 步 ${review.label}`}
+      subtitle={
+        review.isChange
+          ? `变更 ${review.changeCode} 评审中 · 第 ${review.sequence} / ${review.nodeCount} 步 ${review.label}`
+          : `当前节点：第 ${review.sequence} / ${review.nodeCount} 步 ${review.label}`
+      }
       width={560}
       footer={
         <>
@@ -106,7 +110,8 @@ export default function RequirementRemindModal({ open, onClose, requirement, rev
             ))}
           </div>
           <p className="req-remind-wait">
-            该节点已等待 {review.waitingDays} 天，提醒会附带需求标题、当前节点与你的附言。
+            该节点已等待 {review.waitingDays} 天，提醒会附带
+            {review.isChange ? `「${review.changeCode}」的变更内容` : '需求标题'}、当前节点与你的附言。
           </p>
         </div>
 

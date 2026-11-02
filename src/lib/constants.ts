@@ -56,6 +56,7 @@ export const REQUIREMENT_STATUS_META: Record<
 > = {
   draft: { label: '草稿', tone: 'neutral' },
   reviewing: { label: '评审中', tone: 'info' },
+  changing: { label: '变更评审中', tone: 'warning' },
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   converted: { label: '已转项目', tone: 'info' },
@@ -116,7 +117,9 @@ export const REVIEW_NODE_META: Record<
   pending: { label: '待评审', tone: 'neutral' },
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
-  skipped: { label: '已跳过', tone: 'neutral' }
+  skipped: { label: '已跳过', tone: 'neutral' },
+  // 发起需求变更后原评审链上未结论的节点
+  aborted: { label: '已中止', tone: 'neutral' }
 };
 
 export const REVIEW_FLOW_STATUS_META: Record<

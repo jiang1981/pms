@@ -105,6 +105,7 @@ const DEFAULT_STEPS = {
       label: '需求提出人室主任',
       sequence: 1,
       candidateSource: 'member',
+      defaultReviewers: ['周扬'],
       duty: '确认需求来源、优先级与本室排期',
       checklist: [
         '需求背景与现状问题属实，确为本室提出',
@@ -118,6 +119,7 @@ const DEFAULT_STEPS = {
       label: '工控软件工程师',
       sequence: 2,
       candidateSource: 'member',
+      defaultReviewers: ['顾行'],
       duty: '评估技术方案、实现成本与依赖风险',
       checklist: [
         '需求场景与现状问题描述清楚，可直接转成开发任务',

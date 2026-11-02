@@ -36,7 +36,8 @@ import type {
   TeamCockpitData,
   TeamData,
   Tone,
-  WeeklyReport
+  WeeklyReport,
+  Workspace
 } from './types';
 
 export class ApiError extends Error {
@@ -397,7 +398,11 @@ export const api = {
       `/api/requirements/${id}/change`,
       json('POST', input)
     ),
-  decideRequirementChangeNode: (changeId: number, nodeId: number, input: { decision: 'approved' | 'rejected'; note?: string }) =>
+  decideRequirementChangeNode: (
+    changeId: number,
+    nodeId: number,
+    input: { decision: 'approved' | 'rejected'; note?: string; checklist?: string[] }
+  ) =>
     request<{ requirement: Requirement; changes: RequirementChange[] }>(
       `/api/requirements/changes/${changeId}/nodes/${nodeId}/decision`,
       json('POST', input)
@@ -567,6 +572,8 @@ export const api = {
     request<{ unread: number }>('/api/notifications/read-all', json('POST')),
 
   getSession: () => request<SessionData>('/api/session'),
+  switchWorkspace: (teamId: number) =>
+    request<{ ok: boolean; workspace: Workspace }>('/api/session/workspace', json('POST', { teamId })),
   getSessionInbox: () => request<SessionInbox>('/api/session/inbox'),
 
   getRbac: () => request<RbacData & { actor: SessionData['actor'] }>('/api/system/rbac'),

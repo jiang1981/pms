@@ -46,6 +46,25 @@
   line-height: 1.25;
 }
 
+.req-detail-change-preview-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--warning-50);
+  border: 1px solid var(--warning-200);
+  color: var(--warning-700);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.req-detail-change-preview-hint svg {
+  color: var(--warning-500);
+  flex-shrink: 0;
+}
+
 .req-detail-meta {
   display: flex;
   align-items: center;

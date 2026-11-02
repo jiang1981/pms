@@ -9,11 +9,12 @@ import {
 import { api } from './api';
 import { setAccountRoles } from './constants';
 import { getIdentity, setIdentity, subscribeIdentity } from './identity';
-import type { Actor, PermissionGroup, SessionData } from './types';
+import type { Actor, PermissionGroup, SessionData, Workspace } from './types';
 
 interface SessionValue {
   actor: Actor | null;
   profile: SessionData['profile'];
+  workspace: Workspace;
   permissionGroups: PermissionGroup[];
   accounts: SessionData['accounts'];
   identity: string;
@@ -21,6 +22,7 @@ interface SessionValue {
   error: string | null;
   can: (permission: string) => boolean;
   switchTo: (name: string) => void;
+  switchWorkspace: (teamId: number) => Promise<void>;
   refresh: () => void;
 }
 
@@ -65,9 +67,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SessionValue>(() => {
     const permissions = new Set(session?.actor.permissions || []);
+    const emptyWorkspace: Workspace = { current: null, teams: [] };
     return {
       actor: session?.actor || null,
       profile: session?.profile || null,
+      workspace: session?.workspace || emptyWorkspace,
       permissionGroups: session?.permissionGroups || [],
       accounts: session?.accounts || [],
       identity,
@@ -75,6 +79,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       error,
       can: (permission: string) => permissions.has(permission),
       switchTo: (name: string) => setIdentity(name),
+      switchWorkspace: async (teamId: number) => {
+        const result = await api.switchWorkspace(teamId);
+        setSession((prev) => (prev ? { ...prev, workspace: result.workspace } : prev));
+      },
       refresh: () => setVersion((current) => current + 1)
     };
   }, [session, identity, loading, error]);

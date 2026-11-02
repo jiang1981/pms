@@ -2,19 +2,20 @@ import { BellRing, Check, CircleSlash, ClipboardCheck, Clock, X } from 'lucide-r
 import { REVIEW_NODE_META } from '../lib/constants';
 import { useSession } from '../lib/session';
 import { formatDateTime, formatShortDateTime } from '../lib/format';
-import type { RequirementFlowStep, RequirementReviewNode, RequirementStageReview } from '../lib/types';
+import type { ReviewChainNode, RequirementFlowStep, RequirementStageReview } from '../lib/types';
 import { Avatar, Badge } from './ui';
 import './requirement-flow.css';
 
 interface Props {
-  nodes: RequirementReviewNode[];
+  /** 当前生效的那条链：没有变更时是需求评审链，有变更时是变更评审链 */
+  nodes: ReviewChainNode[];
   steps: RequirementFlowStep[];
   notifiers: string[];
   review: RequirementStageReview | null;
   isProposer: boolean;
   proposer: string;
   onRemind: () => void;
-  onDecide: (node: RequirementReviewNode) => void;
+  onDecide: (node: ReviewChainNode) => void;
 }
 
 export default function RequirementReviewTimeline({
@@ -36,6 +37,7 @@ export default function RequirementReviewTimeline({
         {nodes.map((node) => {
           const meta = REVIEW_NODE_META[node.decision];
           const isActive = node.id === activeId;
+          const isAborted = node.decision === 'aborted';
           const canDecide = isActive && can('requirement:review') && node.reviewers.includes(actor?.name ?? '');
           return (
             <li key={node.id} className={`req-node is-${node.decision} ${isActive ? 'is-active' : ''}`}>
@@ -44,7 +46,7 @@ export default function RequirementReviewTimeline({
                   <Check size={12} />
                 ) : node.decision === 'rejected' ? (
                   <X size={12} />
-                ) : node.skipped ? (
+                ) : node.skipped || isAborted ? (
                   <CircleSlash size={12} />
                 ) : (
                   node.sequence
@@ -82,10 +84,9 @@ export default function RequirementReviewTimeline({
                   )}
                 </div>
 
-                {node.skipped && (
-                  <p className="req-node-skip">跳过原因：{node.skipReason || '未填写'}</p>
-                )}
-                {!node.skipped && node.decision === 'pending' && node.roleDuty && (
+                {node.skipped && <p className="req-node-skip">跳过原因：{node.skipReason || '未填写'}</p>}
+                {isAborted && <p className="req-node-skip">中止原因：{node.skipReason || '已发起需求变更'}</p>}
+                {!node.skipped && !isAborted && node.decision === 'pending' && node.roleDuty && (
                   <p className="req-node-duty">{node.roleDuty}</p>
                 )}
 
@@ -104,7 +105,7 @@ export default function RequirementReviewTimeline({
                   </div>
                 )}
 
-                {!node.skipped && node.decision !== 'pending' && (
+                {!node.skipped && !isAborted && node.decision !== 'pending' && (
                   <>
                     <div className="req-node-decided">
                       {node.reviewer && <Avatar name={node.reviewer} size={19} />}

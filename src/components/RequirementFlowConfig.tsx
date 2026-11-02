@@ -1,19 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
-import { AlertCircle, Route, SkipForward, Users } from 'lucide-react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { AlertCircle, SkipForward, Users } from 'lucide-react';
 import { reviewEvidenceText, roleOf } from '../lib/constants';
-import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import type { Member, RequirementFlowStep } from '../lib/types';
 import type { RequirementFlowStartInput } from '../lib/api';
-import { Modal, Spinner } from './ui';
 import ReviewerFilterPicker from './ReviewerFilterPicker';
-import { useToast } from './Toast';
-import './requirement-flow.css';
 
-/** 弹窗只需要需求摘要，所以还没落库的新需求也能直接用它 */
 export interface RequirementFlowBrief {
   code?: string;
+  title?: string;
   description: string;
   category: string;
   priority: string;
@@ -21,16 +16,8 @@ export interface RequirementFlowBrief {
   proposer: string;
 }
 
-interface Props {
-  open: boolean;
-  onClose: () => void;
-  requirement: RequirementFlowBrief | null;
-  steps: RequirementFlowStep[];
-  notifierOptions?: Member[];
-  /** 底部主按钮文案：新需求与草稿用「提交评审」，撤回后重发用「发起评审」 */
-  submitLabel?: string;
-  /** 由调用方发起接口并负责刷新，弹窗只做校验与人员选择 */
-  onStart: (input: RequirementFlowStartInput) => Promise<unknown>;
+export interface RequirementFlowConfigHandle {
+  validate: () => RequirementFlowStartInput | null;
 }
 
 interface NodeState {
@@ -39,138 +26,113 @@ interface NodeState {
   skipReason: string;
 }
 
-function buildState(steps: RequirementFlowStep[]) {
-  const state: Record<string, NodeState> = {};
-  steps.forEach((step) => {
+function buildState(steps: RequirementFlowStep[]): Record<string, NodeState> {
+  return steps.reduce<Record<string, NodeState>>((state, step) => {
     const allowed = new Set(step.candidates.map((candidate) => candidate.name));
     state[step.key] = {
       reviewers: step.defaultReviewers.filter((name) => allowed.has(name)),
       skipped: false,
       skipReason: ''
     };
-  });
-  return state;
+    return state;
+  }, {});
 }
 
-export default function RequirementReviewFlowModal({
-  open,
-  onClose,
-  requirement,
-  steps,
-  notifierOptions,
-  submitLabel = '发起评审',
-  onStart
-}: Props) {
-  const { actor } = useSession();
-  const initiator = actor?.name ?? '';
-  const defaultNotifiers = requirement?.proposer ? [requirement.proposer] : [];
-  const [state, setState] = useState(() => buildState(steps));
-  const [notifiers, setNotifiers] = useState<string[]>(defaultNotifiers);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const { toast } = useToast();
+export interface RequirementFlowConfigProps {
+  steps: RequirementFlowStep[];
+  notifierOptions?: Member[];
+  /** 是否允许跳过节点（变更场景不允许 skip） */
+  allowSkip?: boolean;
+  /** 顶部展示的需求/变更摘要 */
+  brief?: RequirementFlowBrief | null;
+  /** 外部强制重置 key：变化时重建内部状态 */
+  resetKey?: string | number;
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setState(buildState(steps));
-    setNotifiers(defaultNotifiers);
-    setError('');
-  }, [open, steps, requirement]);
+const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, RequirementFlowConfigProps>(
+  ({ steps, notifierOptions, allowSkip = true, brief, resetKey }, ref) => {
+    const { actor } = useSession();
+    const initiator = actor?.name ?? '';
+    const defaultNotifiers = useMemo(
+      () => (brief?.proposer ? [brief.proposer] : []),
+      [brief?.proposer]
+    );
 
-  const activeSteps = useMemo(
-    () => steps.filter((step) => !state[step.key]?.skipped),
-    [steps, state]
-  );
+    const [state, setState] = useState<Record<string, NodeState>>(() => buildState(steps));
+    const [notifiers, setNotifiers] = useState<string[]>(defaultNotifiers);
+    const [error, setError] = useState('');
 
-  const toggleSkip = (step: RequirementFlowStep) => {
-    setState((prev) => {
-      const current = prev[step.key];
-      return { ...prev, [step.key]: { ...current, skipped: !current.skipped } };
-    });
-  };
+    // steps 加载完成、resetKey 变更、或默认知会人变化时重建内部状态
+    useEffect(() => {
+      setState(buildState(steps));
+      setNotifiers(defaultNotifiers);
+      setError('');
+    }, [steps, resetKey, defaultNotifiers]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!requirement) return;
-    setError('');
+    const activeSteps = useMemo(
+      () => steps.filter((step) => (allowSkip ? !state[step.key]?.skipped : true)),
+      [steps, state, allowSkip]
+    );
 
-    for (const step of steps) {
-      const item = state[step.key];
-      if (step.skippable && item?.skipped) {
-        if (item.skipReason.trim().length < 2) {
-          setError(`跳过「${step.label}」节点需要写明原因`);
-          return;
-        }
-        continue;
-      }
-      if (!item?.reviewers.length) {
-        setError(`请为「${step.label}」节点选择至少一位评审人${step.skippable ? '，或跳过该节点' : ''}`);
-        return;
-      }
-    }
-    if (!activeSteps.length) {
-      setError('至少需要保留一个评审节点');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await onStart({
-        chain: steps.map((step) => ({
-          reviewers: state[step.key]?.reviewers ?? [],
-          skipped: step.skippable && Boolean(state[step.key]?.skipped),
-          skipReason: state[step.key]?.skipReason ?? ''
-        })),
-        notifiers
+    const toggleSkip = (step: RequirementFlowStep) => {
+      setState((prev) => {
+        const current = prev[step.key];
+        return { ...prev, [step.key]: { ...current, skipped: !current.skipped } };
       });
-      const code = requirement.code ? `${requirement.code} ` : '';
-      toast(`已发起 ${code}顺序评审：${activeSteps.map((step) => step.label).join(' → ')}`);
-      onClose();
-    } catch (requestError) {
-      setError((requestError as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    };
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={requirement?.code ? `发起需求评审 ${requirement.code}` : '提交评审 · 选择节点评审人'}
-      subtitle="按审批流定义的节点顺序评审；已带出各节点的默认候选人，可改选或加选，评审人任一人提交结论即可"
-      width={720}
-      footer={
-        <>
-          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={submitting}>
-            取消
-          </button>
-          <button className="btn btn-primary" type="submit" form="requirement-flow-form" disabled={submitting}>
-            {submitting ? <Spinner /> : <Route size={14} />}
-            {submitLabel}
-          </button>
-        </>
+    useImperativeHandle(ref, () => ({
+      validate: () => {
+        for (const step of steps) {
+          const item = state[step.key];
+          if (allowSkip && step.skippable && item?.skipped) {
+            if (item.skipReason.trim().length < 2) {
+              setError(`跳过「${step.label}」节点需要写明原因`);
+              return null;
+            }
+            continue;
+          }
+          if (!item?.reviewers.length) {
+            setError(`请为「${step.label}」节点选择至少一位评审人${allowSkip && step.skippable ? '，或跳过该节点' : ''}`);
+            return null;
+          }
+        }
+        if (allowSkip && !activeSteps.length) {
+          setError('至少需要保留一个评审节点');
+          return null;
+        }
+        setError('');
+        return {
+          chain: steps.map((step) => ({
+            reviewers: state[step.key]?.reviewers ?? [],
+            skipped: allowSkip && step.skippable && Boolean(state[step.key]?.skipped),
+            skipReason: state[step.key]?.skipReason ?? ''
+          })),
+          notifiers
+        };
       }
-    >
-      <form id="requirement-flow-form" onSubmit={handleSubmit}>
+    }));
+
+    return (
+      <div className="req-flow-config">
         {error && (
           <div className="form-error">
             <AlertCircle size={14} /> {error}
           </div>
         )}
 
-        {requirement && (
+        {brief && (
           <div className="req-flow-brief">
             <div>
-              <span>需求背景</span>
-              <p>{requirement.description || '未填写需求背景'}</p>
+              <span>{brief.title ? '需求标题' : '需求背景'}</span>
+              <p>{brief.title || brief.description || '未填写需求背景'}</p>
             </div>
             <div className="req-flow-brief-meta">
               <span>发起人 {initiator}</span>
-              <span>提出人 {requirement.proposer}</span>
+              <span>提出人 {brief.proposer}</span>
               <span>
-                {requirement.category} · {requirement.priority}
-                {requirement.expectedDate ? ` · 期望 ${formatDate(requirement.expectedDate)}` : ''}
+                {brief.category} · {brief.priority}
+                {brief.expectedDate ? ` · 期望 ${brief.expectedDate}` : ''}
               </span>
             </div>
           </div>
@@ -191,7 +153,7 @@ export default function RequirementReviewFlowModal({
                     {reviewEvidenceText(step.evidence) && (
                       <span className="req-flow-required">{reviewEvidenceText(step.evidence)}</span>
                     )}
-                    {step.skippable && (
+                    {allowSkip && step.skippable && (
                       <button
                         type="button"
                         className={`btn btn-sm ${item.skipped ? 'btn-secondary' : 'btn-ghost'}`}
@@ -269,7 +231,11 @@ export default function RequirementReviewFlowModal({
             <strong>请至少保留一个评审节点</strong>
           )}
         </div>
-      </form>
-    </Modal>
-  );
-}
+      </div>
+    );
+  }
+);
+
+RequirementFlowConfig.displayName = 'RequirementFlowConfig';
+
+export default RequirementFlowConfig;

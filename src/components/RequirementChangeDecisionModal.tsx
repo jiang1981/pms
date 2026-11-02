@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { roleOf } from '../lib/constants';
 import { useSession } from '../lib/session';
-import type { Requirement, RequirementChange, RequirementChangeNode } from '../lib/types';
+import type { Requirement, RequirementChange, RequirementChangeNode, RequirementFlowStep } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
 import './requirement-flow.css';
@@ -15,6 +15,7 @@ interface Props {
   requirement: Requirement | null;
   change: RequirementChange | null;
   node: RequirementChangeNode | null;
+  steps: RequirementFlowStep[];
   onDecided: () => void;
 }
 
@@ -25,18 +26,26 @@ export default function RequirementChangeDecisionModal({
   requirement,
   change,
   node,
+  steps,
   onDecided
 }: Props) {
   const { actor } = useSession();
   const [decision, setDecision] = useState<'approved' | 'rejected'>('approved');
+  const [checked, setChecked] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useToast();
 
+  const step = useMemo(
+    () => steps.find((item) => item.key === node?.roleKey) ?? null,
+    [steps, node]
+  );
+
   useEffect(() => {
     if (!open) return;
     setDecision('approved');
+    setChecked([]);
     setNote('');
     setError('');
   }, [open, node]);
@@ -45,10 +54,16 @@ export default function RequirementChangeDecisionModal({
 
   const reviewerName = actor?.name ?? '';
   const isLastNode = node.sequence === change.nodes.length;
+  // 发起变更时原需求评审链被中止过，本次驳回/撤回才需要把它接回断点
+  const hasSuspendedChain = change.abortedNodes.length > 0;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
+    if (decision === 'approved' && step && step.checklist.length && checked.length < step.checklist.length) {
+      setError('通过前需逐项确认本节点的评审要点');
+      return;
+    }
     if (decision === 'rejected' && note.trim().length < 2) {
       setError('驳回需求变更需要写明原因，便于提出人调整后重新发起');
       return;
@@ -57,7 +72,8 @@ export default function RequirementChangeDecisionModal({
     try {
       await api.decideRequirementChangeNode(change.id, node.id, {
         decision,
-        note: note.trim()
+        note: note.trim(),
+        checklist: decision === 'approved' && step ? step.checklist.filter((item) => checked.includes(item)) : []
       });
       toast(
         decision === 'approved'
@@ -112,6 +128,9 @@ export default function RequirementChangeDecisionModal({
             <span>变更原因</span>
             <p>{change.reason}</p>
           </div>
+          <p className="req-decision-duty">
+            {node.roleDuty || step?.duty || '对本节点的变更内容给出通过或驳回结论'}
+          </p>
         </div>
 
         <div className="req-change-section">
@@ -134,16 +153,38 @@ export default function RequirementChangeDecisionModal({
               className={decision === 'approved' ? 'active' : ''}
               onClick={() => setDecision('approved')}
             >
-              通过
+              <CheckCircle2 size={13} /> 通过
             </button>
             <button
               type="button"
               className={decision === 'rejected' ? 'active' : ''}
               onClick={() => setDecision('rejected')}
             >
-              驳回
+              <XCircle size={13} /> 驳回
             </button>
           </div>
+
+          {decision === 'approved' && step && step.checklist.length > 0 && (
+            <div className="req-decision-checklist">
+              <span className="field-label">评审要点（全部确认后才能通过）</span>
+              {step.checklist.map((item) => {
+                const on = checked.includes(item);
+                return (
+                  <button
+                    type="button"
+                    key={item}
+                    className={`req-check-item ${on ? 'is-on' : ''}`}
+                    onClick={() =>
+                      setChecked((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]))
+                    }
+                  >
+                    <span className="req-check-box">{on && <CheckCircle2 size={11} />}</span>
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <label className="form-field req-decision-note">
             <span className={`field-label ${decision === 'rejected' ? 'required' : ''}`}>
@@ -157,7 +198,9 @@ export default function RequirementChangeDecisionModal({
               placeholder={
                 decision === 'approved'
                   ? '可留空；通过后流转给下一节点，最后一个节点通过后变更写回需求'
-                  : '写明驳回原因，本次变更结束，需求保持原内容'
+                  : hasSuspendedChain
+                    ? '写明驳回原因，本次变更结束，需求保持原内容；原需求评审链会从断点继续'
+                    : '写明驳回原因，本次变更结束，需求保持原内容'
               }
             />
           </label>
@@ -170,7 +213,9 @@ export default function RequirementChangeDecisionModal({
                 ? isLastNode
                   ? '这是最后一个节点，通过后变更立即生效。'
                   : '通过后自动进入下一节点。'
-                : '驳回后本次变更结束。'}
+                : hasSuspendedChain
+                  ? '驳回后本次变更结束，原需求评审链继续推进。'
+                  : '驳回后本次变更结束。'}
             </span>
           </div>
         </div>

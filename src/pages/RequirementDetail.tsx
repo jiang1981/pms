@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
-  Calendar,
   Check,
   CheckCircle2,
+  ChevronRight,
   CircleDot,
   ClipboardList,
   CornerDownRight,
@@ -31,13 +31,11 @@ import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import RequirementChangeDecisionModal from '../components/RequirementChangeDecisionModal';
-import RequirementChangeFlowModal from '../components/RequirementChangeFlowModal';
-import RequirementChangeModal from '../components/RequirementChangeModal';
-import type { RequirementChangeDraft } from '../components/RequirementChangeModal';
+import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
+import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
+import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import RequirementChangeRecords from '../components/RequirementChangeRecords';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
-import RequirementFormModal from '../components/RequirementFormModal';
-import RequirementReviewFlowModal from '../components/RequirementReviewFlowModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementRemindModal from '../components/RequirementRemindModal';
 import RequirementStagePanel from '../components/RequirementStagePanel';
@@ -51,7 +49,7 @@ import {
   RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import type { RequirementChange, RequirementReviewNode, RequirementStageKey } from '../lib/types';
+import type { RequirementChange, RequirementReviewNode, RequirementStageKey, RequirementFlowStep } from '../lib/types';
 import './requirement-detail.css';
 
 function CriteriaList({ value }: { value: string }) {
@@ -106,16 +104,31 @@ export default function RequirementDetail() {
   const { data, loading, error, reload } = useApi(() => api.getRequirement(id!), [id]);
   const { toast } = useToast();
   const { actor, can } = useSession();
-  const [flowOpen, setFlowOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
+
+  // 统一表单弹窗：mode 决定是草稿编辑/提交评审 还是 发起变更
+  const [formOpen, setFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState<'draft' | 'change'>('draft');
+
+  // 第二步：评审链路选择弹窗
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
+  const [flowMode, setFlowMode] = useState<RequirementFlowMode>('draft');
+  const [flowSteps, setFlowSteps] = useState<RequirementFlowStep[]>([]);
+  const [pendingContent, setPendingContent] = useState<import('../lib/api').RequirementInput | Partial<import('../lib/api').RequirementInput> | null>(null);
+  const [pendingReason, setPendingReason] = useState<string | undefined>(undefined);
+
+  // 打开评审链路弹窗时拉一次评审链配置
+  useEffect(() => {
+    if (!flowModalOpen) return;
+    api.getRequirementReviewConfig()
+      .then((res) => setFlowSteps(res.steps))
+      .catch((e) => toast(e.message, 'error'));
+  }, [flowModalOpen, toast]);
+
   const [decideNode, setDecideNode] = useState<RequirementReviewNode | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
-  const [changeOpen, setChangeOpen] = useState(false);
-  const [changeDraft, setChangeDraft] = useState<RequirementChangeDraft | null>(null);
   const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
-  const [changeToWithdraw, setChangeToWithdraw] = useState<RequirementChange | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
 
   if (loading && !data) {
@@ -143,6 +156,12 @@ export default function RequirementDetail() {
   }
 
   const requirement = data.requirement;
+  const changes = data.changes;
+  const activeChange = changes.find((item) => item.id === data.activeChangeId) ?? null;
+  /** 活跃变更正在评审中时，需求详情页用变更 patch 里的新值作为"预览态" */
+  const displayed = activeChange && activeChange.patch
+    ? { ...requirement, ...activeChange.patch }
+    : requirement;
   const isDraft = requirement.status === 'draft';
   const isReviewing = requirement.status === 'reviewing';
   const isApproved = requirement.status === 'approved';
@@ -151,13 +170,22 @@ export default function RequirementDetail() {
   const isCompleted = requirement.status === 'completed';
   const isWithdrawn = requirement.status === 'withdrawn';
   const isProposer = Boolean(actor && actor.name === requirement.proposer);
-  const reviewSettled = !isDraft && !isReviewing && !isWithdrawn;
+  // 有进行中的变更时，需求停在「评审」这一步，直到变更出结论
+  const reviewSettled = !isDraft && !isReviewing && !isWithdrawn && !activeChange;
   const mergedWith = data.mergedWith ?? [];
 
   const nodes = data.reviewNodes;
   const steps = data.reviewFlow;
-  const activeNode = isReviewing ? nodes.find((node) => node.decision === 'pending') ?? null : null;
-  const decidedCount = nodes.filter((node) => node.decision !== 'pending').length;
+  /** 当前生效的评审链：有变更就是变更链，否则是需求自己的评审链 */
+  const liveNodes = activeChange ? activeChange.nodes : nodes;
+  const liveNotifiers = activeChange ? activeChange.notifiers : data.notifiers;
+  const activeNode = activeChange
+    ? activeChange.nodes.find((node) => node.decision === 'pending') ?? null
+    : isReviewing
+      ? nodes.find((node) => node.decision === 'pending') ?? null
+      : null;
+  const decidedCount = liveNodes.filter((node) => node.decision !== 'pending').length;
+  const hasAbortedNodes = nodes.some((node) => node.decision === 'aborted');
   // 需求由提出人自己发起顺序评审
   const canStartFlow = isProposer;
   const canReview = can('requirement:review');
@@ -168,52 +196,70 @@ export default function RequirementDetail() {
     activeNode && canReview && actor && activeNode.reviewers.includes(actor.name)
   );
   // 评审结束（通过/驳回/转项目）后提出人就不能再撤回了
-  const canWithdraw = isProposer && can('requirement:create') && isReviewing;
+  const canWithdraw = isProposer && can('requirement:create') && isReviewing && !activeChange;
   // 草稿只属于提出人：继续编辑或直接提交评审
   const canEditDraft = isDraft && isProposer && can('requirement:create');
 
-  /** 草稿提交与撤回后重发都先选各节点评审人，确认后才进入评审中 */
-  const startFlow = async ({ chain, notifiers }: RequirementFlowStartInput) => {
-    if (isDraft) await api.submitRequirement(requirement.id, { chain, notifiers });
-    else await api.startRequirementReviewFlow(requirement.id, { chain, notifiers });
+  /** 打开表单弹窗（草稿编辑/提交评审 或 发起变更） */
+  const openForm = (mode: 'draft' | 'change') => {
+    setFormMode(mode);
+    setFormOpen(true);
+  };
+
+  /** 第一步：表单校验通过后存 content，打开链路选择 */
+  const handleFormSubmit = async ({ content, reason }: RequirementFormSubmitInput) => {
+    setPendingContent(content);
+    setPendingReason(reason);
+    setFormOpen(false);
+    // 决定 flow 弹窗的 mode
+    if (formMode === 'change') {
+      setFlowMode('change');
+    } else if (isDraft) {
+      setFlowMode('draft');
+    } else {
+      setFlowMode('resubmit');
+    }
+    setFlowModalOpen(true);
+  };
+
+  /** 第二步：链路确认后调对应 API */
+  const handleFlowConfirm = async (flow: RequirementFlowStartInput) => {
+    if (!requirement || !pendingContent) return;
+    if (flowMode === 'change') {
+      await api.createRequirementChange(requirement.id, {
+        reason: pendingReason || '',
+        ...(pendingContent as { title?: string; description?: string; priority?: import('../lib/types').Priority; businessValue?: string; acceptanceCriteria?: string; category?: string; expectedDate?: string; docUrl?: string; attachment?: import('../components/RequirementForm').DocState | null; clearDoc?: boolean }),
+        chain: flow.chain,
+        notifiers: flow.notifiers
+      });
+    } else if (flowMode === 'draft') {
+      await api.submitRequirement(requirement.id, flow);
+    } else {
+      await api.startRequirementReviewFlow(requirement.id, flow);
+    }
+    setFlowModalOpen(false);
+    setPendingContent(null);
+    setPendingReason(undefined);
     reload();
   };
 
-  const changes = data.changes;
-  const activeChange = changes.find((item) => item.id === data.activeChangeId) ?? null;
+  /** 给评审链路弹窗的需求摘要 */
+  const flowBrief: RequirementFlowBrief | null = requirement ? {
+    code: requirement.code,
+    title: flowMode === 'change' && pendingReason ? '发起变更' : requirement.title,
+    description: flowMode === 'change' && pendingReason ? pendingReason : requirement.description,
+    category: requirement.category,
+    priority: requirement.priority,
+    expectedDate: requirement.expectedDate,
+    proposer: requirement.proposer || ''
+  } : null;
+  const flowAllowSkip = flowMode !== 'change';
+
   const decideChange = changeDecide?.change ?? null;
   const decideChangeNode =
     changeDecide && decideChange
       ? decideChange.nodes.find((node) => node.id === changeDecide.nodeId) ?? null
       : null;
-
-  const submitChange = async (flow: { chain: { reviewers: string[] }[]; notifiers: string[] }) => {
-    if (!changeDraft) return;
-    await api.createRequirementChange(requirement.id, {
-      reason: changeDraft.reason,
-      ...changeDraft.input,
-      chain: flow.chain,
-      notifiers: flow.notifiers
-    });
-    setChangeDraft(null);
-    setChangeOpen(false);
-    reload();
-  };
-
-  const submitChangeWithdraw = async () => {
-    if (!changeToWithdraw) return;
-    setWithdrawBusy(true);
-    try {
-      await api.withdrawRequirementChange(changeToWithdraw.id);
-      toast(`已撤回 ${changeToWithdraw.code}，需求内容保持不变`);
-      setChangeToWithdraw(null);
-      reload();
-    } catch (requestError) {
-      toast((requestError as Error).message, 'error');
-    } finally {
-      setWithdrawBusy(false);
-    }
-  };
 
   const chainPreview = (
     <div className="req-review-chain">
@@ -231,7 +277,6 @@ export default function RequirementDetail() {
   );
 
   /** 四个步骤都可点击，下方只展示当前选中步骤的状态信息，默认跟着需求所处阶段走 */
-  const hasReviewNodes = nodes.length > 0;
   const currentStep = STAGE_TO_STEP[data.stage.key];
   const activeStep = stepSel ? stepSel.step : currentStep;
   const stepOpen = stepSel ? stepSel.open : true;
@@ -276,11 +321,17 @@ export default function RequirementDetail() {
         <div className="req-detail-heading">
           <div className="req-detail-tags">
             <span className="requirement-code">{requirement.code}</span>
-            <PriorityBadge priority={requirement.priority} />
-            <RequirementStatusBadge status={requirement.status} />
-            <span className="tag">{requirement.category}</span>
+            <PriorityBadge priority={displayed.priority} />
+            <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
+            <span className="tag">{displayed.category}</span>
           </div>
-          <h1>{requirement.title}</h1>
+          <h1>{displayed.title}</h1>
+          {activeChange && (
+            <div className="req-detail-change-preview-hint">
+              <CircleDot size={11} />
+              变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
+            </div>
+          )}
           <div className="req-detail-meta">
             <span className="owner-chip">
               <Avatar name={requirement.proposer} size={23} />
@@ -295,13 +346,9 @@ export default function RequirementDetail() {
         <div className="req-detail-actions">
           {isDraft && canEditDraft && (
             <>
-              <button className="btn btn-ghost" onClick={() => setEditOpen(true)}>
-                <Pencil size={15} />
-                编辑草稿
-              </button>
-              <button className="btn btn-primary" onClick={() => setFlowOpen(true)}>
+              <button className="btn btn-primary" onClick={() => openForm('draft')}>
                 <Send size={15} />
-                提交评审
+                编辑并提交评审
               </button>
             </>
           )}
@@ -312,7 +359,7 @@ export default function RequirementDetail() {
             </button>
           )}
           {requirement.canChange && (
-            <button className="btn btn-secondary" onClick={() => setChangeOpen(true)}>
+            <button className="btn btn-secondary" onClick={() => openForm('change')}>
               <GitCompareArrows size={15} />
               发起需求变更
             </button>
@@ -338,44 +385,44 @@ export default function RequirementDetail() {
             <div className="paper-section">
               <span className="paper-kicker">01 / 需求背景</span>
               <h2>业务场景与问题</h2>
-              <p className={requirement.description ? 'detail-text' : 'detail-empty'}>
-                {requirement.description || '暂未填写需求背景'}
+              <p className={displayed.description ? 'detail-text' : 'detail-empty'}>
+                {displayed.description || '暂未填写需求背景'}
               </p>
             </div>
 
             <div className="paper-section">
               <span className="paper-kicker">02 / 业务价值</span>
               <h2>解决后带来的改变</h2>
-              <p className={requirement.businessValue ? 'detail-text' : 'detail-empty'}>
-                {requirement.businessValue || '暂未填写业务价值'}
+              <p className={displayed.businessValue ? 'detail-text' : 'detail-empty'}>
+                {displayed.businessValue || '暂未填写业务价值'}
               </p>
             </div>
 
             <div className="paper-section">
               <span className="paper-kicker">03 / 验收标准</span>
               <h2>完成交付的判断依据</h2>
-              <CriteriaList value={requirement.acceptanceCriteria} />
+              <CriteriaList value={displayed.acceptanceCriteria} />
             </div>
 
             <div className="paper-section">
               <span className="paper-kicker">04 / 需求文档</span>
               <h2>提出人随需求提交的材料</h2>
-              {requirement.docStored ? (
+              {displayed.docStored ? (
                 <a
                   className="req-doc-link"
-                  href={requirementDocUrl(requirement.docStored)}
+                  href={requirementDocUrl(displayed.docStored)}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <FileText size={14} />
-                  <strong>{requirement.docName}</strong>
-                  <em>{formatDocSize(requirement.docSize)}</em>
+                  <strong>{displayed.docName}</strong>
+                  <em>{formatDocSize(displayed.docSize)}</em>
                   <Download size={13} />
                 </a>
-              ) : requirement.docUrl ? (
-                <a className="req-doc-link" href={requirement.docUrl} target="_blank" rel="noreferrer">
+              ) : displayed.docUrl ? (
+                <a className="req-doc-link" href={displayed.docUrl} target="_blank" rel="noreferrer">
                   <ExternalLink size={14} />
-                  <strong>{docLinkLabel(requirement.docUrl)}</strong>
+                  <strong>{docLinkLabel(displayed.docUrl)}</strong>
                   <em>在线文档</em>
                 </a>
               ) : (
@@ -418,11 +465,13 @@ export default function RequirementDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${reviewSettled ? 'done' : ''}`} />
-              <button {...stepProps('review', isDraft ? '' : reviewSettled ? 'done' : 'current')}>
+              <div className={`process-connector ${!isDraft ? 'done' : ''}`} />
+              <button {...stepProps('review', isDraft ? '' : activeChange || !reviewSettled ? 'current' : 'done')}>
                 <span className="process-dot">
                   {isDraft ? (
                     '2'
+                  ) : activeChange ? (
+                    <GitCompareArrows size={13} />
                   ) : reviewSettled ? (
                     <Check size={12} />
                   ) : isWithdrawn ? (
@@ -432,28 +481,33 @@ export default function RequirementDetail() {
                   )}
                 </span>
                 <div>
-                  <strong>需求评审</strong>
+                  <strong>{activeChange ? '变更评审' : '需求评审'}</strong>
                   <span>
                     {isDraft
                       ? '提交评审后进入顺序评审'
-                      : isReviewing
-                        ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
-                        : isWithdrawn
-                          ? '提出人已撤回，待重新发起评审'
-                          : requirement.reviewedAt
-                            ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
-                            : '等待业务评审'}
+                      : activeChange
+                        ? `变更评审中 · ${decidedCount}/${liveNodes.length} 节点`
+                        : isReviewing
+                          ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
+                          : isWithdrawn
+                            ? '提出人已撤回，待重新发起评审'
+                            : requirement.reviewedAt
+                              ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
+                              : '等待业务评审'}
                   </span>
                 </div>
               </button>
               <div className={`process-connector ${reviewSettled && !isWithdrawn ? 'done' : ''}`} />
               <button
-                {...stepProps('project', isConverted || isCompleted ? 'done' : isApproved ? 'current' : '')}
+                {...stepProps(
+                  'project',
+                  isConverted || isCompleted ? 'done' : isApproved && !activeChange ? 'current' : ''
+                )}
               >
                 <span className="process-dot">
                   {isConverted || isCompleted ? (
                     <Check size={12} />
-                  ) : isApproved ? (
+                  ) : isApproved && !activeChange ? (
                     <FolderKanban size={12} />
                   ) : (
                     '3'
@@ -465,7 +519,9 @@ export default function RequirementDetail() {
                     {requirement.projectName
                       ? requirement.projectName
                       : isApproved
-                        ? '等待创建项目'
+                        ? activeChange
+                          ? `「${activeChange.code}」评审结束后可立项`
+                          : '等待创建项目'
                         : '尚未进入'}
                   </span>
                 </div>
@@ -506,41 +562,50 @@ export default function RequirementDetail() {
                     <div>
                       <span className="req-stage-label">期望完成</span>
                       <strong>
-                        {requirement.expectedDate ? formatDate(requirement.expectedDate, true) : '待补充'}
+                        {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}
                       </strong>
                     </div>
                     <div>
                       <span className="req-stage-label">需求文档</span>
                       <strong>
-                        {requirement.docName || (requirement.docUrl ? docLinkLabel(requirement.docUrl) : '未上传')}
+                        {displayed.docName || (displayed.docUrl ? docLinkLabel(displayed.docUrl) : '未上传')}
                       </strong>
                     </div>
                   </div>
                 )}
 
                 {activeStep === 'review' &&
-                  (hasReviewNodes ? (
+                  (liveNodes.length ? (
                     <>
-                      <p className="req-process-review-note">
-                        按审批流定义的节点顺序提交结论，任意节点驳回即结束流程
+                      <p className={`req-process-review-note ${activeChange ? 'is-change' : ''}`}>
+                        {activeChange ? (
+                          <>
+                            <GitCompareArrows size={13} />
+                            <span>
+                              {activeChange.code} 由 {activeChange.applicant} 发起：{activeChange.summary}。
+                              变更按节点顺序评审，最后一个节点通过后新内容才写回需求；需求原有的评审链已中止，
+                              变更被驳回或撤回时从断点继续。
+                            </span>
+                          </>
+                        ) : (
+                          '按审批流定义的节点顺序提交结论，任意节点驳回即结束流程'
+                        )}
                       </p>
                       <RequirementReviewTimeline
-                        nodes={nodes}
+                        nodes={liveNodes}
                         steps={steps}
-                        notifiers={data.notifiers}
+                        notifiers={liveNotifiers}
                         review={data.stage.review}
                         isProposer={isProposer}
                         proposer={requirement.proposer}
                         onRemind={() => setRemindOpen(true)}
-                        onDecide={(node) => setDecideNode(node)}
+                        onDecide={(node) =>
+                          activeChange
+                            ? setChangeDecide({ change: activeChange, nodeId: node.id })
+                            : setDecideNode(node as RequirementReviewNode)
+                        }
                       />
                       {reviewTip && <p className="req-process-review-tip">{reviewTip}</p>}
-                      {activeChange && (
-                        <p className="req-process-review-tip">
-                          <GitCompareArrows size={13} />
-                          {activeChange.code} 正在做需求变更评审：{activeChange.summary}。变更通过前需求保持当前内容。
-                        </p>
-                      )}
                     </>
                   ) : (
                     <p className="req-stage-idle">
@@ -570,8 +635,6 @@ export default function RequirementDetail() {
             changes={changes}
             activeChangeId={data.activeChangeId}
             blockReason={requirement.changeBlockReason || ''}
-            onDecide={(change, nodeId) => setChangeDecide({ change, nodeId })}
-            onWithdraw={(change) => setChangeToWithdraw(change)}
           />
         </div>
 
@@ -585,25 +648,59 @@ export default function RequirementDetail() {
                 <h2>
                   {isDraft
                     ? '需求草稿'
-                    : isReviewing
-                      ? '需求评审'
-                      : isWithdrawn
-                        ? '需求已撤回'
-                        : '评审结论'}
+                    : activeChange
+                      ? '变更评审'
+                      : isReviewing
+                        ? '需求评审'
+                        : isWithdrawn
+                          ? '需求已撤回'
+                          : '评审结论'}
                 </h2>
                 <p>
                   {isDraft
                     ? '暂存内容，尚未进入评审'
-                    : isReviewing
-                      ? '顺序评审进行中'
-                      : isWithdrawn
-                        ? '评审结束前由提出人撤回'
-                        : isCompleted
-                          ? '关联项目已交付'
-                          : '评审意见已归档'}
+                    : activeChange
+                      ? `${activeChange.code} 正在评审，需求内容暂不变`
+                      : isReviewing
+                        ? '顺序评审进行中'
+                        : isWithdrawn
+                          ? '评审结束前由提出人撤回'
+                          : isCompleted
+                            ? '关联项目已交付'
+                            : '评审意见已归档'}
                 </p>
               </div>
             </div>
+
+            {activeChange && (
+              <div className="req-review-progress is-change">
+                <div className="req-review-progress-top">
+                  <strong>{activeNode ? `当前节点：${activeNode.roleLabel}` : '变更评审流转中'}</strong>
+                  <em>
+                    {decidedCount} / {liveNodes.length}
+                  </em>
+                </div>
+                <p>{activeNode?.roleDuty || '等待当前节点评审人提交结论'}</p>
+                {canDecideActive ? (
+                  <button
+                    className="btn btn-primary btn-block"
+                    onClick={() =>
+                      activeNode && setChangeDecide({ change: activeChange, nodeId: activeNode.id })
+                    }
+                  >
+                    <ClipboardList size={14} /> 提交我的变更评审结论
+                  </button>
+                ) : (
+                  <p>结论提交后自动推进到下一个节点，留痕见左侧「需求流转 · 变更评审」。</p>
+                )}
+                <p className="req-change-progress-tip">
+                  <GitCompareArrows size={13} />
+                  {hasAbortedNodes
+                    ? '原需求评审链已中止，变更驳回或撤回后从断点继续。'
+                    : '需求原有评审结论已完成，变更通过后按新内容重新进入待立项池。'}
+                </p>
+              </div>
+            )}
 
             {isDraft && (
               <>
@@ -616,11 +713,8 @@ export default function RequirementDetail() {
                 {canEditDraft ? (
                   <>
                     {chainPreview}
-                    <button className="btn btn-secondary btn-block mt-16" onClick={() => setEditOpen(true)}>
-                      <Pencil size={14} /> 继续编辑草稿
-                    </button>
-                    <button className="btn btn-primary btn-block mt-16" onClick={() => setFlowOpen(true)}>
-                      <Send size={14} /> 提交评审
+                    <button className="btn btn-primary btn-block mt-16" onClick={() => openForm('draft')}>
+                      <Send size={14} /> 编辑并提交评审
                     </button>
                   </>
                 ) : (
@@ -632,7 +726,7 @@ export default function RequirementDetail() {
               </>
             )}
 
-            {isReviewing && (
+            {isReviewing && !activeChange && (
               <div className="req-review-progress">
                 <div className="req-review-progress-top">
                   <strong>{activeNode ? `当前节点：${activeNode.roleLabel}` : '评审流转中'}</strong>
@@ -644,7 +738,7 @@ export default function RequirementDetail() {
                 {canDecideActive ? (
                   <button
                     className="btn btn-primary btn-block"
-                    onClick={() => activeNode && setDecideNode(activeNode)}
+                    onClick={() => activeNode && setDecideNode(activeNode as RequirementReviewNode)}
                   >
                     <ClipboardList size={14} /> 提交我的评审结论
                   </button>
@@ -654,7 +748,7 @@ export default function RequirementDetail() {
               </div>
             )}
 
-            {isApproved && (
+            {isApproved && !activeChange && (
               <div className="review-result approved">
                 <span className="result-seal">
                   <CheckCircle2 size={25} />
@@ -711,7 +805,7 @@ export default function RequirementDetail() {
               </div>
             )}
 
-            {isConverted && (
+            {isConverted && !activeChange && (
               <div className="review-result converted">
                 <div className="review-note">
                   <span>评审意见</span>
@@ -796,12 +890,7 @@ export default function RequirementDetail() {
                   <span>{formatDate(requirement.updatedAt?.slice(0, 10))}</span>
                 </div>
                 {isProposer && can('requirement:create') && (
-                  <button className="btn btn-primary btn-block mt-16" onClick={() => setEditOpen(true)}>
-                    <Pencil size={14} /> 修改需求
-                  </button>
-                )}
-                {canStartFlow && (
-                  <button className="btn btn-primary btn-block mt-16" onClick={() => setFlowOpen(true)}>
+                  <button className="btn btn-primary btn-block mt-16" onClick={() => openForm('draft')}>
                     <Route size={14} /> 重新发起顺序评审
                   </button>
                 )}
@@ -818,7 +907,7 @@ export default function RequirementDetail() {
               </div>
               <div>
                 <span>需求类型</span>
-                <strong>{requirement.category}</strong>
+                <strong>{displayed.category}</strong>
               </div>
               <div>
                 <span>需求来源</span>
@@ -826,11 +915,11 @@ export default function RequirementDetail() {
               </div>
               <div>
                 <span>优先级</span>
-                <PriorityBadge priority={requirement.priority} />
+                <PriorityBadge priority={displayed.priority} />
               </div>
               <div>
                 <span>期望完成</span>
-                <strong>{requirement.expectedDate ? formatDate(requirement.expectedDate, true) : '待补充'}</strong>
+                <strong>{displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</strong>
               </div>
               <div>
                 <span>提出人</span>
@@ -848,21 +937,24 @@ export default function RequirementDetail() {
         </aside>
       </div>
 
-      <RequirementReviewFlowModal
-        open={flowOpen}
-        onClose={() => setFlowOpen(false)}
+      <RequirementForm
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        mode={formMode}
         requirement={requirement}
-        steps={steps}
-        notifierOptions={MEMBERS}
-        submitLabel={isDraft ? '提交评审' : '发起评审'}
-        onStart={startFlow}
+        onSubmit={handleFormSubmit}
       />
 
-      <RequirementFormModal
-        open={editOpen}
-        editing={requirement}
-        onClose={() => setEditOpen(false)}
-        onSaved={reload}
+      <RequirementFlowModal
+        open={flowModalOpen}
+        onClose={() => { setFlowModalOpen(false); setPendingContent(null); setPendingReason(undefined); }}
+        mode={flowMode}
+        steps={flowSteps}
+        notifierOptions={MEMBERS}
+        brief={flowBrief}
+        allowSkip={flowAllowSkip}
+        resetKey={`${flowModalOpen ? 'open' : 'closed'}-${flowMode}`}
+        onConfirm={handleFlowConfirm}
       />
 
       <RequirementDecisionModal
@@ -892,44 +984,14 @@ export default function RequirementDetail() {
         description={`撤回后「${requirement.code}」不再推进评审，已提交的结论仍会留痕；重新发起评审时未走完的节点将作废。`}
       />
 
-      <RequirementChangeModal
-        open={changeOpen}
-        // 选人弹窗打开期间不关闭内容弹窗，取消选人后改动仍在
-        onClose={() => {
-          if (changeDraft) return;
-          setChangeOpen(false);
-        }}
-        requirement={requirement}
-        onSubmitReview={setChangeDraft}
-      />
-
-      <RequirementChangeFlowModal
-        open={changeDraft !== null}
-        onClose={() => setChangeDraft(null)}
-        requirement={requirement}
-        draft={changeDraft}
-        steps={steps}
-        notifierOptions={MEMBERS}
-        onStart={submitChange}
-      />
-
       <RequirementChangeDecisionModal
         open={Boolean(changeDecide)}
         onClose={() => setChangeDecide(null)}
         requirement={requirement}
         change={decideChange}
         node={decideChangeNode}
+        steps={steps}
         onDecided={reload}
-      />
-
-      <ConfirmDialog
-        open={Boolean(changeToWithdraw)}
-        onClose={() => setChangeToWithdraw(null)}
-        onConfirm={submitChangeWithdraw}
-        loading={withdrawBusy}
-        title="撤回需求变更"
-        confirmText="确认撤回"
-        description={`撤回后「${changeToWithdraw?.code ?? ''}」不再推进评审，已提交的节点结论仍会留痕；需求内容保持不变，可修改后重新发起变更。`}
       />
     </div>
   );
