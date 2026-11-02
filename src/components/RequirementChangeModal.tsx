@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, FileUp, GitCompareArrows, Trash2, Upload } from 'lucide-react';
-import { CATEGORIES, PRIORITIES, roleOf } from '../lib/constants';
+import { CATEGORIES, PRIORITIES } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
-import type { Member, Priority, Requirement, RequirementFlowStep } from '../lib/types';
-import { FormField, Modal, Spinner } from './ui';
-import ReviewerFilterPicker from './ReviewerFilterPicker';
-import { useToast } from './Toast';
+import type { Priority, Requirement } from '../lib/types';
+import { FormField, Modal } from './ui';
 import './requirement-flow.css';
 
+/** 变更内容：与录入需求一样，人员选择不在这里做，提交内容由调用方带去选人弹窗 */
 export interface RequirementChangeInput {
-  reason: string;
   title?: string;
   description?: string;
   businessValue?: string;
@@ -22,18 +20,22 @@ export interface RequirementChangeInput {
   docUrl?: string;
   attachment?: { name: string; size: number; data: string } | null;
   clearDoc?: boolean;
-  chain: { reviewers: string[] }[];
-  notifiers: string[];
+}
+
+/** 「提交变更评审」交给调用方的草稿：内容 + 只在弹窗内使用的说明 */
+export interface RequirementChangeDraft {
+  input: RequirementChangeInput;
+  reason: string;
+  changedCount: number;
+  projectNote: string;
 }
 
 interface Props {
   open: boolean;
   onClose: () => void;
   requirement: Requirement | null;
-  steps: RequirementFlowStep[];
-  notifierOptions: Member[];
-  /** 由调用方提交接口并刷新详情，弹窗只负责内容改动、差异预览与人员选择 */
-  onCreate: (input: RequirementChangeInput) => Promise<unknown>;
+  /** 校验通过后把改动内容交出去，由调用方打开评审链选人弹窗 */
+  onSubmitReview: (draft: RequirementChangeDraft) => void;
 }
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
@@ -77,25 +79,14 @@ function docNameLabel(name?: string | null, url?: string | null) {
   return name || url || '未填写';
 }
 
-/** 需求变更：内容改动 + 差异预览 + 变更评审链一次提交，评审通过后差异才写回需求 */
-export default function RequirementChangeModal({
-  open,
-  onClose,
-  requirement,
-  steps,
-  notifierOptions,
-  onCreate
-}: Props) {
+/** 需求变更：内容改动 + 差异预览一次填完，评审链在提交后的弹窗里录入 */
+export default function RequirementChangeModal({ open, onClose, requirement, onSubmitReview }: Props) {
   const { actor } = useSession();
-  const { toast } = useToast();
   const [form, setForm] = useState<ReturnType<typeof baseForm> | null>(null);
   const [reason, setReason] = useState('');
   const [docMode, setDocMode] = useState<'file' | 'url'>('file');
   const [attachment, setAttachment] = useState<DocState | null>(null);
   const [clearDoc, setClearDoc] = useState(false);
-  const [state, setState] = useState<Record<string, string[]>>({});
-  const [notifiers, setNotifiers] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -106,17 +97,9 @@ export default function RequirementChangeModal({
     setDocMode(requirement.docUrl ? 'url' : 'file');
     setAttachment(null);
     setClearDoc(false);
-    setState(
-      steps.reduce<Record<string, string[]>>((acc, step) => {
-        const allowed = new Set(step.candidates.map((candidate) => candidate.name));
-        acc[step.key] = step.defaultReviewers.filter((name) => allowed.has(name));
-        return acc;
-      }, {})
-    );
-    setNotifiers([]);
     setError('');
     if (fileRef.current) fileRef.current.value = '';
-  }, [open, requirement, steps]);
+  }, [open, requirement]);
 
   const docPreview = useMemo(() => {
     if (attachment) return { label: attachment.name, changed: true };
@@ -179,7 +162,11 @@ export default function RequirementChangeModal({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = async (event: FormEvent) => {
+  const projectNote = requirement.projectId
+    ? `本需求已立项到「${requirement.projectName || requirement.projectCode || '项目'}」，变更生效后会自动提醒项目负责人发起项目变更。`
+    : '本需求还未立项，变更生效后直接进入待立项池。';
+
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     setError('');
     if (reason.trim().length < 4) {
@@ -190,18 +177,8 @@ export default function RequirementChangeModal({
       setError('还没有改动任何内容，改一个字段后再发起变更');
       return;
     }
-    for (const step of steps) {
-      if (!(state[step.key] ?? []).length) {
-        setError(`请为「${step.label}」节点选择至少一位评审人`);
-        return;
-      }
-    }
 
-    const input: RequirementChangeInput = {
-      reason: reason.trim(),
-      chain: steps.map((step) => ({ reviewers: state[step.key] ?? [] })),
-      notifiers
-    };
+    const input: RequirementChangeInput = {};
     for (const field of FIELDS) {
       const next = String(form[field.key] ?? '').trim();
       if (next && next !== fieldValue(requirement, field.key)) {
@@ -218,21 +195,13 @@ export default function RequirementChangeModal({
       input.clearDoc = true;
     }
 
-    setSubmitting(true);
-    try {
-      await onCreate(input);
-      toast(`已发起需求变更 ${requirement.code}，评审顺序：${steps.map((step) => step.label).join(' → ')}`);
-      onClose();
-    } catch (requestError) {
-      setError((requestError as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
+    onSubmitReview({
+      input,
+      reason: reason.trim(),
+      changedCount: diff.length,
+      projectNote
+    });
   };
-
-  const projectNote = requirement.projectId
-    ? `本需求已立项到「${requirement.projectName || requirement.projectCode || '项目'}」，变更生效后会自动提醒项目负责人发起项目变更。`
-    : '本需求还未立项，变更生效后直接进入待立项池。';
 
   return (
     <Modal
@@ -243,11 +212,11 @@ export default function RequirementChangeModal({
       width={760}
       footer={
         <>
-          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={submitting}>
+          <button className="btn btn-ghost" type="button" onClick={onClose}>
             取消
           </button>
-          <button className="btn btn-primary" type="submit" form="requirement-change-form" disabled={submitting}>
-            {submitting ? <Spinner /> : <GitCompareArrows size={14} />}
+          <button className="btn btn-primary" type="submit" form="requirement-change-form">
+            <GitCompareArrows size={14} />
             提交变更评审
           </button>
         </>
@@ -411,53 +380,6 @@ export default function RequirementChangeModal({
           ) : (
             <p className="req-change-diff-empty">改动任一字段后，这里会列出「原内容 → 变更后」的对照。</p>
           )}
-        </div>
-
-        <div className="req-change-section">
-          <h3>变更评审链</h3>
-          <div className="req-flow-steps">
-            {steps.map((step) => {
-              const reviewers = state[step.key] ?? [];
-              return (
-                <div key={step.key} className="req-flow-step">
-                  <div className="req-flow-step-head">
-                    <span className="req-flow-seq">{step.sequence}</span>
-                    <div className="req-flow-step-title">
-                      <strong>{step.label}</strong>
-                      <p>{step.duty || step.focus || '给出通过或驳回结论'}</p>
-                    </div>
-                  </div>
-                  {step.candidates.length ? (
-                    <ReviewerFilterPicker
-                      members={step.candidates}
-                      value={reviewers}
-                      placeholder="输入姓名或系统角色搜索该节点候选人"
-                      onChange={(names) => setState((prev) => ({ ...prev, [step.key]: names }))}
-                    />
-                  ) : (
-                    <span className="req-flow-no-candidate">花名册中暂无具备评审权限的可选评审人</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div className="req-flow-notify">
-            <div className="req-flow-notify-head">
-              <strong>结论知会人</strong>
-              <span>变更生效后一并推送最终结论</span>
-            </div>
-            <ReviewerFilterPicker
-              members={notifierOptions.map((member) => ({ name: member.name, role: roleOf(member.name) }))}
-              value={notifiers}
-              placeholder="输入姓名或系统角色搜索知会人"
-              onChange={setNotifiers}
-            />
-          </div>
-          <div className="req-change-summary">
-            <span className="req-flow-summary-label">变更影响</span>
-            <p>{projectNote}</p>
-            <p>共 {steps.length} 个节点，任意节点驳回都会结束本次变更，需求保持原内容。</p>
-          </div>
         </div>
       </form>
     </Modal>

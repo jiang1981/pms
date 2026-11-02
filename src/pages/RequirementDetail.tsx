@@ -31,8 +31,9 @@ import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import RequirementChangeDecisionModal from '../components/RequirementChangeDecisionModal';
+import RequirementChangeFlowModal from '../components/RequirementChangeFlowModal';
 import RequirementChangeModal from '../components/RequirementChangeModal';
-import type { RequirementChangeInput } from '../components/RequirementChangeModal';
+import type { RequirementChangeDraft } from '../components/RequirementChangeModal';
 import RequirementChangeRecords from '../components/RequirementChangeRecords';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementFormModal from '../components/RequirementFormModal';
@@ -112,6 +113,7 @@ export default function RequirementDetail() {
   const [remindOpen, setRemindOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
+  const [changeDraft, setChangeDraft] = useState<RequirementChangeDraft | null>(null);
   const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
   const [changeToWithdraw, setChangeToWithdraw] = useState<RequirementChange | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
@@ -185,8 +187,16 @@ export default function RequirementDetail() {
       ? decideChange.nodes.find((node) => node.id === changeDecide.nodeId) ?? null
       : null;
 
-  const createChange = async (input: RequirementChangeInput) => {
-    await api.createRequirementChange(requirement.id, input);
+  const submitChange = async (flow: { chain: { reviewers: string[] }[]; notifiers: string[] }) => {
+    if (!changeDraft) return;
+    await api.createRequirementChange(requirement.id, {
+      reason: changeDraft.reason,
+      ...changeDraft.input,
+      chain: flow.chain,
+      notifiers: flow.notifiers
+    });
+    setChangeDraft(null);
+    setChangeOpen(false);
     reload();
   };
 
@@ -559,6 +569,7 @@ export default function RequirementDetail() {
           <RequirementChangeRecords
             changes={changes}
             activeChangeId={data.activeChangeId}
+            blockReason={requirement.changeBlockReason || ''}
             onDecide={(change, nodeId) => setChangeDecide({ change, nodeId })}
             onWithdraw={(change) => setChangeToWithdraw(change)}
           />
@@ -883,11 +894,23 @@ export default function RequirementDetail() {
 
       <RequirementChangeModal
         open={changeOpen}
-        onClose={() => setChangeOpen(false)}
+        // 选人弹窗打开期间不关闭内容弹窗，取消选人后改动仍在
+        onClose={() => {
+          if (changeDraft) return;
+          setChangeOpen(false);
+        }}
         requirement={requirement}
+        onSubmitReview={setChangeDraft}
+      />
+
+      <RequirementChangeFlowModal
+        open={changeDraft !== null}
+        onClose={() => setChangeDraft(null)}
+        requirement={requirement}
+        draft={changeDraft}
         steps={steps}
         notifierOptions={MEMBERS}
-        onCreate={createChange}
+        onStart={submitChange}
       />
 
       <RequirementChangeDecisionModal
