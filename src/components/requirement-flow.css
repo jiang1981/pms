@@ -430,7 +430,7 @@
 }
 
 .req-decision-toggle {
-  width: 220px;
+  justify-self: start;
 }
 
 .req-decision-checklist {

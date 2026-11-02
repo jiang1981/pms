@@ -106,11 +106,11 @@ const DEFAULT_STEPS = {
       sequence: 1,
       candidateSource: 'member',
       defaultReviewers: ['周扬'],
-      duty: '确认需求来源、优先级与本室排期',
+      duty: '确认需求描述属实、收益可验证',
       checklist: [
         '需求背景与现状问题属实，确为本室提出',
-        '优先级与期望完成时间已和提出人对齐',
-        '本室当期研发排期可以承接该需求'
+        '业务收益与验收标准可验证，不是口头诉求',
+        '优先级与期望完成时间已和提出人对齐'
       ],
       evidence: { attachmentRequired: '', trial: 'none' }
     },
