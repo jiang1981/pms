@@ -69,6 +69,9 @@ export default function TaskFormModal({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  // 编辑已有任务时：如果该任务有子任务，其日期由子任务派生，不可手工编辑
+  const isParentWithChildren = !!task && !parentTask && !!(task.children && task.children.length > 0);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitting(true);
@@ -184,6 +187,8 @@ export default function TaskFormModal({
                 type="date"
                 value={form.startDate}
                 onChange={(event) => update('startDate', event.target.value)}
+                disabled={isParentWithChildren}
+                title={isParentWithChildren ? '父任务日期由子任务自动计算' : undefined}
               />
               <span>至</span>
               <input
@@ -191,8 +196,15 @@ export default function TaskFormModal({
                 type="date"
                 value={form.dueDate}
                 onChange={(event) => update('dueDate', event.target.value)}
+                disabled={isParentWithChildren}
+                title={isParentWithChildren ? '父任务日期由子任务自动计算' : undefined}
               />
             </div>
+            {isParentWithChildren && (
+              <div className="form-hint" style={{ color: 'var(--color-text-muted)', fontSize: 12, marginTop: 4 }}>
+                该任务有 {task!.children!.length} 个子任务，日期由子任务自动决定
+              </div>
+            )}
           </div>
         </div>
       </form>

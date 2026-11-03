@@ -4,6 +4,8 @@ import {
   assigneeColumns,
   assigneesOf,
   isProjectClosed,
+  recalcProjectDates,
+  recalcTaskDatesForProject,
   safeJson,
   unknownMemberName
 } from './domain.js';
@@ -384,6 +386,7 @@ export function applyChangeItems(project, items, operator) {
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
     effects.push(`删除任务「${task.title}」`);
   }
-  db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, project.id);
+  recalcTaskDatesForProject(project.id);
+  recalcProjectDates(project.id);
   return effects;
 }

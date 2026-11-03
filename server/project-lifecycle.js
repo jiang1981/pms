@@ -46,13 +46,13 @@ export function launchCheck(project, tasks) {
   const leaves = leafTasks(tasks);
 
   if (!project.startDate || !project.endDate) {
-    errors.push('请先在项目设置中填写开始日期与目标完成日期');
+    errors.push('请先为任务填写开始与结束日期，项目周期会据此自动计算');
   } else {
     if (project.endDate < project.startDate) {
-      errors.push('项目目标完成日期早于开始日期');
+      errors.push('项目结束日期早于开始日期，请检查任务日期是否合理');
     } else if (project.endDate < today) {
       errors.push(
-        `项目周期已于 ${project.endDate} 结束（已过去 ${daysBetween(project.endDate, today)} 天），请先在项目设置中顺延目标完成日期`
+        `项目周期已于 ${project.endDate} 结束（已过去 ${daysBetween(project.endDate, today)} 天），请先调整任务的结束日期`
       );
     }
     if (project.startDate > today) {

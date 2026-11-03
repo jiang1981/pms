@@ -1,4 +1,5 @@
 import { daysBetween, toDateStr } from './date.js';
+import { db } from './db.js';
 
 // 花名册只保留姓名与头像色，岗位由系统角色（RBAC）给出
 export const MEMBERS = [
@@ -303,5 +304,99 @@ export function safeJson(value, fallback) {
     return JSON.parse(value);
   } catch {
     return fallback;
+  }
+}
+
+/** 项目日期由其所有任务的最早 startDate / 最晚 dueDate 派生。无任何带日期的任务则置 null。 */
+export function recalcProjectDates(projectId) {
+  const rows = db.prepare('SELECT startDate, dueDate FROM tasks WHERE projectId = ?').all(projectId);
+  let minStart = null;
+  let maxDue = null;
+  for (const t of rows) {
+    if (t.startDate && (!minStart || t.startDate < minStart)) minStart = t.startDate;
+    if (t.dueDate && (!maxDue || t.dueDate > maxDue)) maxDue = t.dueDate;
+  }
+  const now = new Date().toISOString();
+  db.prepare(
+    'UPDATE projects SET startDate = ?, endDate = ?, updatedAt = ? WHERE id = ?'
+  ).run(minStart, maxDue, now, projectId);
+}
+
+/**
+ * 父任务日期由其所有后代任务（递归）的最早 startDate / 最晚 dueDate 派生。
+ * 叶子任务（无子任务）不受影响。自底向上逐父任务更新，通用层级 + 环形防御。
+ * 注意：之前有子任务但现在已变成叶子的父任务，其日期会被置 null（恢复可手工编辑状态）。
+ */
+export function recalcTaskDatesForProject(projectId) {
+  const all = db
+    .prepare('SELECT id, parentId, startDate, dueDate FROM tasks WHERE projectId = ?')
+    .all(projectId);
+  if (all.length === 0) return;
+
+  // 构建 childrenMap: parentId -> [child, ...]
+  const childrenMap = new Map();
+  for (const t of all) {
+    if (t.parentId) {
+      if (!childrenMap.has(t.parentId)) childrenMap.set(t.parentId, []);
+      childrenMap.get(t.parentId).push(t);
+    }
+  }
+
+  // 所有可能曾是父任务的 id = 当前有子的 + 曾是子的（可能已变叶子）
+  // 保守做法：把当前有子的 + 所有曾出现为 parentId 的都算进来
+  const currentParents = new Set(childrenMap.keys());
+  // 还要查一次 DB 找所有曾经被引用过作 parentId 的，避免 childrenMap 漏了
+  const everParents = db
+    .prepare('SELECT DISTINCT parentId AS id FROM tasks WHERE projectId = ? AND parentId IS NOT NULL')
+    .all(projectId)
+    .map((r) => r.id);
+  const candidateIds = [...new Set([...everParents, ...all.map((t) => t.parentId).filter(Boolean)])];
+  if (candidateIds.length === 0) return;
+
+  const now = new Date().toISOString();
+  const updateStmt = db.prepare(
+    'UPDATE tasks SET startDate = ?, dueDate = ?, updatedAt = ? WHERE id = ?'
+  );
+
+  /** 递归收集某任务的所有后代的 startDate 最小值 / dueDate 最大值；无子时返回 null。 */
+  function computeDescendantRange(taskId, path) {
+    if (path.has(taskId)) return { minStart: null, maxDue: null }; // 环形防御
+    path.add(taskId);
+    const kids = childrenMap.get(taskId) || [];
+    if (kids.length === 0) { path.delete(taskId); return { minStart: null, maxDue: null }; }
+    let minStart = null;
+    let maxDue = null;
+    for (const child of kids) {
+      if (child.startDate && (!minStart || child.startDate < minStart)) minStart = child.startDate;
+      if (child.dueDate && (!maxDue || child.dueDate > maxDue)) maxDue = child.dueDate;
+      const sub = computeDescendantRange(child.id, path);
+      if (sub.minStart && (!minStart || sub.minStart < minStart)) minStart = sub.minStart;
+      if (sub.maxDue && (!maxDue || sub.maxDue > maxDue)) maxDue = sub.maxDue;
+    }
+    path.delete(taskId);
+    return { minStart, maxDue };
+  }
+
+  // 反复遍历直到稳定（环形防御 + 自底向上收敛）
+  let changed = true;
+  let guard = 0;
+  const maxIterations = candidateIds.length + 2;
+  while (changed && guard < maxIterations) {
+    changed = false;
+    guard++;
+    for (const pid of candidateIds) {
+      const existing = all.find((t) => t.id === pid);
+      if (!existing) continue;
+      const result = computeDescendantRange(pid, new Set());
+      // 如果有后代 → 取后代日期；否则（已变叶子）→ 置 null
+      const newStart = result.minStart;
+      const newDue = result.maxDue;
+      if (newStart !== existing.startDate || newDue !== existing.dueDate) {
+        updateStmt.run(newStart, newDue, now, pid);
+        existing.startDate = newStart;
+        existing.dueDate = newDue;
+        changed = true;
+      }
+    }
   }
 }

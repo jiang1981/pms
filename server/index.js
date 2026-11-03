@@ -105,6 +105,8 @@ import {
   isTaskAssignee,
   leafTasks,
   memberOf,
+  recalcProjectDates,
+  recalcTaskDatesForProject,
   reportView,
   requirementDisplayStatus,
   safeJson,
@@ -387,6 +389,7 @@ function projectRows() {
 function allTasks() {
   return db.prepare('SELECT * FROM tasks ORDER BY sortOrder, id').all();
 }
+
 
 /** 请求体里的责任人（支持多选）→ tasks 表的 assignee / assignees 两列。 */
 /** 协作类通知：给责任人/提出人/参与人各写一条站内消息，排除操作者本人。 */
@@ -2435,32 +2438,83 @@ app.post(
 
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
-    const result = db
-      .prepare(
-        `INSERT INTO projects
-         (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        code,
-        name,
-        text(body.description),
-        text(body.goal),
-        requirementId,
-        JSON.stringify(mergedIds),
-        owner,
-        Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
-        ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2',
-        startDate,
-        endDate,
-        now,
-        now
-      );
+    const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
 
-    for (const row of linked) {
-      db.prepare(
-        `UPDATE requirements SET status = 'converted', projectId = ?, updatedAt = ? WHERE id = ?`
-      ).run(result.lastInsertRowid, now, row.id);
+    db.exec('BEGIN');
+    let result;
+    try {
+      result = db
+        .prepare(
+          `INSERT INTO projects
+           (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          code,
+          name,
+          text(body.description),
+          text(body.goal),
+          requirementId,
+          JSON.stringify(mergedIds),
+          owner,
+          Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
+          priority,
+          startDate,
+          endDate,
+          now,
+          now
+        );
+
+      // 幂等检查：若该项目已有任何任务（防御性）则跳过默认任务创建
+      const existingTaskCount = db
+        .prepare('SELECT COUNT(*) AS cnt FROM tasks WHERE projectId = ?')
+        .get(result.lastInsertRowid).cnt;
+
+      if (existingTaskCount === 0) {
+        const insertTask = db.prepare(
+          `INSERT INTO tasks
+           (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
+            progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'todo', 0, '', ?, ?, ?)`
+        );
+        const defaults = [
+          { title: '项目立项', sortOrder: 1 },
+          { title: '方案设计', sortOrder: 2 },
+          { title: '代码开发', sortOrder: 3 },
+          { title: '集成测试', sortOrder: 4 }
+        ];
+        for (const d of defaults) {
+          insertTask.run(
+            result.lastInsertRowid,
+            null,               // 一级任务，无父任务
+            d.title,
+            '',                 // 描述留空
+            owner,
+            JSON.stringify([owner]),
+            priority,
+            1,                  // 默认 1 人天
+            null,               // startDate 留空
+            null,               // dueDate 留空
+            d.sortOrder,
+            now,
+            now
+          );
+        }
+      }
+
+      for (const row of linked) {
+        db.prepare(
+          `UPDATE requirements SET status = 'converted', projectId = ?, updatedAt = ? WHERE id = ?`
+        ).run(result.lastInsertRowid, now, row.id);
+      }
+
+      // 项目日期由任务派生（默认四个任务日期为空，此处会把 body 里的 startDate/endDate 覆盖为 null）
+      recalcProjectDates(result.lastInsertRowid);
+
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
     }
 
     const project = db
@@ -3111,12 +3165,6 @@ app.patch(
     assertPermission(req, 'project:settings');
     const project = requireEditableProject(req);
     const body = req.body || {};
-    const startDate =
-      body.startDate !== undefined ? parseDateInput(body.startDate, '开始日期') : project.startDate;
-    const endDate = body.endDate !== undefined ? parseDateInput(body.endDate, '结束日期') : project.endDate;
-    if (isProjectLocked(project) && (startDate !== project.startDate || endDate !== project.endDate)) {
-      throw httpError(409, LOCK_PROJECT_HINT);
-    }
     if (body.status !== undefined && body.status !== project.status) {
       throw httpError(
         409,
@@ -3130,27 +3178,23 @@ app.patch(
       description: body.description !== undefined ? text(body.description) : project.description,
       goal: body.goal !== undefined ? text(body.goal) : project.goal,
       owner: body.owner !== undefined ? text(body.owner) || project.owner : project.owner,
-      priority: ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : project.priority,
-      startDate,
-      endDate
+      priority: ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : project.priority
     };
     if (next.name.length < 2) throw httpError(400, '请填写项目名称');
-    requireDateRange(next.startDate, next.endDate);
     const now = new Date().toISOString();
     db.prepare(
-      `UPDATE projects SET name = ?, description = ?, goal = ?, owner = ?, priority = ?,
-       startDate = ?, endDate = ?, updatedAt = ? WHERE id = ?`
+      `UPDATE projects SET name = ?, description = ?, goal = ?, owner = ?, priority = ?, updatedAt = ? WHERE id = ?`
     ).run(
       next.name,
       next.description,
       next.goal,
       next.owner,
       next.priority,
-      next.startDate,
-      next.endDate,
       now,
       project.id
     );
+    // 日期由任务派生，统一重算（忽略 body.startDate/endDate）
+    recalcProjectDates(project.id);
     const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
     res.json({ project: viewProject(updated, allTasks().filter((task) => task.projectId === updated.id)) });
   })
@@ -3408,7 +3452,8 @@ app.post(
       now
     );
 
-    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, project.id);
+    recalcTaskDatesForProject(project.id);
+    recalcProjectDates(project.id);
     const task = taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(result.lastInsertRowid));
     notifyTeam(safeJson(owners.assignees, []), {
       kind: 'task_assigned',
@@ -3454,7 +3499,8 @@ app.patch(
       now,
       task.id
     );
-    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
+    recalcTaskDatesForProject(task.projectId);
+    recalcProjectDates(task.projectId);
     const before = assigneesOf(task);
     const after = safeJson(owners.assignees, []);
     const added = after.filter((name) => !before.includes(name));
@@ -3484,7 +3530,8 @@ app.delete(
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
     if (children > 0) throw httpError(409, '请先删除该任务下的子任务');
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
-    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(new Date().toISOString(), task.projectId);
+    recalcTaskDatesForProject(task.projectId);
+    recalcProjectDates(task.projectId);
     res.json({ ok: true });
   })
 );
