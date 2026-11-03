@@ -1350,7 +1350,7 @@ export default function ProjectDetail() {
               <FileText size={15} />
               <div>
                 <strong>
-                  {data.pendingRequirementChanges.length} 条需求变更已生效，还没有对应的项目变更
+                  {data.pendingRequirementChanges.length} 条需求变更已审批，还没有对应的项目变更
                 </strong>
                 <p>
                   需求内容改了以后，由项目负责人发起项目变更评估周期与任务分解；发起时选中对应的需求变更，需求侧就能追到这次项目变更。

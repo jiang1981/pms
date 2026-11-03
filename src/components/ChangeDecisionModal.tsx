@@ -57,7 +57,7 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
       toast(
         decision === 'approve'
           ? `「${node.roleLabel}」已通过 ${change.code}，${
-              change.decidedCount + 1 < change.nodeCount ? '已进入下一节点' : '变更已生效'
+              change.decidedCount + 1 < change.nodeCount ? '已进入下一节点' : '变更已审批'
             }`
           : `已驳回 ${change.code}，发起人会收到通知`
       );

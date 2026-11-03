@@ -158,6 +158,8 @@ export default function RequirementDetail() {
   const requirement = data.requirement;
   const changes = data.changes;
   const activeChange = changes.find((item) => item.id === data.activeChangeId) ?? null;
+  /** 最近一次变更（不管状态），用来在变更结束后仍展示变更审批留痕 */
+  const latestChange = changes[0] ?? null;
   /** 活跃变更正在评审中时，需求详情页用变更 patch 里的新值作为"预览态" */
   const displayed = activeChange && activeChange.patch
     ? { ...requirement, ...activeChange.patch }
@@ -176,11 +178,13 @@ export default function RequirementDetail() {
 
   const nodes = data.reviewNodes;
   const steps = data.reviewFlow;
-  /** 当前生效的评审链：有变更就是变更链，否则是需求自己的评审链 */
-  const liveNodes = activeChange ? activeChange.nodes : nodes;
-  const liveNotifiers = activeChange ? activeChange.notifiers : data.notifiers;
-  const activeNode = activeChange
-    ? activeChange.nodes.find((node) => node.decision === 'pending') ?? null
+  /** 当前展示的评审链：活跃变更优先，否则最近一次变更（终态审批留痕），最后 fallback 到需求自己的评审链 */
+  const changeToShow = activeChange ?? latestChange;
+  const isChangeChain = !!changeToShow;
+  const liveNodes = isChangeChain ? changeToShow!.nodes : nodes;
+  const liveNotifiers = isChangeChain ? changeToShow!.notifiers : data.notifiers;
+  const activeNode = isChangeChain
+    ? changeToShow!.nodes.find((node) => node.decision === 'pending') ?? null
     : isReviewing
       ? nodes.find((node) => node.decision === 'pending') ?? null
       : null;
@@ -468,7 +472,7 @@ export default function RequirementDetail() {
                 </div>
               </button>
               <div className={`process-connector ${!isDraft ? 'done' : ''}`} />
-              <button {...stepProps('review', isDraft ? '' : activeChange || !reviewSettled ? 'current' : 'done')}>
+              <button {...stepProps('review', isDraft ? '' : isChangeChain || !reviewSettled ? 'current' : 'done')}>
                 <span className="process-dot">
                   {isDraft ? (
                     '2'
@@ -483,19 +487,27 @@ export default function RequirementDetail() {
                   )}
                 </span>
                 <div>
-                  <strong>{activeChange ? '变更评审' : '需求评审'}</strong>
+                  <strong>
+                    {isChangeChain
+                      ? activeChange
+                        ? '变更评审'
+                        : `变更评审 (${changeToShow!.statusLabel})`
+                      : '需求评审'}
+                  </strong>
                   <span>
                     {isDraft
                       ? '提交评审后进入顺序评审'
                       : activeChange
                         ? `变更评审中 · ${decidedCount}/${liveNodes.length} 节点`
-                        : isReviewing
-                          ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
-                          : isWithdrawn
-                            ? '提出人已撤回，待重新发起评审'
-                            : requirement.reviewedAt
-                              ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
-                              : '等待业务评审'}
+                        : isChangeChain
+                          ? `${changeToShow!.statusLabel} · ${decidedCount}/${liveNodes.length} 节点`
+                          : isReviewing
+                            ? `顺序评审中 · ${decidedCount}/${nodes.length} 节点`
+                            : isWithdrawn
+                              ? '提出人已撤回，待重新发起评审'
+                              : requirement.reviewedAt
+                                ? `${requirement.reviewer} · ${formatDate(requirement.reviewedAt.slice(0, 10))}`
+                                : '等待业务评审'}
                   </span>
                 </div>
               </button>
@@ -579,20 +591,21 @@ export default function RequirementDetail() {
                 {activeStep === 'review' &&
                   (liveNodes.length ? (
                     <>
-                      <p className={`req-process-review-note ${activeChange ? 'is-change' : ''}`}>
-                        {activeChange ? (
-                          <>
-                            <GitCompareArrows size={13} />
-                            <span>
-                              {activeChange.code} 由 {activeChange.applicant} 发起：{activeChange.summary}。
-                              变更按节点顺序评审，最后一个节点通过后新内容才写回需求；需求原有的评审链已中止，
-                              变更被驳回或撤回时从断点继续。
-                            </span>
-                          </>
-                        ) : (
-                          '按审批流定义的节点顺序提交结论，任意节点驳回即结束流程'
-                        )}
-                      </p>
+                      {isChangeChain ? (
+                        <p className={`req-process-review-note is-change ${activeChange ? '' : 'is-settled'}`}>
+                          <GitCompareArrows size={13} />
+                          <span>
+                            <strong>{changeToShow!.code}</strong>
+                            {activeChange
+                              ? ` 由 ${changeToShow!.applicant} 发起：${changeToShow!.summary}。变更按节点顺序评审，最后一个节点通过后新内容才写回需求。`
+                              : ` ${changeToShow!.statusLabel} · ${changeToShow!.applicant} 发起：${changeToShow!.summary}。以下是本次变更的审批留痕。`}
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="req-process-review-note">
+                          按审批流定义的节点顺序提交结论，任意节点驳回即结束流程
+                        </p>
+                      )}
                       <RequirementReviewTimeline
                         nodes={liveNodes}
                         steps={steps}
@@ -601,10 +614,12 @@ export default function RequirementDetail() {
                         isProposer={isProposer}
                         proposer={requirement.proposer}
                         onRemind={() => setRemindOpen(true)}
-                        onDecide={(node) =>
+                        onDecide={
                           activeChange
-                            ? setChangeDecide({ change: activeChange, nodeId: node.id })
-                            : setDecideNode(node as RequirementReviewNode)
+                            ? (node) => setChangeDecide({ change: activeChange, nodeId: node.id })
+                            : !isChangeChain && isReviewing
+                              ? (node) => setDecideNode(node as RequirementReviewNode)
+                              : undefined
                         }
                       />
                       {reviewTip && <p className="req-process-review-tip">{reviewTip}</p>}

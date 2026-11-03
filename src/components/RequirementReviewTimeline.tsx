@@ -14,8 +14,8 @@ interface Props {
   review: RequirementStageReview | null;
   isProposer: boolean;
   proposer: string;
-  onRemind: () => void;
-  onDecide: (node: ReviewChainNode) => void;
+  onRemind?: () => void;
+  onDecide?: (node: ReviewChainNode) => void;
 }
 
 export default function RequirementReviewTimeline({
@@ -38,7 +38,7 @@ export default function RequirementReviewTimeline({
           const meta = REVIEW_NODE_META[node.decision];
           const isActive = node.id === activeId;
           const isAborted = node.decision === 'aborted';
-          const canDecide = isActive && can('requirement:review') && node.reviewers.includes(actor?.name ?? '');
+          const canDecide = !!onDecide && isActive && can('requirement:review') && node.reviewers.includes(actor?.name ?? '');
           return (
             <li key={node.id} className={`req-node is-${node.decision} ${isActive ? 'is-active' : ''}`}>
               <span className="req-node-mark">

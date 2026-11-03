@@ -155,7 +155,7 @@ export function reviewEvidenceText(evidence: ReviewEvidence): string {
 
 export const CHANGE_STATUS_META: Record<ChangeStatus, { label: string; tone: Tone }> = {
   reviewing: { label: '审批中', tone: 'warning' },
-  approved: { label: '已生效', tone: 'success' },
+  approved: { label: '已审批', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   withdrawn: { label: '已撤回', tone: 'neutral' }
 };
