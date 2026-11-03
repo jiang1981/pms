@@ -21,8 +21,7 @@ export const CURRENT_USER = MEMBERS[0];
 export const REQUIREMENT_STATUS = {
   draft: { label: '草稿', tone: 'neutral' },
   reviewing: { label: '评审中', tone: 'info' },
-  // changing 只在存在进行中的需求变更时由接口派生下发，不会写进 requirements.status
-  changing: { label: '变更评审中', tone: 'warning' },
+  // 变更评审并入「评审中」档，区分是否在做变更评审由 activeChange 字段告知
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   converted: { label: '已转项目', tone: 'info' },
@@ -30,9 +29,9 @@ export const REQUIREMENT_STATUS = {
   withdrawn: { label: '已撤回', tone: 'neutral' }
 };
 
-/** 一条需求同一时刻只有一个评审现场：有进行中的变更时，状态与进度都按变更链显示 */
+/** 需求展示状态：有进行中的变更时一律显示「评审中」，语义区分靠 activeChange 字段 */
 export function requirementDisplayStatus(requirement, liveChange) {
-  return liveChange ? 'changing' : requirement.status;
+  return liveChange ? 'reviewing' : requirement.status;
 }
 
 /** 评审尚未结束、提出人可以撤回的状态 */

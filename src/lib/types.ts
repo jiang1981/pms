@@ -3,8 +3,7 @@ export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
 export type RequirementStatus =
   | 'draft'
   | 'reviewing'
-  // changing 是「有进行中的需求变更」时的展示状态，由服务端派生，不会落库
-  | 'changing'
+  // 变更评审并入「评审中」档，语义区分靠 activeChange / pendingChangeCode 字段
   | 'approved'
   | 'rejected'
   | 'converted'
@@ -53,7 +52,7 @@ export interface Requirement {
   docSize?: number | null;
   docUrl?: string;
   status: RequirementStatus;
-  /** 有进行中变更时为 'changing'，页头徽章与列表分类按它显示 */
+  /** 展示状态：有进行中变更时派生为 'reviewing'，页头徽章与列表分类按它显示 */
   displayStatus?: RequirementStatus;
   /** 进行中的需求变更编号 */
   pendingChangeCode?: string | null;

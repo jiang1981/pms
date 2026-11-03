@@ -1163,7 +1163,8 @@ app.get(
 
     requirements = scopeRequirements(req, requirements).map((requirement) => ({
       ...requirement,
-      displayStatus: requirement.pendingChangeCode ? 'changing' : requirement.status
+      // 变更评审并入「评审中」档，语义区分靠 pendingChangeCode / activeChange 字段
+      displayStatus: requirement.pendingChangeCode ? 'reviewing' : requirement.status
     }));
 
     if (status && status !== 'all') {
@@ -1184,7 +1185,6 @@ app.get(
         all: 0,
         draft: 0,
         reviewing: 0,
-        changing: 0,
         approved: 0,
         converted: 0,
         completed: 0,

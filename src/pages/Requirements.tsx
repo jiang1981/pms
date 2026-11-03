@@ -46,7 +46,6 @@ const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
   { key: 'draft', label: '草稿' },
   { key: 'reviewing', label: '评审中' },
-  { key: 'changing', label: '变更评审中' },
   { key: 'approved', label: '已通过' },
   { key: 'converted', label: '已转项目' },
   { key: 'completed', label: '已完成' },
@@ -79,7 +78,7 @@ export default function Requirements() {
     if (!data) return [];
     const term = search.trim().toLowerCase();
     return data.requirements.filter((requirement) => {
-      const statusMatches = activeTab === 'all' || requirement.status === activeTab;
+      const statusMatches = activeTab === 'all' || (requirement.displayStatus ?? requirement.status) === activeTab;
       if (!statusMatches) return false;
       if (!term) return true;
       return [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.source]
@@ -385,7 +384,7 @@ export default function Requirements() {
                   </div>
                 </div>
                 <div>
-                  <RequirementStatusBadge status={requirement.status} />
+                  <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
                 </div>
                 <div className="requirement-date">
                   <span>{formatDate(requirement.createdAt.slice(0, 10))}</span>
