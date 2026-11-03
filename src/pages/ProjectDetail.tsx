@@ -671,30 +671,29 @@ export default function ProjectDetail() {
             </small>
           </div>
         </div>
-      </section>
-
-      <section className="progress-benchmark">
-        <div className="benchmark-track">
-          <div className="benchmark-row">
-            <span>实际进度</span>
-            <strong>{project.progress}%</strong>
+        <div className="command-benchmark">
+          <div className="benchmark-track">
+            <div className="benchmark-row">
+              <span>实际进度</span>
+              <strong>{project.progress}%</strong>
+            </div>
+            <ProgressBar value={project.progress} height={6} tone={healthTone} />
           </div>
-          <ProgressBar value={project.progress} height={6} tone={healthTone} />
-        </div>
-        <div className="benchmark-track">
-          <div className="benchmark-row benchmark-plan">
-            <span>时间进度</span>
-            <strong>{project.expectedProgress}%</strong>
+          <div className="benchmark-track">
+            <div className="benchmark-row benchmark-plan">
+              <span>时间进度</span>
+              <strong>{project.expectedProgress}%</strong>
+            </div>
+            <ProgressBar value={project.expectedProgress} height={4} tone="info" />
           </div>
-          <ProgressBar value={project.expectedProgress} height={4} tone="info" />
+          <p>
+            {project.health.label === '进展正常'
+              ? '实际进度与时间进度匹配，项目处于健康区间。'
+              : project.health.label === '进度滞后'
+                ? '实际进度落后于时间进度，建议关注关键路径任务。'
+                : project.health.label}
+          </p>
         </div>
-        <p>
-          {project.health.label === '进展正常'
-            ? '实际进度与时间进度匹配，项目处于健康区间。'
-            : project.health.label === '进度滞后'
-              ? '实际进度落后于时间进度，建议关注关键路径任务。'
-              : project.health.label}
-        </p>
       </section>
 
       <nav className="project-tabs">

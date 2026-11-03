@@ -1035,17 +1035,14 @@
   line-height: 1.55;
 }
 
-.progress-benchmark {
+.command-benchmark {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px 26px;
-  margin-bottom: 23px;
-  padding: 15px 19px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background:
-    radial-gradient(circle at 93% 10%, rgba(198, 219, 207, 0.26), transparent 37%),
-    var(--surface-soft);
+  gap: 11px 26px;
+  padding: 12px 26px 13px;
+  border-top: 1px solid var(--line);
+  background: rgba(250, 251, 247, 0.48);
 }
 
 .benchmark-row {
@@ -1067,7 +1064,7 @@
   color: var(--ink-400);
 }
 
-.progress-benchmark > p {
+.command-benchmark > p {
   grid-column: span 2;
   margin: 0;
   color: var(--ink-400);
@@ -1721,12 +1718,13 @@
     display: flex;
   }
 
-  .progress-benchmark {
+  .command-benchmark {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+    padding: 11px 18px 12px;
   }
 
-  .progress-benchmark > p {
+  .command-benchmark > p {
     grid-column: auto;
   }
 
