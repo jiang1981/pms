@@ -516,7 +516,7 @@ export default function RequirementDetail() {
           {requirement.canConvert && (
             <button className="btn btn-primary" onClick={goCreateProject}>
               <CornerDownRight size={15} />
-              审核通过并关联项目
+              转项目
             </button>
           )}
         </div>

@@ -1,8 +1,0 @@
-fix: 变更状态文案 + 需求流转优先展示变更审批留痕
-
-- 变更状态 approved 标签从"已生效"改为"已审批"，和"审批中"对应
-- ProjectDetail/ChangeDecisionModal 里的"已生效"同步改为"已审批"
-- 需求详情页引入 latestChange（最近一次变更，不管状态）
-- 需求流转面板 liveNodes 优先级：activeChange → latestChange → 原需求评审链
-- 变更终态（已审批/已驳回/已撤回）时展示只读审批留痕，隐藏操作按钮
-- RequirementReviewTimeline 的 onDecide/onRemind 改为可选 props

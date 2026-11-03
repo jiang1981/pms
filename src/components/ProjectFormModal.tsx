@@ -99,7 +99,7 @@ export default function ProjectFormModal({ open, onClose, initialRequirement, on
           </button>
           <button className="btn btn-primary" type="submit" form="project-form" disabled={submitting}>
             {submitting ? <Spinner /> : <ArrowRight size={14} />}
-            {initialRequirement ? '转化并创建项目' : '创建项目'}
+            {initialRequirement ? '创建项目' : '创建项目'}
           </button>
         </>
       }

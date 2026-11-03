@@ -212,7 +212,7 @@ export default function ProjectCreate() {
             </button>
             <button className="btn btn-primary" type="submit" form="project-create-form" disabled={submitting}>
               {submitting ? <Spinner /> : <ArrowRight size={14} />}
-              {isMerge ? '合并并创建项目' : mainRequirement ? '转化并创建项目' : '创建项目'}
+              {isMerge ? '合并创建项目' : '创建项目'}
             </button>
           </>
         }
