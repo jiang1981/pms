@@ -484,6 +484,18 @@ export default function RequirementDetail() {
             <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
             <span className="meta-divider" />
             <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
+            {(requirement.softwareName || requirement.softwareVersion) && (
+              <>
+                <span className="meta-divider" />
+                <span>
+                  参考软件：
+                  {requirement.softwareName
+                    ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
+                    : '未指定'}
+                  {requirement.softwareVersion && <> · v{requirement.softwareVersion}</>}
+                </span>
+              </>
+            )}
           </div>
         </div>
         <div className="req-detail-actions">

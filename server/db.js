@@ -1862,6 +1862,8 @@ ensureColumn('requirements', 'docStored', 'TEXT');
 ensureColumn('requirements', 'docSize', 'INTEGER');
 ensureColumn('requirements', 'docUrl', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
+// 需求创建时可选指定参考的工控软件版本
+ensureColumn('requirements', 'softwareVersionId', 'INTEGER REFERENCES softwareVersions(id)');
 // 需求备注 @提及字段（旧表无此列，补迁移）
 ensureColumn('requirementNotes', 'mentionedNames', "TEXT NOT NULL DEFAULT '[]'");
 // 各节点评审人改为只在发起评审弹窗里选，录入/修改不再预设

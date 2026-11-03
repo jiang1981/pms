@@ -73,6 +73,12 @@ export interface Requirement {
   canChange?: boolean;
   /** 与 canChange 同时由服务端给出：不能发起变更时说明原因，用于把「重新录入新需求」告诉提出人 */
   changeBlockReason?: string;
+  /** 创建时可选指定参考的工控软件版本 */
+  softwareVersionId?: number | null;
+  softwareId?: number | null;
+  softwareCode?: string | null;
+  softwareName?: string | null;
+  softwareVersion?: string | null;
 }
 
 export type RequirementChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';

@@ -5,6 +5,7 @@ import { CATEGORIES, PRIORITIES } from '../lib/constants';
 import { toDateInput } from '../lib/format';
 import type { Priority, Requirement } from '../lib/types';
 import type { RequirementInput } from '../lib/api';
+import { api } from '../lib/api';
 import { FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
 
@@ -20,7 +21,27 @@ export type { DocState };
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
-const EMPTY_FORM = {
+interface SoftwareOption {
+  id: number;
+  code: string;
+  name: string;
+  currentVersion: string;
+  versions: { id: number; version: string; status: string; releaseDate: string; releasedAt: string | null }[];
+}
+
+const EMPTY_FORM: {
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  source: string;
+  businessValue: string;
+  acceptanceCriteria: string;
+  expectedDate: string;
+  docUrl: string;
+  softwareId: number | null;
+  softwareVersionId: number | null;
+} = {
   title: '',
   description: '',
   category: CATEGORIES[0],
@@ -29,10 +50,12 @@ const EMPTY_FORM = {
   businessValue: '',
   acceptanceCriteria: '',
   expectedDate: '',
-  docUrl: ''
+  docUrl: '',
+  softwareId: null,
+  softwareVersionId: null
 };
 
-type ChangeFieldKey = keyof Omit<typeof EMPTY_FORM, 'source' | 'docUrl'>;
+type ChangeFieldKey = keyof Omit<typeof EMPTY_FORM, 'source' | 'docUrl' | 'softwareId'>;
 
 const CHANGE_FIELDS: { key: ChangeFieldKey; label: string }[] = [
   { key: 'title', label: '需求标题' },
@@ -41,7 +64,8 @@ const CHANGE_FIELDS: { key: ChangeFieldKey; label: string }[] = [
   { key: 'priority', label: '优先级' },
   { key: 'expectedDate', label: '期望完成时间' },
   { key: 'businessValue', label: '业务价值' },
-  { key: 'acceptanceCriteria', label: '验收标准' }
+  { key: 'acceptanceCriteria', label: '验收标准' },
+  { key: 'softwareVersionId' as ChangeFieldKey, label: '参考软件版本' }
 ];
 
 const FIELD_HINTS: Record<ChangeFieldKey, string> = {
@@ -51,7 +75,8 @@ const FIELD_HINTS: Record<ChangeFieldKey, string> = {
   priority: '',
   expectedDate: '按业务节奏给出希望交付的日期，评审与立项会沿用。',
   businessValue: '说明解决后带来的业务收益，便于评审时评估优先级。',
-  acceptanceCriteria: '建议按条目填写，评审通过后用于项目验收。'
+  acceptanceCriteria: '建议按条目填写，评审通过后用于项目验收。',
+  softwareVersionId: '可选：需求参考的软件版本，便于追溯关联'
 };
 
 export interface RequirementFormSubmitInput {
@@ -73,8 +98,8 @@ export interface RequirementFormProps {
   onSaveDraft?: (input: RequirementInput) => Promise<unknown>;
 }
 
-function baseForm(requirement: Requirement) {
-  return {
+function baseForm(requirement: Requirement): typeof EMPTY_FORM {
+  const form: typeof EMPTY_FORM = {
     title: requirement.title,
     description: requirement.description,
     category: requirement.category,
@@ -83,8 +108,11 @@ function baseForm(requirement: Requirement) {
     expectedDate: requirement.expectedDate || '',
     businessValue: requirement.businessValue,
     acceptanceCriteria: requirement.acceptanceCriteria,
-    docUrl: requirement.docUrl || ''
+    docUrl: requirement.docUrl || '',
+    softwareId: requirement.softwareId ?? null,
+    softwareVersionId: requirement.softwareVersionId ?? null
   };
+  return form;
 }
 
 function fieldValue(requirement: Requirement, key: ChangeFieldKey) {
@@ -127,6 +155,9 @@ export default function RequirementForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // 软件版本下拉数据
+  const [softwareOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+
   // 弹窗打开时初始化
   useEffect(() => {
     if (!open) return;
@@ -150,7 +181,8 @@ export default function RequirementForm({
         priority: false,
         expectedDate: false,
         businessValue: false,
-        acceptanceCriteria: false
+        acceptanceCriteria: false,
+        softwareVersionId: false
       });
       setChangeReason('');
     } else {
@@ -160,10 +192,27 @@ export default function RequirementForm({
     setClearDoc(false);
     setError('');
     if (fileRef.current) fileRef.current.value = '';
+    // 拉取软件下拉（轻量失败不阻塞表单）
+    api.getSoftwareOptions()
+      .then((res) => setSoftwareOptions(res.software))
+      .catch(() => setSoftwareOptions([]));
   }, [open, requirement, isChange]);
 
-  const update = (key: keyof typeof EMPTY_FORM, value: string) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const update = (key: keyof typeof EMPTY_FORM, value: string | number | null) => {
+    setForm((prev) => {
+      const next: typeof EMPTY_FORM = { ...prev };
+      if (key === 'softwareId') {
+        const sid = value === '' || value === null ? null : Number(value);
+        next.softwareId = sid;
+        // 切换软件时清空版本
+        next.softwareVersionId = null;
+      } else if (key === 'softwareVersionId') {
+        next.softwareVersionId = value === '' || value === null ? null : Number(value);
+      } else {
+        (next as unknown as Record<string, string>)[key] = String(value ?? '');
+      }
+      return next;
+    });
   };
 
   const switchDocMode = (newMode: 'file' | 'url') => {
@@ -253,6 +302,13 @@ export default function RequirementForm({
       const input: Partial<RequirementInput> & { clearDoc?: boolean } = {};
       for (const field of CHANGE_FIELDS) {
         if (!changeToggles[field.key]) continue;
+        if (field.key === 'softwareVersionId') {
+          // 特殊处理 number 类型
+          const next = form.softwareVersionId;
+          const current = requirement.softwareVersionId ?? null;
+          if (next !== current) input.softwareVersionId = next;
+          continue;
+        }
         const next = String(form[field.key] ?? '').trim();
         const current = fieldValue(requirement, field.key);
         if (!next || next === current) continue;
@@ -272,7 +328,7 @@ export default function RequirementForm({
     }
 
     // create / draft
-    return {
+    const result: Partial<RequirementInput> & { clearDoc?: boolean } = {
       title: form.title.trim(),
       description: form.description,
       category: form.category,
@@ -284,6 +340,8 @@ export default function RequirementForm({
       docUrl: docMode === 'url' ? form.docUrl.trim() : '',
       attachment: docMode === 'file' ? attachment : null
     };
+    if (form.softwareVersionId) result.softwareVersionId = form.softwareVersionId;
+    return result;
   };
 
   // ====== 保存草稿（仅 create 模式） ======
@@ -404,6 +462,7 @@ export default function RequirementForm({
             existingDoc={existingDoc}
             onFile={handleFile}
             fileRef={fileRef}
+            softwareOptions={softwareOptions}
           />
         )}
       </form>
@@ -415,16 +474,18 @@ export default function RequirementForm({
 
 interface CreateDraftLayoutProps {
   form: typeof EMPTY_FORM;
-  update: (key: keyof typeof EMPTY_FORM, value: string) => void;
+  update: (key: keyof typeof EMPTY_FORM, value: string | number | null) => void;
   docMode: 'file' | 'url';
   setDocMode: (m: 'file' | 'url') => void;
   attachment: DocState | null;
   existingDoc: { name: string; size: number } | null;
   onFile: (file: File | undefined) => void;
   fileRef: React.RefObject<HTMLInputElement>;
+  softwareOptions: SoftwareOption[];
 }
 
-function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, existingDoc, onFile, fileRef }: CreateDraftLayoutProps) {
+function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, existingDoc, onFile, fileRef, softwareOptions }: CreateDraftLayoutProps) {
+  const selectedSoftware = softwareOptions.find((s) => s.id === form.softwareId) || null;
   return (
     <div className="req-form-layout">
       <section className="req-form-block">
@@ -462,6 +523,41 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
               value={form.expectedDate}
               onChange={(event) => update('expectedDate', event.target.value)}
             />
+          </FormField>
+        </div>
+      </section>
+
+      <section className="req-form-block">
+        <h3>参考软件（可选）</h3>
+        <div className="form-grid">
+          <FormField label="工控软件" hint="选择需求参考的工控软件。" span={softwareOptions.length ? 1 : 2}>
+            <select
+              className="select"
+              value={form.softwareId ?? ''}
+              onChange={(event) => update('softwareId', event.target.value || null)}
+            >
+              <option value="">不指定</option>
+              {softwareOptions.map((sw) => (
+                <option key={sw.id} value={sw.id}>
+                  {sw.name}（{sw.code}）
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="版本号" hint={selectedSoftware ? `该软件共 ${selectedSoftware.versions.length} 个可选版本` : '请先选择工控软件'}>
+            <select
+              className="select"
+              value={form.softwareVersionId ?? ''}
+              onChange={(event) => update('softwareVersionId', event.target.value || null)}
+              disabled={!selectedSoftware || selectedSoftware.versions.length === 0}
+            >
+              <option value="">不指定</option>
+              {selectedSoftware?.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  v{v.version}（{v.status}）
+                </option>
+              ))}
+            </select>
           </FormField>
         </div>
       </section>
@@ -607,7 +703,7 @@ function ChangeLayout({
                       <textarea
                         className="textarea"
                         rows={field.key === 'description' ? 3 : 2}
-                        value={form[field.key]}
+                        value={String(form[field.key] ?? '')}
                         onChange={(event) => update(field.key, event.target.value)}
                         placeholder={FIELD_HINTS[field.key]}
                       />

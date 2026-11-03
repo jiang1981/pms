@@ -1150,11 +1150,14 @@ app.get(
     let requirements = db
       .prepare(
         `SELECT r.*, p.code AS projectCode, p.name AS projectName,
+                sv.version AS softwareVersion, s.id AS softwareId, s.code AS softwareCode, s.name AS softwareName,
                 (SELECT c.code FROM requirementChanges c
                   WHERE c.requirementId = r.id AND c.status = 'reviewing'
                   ORDER BY c.id DESC LIMIT 1) AS pendingChangeCode
          FROM requirements r
          LEFT JOIN projects p ON p.id = r.projectId
+         LEFT JOIN softwareVersions sv ON sv.id = r.softwareVersionId
+         LEFT JOIN controlSoftware s ON s.id = sv.softwareId
          ORDER BY
            CASE r.status WHEN 'draft' THEN 0 WHEN 'reviewing' THEN 1 WHEN 'approved' THEN 2 WHEN 'converted' THEN 3 ELSE 4 END,
            r.createdAt DESC`
@@ -1215,9 +1218,12 @@ app.get(
   route((req, res) => {
     const requirement = db
       .prepare(
-        `SELECT r.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus
+        `SELECT r.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
+                sv.version AS softwareVersion, s.id AS softwareId, s.code AS softwareCode, s.name AS softwareName
          FROM requirements r
          LEFT JOIN projects p ON p.id = r.projectId
+         LEFT JOIN softwareVersions sv ON sv.id = r.softwareVersionId
+         LEFT JOIN controlSoftware s ON s.id = sv.softwareId
          WHERE r.id = ?`
       )
       .get(req.params.id);
@@ -1294,6 +1300,21 @@ app.post(
     // 需求文档：上传文件与文档链接二选一，同时给出时以文件为准
     const docUrl = normalizeDocUrl(body.docUrl);
     const doc = text(body.attachment?.name) ? storeAttachment(body.attachment, '需求文档') : null;
+
+    // 参考软件版本（可选）
+    const softwareVersionId = body.softwareVersionId ? Number(body.softwareVersionId) : null;
+    if (softwareVersionId) {
+      const sw = db
+        .prepare(
+          `SELECT v.id, v.version, v.softwareId, s.name AS softwareName, s.status AS softwareStatus
+           FROM softwareVersions v JOIN controlSoftware s ON s.id = v.softwareId
+           WHERE v.id = ?`
+        )
+        .get(softwareVersionId);
+      if (!sw) throw httpError(400, '所选版本不存在，请重新选择参考软件');
+      assertSoftwareVisible(req, sw.softwareId);
+    }
+
     // 需求与评审链路要一起落库，选人校验不过时不能留下没有节点的「评审中」需求
     let requirement;
     db.exec('BEGIN');
@@ -1302,8 +1323,8 @@ app.post(
         .prepare(
           `INSERT INTO requirements
          (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
-          expectedDate, docName, docStored, docSize, docUrl, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          expectedDate, docName, docStored, docSize, docUrl, softwareVersionId, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -1320,6 +1341,7 @@ app.post(
           doc?.storedName ?? null,
           doc?.size ?? null,
           doc ? '' : docUrl,
+          softwareVersionId,
           status,
           now,
           now
@@ -1993,6 +2015,19 @@ function noteView(row) {
   const attachments = db
     .prepare('SELECT * FROM requirementNoteAttachments WHERE noteId = ? ORDER BY id ASC')
     .all(row.id);
+  const replies = db
+    .prepare(
+      `SELECT id, noteId, content, mentionedNames, author, createdAt
+        FROM requirementNoteReplies
+        WHERE noteId = ?
+        ORDER BY createdAt ASC`
+    )
+    .all(row.id)
+    .map((r) => ({
+      ...r,
+      mentionedNames: safeJson(r.mentionedNames, []),
+      authorMember: memberOf(r.author)
+    }));
   const mentionedNames = safeJson(row.mentionedNames, []);
   return {
     ...row,
@@ -2222,12 +2257,31 @@ app.patch(
               url: requirement.docUrl
             };
 
+    // 参考软件版本：PATCH 仅在 body 里显式带这个 key 时才改
+    let nextSoftwareVersionId = requirement.softwareVersionId ?? null;
+    if (Object.prototype.hasOwnProperty.call(body, 'softwareVersionId')) {
+      if (body.softwareVersionId == null || body.softwareVersionId === '') {
+        nextSoftwareVersionId = null;
+      } else {
+        const parsedSvId = Number(body.softwareVersionId);
+        const sw = db
+          .prepare(
+            `SELECT v.id, v.version, v.softwareId
+             FROM softwareVersions v WHERE v.id = ?`
+          )
+          .get(parsedSvId);
+        if (!sw) throw httpError(400, '所选版本不存在，请重新选择参考软件');
+        assertSoftwareVisible(req, sw.softwareId);
+        nextSoftwareVersionId = parsedSvId;
+      }
+    }
+
     const now = new Date().toISOString();
     db.prepare(
       `UPDATE requirements
        SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
            acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
-           updatedAt = ?
+           softwareVersionId = ?, updatedAt = ?
        WHERE id = ?`
     ).run(
       title,
@@ -2242,6 +2296,7 @@ app.patch(
       nextDoc.stored,
       nextDoc.size,
       nextDoc.url,
+      nextSoftwareVersionId,
       now,
       requirement.id
     );
@@ -3783,6 +3838,33 @@ app.get(
   '/api/software/review-config',
   route((req, res) => {
     res.json({ ...reviewConfig(), trialFields: TRIAL_FIELDS });
+  })
+);
+
+/** 需求表单下拉专用：所有可见软件 + 每个软件的版本列表（非 rejected 状态） */
+app.get(
+  '/api/software/options',
+  route((req, res) => {
+    const allSoftware = scopeSoftware(req, softwareRows().map(softwareView));
+    const softwareOptions = allSoftware.map((s) => {
+      const versions = db
+        .prepare(
+          `SELECT v.id, v.version, v.status, v.releaseDate, v.releasedAt
+           FROM softwareVersions v
+           WHERE v.softwareId = ? AND v.status != 'rejected'
+           ORDER BY COALESCE(v.releasedAt, v.releaseDate, v.createdAt) DESC, v.id DESC`
+        )
+        .all(s.id);
+      return {
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        currentVersion: s.currentVersion,
+        statusMeta: s.statusMeta,
+        versions
+      };
+    });
+    res.json({ software: softwareOptions });
   })
 );
 

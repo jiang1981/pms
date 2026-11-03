@@ -92,6 +92,8 @@ export interface RequirementInput {
   attachment?: { name: string; data: string } | null;
   /** 只保存内容，不进入评审流程 */
   draft?: boolean;
+  /** 可选：参考的工控软件版本 */
+  softwareVersionId?: number | null;
 }
 
 export interface ProjectInput {
@@ -517,6 +519,17 @@ export const api = {
       `/api/software${suffix}`
     );
   },
+  /** 需求表单下拉专用：软件列表 + 每个软件的版本 */
+  getSoftwareOptions: () =>
+    request<{
+      software: {
+        id: number;
+        code: string;
+        name: string;
+        currentVersion: string;
+        versions: { id: number; version: string; status: string; releaseDate: string; releasedAt: string | null }[];
+      }[];
+    }>('/api/software/options'),
   getSoftwareDetail: (id: number | string) =>
     request<{ software: ControlSoftware }>(`/api/software/${id}`),
   createSoftware: (input: SoftwareInput) =>
