@@ -77,6 +77,28 @@ export interface Requirement {
 
 export type RequirementChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';
 
+export interface RequirementNoteAttachment {
+  id: number;
+  noteId: number;
+  name: string;
+  storedName: string;
+  size: number;
+  mimeType: string;
+  url?: string | null;
+  createdAt: string;
+}
+
+export interface RequirementNote {
+  id: number;
+  requirementId: number;
+  content: string;
+  mentionedNames: string[];
+  author: string;
+  authorMember?: Member | null;
+  attachments: RequirementNoteAttachment[];
+  createdAt: string;
+}
+
 export interface RequirementChangeNode {
   id: number;
   changeId: number;

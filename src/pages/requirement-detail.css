@@ -787,3 +787,353 @@
   font-size: 10px;
   font-style: normal;
 }
+
+/* --- 需求备注 --- */
+.req-notes {
+  margin-top: 16px;
+  padding: 14px 18px 16px;
+}
+
+.req-notes-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.req-notes-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-700);
+  letter-spacing: 0.02em;
+}
+
+.req-notes-count {
+  color: var(--ink-400);
+  font-size: 11px;
+}
+
+/* 输入框 + 右下叠加的计数/按钮 — 紧凑卡片式 */
+.req-note-input {
+  position: relative;
+  margin-bottom: 10px;
+}
+
+.req-note-input textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--ink-900);
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.req-note-input textarea:focus {
+  outline: none;
+  border-color: var(--accent-500);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-500) 15%, transparent);
+}
+
+/* 计数 + 按钮 + 附件入口 一行 */
+.req-note-input-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  gap: 6px;
+}
+
+.req-note-count {
+  font-size: 10.5px;
+  color: var(--ink-400);
+  user-select: none;
+}
+
+.req-note-count.is-near {
+  color: var(--warning);
+}
+
+/* 空状态：并入输入区，紧跟输入框下方一条小提示；有备注时不显示 */
+.req-notes-empty {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--ink-400);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* 窄屏：脚的元素允许换行 */
+@media (max-width: 560px) {
+  .req-note-input-foot {
+    flex-wrap: wrap;
+  }
+}
+
+/* 备注项 — 时间轴紧凑卡片 */
+.req-note-item {
+  padding: 8px 10px;
+  border-left: 2px solid var(--line-soft);
+  margin-bottom: 6px;
+  background: var(--surface-soft);
+  border-radius: 0 5px 5px 0;
+}
+
+.req-note-item:last-child {
+  margin-bottom: 0;
+}
+
+.req-note-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.req-note-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-700);
+  font-weight: 500;
+}
+
+.req-note-item-head time {
+  color: var(--ink-400);
+}
+
+.req-note-del {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 10.5px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.req-note-del:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.req-note-content {
+  margin: 0;
+  color: var(--ink-800);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* @提及 高亮标签 */
+.req-note-content .mention {
+  display: inline-block;
+  padding: 0 4px;
+  margin: 0 1px;
+  background: color-mix(in srgb, var(--accent-500) 14%, transparent);
+  color: var(--accent-600, var(--accent-500));
+  border-radius: 3px;
+  font-weight: 500;
+  font-size: 12px;
+}
+
+/* @提及 弹层 */
+.req-mention-popup {
+  position: absolute;
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+  padding: 3px;
+  max-height: 200px;
+  overflow-y: auto;
+  min-width: 140px;
+  max-width: 200px;
+}
+
+.req-mention-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-800);
+  font-size: 12px;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.req-mention-item.is-active,
+.req-mention-item:hover {
+  background: color-mix(in srgb, var(--accent-500) 12%, var(--surface-soft));
+}
+
+/* 附件上传按钮（脚左侧） */
+.req-note-input-foot-left {
+  display: flex;
+  align-items: center;
+}
+
+.req-note-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--ink-500);
+  font-size: 11px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.req-note-attach-btn:hover {
+  background: var(--surface-soft);
+  color: var(--ink-700);
+}
+
+/* 输入中的附件预览（脚下方） */
+.req-note-atts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  padding-bottom: 2px;
+}
+
+.req-note-att-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px 3px 3px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.req-note-att-preview img {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
+.req-note-att-preview svg {
+  color: var(--ink-400);
+}
+
+.req-note-att-name {
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-700);
+}
+
+.req-note-att-rm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: transparent;
+  color: var(--ink-300);
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.req-note-att-rm:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* 已保存附件列表 */
+.req-note-atts-saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.req-note-att-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--ink-700);
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.req-note-att-saved:hover {
+  border-color: var(--accent-500);
+  color: var(--ink-900);
+}
+
+.req-note-att-saved svg {
+  color: var(--ink-400);
+  flex-shrink: 0;
+}
+
+.req-note-att-saved strong {
+  font-weight: 500;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-note-att-saved small {
+  color: var(--ink-400);
+  font-size: 10px;
+  margin-left: 4px;
+}
+
+/* 图片类型附件：缩略图卡片 */
+.req-note-att-saved.is-img {
+  padding: 3px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.req-note-att-saved.is-img img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 3px;
+  display: block;
+}
+
+.req-note-att-saved.is-img strong {
+  font-size: 10px;
+  max-width: 68px;
+  margin: 0 2px;
+  text-align: center;
+  display: block;
+}
+
+/* 给 @弹层 定位的 context */
+.req-note-input {
+  position: relative;
+}

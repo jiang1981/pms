@@ -12,16 +12,21 @@ import {
   CornerDownRight,
   Download,
   ExternalLink,
+  FileImage,
   FileText,
   FolderKanban,
   GitCompareArrows,
   GitMerge,
+  ImagePlus,
   Pencil,
+  Plus,
   RotateCcw,
   Route,
   Send,
+  Trash2,
   Undo2,
   UserRound,
+  X,
   XCircle
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
@@ -49,8 +54,30 @@ import {
   RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import type { RequirementChange, RequirementReviewNode, RequirementStageKey, RequirementFlowStep } from '../lib/types';
+import type { RequirementChange, RequirementNote, RequirementReviewNode, RequirementStageKey, RequirementFlowStep } from '../lib/types';
 import './requirement-detail.css';
+
+/** 把 @姓名 片段高亮为 .mention 标签 */
+function renderWithMentions(content: string, _mentioned: string[] = []) {
+  const regex = /@([^\s@，。、!！?？,.:：;；\)）\]】>"'\n]+)/g;
+  const parts: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
+  let key = 0;
+  while ((m = regex.exec(content)) !== null) {
+    if (m.index > lastIdx) {
+      parts.push(content.slice(lastIdx, m.index));
+    }
+    parts.push(
+      <span key={`m-${key++}`} className="mention">
+        {m[0]}
+      </span>
+    );
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < content.length) parts.push(content.slice(lastIdx));
+  return parts;
+}
 
 function CriteriaList({ value }: { value: string }) {
   if (!value.trim()) return <p className="detail-empty">暂未填写验收标准</p>;
@@ -130,6 +157,19 @@ export default function RequirementDetail() {
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
+  const [noteInput, setNoteInput] = useState('');
+  const [noteBusy, setNoteBusy] = useState(false);
+  /** @提及弹层状态 */
+  const [mentionPopup, setMentionPopup] = useState<{
+    query: string;
+    start: number; // @ 在字符串里的位置
+    open: boolean;
+    index: number; // 选中项
+  } | null>(null);
+  /** 备注附件（上传中/待提交） */
+  const [noteAttachments, setNoteAttachments] = useState<
+    { name: string; data: string; type?: string; size: number }[]
+  >([]);
 
   if (loading && !data) {
     return (
@@ -157,6 +197,7 @@ export default function RequirementDetail() {
 
   const requirement = data.requirement;
   const changes = data.changes;
+  const notes: RequirementNote[] = data.notes ?? [];
   const activeChange = changes.find((item) => item.id === data.activeChangeId) ?? null;
   /** 最近一次变更（不管状态），用来在变更结束后仍展示变更审批留痕 */
   const latestChange = changes[0] ?? null;
@@ -203,6 +244,102 @@ export default function RequirementDetail() {
   const canWithdraw = isProposer && can('requirement:create') && isReviewing && !activeChange;
   // 草稿只属于提出人：继续编辑或直接提交评审
   const canEditDraft = isDraft && isProposer && can('requirement:create');
+
+  // ---------- @提及 补全逻辑 ----------
+  /** 从 cursor 往前找 @ 位置，返回 { start, query } 或 null */
+  const findMention = (text: string, cursor: number) => {
+    let i = cursor - 1;
+    while (i >= 0) {
+      const ch = text[i];
+      if (ch === '@') {
+        // 前面不是字符（开头或空白/标点）才算合法触发
+        const prev = i - 1 >= 0 ? text[i - 1] : '';
+        if (!prev || /[\s，。、!！?？,.:：;；\)）\]】>"'\n]/.test(prev)) {
+          return { start: i, query: text.slice(i + 1, cursor) };
+        }
+        return null;
+      }
+      if (/[\s，。、!！?？,.:：;；\)）\]】>"'\n]/.test(ch)) return null;
+      i--;
+    }
+    return null;
+  };
+  const mentionCandidates = mentionPopup
+    ? MEMBERS.filter((m) => m.name.includes(mentionPopup.query)).slice(0, 8)
+    : [];
+
+  // ---------- 附件处理 ----------
+  const pickNoteFiles = async (files: FileList | File[]) => {
+    const allowedExt = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'zip'];
+    const MAX = 10 * 1024 * 1024;
+    const pending = [...files];
+    const okList: { name: string; data: string; type?: string; size: number }[] = [];
+    for (const f of pending) {
+      if (noteAttachments.length + okList.length >= 5) {
+        toast('每条备注最多 5 个附件');
+        break;
+      }
+      const ext = f.name.split('.').pop()?.toLowerCase() || '';
+      if (!allowedExt.includes(ext)) {
+        toast(`不支持的格式 .${ext || '未知'}（仅 ${allowedExt.slice(0, 6).join('/')} 等）`);
+        continue;
+      }
+      if (f.size > MAX) {
+        toast(`${f.name} 超过 10MB`);
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.readAsDataURL(f);
+      });
+      okList.push({ name: f.name, data: dataUrl, type: f.type, size: f.size });
+    }
+    if (okList.length) {
+      setNoteAttachments((prev) => [...prev, ...okList]);
+    }
+  };
+
+  /** 添加备注 handler */
+  const handleAddNote = async () => {
+    const content = noteInput.trim();
+    if (!content) return;
+    if (content.length > 500) {
+      toast('备注不能超过 500 字');
+      return;
+    }
+    if (noteAttachments.length > 5) {
+      toast('每条备注最多 5 个附件');
+      return;
+    }
+    setNoteBusy(true);
+    try {
+      await api.addRequirementNote(
+        requirement.id,
+        content,
+        noteAttachments.length ? noteAttachments : undefined
+      );
+      setNoteInput('');
+      setNoteAttachments([]);
+      toast('备注已添加');
+      reload();
+    } catch (e: any) {
+      toast(e?.message || '添加备注失败');
+    } finally {
+      setNoteBusy(false);
+    }
+  };
+  /** 删除备注 handler */
+  const handleDeleteNote = async (noteId: number) => {
+    if (!confirm('确定删除这条备注？附件文件将一并删除')) return;
+    try {
+      await api.deleteRequirementNote(noteId);
+      toast('备注已删除');
+      reload();
+    } catch (e: any) {
+      toast(e?.message || '删除备注失败');
+    }
+  };
 
   /** 打开表单弹窗（草稿编辑/提交评审 或 发起变更） */
   const openForm = (mode: 'draft' | 'change') => {
@@ -646,6 +783,205 @@ export default function RequirementDetail() {
                 )}
               </div>
             )}
+          </section>
+
+          {/* 备注区放在变更记录之前，便于参与方快速看到实时沟通 */}
+          <section className="panel req-notes">
+            <div className="req-notes-head">
+              <h3>需求备注</h3>
+              <span className="req-notes-count">{notes.length} 条</span>
+            </div>
+
+            {can('requirement:create') && (
+              <div className="req-note-input">
+                <textarea
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value.slice(0, 500))}
+                  onKeyDown={(e) => {
+                    if (!mentionPopup || mentionCandidates.length === 0) return;
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setMentionPopup({ ...mentionPopup, index: Math.min(mentionPopup.index + 1, mentionCandidates.length - 1) });
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setMentionPopup({ ...mentionPopup, index: Math.max(mentionPopup.index - 1, 0) });
+                    } else if (e.key === 'Enter' || e.key === 'Tab') {
+                      e.preventDefault();
+                      const picked = mentionCandidates[mentionPopup.index];
+                      const newText =
+                        noteInput.slice(0, mentionPopup.start) +
+                        `@${picked.name} ` +
+                        noteInput.slice((mentionPopup?.start ?? 0) + (mentionPopup?.query.length ?? 0) + 1);
+                      setNoteInput(newText.slice(0, 500));
+                      setMentionPopup(null);
+                    } else if (e.key === 'Escape') {
+                      setMentionPopup(null);
+                    }
+                  }}
+                  onClick={(e) => {
+                    const cursor = (e.target as HTMLTextAreaElement).selectionStart;
+                    const m = findMention(noteInput, cursor);
+                    if (m) {
+                      setMentionPopup({ start: m.start, query: m.query, open: true, index: 0 });
+                    } else if (mentionPopup) {
+                      setMentionPopup(null);
+                    }
+                  }}
+                  onKeyUp={(e) => {
+                    const cursor = (e.target as HTMLTextAreaElement).selectionStart;
+                    const m = findMention(noteInput, cursor);
+                    if (m) {
+                      if (!mentionPopup || mentionPopup.start !== m.start || mentionPopup.query !== m.query) {
+                        setMentionPopup({ start: m.start, query: m.query, open: true, index: 0 });
+                      }
+                    } else if (mentionPopup) {
+                      setMentionPopup(null);
+                    }
+                  }}
+                  placeholder="添加一条备注，输入 @ 可提及成员（最多 500 字）..."
+                  rows={2}
+                  disabled={noteBusy}
+                />
+                {mentionPopup && mentionCandidates.length > 0 && (
+                  <div className="req-mention-popup">
+                    {mentionCandidates.map((c, idx) => (
+                      <button
+                        key={c.name}
+                        type="button"
+                        className={`req-mention-item ${idx === mentionPopup.index ? 'is-active' : ''}`}
+                        onMouseEnter={() => setMentionPopup({ ...mentionPopup, index: idx })}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const picked = c;
+                          const newText =
+                            noteInput.slice(0, mentionPopup.start) +
+                            `@${picked.name} ` +
+                            noteInput.slice(mentionPopup.start + mentionPopup.query.length + 1);
+                          setNoteInput(newText.slice(0, 500));
+                          setMentionPopup(null);
+                        }}
+                      >
+                        <Avatar name={c.name} size={12} />
+                        <span>{c.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* 已选附件预览 */}
+                {noteAttachments.length > 0 && (
+                  <div className="req-note-atts">
+                    {noteAttachments.map((a, i) => (
+                      <div key={i} className="req-note-att-preview">
+                        {a.data.startsWith('data:image/') ? (
+                          <img src={a.data} alt={a.name} />
+                        ) : (
+                          <FileText size={18} />
+                        )}
+                        <span className="req-note-att-name" title={a.name}>
+                          {a.name.length > 12 ? a.name.slice(0, 10) + '…' : a.name}
+                        </span>
+                        <button
+                          type="button"
+                          className="req-note-att-rm"
+                          onClick={() => setNoteAttachments((prev) => prev.filter((_, j) => j !== i))}
+                          title="移除"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="req-note-input-foot">
+                  <div className="req-note-input-foot-left">
+                    <label className="req-note-attach-btn" title="添加附件（最多 5 个，单个 10MB）">
+                      <ImagePlus size={13} />
+                      <Plus size={11} />
+                      <input
+                        type="file"
+                        multiple
+                        accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip"
+                        hidden
+                        onChange={(e) => {
+                          if (e.target.files) pickNoteFiles(e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <span className={`req-note-count ${noteInput.length >= 450 ? 'is-near' : ''}`}>
+                    {noteInput.length}/500
+                    {noteAttachments.length > 0 && ` · ${noteAttachments.length} 个附件`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleAddNote}
+                    disabled={noteBusy || !noteInput.trim()}
+                  >
+                    {noteBusy ? '提交中...' : '添加备注'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!notes.length && (
+              <p className="req-notes-empty">还没有备注，上面添加一条试试～</p>
+            )}
+
+            {notes.map((note) => (
+              <article key={note.id} className="req-note-item">
+                <header className="req-note-item-head">
+                  <span className="req-note-author">
+                    <Avatar name={note.author} size={14} />
+                    {note.author}
+                  </span>
+                  <time>{formatDateTime(note.createdAt)}</time>
+                  {actor && (actor.name === note.author || can('management:all')) && (
+                    <button
+                      type="button"
+                      className="req-note-del"
+                      title="删除这条备注"
+                      onClick={() => handleDeleteNote(note.id)}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </header>
+                <p className="req-note-content">
+                  {renderWithMentions(note.content, note.mentionedNames)}
+                </p>
+                {note.attachments.length > 0 && (
+                  <div className="req-note-atts-saved">
+                    {note.attachments.map((a) => (
+                      <a
+                        key={a.id}
+                        href={`/api/uploads/${a.storedName}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`req-note-att-saved ${a.mimeType.startsWith('image/') ? 'is-img' : ''}`}
+                        title={a.name}
+                      >
+                        {a.mimeType.startsWith('image/') && a.url ? (
+                          <img src={a.url} alt={a.name} loading="lazy" />
+                        ) : (
+                          <>
+                            <FileText size={16} />
+                            <span className="req-note-att-saved-info">
+                              <strong>{a.name.length > 16 ? a.name.slice(0, 14) + '…' : a.name}</strong>
+                              <small>{(a.size / 1024).toFixed(1)} KB</small>
+                            </span>
+                            <Download size={11} />
+                          </>
+                        )}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
           </section>
 
           <RequirementChangeRecords

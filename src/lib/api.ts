@@ -22,6 +22,7 @@ import type {
   RequirementChange,
   RequirementCounts,
   RequirementFlowStep,
+  RequirementNote,
   RequirementReviewNode,
   RequirementStage,
   RequirementStatus,
@@ -325,6 +326,7 @@ export const api = {
       notifiers: string[];
       stage: RequirementStage;
       changes: RequirementChange[];
+      notes: RequirementNote[];
       activeChangeId: number | null;
     }>(`/api/requirements/${id}`),
   getRequirementReviewConfig: () =>
@@ -412,6 +414,17 @@ export const api = {
       `/api/requirements/changes/${changeId}/withdraw`,
       json('POST', {})
     ),
+
+  getRequirementNotes: (id: number | string) =>
+    request<{ notes: RequirementNote[] }>(`/api/requirements/${id}/notes`),
+  addRequirementNote: (
+    id: number | string,
+    content: string,
+    attachments?: { name: string; data: string; type?: string }[]
+  ) =>
+    request<{ note: RequirementNote }>(`/api/requirements/${id}/notes`, json('POST', { content, attachments })),
+  deleteRequirementNote: (noteId: number) =>
+    request<{ ok: boolean }>(`/api/requirements/notes/${noteId}`, json('DELETE', {})),
 
   getProjects: (status?: string) => {
     const suffix = status && status !== 'all' ? `?status=${status}` : '';

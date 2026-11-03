@@ -1247,6 +1247,10 @@ app.get(
       notifiers: safeJson(requirement.reviewNotifiers, []),
       stage: requirementStageView(requirement, reviewNodes, activeChange),
       changes: requirementChangeRows(requirement.id),
+      notes: db
+        .prepare('SELECT * FROM requirementNotes WHERE requirementId = ? ORDER BY id DESC')
+        .all(requirement.id)
+        .map((row) => noteView(row)),
       activeChange,
       activeChangeId: activeChange ? activeChange.id : null
     });
@@ -1967,7 +1971,204 @@ app.post(
   })
 );
 
-// 草稿由提出人继续完善；已撤回的需求回到提出人手里：改完内容由提出人自己重新发起评审
+// ---------------- Requirements Notes ----------------
+
+/** 从备注内容里解析 @姓名 片段，按 MEMBERS 校验后去重返回 */
+function extractMentions(content) {
+  if (!content) return [];
+  const names = new Set();
+  const regex = /@([^\s@，。、!！?？,.:：;；\)）\]】>"'\n]+)/g;
+  let match;
+  while ((match = regex.exec(content)) !== null) {
+    const name = match[1].trim();
+    if (!name) continue;
+    const member = MEMBERS.find((m) => m.name === name);
+    if (member) names.add(name);
+  }
+  return [...names];
+}
+
+/** 加载一条备注及其附件 */
+function noteView(row) {
+  const attachments = db
+    .prepare('SELECT * FROM requirementNoteAttachments WHERE noteId = ? ORDER BY id ASC')
+    .all(row.id);
+  const mentionedNames = safeJson(row.mentionedNames, []);
+  return {
+    ...row,
+    mentionedNames,
+    authorMember: memberOf(row.author),
+    attachments: attachments.map((a) => ({
+      ...a,
+      url: a.mimeType.startsWith('image/')
+        ? `/api/uploads/${a.storedName}`
+        : null
+    }))
+  };
+}
+
+/** 列出需求的备注（能看到需求就能看到备注） */
+app.get(
+  '/api/requirements/:id/notes',
+  route((req, res) => {
+    const requirement = db.prepare('SELECT id FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+    const notes = db
+      .prepare(
+        `SELECT * FROM requirementNotes
+          WHERE requirementId = ?
+          ORDER BY id DESC`
+      )
+      .all(requirement.id)
+      .map(noteView);
+    res.json({ notes });
+  })
+);
+
+/** 添加备注：需要对需求有编辑权限；支持 @提及 和附件（base64） */
+app.post(
+  '/api/requirements/:id/notes',
+  route((req, res) => {
+    assertPermission(req, 'requirement:create');
+    const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(req.params.id);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+
+    const content = text(req.body?.content);
+    if (content.length < 1) throw httpError(400, '请填写备注内容');
+    if (content.length > 500) throw httpError(400, '备注内容不能超过 500 字');
+
+    // 附件处理：数组，每项 { name, data: base64, type }
+    const attachmentsRaw = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
+    if (attachmentsRaw.length > 5) throw httpError(400, '每条备注最多 5 个附件');
+    const totalBytesAllowed = 20 * 1024 * 1024; // 单条备注总上限 20MB
+    const storedAttachments = [];
+    let totalBytes = 0;
+    for (const file of attachmentsRaw) {
+      const name = text(file?.name);
+      if (!name) throw httpError(400, '附件缺少文件名');
+      const raw = typeof file?.data === 'string' ? file.data : '';
+      if (!raw) throw httpError(400, `附件 ${name} 内容为空，请重新上传`);
+      const extension = attachmentLabel(name);
+      if (!ATTACHMENT_EXTENSIONS.includes(extension)) {
+        throw httpError(
+          400,
+          `附件 ${name} 格式不支持，请上传 ${ATTACHMENT_EXTENSIONS.slice(0, 8).join(' / ')} 格式`
+        );
+      }
+      const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+      const buffer = Buffer.from(base64, 'base64');
+      if (!buffer.length) throw httpError(400, `附件 ${name} 内容为空，请重新上传`);
+      if (buffer.length > MAX_ATTACHMENT_BYTES) {
+        throw httpError(400, `附件 ${name} 超过 10MB 限制`);
+      }
+      totalBytes += buffer.length;
+      if (totalBytes > totalBytesAllowed) {
+        throw httpError(400, '单条备注附件总大小不能超过 20MB');
+      }
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const storedName = `note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+      fs.writeFileSync(path.join(uploadsDir, storedName), buffer);
+      storedAttachments.push({
+        name: name.slice(0, 120),
+        storedName,
+        size: buffer.length,
+        mimeType: text(file?.type) || ''
+      });
+    }
+
+    // @提及：从 content 解析，校验后入库
+    const mentionedNames = extractMentions(content);
+
+    const now = new Date().toISOString();
+    const insertNote = db
+      .prepare(
+        `INSERT INTO requirementNotes (requirementId, content, mentionedNames, author, createdAt)
+          VALUES (?, ?, ?, ?, ?)`
+      );
+    const attInsert = db.prepare(
+      `INSERT INTO requirementNoteAttachments (noteId, name, storedName, size, mimeType, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    const result = insertNote.run(
+      requirement.id,
+      content,
+      JSON.stringify(mentionedNames),
+      req.actorName,
+      now
+    );
+    const noteId = result.lastInsertRowid;
+    if (storedAttachments.length) {
+      for (const a of storedAttachments) {
+        attInsert.run(noteId, a.name, a.storedName, a.size, a.mimeType, now);
+      }
+    }
+
+    // @提及通知
+    for (const name of mentionedNames) {
+      if (name === req.actorName) continue; // 不通知自己
+      notify({
+        kind: 'note_mention',
+        title: `${req.actorName} 在需求备注里 @了你`,
+        body:
+          `需求「${requirement.code} ${requirement.title}」的备注中 @了你。` +
+          `内容：${content.slice(0, 80)}${content.length > 80 ? '…' : ''}`,
+        recipient: name,
+        sender: req.actorName,
+        link: `/requirements/${requirement.id}`
+      });
+    }
+
+    audit(req.actor, 'add_requirement_note', `需求#${requirement.id}`, content.slice(0, 60));
+
+    const note = db.prepare('SELECT * FROM requirementNotes WHERE id = ?').get(noteId);
+    res.status(201).json({ note: noteView(note) });
+  })
+);
+
+/** 删除备注：仅备注作者本人或系统管理员；连带删除附件文件 */
+app.delete(
+  '/api/requirements/notes/:noteId',
+  route((req, res) => {
+    const note = db.prepare('SELECT * FROM requirementNotes WHERE id = ?').get(req.params.noteId);
+    if (!note) throw httpError(404, '备注不存在');
+    const requirement = db.prepare('SELECT id FROM requirements WHERE id = ?').get(note.requirementId);
+    if (!requirement) throw httpError(404, '需求不存在');
+    assertRequirementVisible(req, requirement.id);
+
+    const isOwner = req.actorName === note.author;
+    const isAdmin = can(req.actor, 'management:all');
+    if (!isOwner && !isAdmin) {
+      throw httpError(403, '只能删除自己写的备注');
+    }
+
+    // 先删附件文件，再删记录（DB CASCADE 会删附件表记录）
+    const attachments = db
+      .prepare('SELECT storedName FROM requirementNoteAttachments WHERE noteId = ?')
+      .all(note.id);
+    for (const a of attachments) {
+      fs.rmSync(path.join(uploadsDir, a.storedName), { force: true });
+    }
+    db.prepare('DELETE FROM requirementNotes WHERE id = ?').run(note.id);
+    audit(req.actor, 'delete_requirement_note', `备注#${note.id}`, note.content.slice(0, 40));
+
+    res.json({ ok: true });
+  })
+);
+
+/** 附件下载/预览 — 纯文件名，禁止 path traversal */
+app.get(
+  '/api/uploads/:filename',
+  route((req, res) => {
+    const filename = path.basename(req.params.filename);
+    if (filename !== req.params.filename) throw httpError(400, '非法文件名');
+    const file = path.join(uploadsDir, filename);
+    if (!fs.existsSync(file)) throw httpError(404, '附件不存在');
+    res.download(file, filename);
+  })
+);
+
 app.patch(
   '/api/requirements/:id',
   route((req, res) => {

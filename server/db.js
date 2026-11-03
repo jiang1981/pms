@@ -285,6 +285,27 @@ db.exec(`
     decidedAt TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS requirementNotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requirementId INTEGER NOT NULL REFERENCES requirements(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    mentionedNames TEXT NOT NULL DEFAULT '[]',
+    author TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_requirementNotes_req ON requirementNotes(requirementId, createdAt DESC);
+
+  CREATE TABLE IF NOT EXISTS requirementNoteAttachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    noteId INTEGER NOT NULL REFERENCES requirementNotes(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    storedName TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mimeType TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_noteAttachments_note ON requirementNoteAttachments(noteId);
+
   CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -1841,6 +1862,8 @@ ensureColumn('requirements', 'docStored', 'TEXT');
 ensureColumn('requirements', 'docSize', 'INTEGER');
 ensureColumn('requirements', 'docUrl', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('requirements', 'expectedDate', "TEXT NOT NULL DEFAULT ''");
+// 需求备注 @提及字段（旧表无此列，补迁移）
+ensureColumn('requirementNotes', 'mentionedNames', "TEXT NOT NULL DEFAULT '[]'");
 // 各节点评审人改为只在发起评审弹窗里选，录入/修改不再预设
 dropColumn('requirements', 'reviewDraft');
 ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
