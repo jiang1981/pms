@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, Check, Route, SkipForward, Users } from 'lucide-react';
+import { AlertCircle, Route, SkipForward, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { CURRENT_USER, reviewEvidenceText, roleOf } from '../lib/constants';
 import type { ControlSoftware, ReviewConfig, ReviewRoleConfig, SoftwareVersion } from '../lib/types';
+import { MemberPicker } from './MemberPicker';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
+import './member-picker.css';
 
 interface Props {
   open: boolean;
@@ -63,16 +65,6 @@ export default function ReviewFlowModal({
     [config.roles, roles]
   );
 
-  const toggleReviewer = (role: ReviewRoleConfig, name: string) => {
-    setRoles((prev) => {
-      const current = prev[role.key] ?? { reviewers: [], skip: false, skipReason: '' };
-      const next = current.reviewers.includes(name)
-        ? current.reviewers.filter((item) => item !== name)
-        : [...current.reviewers, name];
-      return { ...prev, [role.key]: { ...current, reviewers: next } };
-    });
-  };
-
   const toggleSkip = (role: ReviewRoleConfig) => {
     setRoles((prev) => {
       const current = prev[role.key];
@@ -81,12 +73,6 @@ export default function ReviewFlowModal({
         [role.key]: { ...current, skip: !current.skip, skipReason: current.skip ? '' : current.skipReason }
       };
     });
-  };
-
-  const toggleNotifier = (name: string) => {
-    setNotifiers((prev) =>
-      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
-    );
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -227,28 +213,23 @@ export default function ReviewFlowModal({
                   />
                 ) : (
                   <div className="review-flow-people">
-                    {role.candidates.map((candidate) => {
-                      const checked = state.reviewers.includes(candidate.name);
-                      return (
-                        <button
-                          type="button"
-                          key={candidate.name}
-                          className={`review-person-chip ${checked ? 'is-on' : ''}`}
-                          title={
-                            role.defaultReviewers.includes(candidate.name)
-                              ? `${candidate.role} · 该节点默认候选人`
-                              : candidate.role
-                          }
-                          onClick={() => toggleReviewer(role, candidate.name)}
-                        >
-                          <Avatar name={candidate.name} size={20} />
-                          <span>{candidate.name}</span>
-                          {checked && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                    {!role.candidates.length && (
+                    {!role.candidates.length ? (
                       <span className="review-flow-no-candidate">该角色还没有可选评审人</span>
+                    ) : (
+                      <MemberPicker
+                        members={role.candidates.map((c) => ({ name: c.name, role: c.role }))}
+                        value={state.reviewers}
+                        onChange={(v) => {
+                          const names = v as string[];
+                          // 复用 toggleReviewer 的同一更新逻辑
+                          setRoles((prev) => {
+                            const current = prev[role.key] ?? { reviewers: [], skip: false, skipReason: '' };
+                            return { ...prev, [role.key]: { ...current, reviewers: names } };
+                          });
+                        }}
+                        mode="multi"
+                        placeholder={`输入姓名或角色搜索「${role.label}」评审人…`}
+                      />
                     )}
                   </div>
                 )}
@@ -264,22 +245,13 @@ export default function ReviewFlowModal({
             <span>顺序评审全部通过后，向这些人推送评审结论</span>
           </div>
           <div className="review-flow-people">
-            {config.notifiers.map((person) => {
-              const checked = notifiers.includes(person.name);
-              return (
-                <button
-                  type="button"
-                  key={person.name}
-                  className={`review-person-chip ${checked ? 'is-on' : ''}`}
-                  onClick={() => toggleNotifier(person.name)}
-                  title={roleOf(person.name)}
-                >
-                  <Avatar name={person.name} size={20} />
-                  <span>{person.name}</span>
-                  {checked && <Check size={12} />}
-                </button>
-              );
-            })}
+            <MemberPicker
+              members={config.notifiers.map((p) => ({ name: p.name, role: p.role || roleOf(p.name) }))}
+              value={notifiers}
+              onChange={(v) => setNotifiers(v as string[])}
+              mode="multi"
+              placeholder="输入姓名或角色搜索下发通知人…"
+            />
           </div>
         </div>
 

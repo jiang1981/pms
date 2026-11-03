@@ -1,0 +1,175 @@
+/* 统一人员选择器 MemberPicker */
+.mp-picker {
+  position: relative;
+  display: grid;
+  gap: 6px;
+}
+
+.mp-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-500);
+}
+
+/* 已选 chip 区 */
+.mp-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 0;
+}
+
+.mp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  border: 1px solid var(--accent-200, #bde0d3);
+  border-radius: 999px;
+  background: var(--accent-50, #eef7f2);
+  color: var(--accent-700, #2d6a55);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.mp-chip .avatar-badge,
+.mp-chip [class*="avatar"] {
+  flex-shrink: 0;
+}
+
+.mp-chip.is-primary {
+  border-color: var(--accent-500, #3a8f74);
+  background: var(--accent-100, #d8eee4);
+  font-weight: 600;
+}
+
+.mp-primary-badge {
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--accent-500, #3a8f74);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 14px;
+}
+
+.mp-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent-600, #2f7a64);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.mp-chip-remove:hover {
+  background: var(--accent-300, #94cfb9);
+  color: #fff;
+}
+
+/* 搜索框 */
+.mp-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-search .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.mp-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--ink-500);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.mp-clear:hover {
+  background: var(--ink-300);
+  color: var(--ink-700);
+}
+
+/* 下拉弹层 */
+.mp-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
+  scrollbar-width: thin;
+}
+
+.mp-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-700);
+  transition: background 0.12s ease;
+}
+
+.mp-option:last-child {
+  border-bottom: none;
+}
+
+.mp-option:hover,
+.mp-option.is-active {
+  background: var(--surface-hover, #f5f7f5);
+}
+
+.mp-option.is-selected {
+  color: var(--accent-700, #2d6a55);
+  background: var(--accent-50, #eef7f2);
+}
+
+.mp-option-name {
+  font-weight: 550;
+  flex-shrink: 0;
+}
+
+.mp-option-role {
+  font-style: normal;
+  color: var(--ink-400);
+  font-size: 10px;
+  flex: 1;
+  text-align: right;
+}
+
+.mp-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--ink-400);
+  font-size: 11px;
+}

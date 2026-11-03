@@ -22,9 +22,11 @@ import type {
   Task
 } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
-import { Avatar, FormField, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
+import { FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
 import './change.css';
+import './member-picker.css';
 
 export interface ChangePrefill {
   itemType?: ChangeItemKind;
@@ -166,9 +168,6 @@ export default function ProjectChangeModal({
         : emptyUpdateForm()
     );
   };
-
-  const toggle = (list: string[], name: string) =>
-    list.includes(name) ? list.filter((item) => item !== name) : [...list, name];
 
   const addItem = () => {
     setError('');
@@ -722,33 +721,21 @@ export default function ProjectChangeModal({
                     <p>{role.duty}</p>
                   </div>
                   <div className="change-people">
-                    {role.candidates.map((candidate) => {
-                      const checked = reviewers.includes(candidate.name);
-                      return (
-                        <button
-                          type="button"
-                          key={candidate.name}
-                          className={`change-person-chip ${checked ? 'is-on' : ''}`}
-                          title={
-                            role.defaultReviewers.includes(candidate.name)
-                              ? `${roleOf(candidate.name)} · 该节点默认审批人`
-                              : roleOf(candidate.name)
-                          }
-                          onClick={() =>
-                            setNodeStates((prev) => ({
-                              ...prev,
-                              [role.key]: toggle(prev[role.key] || [], candidate.name)
-                            }))
-                          }
-                        >
-                          <Avatar name={candidate.name} size={20} />
-                          <span>{candidate.name}</span>
-                          {checked && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                    {!role.candidates.length && (
+                    {!role.candidates.length ? (
                       <span className="change-no-candidate">该角色还没有可选审批人</span>
+                    ) : (
+                      <MemberPicker
+                        members={role.candidates.map((c) => ({ name: c.name, role: c.role }))}
+                        value={reviewers}
+                        onChange={(v) =>
+                          setNodeStates((prev) => ({
+                            ...prev,
+                            [role.key]: v as string[]
+                          }))
+                        }
+                        mode="multi"
+                        placeholder={`输入姓名或角色搜索「${role.label}」审批人…`}
+                      />
                     )}
                   </div>
                 </div>
@@ -764,22 +751,13 @@ export default function ProjectChangeModal({
             <span>审批全部通过并生效后，向这些人推送变更结论</span>
           </div>
           <div className="change-people">
-            {MEMBERS.map((member) => {
-              const checked = notifiers.includes(member.name);
-              return (
-                <button
-                  type="button"
-                  key={member.name}
-                  className={`change-person-chip ${checked ? 'is-on' : ''}`}
-                  title={roleOf(member.name)}
-                  onClick={() => setNotifiers((prev) => toggle(prev, member.name))}
-                >
-                  <Avatar name={member.name} size={20} />
-                  <span>{member.name}</span>
-                  {checked && <Check size={12} />}
-                </button>
-              );
-            })}
+            <MemberPicker
+              members={MEMBERS.map((m) => ({ name: m.name, role: roleOf(m.name) }))}
+              value={notifiers}
+              onChange={(v) => setNotifiers(v as string[])}
+              mode="multi"
+              placeholder="输入姓名或角色搜索变更通知人…"
+            />
           </div>
         </div>
 
