@@ -42,6 +42,20 @@ export function relatedProjectMap(actorName) {
       }
     }
   }
+  // 需求→项目的反向补全：参与过的需求所转化出的项目，也应可见。
+  // 需求侧已有 projectLinkedRequirementIds 做了「项目 → 关联需求」的对称逻辑，
+  // 这里补上需求侧参与方 → 项目的可见性，避免需求详情能看、关联项目 403。
+  const linkedRequirements = db
+    .prepare('SELECT id, projectId FROM requirements WHERE projectId IS NOT NULL')
+    .all();
+  const reqProjectById = new Map(linkedRequirements.map((r) => [r.id, r.projectId]));
+  const relatedReqs = relatedRequirementMap(actorName);
+  for (const [reqId] of relatedReqs) {
+    const pid = reqProjectById.get(reqId);
+    if (pid != null && !map.has(pid)) {
+      map.set(pid, '来自你参与的需求');
+    }
+  }
   return map;
 }
 
