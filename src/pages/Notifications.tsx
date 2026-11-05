@@ -14,6 +14,7 @@ import {
   PauseCircle,
   Play,
   Rocket,
+  ShieldAlert,
   ShieldX,
   Undo2
 } from 'lucide-react';
@@ -48,6 +49,10 @@ const KIND_ICON: Record<string, typeof BellRing> = {
   req_change_project_todo: Rocket,
   req_change_project_linked: Link2,
   project_started: Rocket,
+  project_startup_todo: ClipboardCheck,
+  project_startup_rejected: ShieldX,
+  project_startup_cancelled: Undo2,
+  project_startup_blocked: ShieldAlert,
   project_completed: CheckCheck,
   project_in_progress: Play,
   project_on_hold: PauseCircle,
@@ -86,7 +91,7 @@ export default function Notifications() {
 
   const todoCount = notifications.filter(
     (item) =>
-      ['review_todo', 'change_todo', 'req_review_todo', 'req_change_todo', 'task_assigned', 'issue_assigned'].includes(
+      ['review_todo', 'change_todo', 'req_review_todo', 'req_change_todo', 'task_assigned', 'issue_assigned', 'project_startup_todo'].includes(
         item.kind
       ) && !item.read
   ).length;

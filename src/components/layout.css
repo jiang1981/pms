@@ -145,8 +145,8 @@
   height: 30px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: linear-gradient(135deg, #3d8b6f, #2f6b5f);
-  color: #eef3f0;
+  background: linear-gradient(135deg, #38796b, #2f6b5f);
+  color: #ffffff;
   font-family: var(--font-display);
   font-size: 14px;
   font-weight: 700;

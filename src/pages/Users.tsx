@@ -6,7 +6,12 @@ import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
-import { MEMBERS } from '../lib/constants';
+import {
+  HIDDEN_PERMISSION_KEYS,
+  MEMBERS,
+  visiblePermissionCount,
+  visiblePermissionGroups
+} from '../lib/constants';
 import { formatDateTime, timeAgo } from '../lib/format';
 import type { RbacData, RoleView, SystemUserRow } from '../lib/types';
 import {
@@ -38,7 +43,28 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   remove_team_member: '成员移出团队',
   update_team_position: '调整成员岗位',
   update_flow: '修改审批流',
-  reset_flow: '重置审批流'
+  reset_flow: '重置审批流',
+  approve_requirement_change: '需求变更通过',
+  reject_requirement_change: '需求变更驳回',
+  create_requirement_change: '发起需求变更',
+  withdraw_requirement_change: '撤回需求变更',
+  remind_requirement_change: '提醒变更评审',
+  withdraw_requirement: '撤回需求',
+  update_requirement: '修改需求',
+  submit_requirement: '提交需求',
+  remind_requirement: '提醒需求评审',
+  add_requirement_note: '新增需求备注',
+  add_requirement_note_reply: '回复需求备注',
+  delete_requirement_note: '删除需求备注',
+  add_issue_note: '新增 Issue 备注',
+  add_issue_note_reply: '回复 Issue 备注',
+  initiate_project_startup: '发起启动确认',
+  confirm_project_startup: '确认启动',
+  reject_project_startup: '拒绝启动',
+  withdraw_project_startup: '撤回启动确认',
+  auto_confirm_project_startup: '负责人自动确认',
+  auto_launch_project: '自动进入进行中',
+  launch_project: '项目启动'
 };
 
 export default function Users() {
@@ -58,6 +84,27 @@ export default function Users() {
   const roles: RoleView[] = data?.roles || [];
   const users = data?.users || [];
   const extraRolePermissions = roles.find((role) => role.id === extraTarget?.roleId)?.permissions || [];
+
+  /** 附加权限弹窗实际展示的目录与计数同源：先过滤隐藏项，再用它统计 */
+  const extraPermissionGroups = useMemo(
+    () => visiblePermissionGroups(data?.permissionGroups || []),
+    [data?.permissionGroups]
+  );
+
+  const extraVisibleKeys = useMemo(
+    () => extraPermissionGroups.flatMap((group) => group.permissions.map((permission) => permission.key)),
+    [extraPermissionGroups]
+  );
+
+  /** 只统计目录中真实展示的权限；角色已含的附加项不重复计入「附加」 */
+  const extraRoleCount = extraRolePermissions.filter((key) => extraVisibleKeys.includes(key)).length;
+  const extraDraftCount = extraDraft.filter(
+    (key) => extraVisibleKeys.includes(key) && !extraRolePermissions.includes(key)
+  ).length;
+  const extraEffectiveCount = new Set([
+    ...extraRolePermissions.filter((key) => extraVisibleKeys.includes(key)),
+    ...extraDraft.filter((key) => extraVisibleKeys.includes(key))
+  ]).size;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -302,7 +349,11 @@ export default function Users() {
                             disabled={saving}
                             onClick={() => {
                               setExtraTarget(user);
-                              setExtraDraft(user.extraPermissions || []);
+                              setExtraDraft(
+                                (user.extraPermissions || []).filter(
+                                  (key) => !HIDDEN_PERMISSION_KEYS.has(key)
+                                )
+                              );
                             }}
                           >
                             <ShieldCheck size={14} />
@@ -353,18 +404,26 @@ export default function Users() {
         {data?.audit?.length ? (
           <>
             <ul className="audit-list">
-              {auditPaging.items.map((entry) => (
-                <li key={entry.id}>
-                  <span className="audit-action">{AUDIT_ACTION_LABELS[entry.action] || entry.action}</span>
-                  <div>
-                    <strong>
-                      {entry.actor} · {entry.target}
-                    </strong>
-                    <p>{entry.detail}</p>
-                  </div>
-                  <time title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</time>
-                </li>
-              ))}
+              {auditPaging.items.map((entry) => {
+                const actionLabel = AUDIT_ACTION_LABELS[entry.action];
+                return (
+                  <li key={entry.id}>
+                    <span
+                      className="audit-action"
+                      title={actionLabel ? `${actionLabel}（${entry.action}）` : entry.action}
+                    >
+                      {actionLabel || entry.action}
+                    </span>
+                    <div>
+                      <strong>
+                        {entry.actor} · {entry.target}
+                      </strong>
+                      <p>{entry.detail}</p>
+                    </div>
+                    <time title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</time>
+                  </li>
+                );
+              })}
             </ul>
             <div className="user-table-footer audit-footer">
               <Pager state={auditPaging} unit="条留痕" sizes={[10, 20, 50]} />
@@ -419,15 +478,15 @@ export default function Users() {
               <option value={0}>请选择角色</option>
               {roles.map((role) => (
                 <option key={role.id} value={role.id}>
-                  {role.label} · {role.permissionCount} 项权限
+                  {role.label} · {visiblePermissionCount(role.permissions, extraPermissionGroups)} 项权限
                 </option>
               ))}
             </select>
           </FormField>
-          <FormField label="工号">
+          <FormField label="账号（拼音）">
             <input
               className="input"
-              placeholder="PMS-013"
+              placeholder="例如 chenchen"
               value={form.employeeId}
               onChange={(event) => setForm({ ...form, employeeId: event.target.value })}
             />
@@ -446,14 +505,13 @@ export default function Users() {
       <Modal
         open={Boolean(extraTarget)}
         onClose={() => setExtraTarget(null)}
-        title={`附加权限 · ${extraTarget?.name || ''}`}
+        title="附加权限"
         subtitle="只开通该成员额外需要的权限，停用后自动失效；角色本身的权限请在角色设置中调整。"
         width={720}
         footer={
           <>
             <span className="extra-summary">
-              角色 {extraRolePermissions.length} 项 + 附加 {extraDraft.length} 项 ={' '}
-              {(extraTarget?.permissionKeys || []).length} 项生效
+              角色 {extraRoleCount} 项 + 附加 {extraDraftCount} 项 = {extraEffectiveCount} 项生效
             </span>
             <button className="btn btn-ghost" onClick={() => setExtraTarget(null)}>
               取消
@@ -474,7 +532,7 @@ export default function Users() {
           </div>
         </div>
         <div className="permission-matrix">
-          {(data?.permissionGroups || []).map((group) => (
+          {extraPermissionGroups.map((group) => (
             <div className="permission-group" key={group.key}>
               <div className="permission-group-head">
                 <div>

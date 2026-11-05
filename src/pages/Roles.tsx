@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   KeyRound,
@@ -13,7 +13,13 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
-import type { RbacData, RoleView } from '../lib/types';
+import {
+  DATA_SCOPE_OPTIONS,
+  dataScopeLabel,
+  visiblePermissionCount,
+  visiblePermissionGroups
+} from '../lib/constants';
+import type { DataScope, RbacData, RoleView } from '../lib/types';
 import {
   Badge,
   EmptyState,
@@ -28,6 +34,7 @@ import './system.css';
 interface RoleDraft {
   label: string;
   description: string;
+  dataScope: DataScope;
   permissions: string[];
 }
 
@@ -35,6 +42,7 @@ function draftOf(role: RoleView): RoleDraft {
   return {
     label: role.label,
     description: role.description,
+    dataScope: role.dataScope,
     permissions: [...role.permissions]
   };
 }
@@ -53,6 +61,11 @@ export default function Roles() {
   const editable = can('system:role');
   const roles = data?.roles || [];
   const selected = roles.find((role) => role.id === selectedId) || null;
+  /** 角色设置与用户附加权限共用同一份可见目录，计数也按它统计 */
+  const permissionGroups = useMemo(
+    () => visiblePermissionGroups(data?.permissionGroups || []),
+    [data?.permissionGroups]
+  );
 
   useEffect(() => {
     if (!roles.length) return;
@@ -72,6 +85,7 @@ export default function Roles() {
       draft &&
       (draft.label !== selected.label ||
         draft.description !== selected.description ||
+        draft.dataScope !== selected.dataScope ||
         draft.permissions.length !== selected.permissions.length ||
         draft.permissions.some((key) => !selected.permissions.includes(key)))
   );
@@ -90,7 +104,7 @@ export default function Roles() {
   };
 
   const toggleGroup = (groupKey: string, checked: boolean) => {
-    const group = (data?.permissionGroups || []).find((item) => item.key === groupKey);
+    const group = permissionGroups.find((item) => item.key === groupKey);
     if (!group || !draft) return;
     const keys = group.permissions.map((permission) => permission.key);
     setDraft({
@@ -103,11 +117,22 @@ export default function Roles() {
 
   const save = async () => {
     if (!selected || !draft) return;
+    if (
+      selected.scope === 'system' &&
+      draft.dataScope !== selected.dataScope &&
+      !window.confirm(
+        `「${selected.label}」是内置角色，数据范围改为「${dataScopeLabel(
+          draft.dataScope
+        )}」会影响全公司所有成员的可见范围，确认保存吗？`
+      )
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       const result = await api.updateRole(selected.id, draft);
       setData(result);
-      toast('角色权限已更新，成员下次刷新页面即生效');
+      toast('角色权限与数据范围已更新，成员下次请求即按新范围生效');
     } catch (saveError) {
       toast((saveError as Error).message, 'error');
     } finally {
@@ -159,7 +184,7 @@ export default function Roles() {
       <PageHeader
         eyebrow="系统设置"
         title="角色设置"
-        description="按模块维护权限矩阵，决定每个角色能做什么、看到什么工作台。内置角色可调整权限，不可删除。"
+        description="按模块维护权限矩阵与角色级数据范围；数据范围只决定能看到哪些业务数据，不改变角色能做什么。内置角色可调整权限与数据范围，不可删除。"
         actions={
           editable ? (
             <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
@@ -195,7 +220,7 @@ export default function Roles() {
                   <div className="role-entry-main">
                     <strong>{role.label}</strong>
                     <span>
-                      {memberCount} 人参与 · {role.permissionCount} 项权限
+                      {memberCount} 人参与 · {visiblePermissionCount(role.permissions, permissionGroups)} 项权限 · {dataScopeLabel(role.dataScope)}
                     </span>
                   </div>
                   {disabledCount > 0 ? <Badge tone="warning">{disabledCount} 个停用</Badge> : null}
@@ -214,6 +239,7 @@ export default function Roles() {
                 <div>
                   <h2>{selected.label}</h2>
                   <p>{selected.description || '暂无角色说明'}</p>
+                  <Badge tone="info">{dataScopeLabel(draft.dataScope)}</Badge>
                 </div>
                 <div className="role-detail-actions">
                   {selected.scope === 'custom' && editable ? (
@@ -266,8 +292,44 @@ export default function Roles() {
                 </FormField>
               </div>
 
+              <div className="data-scope-block">
+                <div className="permission-group-head">
+                  <div>
+                    <strong>数据范围</strong>
+                    <span>角色能看到的项目与下属数据，不改变角色能做什么</span>
+                  </div>
+                  <Badge tone="info">{dataScopeLabel(draft.dataScope)}</Badge>
+                </div>
+                <div className="data-scope-options">
+                  {DATA_SCOPE_OPTIONS.map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      className={`permission-item data-scope-card ${draft.dataScope === option.key ? 'on' : ''}`}
+                      disabled={!editable}
+                      onClick={() => setDraft({ ...draft, dataScope: option.key })}
+                    >
+                      <span className="permission-check">
+                        {draft.dataScope === option.key ? <Check size={12} /> : null}
+                      </span>
+                      <div>
+                        <strong>{option.label}</strong>
+                        <span>{option.description}</span>
+                        <em>{option.impact}</em>
+                      </div>
+                      <code>{option.key}</code>
+                    </button>
+                  ))}
+                </div>
+                {selected.scope === 'system' ? (
+                  <p className="data-scope-warn">
+                    内置角色的数据范围可以调整，但会立即影响该角色下所有成员的可见范围，保存前会再次确认。
+                  </p>
+                ) : null}
+              </div>
+
               <div className="permission-matrix">
-                {data?.permissionGroups.map((group) => {
+                {permissionGroups.map((group) => {
                   const keys = group.permissions.map((permission) => permission.key);
                   const checked = keys.filter((key) => draft.permissions.includes(key)).length;
                   const allChecked = checked === keys.length;
