@@ -28,7 +28,7 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
         {step === 'delivery'
           ? '需求还没有立项，交付产出物要等项目立项并推进到发布后才会出现在这里。'
           : requirement.status === 'approved'
-            ? '评审已通过，等待在待立项池中创建项目；立项后这里会显示项目、周期与完成度。'
+            ? '评审已通过，等待立项。立项后这里会显示项目、周期与完成度。'
             : '尚未进入项目立项。'}
       </p>
     );

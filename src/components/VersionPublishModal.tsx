@@ -6,11 +6,13 @@ import {
   CURRENT_USER,
   MEMBERS,
   SOFTWARE_RELEASE_STATUSES,
-  SOFTWARE_STATUS_META
+  SOFTWARE_STATUS_META,
+  roleOf
 } from '../lib/constants';
 import type { ControlSoftware, SoftwareStatus, SoftwareVersion } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -48,6 +50,13 @@ export default function VersionPublishModal({
     setForm(initialForm(software));
     setError('');
   }, [open, software, version]);
+
+  // 花名册候选项；兼容历史发布人不在花名册中的情况
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  const operatorOptions =
+    form.operator && !roster.some((member) => member.name === form.operator)
+      ? [{ name: form.operator, role: roleOf(form.operator) }, ...roster]
+      : roster;
 
   const update = <K extends keyof ReturnType<typeof initialForm>>(key: K, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -139,15 +148,13 @@ export default function VersionPublishModal({
             </select>
           </FormField>
           <FormField label="现场发布人">
-            <select
-              className="select"
+            <MemberPicker
+              members={operatorOptions}
               value={form.operator}
-              onChange={(event) => update('operator', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+              onChange={(value) => update('operator', value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索现场发布人…"
+            />
           </FormField>
           <FormField
             label="现场验证说明"

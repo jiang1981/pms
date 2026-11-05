@@ -6,6 +6,7 @@ import { CURRENT_USER, roleOf } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
 import type { ChangeNode, ProjectChange } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 import './change.css';
 
@@ -71,6 +72,12 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
   };
 
   if (!change || !node) return null;
+
+  // 审批人只能是当前节点选定的评审人
+  const reviewerOptions = node.reviewers.map((name) => ({ name, role: roleOf(name) }));
+  if (reviewer && !reviewerOptions.some((member) => member.name === reviewer)) {
+    reviewerOptions.unshift({ name: reviewer, role: roleOf(reviewer) });
+  }
 
   return (
     <Modal
@@ -139,16 +146,16 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
             </button>
           </div>
 
-          <label className="form-field">
+          <div className="form-field">
             <span className="field-label">审批人</span>
-            <select className="select" value={reviewer} onChange={(event) => setReviewer(event.target.value)}>
-              {node.reviewers.map((name) => (
-                <option key={name} value={name}>
-                  {name}（{roleOf(name)}）
-                </option>
-              ))}
-            </select>
-          </label>
+            <MemberPicker
+              members={reviewerOptions}
+              value={reviewer}
+              onChange={(value) => setReviewer(value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索审批人…"
+            />
+          </div>
 
           <label className="form-field change-decision-note">
             <span className={`field-label ${decision === 'reject' ? 'required' : ''}`}>

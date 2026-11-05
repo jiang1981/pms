@@ -20,8 +20,9 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ReportProjectSection, ReportSectionTask, ReportSnapshot } from '../lib/types';
-import { CURRENT_USER, MEMBERS } from '../lib/constants';
+import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
+import { useSession } from '../lib/session';
 import {
   addDays,
   endOfWeek,
@@ -44,6 +45,7 @@ import {
   Spinner
 } from '../components/ui';
 import ReportCheckinPanel from '../components/ReportCheckinPanel';
+import { MemberPicker } from '../components/MemberPicker';
 import { useToast } from '../components/Toast';
 import './reports.css';
 
@@ -82,6 +84,7 @@ export default function ReportEditor() {
   const isEditing = Boolean(id);
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { actor, can } = useSession();
 
   const reportQuery = useApi(
     () => (id ? api.getReport(id) : Promise.resolve(null)),
@@ -277,6 +280,16 @@ export default function ReportEditor() {
 
   const currentWeek = weekLabel(form.weekStart);
   const coveredProjects = projects.filter((project) => form.projectIds.includes(project.id));
+  // 撰写人候选与后端数据范围一致：非「全部」档位只能以自己的名义编写
+  const selfName = actor?.name ?? CURRENT_USER.name;
+  const roster = actor?.dataScope === 'all'
+    ? MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }))
+    : [{ name: selfName, role: roleOf(selfName) }];
+  // 兼容历史周报撰写人不在候选中的情况
+  const authorOptions =
+    form.author && !roster.some((member) => member.name === form.author)
+      ? [{ name: form.author, role: roleOf(form.author) }, ...roster]
+      : roster;
 
   if (loading) {
     return (
@@ -553,15 +566,13 @@ export default function ReportEditor() {
                   />
                 </FormField>
                 <FormField label="撰写人">
-                  <select
-                    className="select"
+                  <MemberPicker
+                    members={authorOptions}
                     value={form.author}
-                    onChange={(event) => updateForm({ author: event.target.value })}
-                  >
-                    {MEMBERS.map((member) => (
-                      <option key={member.name}>{member.name}</option>
-                    ))}
-                  </select>
+                    onChange={(value) => updateForm({ author: value as string })}
+                    mode="single"
+                    placeholder="输入姓名或角色搜索撰写人…"
+                  />
                 </FormField>
                 <div className="form-field">
                   <span className="field-label">自动汇总</span>

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Send } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS } from '../lib/constants';
+import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
 import type { ControlSoftware } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -47,6 +48,13 @@ export default function VersionFormModal({
     setForm(initialForm());
     setError('');
   }, [open]);
+
+  // 花名册候选项；兼容历史申请人不在花名册中的情况
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  const operatorOptions =
+    form.operator && !roster.some((member) => member.name === form.operator)
+      ? [{ name: form.operator, role: roleOf(form.operator) }, ...roster]
+      : roster;
 
   const update = (key: keyof ReturnType<typeof initialForm>, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -123,15 +131,13 @@ export default function VersionFormModal({
             />
           </FormField>
           <FormField label="申请人">
-            <select
-              className="select"
+            <MemberPicker
+              members={operatorOptions}
               value={form.operator}
-              onChange={(event) => update('operator', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+              onChange={(value) => update('operator', value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索申请人…"
+            />
           </FormField>
           <FormField label="变更内容" required span={2}>
             <textarea

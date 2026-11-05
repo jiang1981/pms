@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, ArrowRight, FileInput } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, PRIORITIES } from '../lib/constants';
+import { CURRENT_USER, MEMBERS, PRIORITIES, roleOf } from '../lib/constants';
 import { toDateInput, addDays } from '../lib/format';
 import type { Project, Requirement } from '../lib/types';
 import { FormField, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -58,12 +59,23 @@ export default function ProjectFormModal({ open, onClose, initialRequirement, on
     setError('');
   }, [open, initialRequirement]);
 
+  // 花名册候选项；兼容需求提出人等历史数据不在花名册中的情况
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  const ownerOptions =
+    form.owner && !roster.some((member) => member.name === form.owner)
+      ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]
+      : roster;
+
   const update = (key: keyof typeof form, value: string | number | null) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!form.owner) {
+      setError('请选择项目负责人');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -152,15 +164,13 @@ export default function ProjectFormModal({ open, onClose, initialRequirement, on
             />
           </FormField>
           <FormField label="项目负责人" required>
-            <select
-              className="select"
+            <MemberPicker
+              members={ownerOptions}
               value={form.owner}
-              onChange={(event) => update('owner', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+              onChange={(value) => update('owner', value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索项目负责人…"
+            />
           </FormField>
           <FormField label="优先级">
             <select

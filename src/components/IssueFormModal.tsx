@@ -7,9 +7,12 @@ import {
   ISSUE_TYPE_META,
   ISSUE_TYPES,
   MEMBERS,
-  PRIORITIES
+  PRIORITIES,
+  roleOf
 } from '../lib/constants';
 import type { Issue, IssueType, Project } from '../lib/types';
+import { useSession } from '../lib/session';
+import { MemberPicker } from './MemberPicker';
 import { FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
 
@@ -28,7 +31,6 @@ const emptyForm = {
   type: 'risk' as IssueType,
   severity: 'P1',
   owner: CURRENT_USER.name,
-  reporter: CURRENT_USER.name,
   dueDate: '',
   projectId: ''
 };
@@ -46,11 +48,13 @@ export default function IssueFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useToast();
+  const { actor } = useSession();
   const isEdit = Boolean(issue);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    const fallbackOwner = actor?.name || CURRENT_USER.name;
     if (issue) {
       setForm({
         title: issue.title,
@@ -58,18 +62,22 @@ export default function IssueFormModal({
         type: issue.type,
         severity: issue.severity,
         owner: issue.owner,
-        reporter: issue.reporter,
         dueDate: issue.dueDate || '',
         projectId: issue.projectId ? String(issue.projectId) : ''
       });
     } else {
-      setForm({ ...emptyForm, projectId: boundProjectId ? String(boundProjectId) : '' });
+      setForm({
+        ...emptyForm,
+        owner: fallbackOwner,
+        projectId: boundProjectId ? String(boundProjectId) : ''
+      });
     }
     let active = true;
     api
       .getProjects()
       .then((result) => {
-        if (active) setProjects(result.projects);
+        if (!active) return;
+        setProjects(result.projects);
       })
       .catch(() => {
         if (active) setProjects([]);
@@ -77,15 +85,26 @@ export default function IssueFormModal({
     return () => {
       active = false;
     };
-  }, [open, issue, boundProjectId]);
+  }, [open, issue, boundProjectId, actor?.name]);
 
   const update = (key: keyof typeof emptyForm, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  // 兼容历史 Issue 的负责人不在花名册中的情况，避免选择器出现空白值。
+  const ownerOptions =
+    form.owner && !roster.some((member) => member.name === form.owner)
+      ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]
+      : roster;
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
+    if (!form.owner) {
+      setError('请选择负责人');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -94,7 +113,6 @@ export default function IssueFormModal({
         type: form.type,
         severity: form.severity,
         owner: form.owner,
-        reporter: form.reporter,
         dueDate: form.dueDate,
         projectId: form.projectId ? Number(form.projectId) : null
       };
@@ -189,27 +207,17 @@ export default function IssueFormModal({
               ))}
             </select>
           </FormField>
-          <FormField label="负责人">
-            <select
-              className="select"
+          <FormField
+            label="负责人"
+            hint="默认与提出人（当前登录用户）一致，可手动调整；更换关联项目不会重置负责人。"
+          >
+            <MemberPicker
+              members={ownerOptions}
               value={form.owner}
-              onChange={(event) => update('owner', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
-          </FormField>
-          <FormField label="提出人">
-            <select
-              className="select"
-              value={form.reporter}
-              onChange={(event) => update('reporter', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+              onChange={(value) => update('owner', value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索负责人…"
+            />
           </FormField>
           {boundProjectId ? (
             <FormField label="关联项目" hint={`新登记的 Issue 会自动归属「${boundProjectName}」。`}>

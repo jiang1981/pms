@@ -8,11 +8,13 @@ import {
   MEMBERS,
   SOFTWARE_CATEGORIES,
   SOFTWARE_STATUS_META,
-  SOFTWARE_STATUSES
+  SOFTWARE_STATUSES,
+  roleOf
 } from '../lib/constants';
 import type { ControlSoftware, SoftwareStatus } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -83,6 +85,13 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
       setForm(emptyForm());
     }
   }, [open, software]);
+
+  // 花名册候选项；兼容历史软件负责人不在花名册中的情况
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  const ownerOptions =
+    form.owner && !roster.some((member) => member.name === form.owner)
+      ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]
+      : roster;
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -202,15 +211,13 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
             </select>
           </FormField>
           <FormField label="负责人">
-            <select
-              className="select"
+            <MemberPicker
+              members={ownerOptions}
               value={form.owner}
-              onChange={(event) => update('owner', event.target.value)}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
+              onChange={(value) => update('owner', value as string)}
+              mode="single"
+              placeholder="输入姓名或角色搜索负责人…"
+            />
           </FormField>
           <FormField label="部署位置">
             <input

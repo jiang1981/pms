@@ -8,6 +8,7 @@ import type { Project, Task } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
 import { FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
+import { useSession } from '../lib/session';
 
 interface Props {
   open: boolean;
@@ -15,6 +16,8 @@ interface Props {
   project: Project;
   task?: Task | null;
   parentTask?: Task | null;
+  /** 启动确认期间，任务责任人编辑自己任务时只能改业务字段，不能调整责任人 */
+  startupEditing?: boolean;
   onSaved: () => void;
 }
 
@@ -24,6 +27,7 @@ export default function TaskFormModal({
   project,
   task,
   parentTask,
+  startupEditing = false,
   onSaved
 }: Props) {
   const [form, setForm] = useState({
@@ -38,6 +42,7 @@ export default function TaskFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useToast();
+  const { actor } = useSession();
 
   useEffect(() => {
     if (!open) return;
@@ -60,10 +65,11 @@ export default function TaskFormModal({
         startDate: toDateInput(new Date()),
         dueDate: project.endDate || toDateInput(addDays(new Date(), 14))
       });
-      setAssignees([]);
+      // 拆解子任务默认责任人为当前操作人；新增一级任务保持原有空值（未分配）
+      setAssignees(parentTask && actor?.name ? [actor.name] : []);
     }
     setError('');
-  }, [open, task, project]);
+  }, [open, task, parentTask, project, actor?.name]);
 
   const update = (key: keyof typeof form, value: string | number) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -157,7 +163,16 @@ export default function TaskFormModal({
               rows={3}
             />
           </FormField>
-          <AssigneePicker value={assignees} onChange={setAssignees} />
+          {startupEditing ? (
+            <div className="form-field">
+              <span className="field-label">责任人</span>
+              <div className="form-hint" style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>
+                启动确认期间只能修改任务的标题、说明、优先级、工期与日期，责任人由项目负责人维护。
+              </div>
+            </div>
+          ) : (
+            <AssigneePicker value={assignees} onChange={setAssignees} />
+          )}
           <FormField label="优先级">
             <select
               className="select"

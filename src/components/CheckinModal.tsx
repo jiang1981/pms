@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { AlertCircle, ArrowUpRight, CheckCircle2, ClipboardCheck } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, assigneeNames } from '../lib/constants';
-import { getIdentity } from '../lib/identity';
+import { assigneeNames } from '../lib/constants';
 import type { CheckinResult, Task } from '../lib/types';
 import { Avatar, Badge, FormField, Modal, ProgressBar, Spinner } from './ui';
 import { useToast } from './Toast';
@@ -19,7 +18,6 @@ export default function CheckinModal({ open, onClose, task, onSaved }: Props) {
   const [progress, setProgress] = useState(0);
   const [note, setNote] = useState('');
   const [blocker, setBlocker] = useState('');
-  const [author, setAuthor] = useState(() => getIdentity() || CURRENT_USER.name);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const { toast } = useToast();
@@ -29,9 +27,6 @@ export default function CheckinModal({ open, onClose, task, onSaved }: Props) {
     setProgress(task.progress);
     setNote('');
     setBlocker(task.blocker || '');
-    const me = getIdentity() || CURRENT_USER.name;
-    const owners = assigneeNames(task);
-    setAuthor(owners.includes(me) ? me : owners[0] || me);
     setError('');
   }, [open, task]);
 
@@ -45,8 +40,7 @@ export default function CheckinModal({ open, onClose, task, onSaved }: Props) {
       const result = await api.checkinTask(task.id, {
         progress,
         note,
-        blocker: progress >= 100 ? '' : blocker,
-        author
+        blocker: progress >= 100 ? '' : blocker
       });
       toast(progress >= 100 ? '任务已点检完成' : '进度点检已记录');
       onSaved(result);
@@ -167,7 +161,7 @@ export default function CheckinModal({ open, onClose, task, onSaved }: Props) {
               rows={3}
             />
           </FormField>
-          <FormField label="阻塞与风险" span={2} hint="留空表示当前无阻塞；进度达到 100% 后会自动清除阻塞。">
+          <FormField label="阻塞与风险" hint="留空表示当前无阻塞；进度达到 100% 后会自动清除阻塞。">
             <input
               className="input"
               value={blocker}
@@ -175,13 +169,6 @@ export default function CheckinModal({ open, onClose, task, onSaved }: Props) {
               placeholder="例如：等待第三方接口联调，预计影响 1 天"
               disabled={progress >= 100}
             />
-          </FormField>
-          <FormField label="点检人">
-            <select className="select" value={author} onChange={(event) => setAuthor(event.target.value)}>
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
           </FormField>
           <div className="form-field">
             <span className="field-label">点检结果</span>

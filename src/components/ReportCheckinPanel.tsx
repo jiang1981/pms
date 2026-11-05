@@ -11,8 +11,7 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, assigneeNames, assigneeSummary } from '../lib/constants';
-import { getIdentity } from '../lib/identity';
+import { assigneeNames, assigneeSummary } from '../lib/constants';
 import { formatShortDateTime } from '../lib/format';
 import type { ReportProjectSection, ReportSectionTask } from '../lib/types';
 import { Avatar, FormField, ProgressBar, Spinner } from './ui';
@@ -29,31 +28,26 @@ interface Draft {
   progress: number;
   note: string;
   blocker: string;
-  author: string;
 }
 
 function createDraft(task: ReportSectionTask): Draft {
-  const me = getIdentity() || CURRENT_USER.name;
-  const owners = assigneeNames(task);
-  const author = owners.includes(me)
-    ? me
-    : owners.find((name) => MEMBERS.some((member) => member.name === name)) || me;
   return {
     progress: task.progress,
     note: '',
-    blocker: task.blocker || '',
-    author
+    blocker: task.blocker || ''
   };
 }
 
 function CheckinTask({
   task,
   open,
+  checkinAllowed,
   onToggle,
   onDone
 }: {
   task: ReportSectionTask;
   open: boolean;
+  checkinAllowed: boolean;
   onToggle: () => void;
   onDone: (task: ReportSectionTask) => void;
 }) {
@@ -80,8 +74,7 @@ function CheckinTask({
       await api.checkinTask(task.id, {
         progress: draft.progress,
         note: draft.note.trim(),
-        blocker: draft.progress >= 100 ? '' : draft.blocker.trim(),
-        author: draft.author
+        blocker: draft.progress >= 100 ? '' : draft.blocker.trim()
       });
       setSubmitting(false);
       onDone(task);
@@ -139,7 +132,9 @@ function CheckinTask({
           type="button"
           className={open ? 'btn btn-ghost btn-sm' : 'btn btn-soft btn-sm'}
           onClick={onToggle}
-          disabled={!open && submitting}
+          disabled={!checkinAllowed || (!open && submitting)}
+          aria-disabled={!checkinAllowed}
+          title={checkinAllowed ? undefined : '项目尚未启动，暂不能点检任务'}
         >
           {open ? <X size={13} /> : <ClipboardCheck size={13} />}
           {open ? '收起' : task.checkin ? '再次点检' : '点检进度'}
@@ -220,30 +215,17 @@ function CheckinTask({
                   placeholder="本次完成了什么？下一步计划是什么？"
                 />
               </FormField>
-              <div className="checkin-inline-pair">
-                <FormField label="阻塞与风险">
-                  <input
-                    className="input"
-                    value={draft.blocker}
-                    disabled={draft.progress >= 100}
-                    onChange={(event) =>
-                      setDraft((prev) => ({ ...prev, blocker: event.target.value }))
-                    }
-                    placeholder="留空表示无阻塞"
-                  />
-                </FormField>
-                <FormField label="点检人">
-                  <select
-                    className="select"
-                    value={draft.author}
-                    onChange={(event) => setDraft((prev) => ({ ...prev, author: event.target.value }))}
-                  >
-                    {MEMBERS.map((member) => (
-                      <option key={member.name}>{member.name}</option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
+              <FormField label="阻塞与风险">
+                <input
+                  className="input"
+                  value={draft.blocker}
+                  disabled={draft.progress >= 100}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, blocker: event.target.value }))
+                  }
+                  placeholder="留空表示无阻塞"
+                />
+              </FormField>
               {error && (
                 <div className="form-error">
                   <AlertCircle size={13} /> {error}
@@ -329,6 +311,8 @@ export default function ReportCheckinPanel({
         <div className="editor-checkin-groups">
           {groups.map(({ section, tasks }) => {
             const checked = tasks.filter((task) => task.checkin).length;
+            /** 周报点检写回任务台账，与项目详情同口径：项目未启动时不可点检 */
+            const checkinAllowed = section.status === 'in_progress' || section.status === 'on_hold';
             return (
               <div className="checkin-group" key={section.projectId}>
                 <div className="checkin-group-head">
@@ -351,6 +335,7 @@ export default function ReportCheckinPanel({
                         key={task.id}
                         task={task}
                         open={openTaskId === task.id}
+                        checkinAllowed={checkinAllowed}
                         onToggle={() =>
                           setOpenTaskId((prev) => (prev === task.id ? null : task.id))
                         }
