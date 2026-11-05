@@ -221,30 +221,38 @@ function FlowNodeItem({ node }: { node: FlowRecordNode }) {
   );
 }
 
-/** 启动确认节点：按任务责任人逐人留痕，复用需求流转的 req-node 样式 */
+/** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
 function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupRecord; index: number; isMine: boolean }) {
   const pending = record.status === 'pending';
   const rejected = record.status === 'rejected';
-  const mark = pending ? String(index) : rejected ? <X size={12} /> : <Check size={12} />;
+  const mark = pending ? index : rejected ? <X size={12} /> : <Check size={12} />;
   return (
     <li className={`req-node is-${pending ? 'pending' : rejected ? 'rejected' : 'approved'}${isMine && pending ? ' is-active' : ''}`}>
       <span className="req-node-mark">{mark}</span>
       <div className="req-node-body">
         <div className="req-node-top">
-          <span className="req-node-person">
-            <Avatar name={record.ownerName} size={19} />
-            {record.ownerName}
-          </span>
-          <span className="req-node-tag">任务负责人</span>
+          <strong>任务负责人</strong>
+          <Badge tone="neutral">确认节点</Badge>
           <Badge tone={record.statusMeta.tone} dot>
             {record.statusMeta.label}
           </Badge>
           {isMine && pending ? <Badge tone="warning">你</Badge> : null}
+          <span className="req-node-people">
+            <span className="req-node-person">
+              <Avatar name={record.ownerName} size={19} />
+              {record.ownerName}
+            </span>
+          </span>
         </div>
-        {record.taskTitle ? <p className="req-node-duty">任务：{record.taskTitle}</p> : null}
+        {pending ? (
+          <p className="req-node-duty">
+            {record.taskTitle ? `任务：${record.taskTitle}` : '确认任务内容与日期后完成启动确认'}
+          </p>
+        ) : null}
         {!pending && record.decidedAt ? (
           <div className="req-node-decided">
-            <strong>{rejected ? '拒绝' : '确认'}</strong>
+            <Avatar name={record.ownerName} size={19} />
+            <strong>{record.ownerName}</strong>
             <em>{formatShortDateTime(record.decidedAt)}</em>
           </div>
         ) : null}

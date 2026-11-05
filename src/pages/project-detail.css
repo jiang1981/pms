@@ -1881,43 +1881,6 @@
 }
 
 
-.startup-banner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.startup-banner-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: var(--info-50, #eff6ff);
-  color: var(--info-600, #2563eb);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.4;
-}
-
-.startup-banner-state.is-confirmed {
-  background: var(--success-50, #ecfdf5);
-  color: var(--success-700, #047857);
-}
-
-.startup-event-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.startup-history-timeline {
-  padding-bottom: 4px;
-}
-
 /* 规划中沿用状态徽标 neutral 语义：中性指示条 + 中性图标底座 */
 .lifecycle-banner.is-planning {
   --banner-tone: var(--ink-400);
