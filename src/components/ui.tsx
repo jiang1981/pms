@@ -28,7 +28,40 @@ import {
   getMember,
   roleOf
 } from '../lib/constants';
-import { initials } from '../lib/format';
+import { avatarInitial } from '../lib/format';
+
+/** 头像尺寸档位对应的首字字号，保证各档位比例一致且居中可辨 */
+export function avatarFontSize(size: number) {
+  if (size >= 40) return 16;
+  if (size >= 36) return 15;
+  if (size >= 31) return 14;
+  if (size >= 26) return 13;
+  if (size >= 22) return 12;
+  if (size >= 20) return 11;
+  if (size >= 16) return 10;
+  if (size >= 13) return 9;
+  return 8;
+}
+
+/** 相对亮度（WCAG 2.x）：用于按底色自动选择头像文字颜色 */
+function relativeLuminance(hex: string) {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const channels = [0, 2, 4].map((i) => {
+    const value = parseInt(full.slice(i, i + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+/**
+ * 头像文字色：白字对比度 ≥ 4.5:1 时用白字，否则用黑字。
+ * 白字对比度 = 1.05 / (L + 0.05)，即相对亮度 L ≤ 0.1833 时采用白字。
+ */
+export function avatarTextColor(background: string) {
+  const luminance = relativeLuminance(background);
+  return 1.05 / (luminance + 0.05) >= 4.5 ? '#ffffff' : '#000000';
+}
 
 export function Avatar({
   name,
@@ -41,6 +74,7 @@ export function Avatar({
 }) {
   const member = getMember(name);
   const role = roleOf(member.name);
+  const background = member.name === '未分配' ? '#c6ccc8' : member.color;
   return (
     <span
       className={`avatar ${className}`}
@@ -49,12 +83,14 @@ export function Avatar({
         {
           width: size,
           height: size,
-          background: member.name === '未分配' ? '#c6ccc8' : member.color,
-          fontSize: Math.max(10, size * 0.34)
+          background,
+          color: avatarTextColor(background),
+          fontSize: avatarFontSize(size),
+          lineHeight: 1
         } as CSSProperties
       }
     >
-      {initials(member.name)}
+      {avatarInitial(member.name)}
     </span>
   );
 }
@@ -128,11 +164,20 @@ export function RequirementStatusBadge({ status }: { status: RequirementStatus }
   );
 }
 
-export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
+export function ProjectStatusBadge({
+  status,
+  label,
+  tone
+}: {
+  status: ProjectStatus;
+  /** 传入服务端派生的子状态文案与色调，例如「进行中 · 启动确认中」 */
+  label?: string;
+  tone?: Tone;
+}) {
   const meta = PROJECT_STATUS_META[status] || PROJECT_STATUS_META.planning;
   return (
-    <Badge tone={meta.tone} dot>
-      {meta.label}
+    <Badge tone={tone || meta.tone} dot>
+      {label || meta.label}
     </Badge>
   );
 }

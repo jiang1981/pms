@@ -57,24 +57,6 @@
   font-size: 10.5px;
 }
 
-.project-detail-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 9px;
-}
-
-.btn-flow-tag {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--warning-100);
-  color: var(--warning-700);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  line-height: 1.4;
-}
-
 /* Command card */
 .project-command-card {
   position: relative;
@@ -157,6 +139,41 @@
   flex: 0 0 auto;
 }
 
+/* 合并立项：主需求与来源需求逐条可点，长标题单行截断并保留 tooltip */
+.command-requirements {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.command-requirements .command-requirement-link {
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.command-requirement-label {
+  flex: 0 0 auto;
+}
+
+.command-requirement-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-requirement-link.command-requirement-merged {
+  color: var(--ink-400);
+}
+
+.command-requirement-link.command-requirement-merged:hover {
+  color: var(--accent-700);
+}
+
 .command-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -219,72 +236,7 @@
   color: var(--danger-600);
 }
 
-/* Tabs */
-.project-tabs {
-  display: flex;
-  align-items: center;
-  gap: 26px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.project-tabs button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 11px 1px 12px;
-  border: none;
-  background: transparent;
-  color: var(--ink-500);
-  font-size: 11.5px;
-  font-weight: 500;
-  transition: color 0.16s ease;
-}
-
-.project-tabs button::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: transparent;
-  transition: background 0.16s ease;
-}
-
-.project-tabs button:hover {
-  color: var(--ink-800);
-}
-
-.project-tabs button.active {
-  color: var(--ink-950);
-  font-weight: 600;
-}
-
-.project-tabs button.active::after {
-  background: var(--accent-600);
-}
-
-.project-tabs button span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 5px;
-  background: var(--surface-muted);
-  color: var(--ink-400);
-  font-size: 8.5px;
-  font-weight: 600;
-}
-
-.project-tabs button.active span {
-  color: var(--accent-600);
-  background: var(--accent-50);
-}
+/* Tabs 用共享组件（src/components/Tabs.tsx），这里不再维护页面级样式 */
 
 /* Overview */
 .project-overview-grid {
@@ -494,10 +446,6 @@
 }
 
 /* Side */
-.risk-panel.has-risk .panel-header {
-  padding-bottom: 13px;
-}
-
 .risk-count {
   display: inline-flex;
   align-items: center;
@@ -514,87 +462,6 @@
 
 .risk-list {
   padding: 0 15px 15px;
-}
-
-.merged-requirements-panel {
-  margin-bottom: 16px;
-}
-
-.merged-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 7px;
-  background: var(--accent-50);
-  color: var(--accent-700);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.merged-requirement-list {
-  padding: 2px 14px 14px;
-}
-
-.merged-requirement-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 9px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.merged-requirement-row:hover {
-  background: var(--surface-soft);
-  border-color: var(--line);
-}
-
-.merged-requirement-row svg {
-  flex: 0 0 auto;
-  color: var(--ink-400);
-}
-
-.merged-requirement-tag {
-  flex: 0 0 auto;
-  padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--ink-500);
-  background: var(--surface-soft);
-  font-size: 8.5px;
-  font-weight: 600;
-}
-
-.merged-requirement-row.is-main .merged-requirement-tag {
-  border-color: var(--accent-200);
-  color: var(--accent-700);
-  background: var(--accent-50);
-}
-
-.merged-requirement-row > strong {
-  flex: 0 0 auto;
-  color: var(--ink-600);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.merged-requirement-row > p {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--ink-800);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .project-docs-panel {
@@ -1310,29 +1177,44 @@
 }
 
 .task-actions-cell .icon-button {
-  width: 27px;
-  height: 27px;
-  color: var(--ink-400);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ink-500);
 }
 
-.task-checkin-btn {
+/* 任务行操作：点检 / 拆解共用一套轻量按钮语言，尺寸与编辑图标按钮基线一致 */
+.task-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 25px;
-  margin-right: 2px;
-  padding: 0 7px;
-  border: 1px solid var(--accent-100);
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--accent-50);
-  color: var(--accent-700);
-  font-size: 8.5px;
+  background: var(--surface);
+  color: var(--ink-500);
+  font-size: 9.5px;
   font-weight: 600;
-  transition: background 0.15s ease;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
-.task-checkin-btn:hover {
-  background: var(--accent-100);
+.task-action-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: var(--line-strong);
+  color: var(--ink-900);
+}
+
+.task-action-btn:active:not(:disabled) {
+  background: var(--surface-muted);
+  transform: translateY(1px);
+}
+
+.task-action-btn:disabled {
+  opacity: 0.55;
 }
 
 .task-tree-footer {
@@ -1629,14 +1511,6 @@
     gap: 17px;
   }
 
-  .project-detail-actions {
-    width: 100%;
-  }
-
-  .project-detail-actions .btn {
-    flex: 1;
-  }
-
   .project-command-card {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1703,15 +1577,6 @@
 
   .command-metrics {
     padding: 17px 18px;
-  }
-
-  .project-tabs {
-    gap: 19px;
-    overflow-x: auto;
-  }
-
-  .project-tabs button {
-    flex: 0 0 auto;
   }
 
   .project-overview-side {
@@ -1842,10 +1707,6 @@
     display: none;
   }
 
-  .project-tabs {
-    margin-bottom: 15px;
-  }
-
   .timeline-item {
     gap: 7px;
   }
@@ -1861,13 +1722,6 @@
 
 /* ---------------- 项目变更入口 ---------------- */
 
-.project-tabs .tab-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warning-500);
-}
-
 .task-lock-flag {
   display: inline-flex;
   align-items: center;
@@ -1881,115 +1735,312 @@
   font-weight: 600;
 }
 
-.change-tab-panel {
-  padding-bottom: 15px;
-}
-
-.change-req-todo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-  padding: 11px 13px;
-  border: 1px solid var(--warning-100);
-  border-radius: 10px;
-  background: var(--warning-50);
-  color: var(--warning-700);
-}
-
-.change-req-todo > div {
-  min-width: 0;
-}
-
-.change-req-todo strong {
-  display: block;
-  color: var(--ink-900);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.change-req-todo p {
-  margin-top: 3px;
-  color: var(--ink-600);
-  font-size: 9.5px;
-  line-height: 1.65;
-}
-
-.change-req-todo .btn {
-  margin-left: auto;
-  flex: none;
-}
-
 .icon-button:disabled {
   color: var(--ink-300);
   background: transparent;
   cursor: not-allowed;
 }
 
+/* 生命周期状态条 —— 以项目 command-card 为卡片基准：18px 圆角、shadow-card、
+   统一的 1px var(--line) 描边与 surface 表面，仅在需要提醒的中途态给一层洗底。 */
 .lifecycle-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 11px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
+  --banner-rail: 3px;
+  --banner-tone: var(--ink-400);
+  --banner-tile: var(--surface-muted);
+  --banner-tile-ink: var(--ink-700);
+  --banner-surface: var(--surface);
+  --banner-border: var(--line);
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
+  row-gap: 4px;
+  margin-bottom: 14px;
+  padding: 18px 22px 18px 24px;
+  overflow: hidden;
+  border: 1px solid var(--banner-border);
+  border-radius: 18px;
+  background: var(--banner-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.lifecycle-banner::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 0;
+  width: var(--banner-rail);
+  border-radius: 0 2px 2px 0;
+  background: var(--banner-tone);
 }
 
 .lifecycle-banner-icon {
   display: inline-flex;
-  flex: none;
+  grid-row: 1 / span 2;
+  align-self: center;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--surface-muted);
-  color: var(--ink-600);
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--banner-tile);
+  color: var(--banner-tile-ink);
 }
 
-.lifecycle-banner strong {
-  display: block;
+.lifecycle-banner-copy {
+  min-width: 0;
+}
+
+.lifecycle-banner-copy strong,
+.lifecycle-banner-copy p {
+  grid-column: 2;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.lifecycle-banner-copy strong { grid-row: 1; }
+.lifecycle-banner-copy p    { grid-row: 2; }
+
+.lifecycle-banner-copy strong {
   color: var(--ink-900);
-  font-size: 10.5px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
 }
 
-.lifecycle-banner p {
-  margin: 3px 0 0;
+.lifecycle-banner-copy p {
+  max-width: 680px;
+  margin-top: 4px;
   color: var(--ink-600);
-  font-size: 9.5px;
-  line-height: 1.55;
+  font-size: 11.5px;
+  line-height: 1.7;
+  text-wrap: pretty;
 }
 
+/* 页头主操作：按状态出现，最多一个主按钮 + 一个次按钮；无操作时不渲染容器 */
+.project-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: flex-end;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.project-detail-actions .btn {
+  min-width: 104px;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+/* 当前状态卡头部可同时出现阶段徽标与「变更审批中」附加徽标 */
+.flow-header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .project-detail-actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 窄屏页头纵向排列：标题在上，主操作在下方独立成行，宽度不被标题挤压 */
+  .project-detail-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .project-detail-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 7px;
+  }
+
+  .project-detail-actions .btn {
+    flex: 0 1 auto;
+    min-width: 104px;
+  }
+
+  .flow-header-badges {
+    justify-content: flex-start;
+  }
+}
+
+
+.startup-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.startup-banner-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--info-50, #eff6ff);
+  color: var(--info-600, #2563eb);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.startup-banner-state.is-confirmed {
+  background: var(--success-50, #ecfdf5);
+  color: var(--success-700, #047857);
+}
+
+.startup-event-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.startup-history-timeline {
+  padding-bottom: 4px;
+}
+
+/* 规划中沿用状态徽标 neutral 语义：中性指示条 + 中性图标底座 */
 .lifecycle-banner.is-planning {
-  border-color: var(--info-100);
-  background: var(--info-50);
+  --banner-tone: var(--ink-400);
+  --banner-tile: var(--surface-muted);
+  --banner-tile-ink: var(--ink-700);
 }
 
-.lifecycle-banner.is-planning .lifecycle-banner-icon {
-  background: var(--info-100);
-  color: var(--info-700);
-}
-
+/* 暂停是唯一需要提醒的中途态：保留轻量 warning-50 洗底，边框回归卡片线 */
 .lifecycle-banner.is-on_hold {
-  border-color: var(--warning-100);
-  background: var(--warning-50);
+  --banner-tone: var(--warning-500);
+  --banner-tile: var(--warning-100);
+  --banner-tile-ink: var(--warning-700);
+  --banner-surface: var(--warning-50);
 }
 
-.lifecycle-banner.is-on_hold .lifecycle-banner-icon {
-  background: var(--warning-100);
-  color: var(--warning-700);
+.lifecycle-banner.is-aborted {
+  --banner-tone: var(--danger-500);
+  --banner-tile: var(--danger-50);
+  --banner-tile-ink: var(--danger-700);
 }
 
+.lifecycle-banner.is-completed {
+  --banner-tone: var(--accent-500);
+  --banner-tile: var(--accent-50);
+  --banner-tile-ink: var(--accent-700);
+}
+
+/* 终态降权：中性 surface-soft + 更细的指示条 + 更浅的标题，
+   与 command-card 的 active surface 拉开一级明度 */
+.lifecycle-banner.is-completed,
+.lifecycle-banner.is-aborted {
+  --banner-rail: 2px;
+  --banner-surface: var(--surface-soft);
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+
+.lifecycle-banner.is-completed .lifecycle-banner-icon,
 .lifecycle-banner.is-aborted .lifecycle-banner-icon {
-  background: var(--danger-100);
-  color: var(--danger-700);
+  background: var(--surface-muted);
 }
 
-.lifecycle-banner.is-completed .lifecycle-banner-icon {
-  background: var(--accent-100);
-  color: var(--accent-700);
+.lifecycle-banner.is-completed strong,
+.lifecycle-banner.is-aborted strong {
+  color: var(--ink-700);
+}
+
+/* —— 窄屏：图标列收敛、gap/padding 减紧，description 允许换行自然对齐 —— */
+@media (max-width: 760px) {
+  .lifecycle-banner {
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 12px;
+    padding: 16px 18px 16px 20px;
+    border-radius: 16px;
+  }
+
+  .lifecycle-banner::before {
+    top: 12px;
+    bottom: 12px;
+  }
+
+  .lifecycle-banner-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .lifecycle-banner {
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 10px;
+    padding: 14px 14px 14px 16px;
+    border-radius: 14px;
+  }
+
+  .lifecycle-banner::before {
+    top: 10px;
+    bottom: 10px;
+  }
+
+  .lifecycle-banner strong {
+    font-size: 12.5px;
+  }
+
+  .lifecycle-banner p {
+    font-size: 11px;
+  }
+
+  .lifecycle-banner-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+  }
+}
+
+/* 极窄视口（360px 左右）：进一步压缩图标列与内边距，description 允许全宽换行 */
+@media (max-width: 400px) {
+  .lifecycle-banner {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 10px;
+    padding: 13px 13px 13px 15px;
+  }
+
+  .lifecycle-banner::before {
+    top: 9px;
+    bottom: 9px;
+  }
+
+  .lifecycle-banner-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .lifecycle-banner strong {
+    font-size: 12px;
+  }
+
+  .lifecycle-banner p {
+    font-size: 10.5px;
+    line-height: 1.65;
+  }
 }
 
 .status-static-field {
@@ -2019,3 +2070,1242 @@
   border-color: var(--danger-100);
   background: var(--danger-50);
 }
+
+/* ================= 项目详情页布局重构（仅本页覆盖） ================= */
+
+/* 页头：身份信息与操作区更紧凑，窄屏不再保留固定 320px 的空白占位 */
+.project-detail-page .project-detail-header {
+  align-items: flex-start;
+  gap: 18px 24px;
+  margin-bottom: 20px;
+}
+
+.project-detail-page .project-detail-heading {
+  flex: 1 1 380px;
+}
+
+.project-detail-page .project-code-large {
+  font-size: 10.5px;
+}
+
+.project-detail-page .project-detail-meta {
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 11.5px;
+}
+
+.project-detail-page .project-detail-meta .owner-chip {
+  font-size: 11.5px;
+}
+
+/* 项目脉搏卡：上方左目标 + 右进度对比，底部通栏四项指标 */
+.project-detail-page .project-command-card {
+  grid-template-columns: minmax(0, 1.16fr) minmax(340px, 0.84fr);
+  margin-bottom: 18px;
+}
+
+.project-detail-page .command-summary {
+  padding: 24px 26px;
+  gap: 20px;
+}
+
+.project-detail-page .command-kicker {
+  margin-bottom: 6px;
+  font-size: 9.5px;
+}
+
+.project-detail-page .command-goal h2 {
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+
+.project-detail-page .command-requirement-link {
+  margin-top: 9px;
+  font-size: 10.5px;
+}
+
+.project-detail-page .command-benchmark {
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  align-items: stretch;
+  gap: 12px;
+  padding: 22px 24px;
+  border-top: none;
+  border-left: none;
+  background: transparent;
+}
+
+.project-detail-page .benchmark-track {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* 四项指标：分隔线与留白照 .paper-section，指标组照 .issue-facts 的色底、圆角与内边距 */
+.project-detail-page .command-metrics {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: block;
+  margin: 0 24px;
+  padding: 22px 0 22px;
+  border-top: 1px dashed var(--line);
+  border-left: none;
+  background: transparent;
+}
+
+.project-detail-page .command-metrics-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+  background: transparent;
+}
+
+.project-detail-page .command-metric {
+  min-width: 0;
+  min-height: 94px;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+
+.project-detail-page .command-metric:first-child {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.project-detail-page .command-metric > span {
+  color: var(--ink-400);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.project-detail-page .command-metric strong {
+  line-height: 1.15;
+}
+
+.project-detail-page .command-metric strong em {
+  margin-left: 1px;
+  color: var(--ink-400);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.project-detail-page .command-metric > em {
+  color: var(--ink-400);
+  font-size: 9.5px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.project-detail-page .command-metric > em.text-danger {
+  color: var(--danger-600);
+}
+
+.project-detail-page .command-metric > em.text-accent {
+  color: var(--accent-600);
+}
+
+.project-detail-page .command-metric-risk strong {
+  color: var(--danger-600);
+}
+
+.project-detail-page .benchmark-row {
+  margin-bottom: 0;
+  font-size: 10.5px;
+}
+
+.project-detail-page .benchmark-row strong {
+  font-size: 12.5px;
+}
+
+.project-detail-page .command-benchmark > p {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* 概览：主区域（阶段 + 最近点检）与关注侧栏，资料区横跨整行 */
+.project-detail-page .project-overview-grid {
+  grid-template-columns: minmax(0, 1.72fr) minmax(320px, 1fr);
+  grid-template-areas:
+    'phases attention'
+    'activity attention'
+    'resources resources';
+  align-items: start;
+  gap: 18px;
+}
+
+.project-detail-page .overview-phases {
+  grid-area: phases;
+  min-width: 0;
+}
+
+.project-detail-page .overview-activity {
+  grid-area: activity;
+  min-width: 0;
+}
+
+.project-detail-page .overview-attention {
+  display: flex;
+  grid-area: attention;
+  align-self: stretch;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+}
+
+.project-detail-page .overview-attention > .panel {
+  width: 100%;
+  min-width: 0;
+}
+
+/* 右栏最后一个面板撑满剩余高度，避免左栏较长时右栏底部出现空洞 */
+.project-detail-page .overview-attention > .panel:last-child {
+  flex: 1 1 auto;
+}
+
+.project-detail-page .overview-resources {
+  display: grid;
+  grid-area: resources;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  align-items: stretch;
+  gap: 18px;
+  min-width: 0;
+}
+
+.project-detail-page .overview-resources > section {
+  margin-bottom: 0;
+}
+
+/* 概览四类面板：统一头部高度、右侧操作高度与垂直居中 */
+.project-detail-page .panel-header {
+  align-items: center;
+  min-height: 85px;
+}
+
+.project-detail-page .panel-header > .btn-sm,
+.project-detail-page .panel-header > .section-link,
+.project-detail-page .panel-header > .risk-count {
+  height: 28px;
+  flex: 0 0 auto;
+}
+
+.project-detail-page .panel-header > .btn-sm {
+  padding: 0 10px;
+}
+
+.project-detail-page .panel-header > .section-link {
+  padding: 0 8px;
+}
+
+.project-detail-page .panel-header > .risk-count {
+  width: auto;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+/* 阶段行：固定进度列，跨行对齐，便于快速扫读 */
+.project-detail-page .phase-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 168px;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 14px 22px;
+}
+
+.project-detail-page .recent-checkin-row {
+  min-height: 68px;
+  padding: 14px 22px;
+}
+
+.project-detail-page .phase-title-line strong {
+  font-size: 12.5px;
+}
+
+.project-detail-page .phase-meta {
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 10px;
+}
+
+.project-detail-page .phase-meta .owner-chip {
+  font-size: 10px;
+}
+
+.project-detail-page .phase-progress {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.project-detail-page .phase-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.project-detail-page .phase-progress-top strong {
+  color: var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.project-detail-page .phase-progress-top span {
+  overflow: hidden;
+  color: var(--ink-400);
+  font-size: 9px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-detail-page .phase-progress .phase-progress-bar {
+  max-width: none;
+  margin-top: 0;
+  width: 100%;
+}
+
+/* 关注侧栏：标题与摘要文字放大，Issue 标题正确截断 */
+.project-detail-page .risk-row {
+  padding: 11px 9px;
+}
+
+.project-detail-page .risk-row strong {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.project-detail-page .risk-row p {
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.project-detail-page .risk-row div > span {
+  font-size: 9.5px;
+}
+
+.project-detail-page .proj-issue-main strong {
+  display: block;
+  max-width: 100%;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.project-detail-page .proj-issue-main > span {
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  font-size: 9.5px;
+}
+
+.project-detail-page .proj-issue-row > em {
+  font-size: 9px;
+}
+
+.project-detail-page .risk-count {
+  width: 24px;
+  height: 24px;
+  font-size: 10.5px;
+}
+
+/* 最近点检 */
+.project-detail-page .recent-checkin-title {
+  font-size: 10px;
+}
+
+.project-detail-page .recent-checkin-title strong {
+  font-size: 11.5px;
+}
+
+.project-detail-page .recent-checkin-main > p {
+  font-size: 10.5px;
+  -webkit-line-clamp: 2;
+}
+
+.project-detail-page .recent-checkin-time {
+  font-size: 9px;
+}
+
+.project-detail-page .recent-checkin-progress {
+  width: 84px;
+}
+
+.project-detail-page .recent-checkin-progress strong {
+  font-size: 11.5px;
+}
+
+.project-detail-page .recent-checkin-blocker {
+  font-size: 9.5px;
+}
+
+/* 资料区：卡片内部文字与行布局 */
+.project-detail-page .project-doc-top strong {
+  font-size: 12px;
+}
+
+.project-detail-page .project-doc-main > p {
+  font-size: 10.5px;
+}
+
+.project-detail-page .project-doc-meta {
+  font-size: 9px;
+}
+
+.project-detail-page .project-release-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.project-detail-page .project-release-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.project-detail-page .project-release-main strong {
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.project-detail-page .project-release-main em {
+  font-size: 10.5px;
+}
+
+.project-detail-page .project-release-date {
+  margin-left: 0;
+  font-size: 9.5px;
+}
+
+/* 任务表：列宽重新分配，窄屏用行内补充信息而不是直接丢弃 */
+.project-detail-page .task-tree-head,
+.project-detail-page .task-row {
+  grid-template-columns: minmax(0, 1fr) 112px 152px 84px 148px;
+  gap: 14px;
+}
+
+/* 1024 档保留责任人列：五列压缩到 100/104/78/148，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
+@media (max-width: 1250px) {
+  .project-detail-page .task-tree-head,
+  .project-detail-page .task-row {
+    grid-template-columns: minmax(0, 1fr) 100px 104px 78px 148px;
+  }
+
+  .project-detail-page .task-tree-head span:nth-child(2) {
+    display: inline;
+  }
+
+  .project-detail-page .task-owner-cell {
+    display: flex;
+  }
+}
+
+.project-detail-page .task-tree-head {
+  font-size: 10px;
+  padding: 10px 20px;
+}
+
+/* 任务层级：一级行 = 组标题（软底 / 14px 600 / 19px 状态点），二级行 = 执行项（白底 / 缩进 + 引导线 / 13px 500 / 16px 状态点） */
+.project-detail-page .task-row {
+  --task-depth: 0;
+  --task-indent: 20px;
+  --task-pad-y: 14px;
+  position: relative;
+  padding: 14px 20px 14px calc(20px + var(--task-depth) * var(--task-indent));
+}
+
+.project-detail-page .task-child-row {
+  --task-depth: 1;
+  --task-rail-left: 30px;
+  --task-rail-w: 10px;
+}
+
+/* 层级分组：一级行用更深的软底充当组标题，组与组的分界线比行内分隔线更深一档 */
+.project-detail-page .task-root-row {
+  background: var(--surface-muted);
+}
+
+.project-detail-page .task-group {
+  border-bottom-color: var(--line-strong);
+}
+
+/* 「我承担的任务」标识：标题前 12px 黄色实心星，不使用底盒 */
+.project-detail-page .task-mine-tag {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--warning-600);
+}
+
+/* 标题行固定单行：WBS / 归属标识 / 标题 / 徽标同一行，标题按剩余宽度省略，避免标识把徽标挤到第二行 */
+.project-detail-page .task-title-line {
+  flex-wrap: nowrap;
+}
+
+.project-detail-page .task-title-line .badge,
+.project-detail-page .task-title-line .priority-tag {
+  flex: 0 0 auto;
+}
+
+.project-detail-page .task-title-line > strong {
+  min-width: 0;
+  color: var(--ink-700);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-detail-page .task-root-row .task-title-line > strong {
+  color: var(--ink-900);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.project-detail-page .wbs-text {
+  font-size: 9px;
+}
+
+.project-detail-page .task-root-row .wbs-text {
+  color: var(--ink-500);
+  font-size: 9.5px;
+}
+
+.project-detail-page .task-child-row .wbs-text {
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 500;
+}
+
+.project-detail-page .task-child-row .task-state-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+/* 二级行左侧 1px 引导线：兄弟子任务连成一条，末行收在自己的连接点 */
+.project-detail-page .task-info-cell {
+  position: static;
+}
+
+.project-detail-page .task-tree-branch {
+  top: 0;
+  bottom: 0;
+  left: var(--task-rail-left);
+  width: var(--task-rail-w);
+  height: auto;
+  border-left: 1px solid var(--line-strong);
+  border-bottom: none;
+  border-radius: 0;
+}
+
+.project-detail-page .task-tree-branch::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--task-pad-y) + 10px);
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.project-detail-page .task-group > .task-row:last-child .task-tree-branch {
+  bottom: auto;
+  height: calc(var(--task-pad-y) + 10px);
+}
+
+.project-detail-page .task-subline {
+  gap: 4px 8px;
+  margin-top: 5px;
+  font-size: 9.5px;
+}
+
+.project-detail-page .task-description {
+  max-width: 620px;
+}
+
+.project-detail-page .task-blocker-line {
+  margin-top: 5px;
+  font-size: 9.5px;
+}
+
+.project-detail-page .task-owner-cell .owner-chip {
+  font-size: 10px;
+}
+
+.project-detail-page .task-progress-number > span {
+  font-size: 10.5px;
+}
+
+.project-detail-page .task-due-cell {
+  font-size: 9.5px;
+}
+
+.project-detail-page .task-checkin-none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  color: var(--ink-300);
+  font-size: 11px;
+}
+
+.project-detail-page .task-actions-cell .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.project-detail-page .task-actions-cell .icon-button:disabled {
+  opacity: 0.55;
+}
+
+.project-detail-page .task-tree-footer {
+  padding: 12px 20px;
+  font-size: 9.5px;
+}
+
+.project-detail-page .task-inline-facts {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.project-detail-page .task-inline-owner .owner-chip {
+  font-size: 10px;
+}
+
+.project-detail-page .task-inline-date {
+  display: none;
+  color: var(--ink-400);
+}
+
+.project-detail-page .task-inline-date.is-overdue {
+  color: var(--danger-600);
+}
+
+/* 点检页摘要条轻量放大 */
+.project-detail-page .checkin-summary-strip {
+  padding: 13px 18px;
+}
+
+.project-detail-page .checkin-summary-strip span:not(.checkin-summary-icon) {
+  font-size: 9.5px;
+}
+
+.project-detail-page .checkin-summary-strip strong {
+  font-size: 14px;
+}
+
+/* 键盘焦点可见化（仅本页控件） */
+.project-detail-page .task-action-btn:focus-visible,
+.project-detail-page .task-actions-cell .icon-button:focus-visible,
+.project-detail-page .risk-row:focus-visible,
+.project-detail-page .proj-issue-row:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}
+
+/* 1024 / 平板：单列，关注事项并排两列放在阶段之后 */
+@media (max-width: 1080px) {
+  .project-detail-page .project-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'phases'
+      'attention'
+      'activity'
+      'resources';
+  }
+
+  .project-detail-page .overview-attention {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .project-detail-page .project-command-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-detail-page .command-summary {
+    padding-bottom: 18px;
+  }
+
+  .project-detail-page .command-benchmark {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .project-detail-page .command-metrics {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+/* 900：页头改为纵向排布，但不再固定高度 */
+@media (max-width: 900px) {
+  .project-detail-page .project-detail-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 15px;
+  }
+
+  .project-detail-page .project-detail-heading {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .project-detail-page .project-command-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-detail-page .command-summary {
+    padding-bottom: 18px;
+  }
+
+  .project-detail-page .task-tree-head,
+  .project-detail-page .task-row {
+    grid-template-columns: minmax(0, 1fr) 152px 84px 148px;
+  }
+
+  .project-detail-page .task-tree-head span:nth-child(2) {
+    display: none;
+  }
+
+  .project-detail-page .task-owner-cell {
+    display: none;
+  }
+
+  .project-detail-page .task-inline-facts {
+    display: inline-flex;
+  }
+}
+
+/* 760：移动端 */
+@media (max-width: 760px) {
+  .project-detail-page .project-detail-meta {
+    gap: 8px;
+    font-size: 11px;
+  }
+
+  .project-detail-page .command-summary {
+    align-items: flex-start;
+    gap: 16px;
+    padding: 20px 18px;
+  }
+
+  .project-detail-page .command-summary .progress-ring {
+    width: 92px !important;
+    height: 92px !important;
+  }
+
+  .project-detail-page .command-summary .progress-ring svg {
+    width: 92px;
+    height: 92px;
+  }
+
+  .project-detail-page .command-summary .progress-ring-center strong {
+    font-size: 18px;
+  }
+
+  .project-detail-page .command-goal h2 {
+    font-size: 14px;
+  }
+
+  .project-detail-page .command-benchmark {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px 18px;
+  }
+
+  .project-detail-page .command-benchmark > p {
+    grid-column: auto;
+  }
+
+  .project-detail-page .overview-attention {
+    display: flex;
+  }
+
+  .project-detail-page .overview-resources {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-detail-page .phase-row {
+    grid-template-columns: 26px minmax(0, 1fr);
+    align-items: start;
+    row-gap: 9px;
+    padding: 13px 16px;
+  }
+
+  .project-detail-page .phase-progress {
+    grid-column: 2;
+  }
+
+  .project-detail-page .recent-checkin-row {
+    padding: 12px 16px;
+  }
+
+  .project-detail-page .recent-checkin-progress {
+    display: none;
+  }
+
+  .project-detail-page .task-tree-head {
+    display: none;
+  }
+
+  .project-detail-page .task-row {
+    --task-pad-y: 13px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
+    padding: 13px 16px 13px calc(16px + var(--task-depth) * var(--task-indent));
+  }
+
+  .project-detail-page .task-child-row {
+    --task-indent: 16px;
+    --task-rail-left: 26px;
+    --task-rail-w: 6px;
+  }
+
+  .project-detail-page .task-info-cell {
+    grid-column: 1 / -1;
+  }
+
+  .project-detail-page .task-progress-cell {
+    display: flex;
+    grid-column: 1;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .project-detail-page .task-progress-number {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .project-detail-page .task-progress-number .badge {
+    display: none;
+  }
+
+  .project-detail-page .task-progress-cell .progress-track {
+    flex: 1;
+    min-width: 56px;
+  }
+
+  .project-detail-page .task-due-cell {
+    display: none;
+  }
+
+  .project-detail-page .task-actions-cell {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .project-detail-page .task-inline-date {
+    display: inline-flex;
+  }
+
+  .project-detail-page .task-tree-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 11px 16px;
+  }
+}
+
+/* 480 及以下：保持目标与圆环同排，避免首屏被卡片占满 */
+@media (max-width: 480px) {
+  .project-detail-page .project-detail-tags {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .project-detail-page .project-detail-heading h1 {
+    font-size: 24px;
+  }
+
+  .project-detail-page .command-summary {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 18px 16px;
+  }
+
+  .project-detail-page .command-summary .progress-ring {
+    width: 80px !important;
+    height: 80px !important;
+  }
+
+  .project-detail-page .command-summary .progress-ring svg {
+    width: 80px;
+    height: 80px;
+  }
+
+  .project-detail-page .command-summary .progress-ring-center strong {
+    font-size: 16px;
+  }
+
+  .project-detail-page .command-goal h2 {
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .project-detail-page .command-kicker {
+    font-size: 9px;
+  }
+
+  .project-detail-page .command-requirement-link {
+    font-size: 10px;
+  }
+
+  .project-detail-page .command-metrics {
+    margin: 0 16px;
+    padding: 22px 0;
+  }
+
+  .project-detail-page .command-metrics-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .project-detail-page .command-metric {
+    padding: 13px 14px;
+  }
+
+  .project-detail-page .panel-header {
+    gap: 12px;
+  }
+
+  .project-detail-page .overview-attention {
+    gap: 14px;
+  }
+
+  .project-detail-page .phase-meta {
+    gap: 6px;
+  }
+
+  .project-detail-page .recent-checkin-row > .avatar {
+    display: none;
+  }
+
+  .project-detail-page .checkin-summary-strip {
+    padding: 12px 14px;
+  }
+
+  .project-detail-page .checkin-summary-strip > div {
+    min-width: 0;
+    flex: 1 1 100%;
+    padding: 3px 0;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .project-detail-page .checkin-summary-strip > div:last-of-type {
+    border-bottom: none;
+  }
+
+  .project-detail-page .checkin-summary-strip > button {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .project-detail-page .project-doc-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 390px) {
+  .project-detail-page .project-detail-heading h1 {
+    font-size: 22px;
+  }
+}
+
+/* ---------- 流程卡：当前状态 + 启动确认/项目变更统一时间轴 ---------- */
+.project-detail-page .flow-card {
+  margin-bottom: 18px;
+}
+
+.project-detail-page .flow-card .panel-header > .badge {
+  flex: 0 0 auto;
+}
+
+.project-detail-page .flow-current {
+  padding: 14px 22px 18px;
+}
+
+.project-detail-page .flow-stage-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-detail-page .flow-stage-kicker {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.project-detail-page .flow-stage-main strong {
+  color: var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.project-detail-page .flow-stage > p {
+  max-width: 780px;
+  margin-top: 6px;
+  color: var(--ink-500);
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.project-detail-page .flow-progress-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0 5px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.project-detail-page .flow-progress-line strong {
+  color: var(--ink-800);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.project-detail-page .flow-info-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.project-detail-page .flow-info-line > span:first-child {
+  flex: 0 0 auto;
+  padding-top: 2px;
+}
+
+.project-detail-page .flow-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.project-detail-page .flow-people .owner-chip {
+  font-size: 10px;
+}
+
+.project-detail-page .flow-people em {
+  color: var(--ink-400);
+  font-style: normal;
+}
+
+.project-detail-page .flow-node-role {
+  color: var(--ink-700);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.project-detail-page .flow-change-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-top: 12px;
+}
+
+.project-detail-page .flow-change-reason {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--ink-600);
+  font-size: 10px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.project-detail-page .flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.project-detail-page .flow-actions-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 状态卡内的审批节点列表：沿用需求流转 req-node 留痕样式，超过 6 条内部滚动 */
+.project-detail-page .flow-node-scroll {
+  max-height: 288px;
+  margin-top: 10px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.project-detail-page .flow-card .empty-state-compact {
+  padding: 6px 0 2px;
+}
+
+/* 项目历程 tab：单 panel 内按时间倒序混合两类事件 */
+.project-detail-page .journey-panel .panel-header > .badge {
+  flex: 0 0 auto;
+}
+
+.project-detail-page .journey-body {
+  padding-bottom: 2px;
+}
+
+.project-detail-page .journey-list {
+  padding-top: 12px;
+}
+
+.project-detail-page .journey-title {
+  color: var(--ink-800);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* 父记录行：整行可点击展开/收起，箭头跟随状态旋转；仅带节点的记录使用 */
+.project-detail-page .journey-parent {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-detail-page .journey-parent:hover .journey-title {
+  color: var(--accent-700);
+}
+
+.project-detail-page .journey-parent:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.project-detail-page .journey-caret {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  transition: transform 0.16s ease;
+}
+
+.project-detail-page .journey-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.project-detail-page .journey-summary {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+/* 子节点缩进：左侧 1px 引导线 + 内边距，不额外造卡片 */
+.project-detail-page .journey-children {
+  margin-top: 2px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.project-detail-page .journey-node-list {
+  margin: 2px 0 0;
+  padding-top: 0;
+  padding-left: 6px;
+}
+
+/* 节点过多（>6）时在父记录内部滚动，避免父记录无限拉长 */
+.project-detail-page .journey-node-list.is-scroll {
+  max-height: 420px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.project-detail-page .journey-more {
+  display: flex;
+  justify-content: center;
+  padding: 0 22px 14px;
+}
+
+@media (max-width: 760px) {
+  .project-detail-page .flow-current {
+    padding: 13px 17px 16px;
+  }
+
+  /* 状态卡节点列表在窄屏单列堆叠，审批人 chip 换行不挤占标题 */
+  .project-detail-page .flow-node-scroll {
+    max-height: 340px;
+    padding-right: 0;
+  }
+
+  .project-detail-page .flow-node-scroll .req-node-people {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .project-detail-page .flow-node-scroll .req-node-top {
+    gap: 5px 7px;
+  }
+
+  .project-detail-page .journey-more {
+    padding: 0 17px 12px;
+  }
+
+  .project-detail-page .journey-children {
+    padding-left: 10px;
+  }
+
+  .project-detail-page .journey-node-list.is-scroll {
+    max-height: 360px;
+  }
+}
+

@@ -106,9 +106,11 @@ export function remainingLabel(daysLeft: number | null, endDate: string | null) 
   return `剩余 ${daysLeft} 天`;
 }
 
-export function initials(name?: string | null) {
-  if (!name) return '?';
-  return name.length <= 2 ? name : name.slice(-2);
+/** 头像首字：中文取第一个字，英文/拼音取首字母大写，空值或纯符号回退为 ? */
+export function avatarInitial(name?: string | null) {
+  const cleaned = (name ?? '').trim().replace(/^[^\p{L}\p{N}]+/u, '');
+  const first = Array.from(cleaned)[0];
+  return first ? first.toUpperCase() : '?';
 }
 
 export function percent(value: number) {

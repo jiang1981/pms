@@ -4,7 +4,7 @@ import { reviewEvidenceText, roleOf } from '../lib/constants';
 import { useSession } from '../lib/session';
 import type { Member, RequirementFlowStep } from '../lib/types';
 import type { RequirementFlowStartInput } from '../lib/api';
-import ReviewerFilterPicker from './ReviewerFilterPicker';
+import { MemberPicker } from './MemberPicker';
 
 export interface RequirementFlowBrief {
   code?: string;
@@ -31,6 +31,7 @@ function buildState(steps: RequirementFlowStep[]): Record<string, NodeState> {
     const allowed = new Set(step.candidates.map((candidate) => candidate.name));
     state[step.key] = {
       reviewers: step.defaultReviewers.filter((name) => allowed.has(name)),
+      // 通知节点不做跳过选择，到达即自动完成
       skipped: false,
       skipReason: ''
     };
@@ -41,6 +42,8 @@ function buildState(steps: RequirementFlowStep[]): Record<string, NodeState> {
 export interface RequirementFlowConfigProps {
   steps: RequirementFlowStep[];
   notifierOptions?: Member[];
+  /** 默认知会人；不传时回退到提出人 */
+  notifierDefaults?: string[];
   /** 是否允许跳过节点（变更场景不允许 skip） */
   allowSkip?: boolean;
   /** 顶部展示的需求/变更摘要 */
@@ -50,12 +53,12 @@ export interface RequirementFlowConfigProps {
 }
 
 const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, RequirementFlowConfigProps>(
-  ({ steps, notifierOptions, allowSkip = true, brief, resetKey }, ref) => {
+  ({ steps, notifierOptions, notifierDefaults, allowSkip = true, brief, resetKey }, ref) => {
     const { actor } = useSession();
     const initiator = actor?.name ?? '';
     const defaultNotifiers = useMemo(
-      () => (brief?.proposer ? [brief.proposer] : []),
-      [brief?.proposer]
+      () => notifierDefaults ?? (brief?.proposer ? [brief.proposer] : []),
+      [notifierDefaults, brief?.proposer]
     );
 
     const [state, setState] = useState<Record<string, NodeState>>(() => buildState(steps));
@@ -85,6 +88,13 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
       validate: () => {
         for (const step of steps) {
           const item = state[step.key];
+          if (step.nodeType === 'notify') {
+            if (!item?.reviewers.length) {
+              setError(`请为通知节点「${step.label}」选择至少一位通知对象`);
+              return null;
+            }
+            continue;
+          }
           if (allowSkip && step.skippable && item?.skipped) {
             if (item.skipReason.trim().length < 2) {
               setError(`跳过「${step.label}」节点需要写明原因`);
@@ -97,8 +107,8 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
             return null;
           }
         }
-        if (allowSkip && !activeSteps.length) {
-          setError('至少需要保留一个评审节点');
+        if (allowSkip && !activeSteps.some((step) => step.nodeType !== 'notify')) {
+          setError('至少需要保留一个审批节点');
           return null;
         }
         setError('');
@@ -147,13 +157,20 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
                   <span className="req-flow-seq">{step.sequence}</span>
                   <div className="req-flow-step-title">
                     <strong>{step.label}</strong>
-                    <p>{step.duty || step.focus || '给出通过或驳回结论'}</p>
+                    <p>
+                      {step.nodeType === 'notify'
+                        ? '到达即自动通知，不阻塞流程、无需决策'
+                        : step.duty || step.focus || '给出通过或驳回结论'}
+                    </p>
                   </div>
                   <div className="req-flow-step-tools">
-                    {reviewEvidenceText(step.evidence) && (
+                    {step.nodeType === 'notify' ? (
+                      <span className="req-flow-required">通知节点</span>
+                    ) : null}
+                    {step.nodeType !== 'notify' && reviewEvidenceText(step.evidence) && (
                       <span className="req-flow-required">{reviewEvidenceText(step.evidence)}</span>
                     )}
-                    {allowSkip && step.skippable && (
+                    {step.nodeType !== 'notify' && allowSkip && step.skippable && (
                       <button
                         type="button"
                         className={`btn btn-sm ${item.skipped ? 'btn-secondary' : 'btn-ghost'}`}
@@ -179,22 +196,28 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
                     placeholder={`填写跳过「${step.label}」的原因，将记入评审留痕`}
                   />
                 ) : step.candidates.length ? (
-                  <ReviewerFilterPicker
+                  <MemberPicker
                     members={step.candidates}
                     value={item.reviewers}
-                    placeholder="输入姓名或系统角色搜索该节点候选人"
+                    placeholder={
+                      step.nodeType === 'notify'
+                        ? '选择通知对象，流程到达该节点时自动通知'
+                        : '输入姓名或系统角色搜索该节点候选人'
+                    }
                     onChange={(names) =>
                       setState((prev) => ({
                         ...prev,
-                        [step.key]: { ...prev[step.key], reviewers: names }
+                        [step.key]: { ...prev[step.key], reviewers: names as string[] }
                       }))
                     }
                   />
                 ) : (
                   <span className="req-flow-no-candidate">
-                    {step.candidateSource === 'projectOwner'
-                      ? '未找到该项目的负责人，请确认负责人已开通账号'
-                      : '花名册中暂无具备评审权限的可选评审人，请在系统设置中调整账号权限'}
+                    {step.nodeType === 'notify'
+                      ? '花名册中暂无可选通知对象，请先在系统设置中维护成员'
+                      : step.candidateSource === 'projectOwner'
+                        ? '未找到该项目的负责人，请确认负责人已开通账号'
+                        : '花名册中暂无具备评审权限的可选评审人，请在系统设置中调整账号权限'}
                   </span>
                 )}
               </div>
@@ -209,11 +232,11 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
               <strong>结论知会人</strong>
               <span>评审链路走完后，向这些人推送最终结论</span>
             </div>
-            <ReviewerFilterPicker
+            <MemberPicker
               members={(notifierOptions ?? []).map((member) => ({ name: member.name, role: roleOf(member.name) }))}
               value={notifiers}
               placeholder="输入姓名或系统角色搜索知会人"
-              onChange={setNotifiers}
+              onChange={(names) => setNotifiers(names as string[])}
             />
           </div>
         )}
@@ -222,9 +245,11 @@ const RequirementFlowConfig = forwardRef<RequirementFlowConfigHandle, Requiremen
           {activeSteps.length ? (
             <>
               <span className="req-flow-summary-label">评审顺序</span>
-              <strong>{activeSteps.map((step) => step.label).join(' → ')}</strong>
+              <strong>
+                {activeSteps.map((step) => (step.nodeType === 'notify' ? `通知 · ${step.label}` : step.label)).join(' → ')}
+              </strong>
               <p>
-                共 {activeSteps.length} 个节点，任意节点驳回都会结束流程并通知提出人。
+                共 {activeSteps.length} 个节点，任意审批节点驳回都会结束流程并通知提出人；通知节点到达即自动完成并推进。
               </p>
             </>
           ) : (

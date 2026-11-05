@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, Check, GitCompareArrows, Plus, Route, Users, X } from 'lucide-react';
+import { AlertCircle, Check, GitCompareArrows, Plus, Route, X } from 'lucide-react';
 import { api } from '../lib/api';
 import {
   CHANGE_ITEM_TYPES,
@@ -23,15 +23,11 @@ import type {
 } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
 import { MemberPicker } from './MemberPicker';
-import { FormField, Modal, Spinner } from './ui';
+import ProjectChangeFlowModal, { type ProjectChangeFlowInput } from './ProjectChangeFlowModal';
+import { FormField, Modal } from './ui';
 import { useToast } from './Toast';
 import './change.css';
 import './member-picker.css';
-
-export interface ChangePrefill {
-  itemType?: ChangeItemKind;
-  status?: ProjectStatus;
-}
 
 interface Props {
   open: boolean;
@@ -39,9 +35,10 @@ interface Props {
   project: Project;
   roles: ChangeRoleConfig[];
   tasks: Task[];
-  initial?: ChangePrefill | null;
   /** 已生效但还没跟进的项目变更的需求变更，选中后双向挂链 */
   pendingRequirementChanges?: PendingRequirementChange[];
+  /** 预置状态变更项，用于已中止项目的「重启项目」入口 */
+  presetStatus?: ProjectStatus;
   onCreated: () => void;
 }
 
@@ -77,8 +74,8 @@ export default function ProjectChangeModal({
   project,
   roles,
   tasks,
-  initial,
   pendingRequirementChanges,
+  presetStatus,
   onCreated
 }: Props) {
   const [reason, setReason] = useState('');
@@ -90,13 +87,13 @@ export default function ProjectChangeModal({
     endDate: dateValue(project.endDate)
   });
   const [statusValue, setStatusValue] = useState<ProjectStatus | ''>('');
+  const [ownerValue, setOwnerValue] = useState('');
   const [addForm, setAddForm] = useState(() => emptyAddForm(project));
   const [updateForm, setUpdateForm] = useState(emptyUpdateForm);
   const [deleteTaskId, setDeleteTaskId] = useState('');
   const [items, setItems] = useState<DraftItem[]>([]);
-  const [nodeStates, setNodeStates] = useState<Record<string, string[]>>({});
-  const [notifiers, setNotifiers] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
+  /** form = 填写变更内容；flow = 提交时确认审批节点 */
+  const [stage, setStage] = useState<'form' | 'flow'>('form');
   const [error, setError] = useState('');
   const { toast } = useToast();
 
@@ -105,35 +102,17 @@ export default function ProjectChangeModal({
     setReason('');
     setImpact('');
     setLinkedChangeId(0);
-    setItemType(initial?.itemType ?? 'project_period');
+    setItemType(presetStatus ? 'project_status' : 'project_period');
     setPeriod({ startDate: dateValue(project.startDate), endDate: dateValue(project.endDate) });
-    setStatusValue(initial?.status ?? '');
+    setStatusValue(presetStatus ?? '');
+    setOwnerValue('');
     setAddForm(emptyAddForm(project));
     setUpdateForm(emptyUpdateForm());
     setDeleteTaskId('');
     setItems([]);
-    setNodeStates(
-      Object.fromEntries(
-        roles.map((role) => {
-          const allowed = new Set(role.candidates.map((c) => c.name));
-          return [role.key, role.defaultReviewers.filter((name) => allowed.has(name))];
-        })
-      )
-    );
-    setNotifiers(
-      Array.from(
-        new Set([
-          project.owner,
-          ...roles.flatMap((role) =>
-            role.defaultReviewers.length
-              ? role.defaultReviewers
-              : role.candidates.map((c) => c.name)
-          )
-        ])
-      ).filter((name) => name !== (getIdentity() || CURRENT_USER.name))
-    );
+    setStage('form');
     setError('');
-  }, [open, project, roles, initial]);
+  }, [open, project, roles, presetStatus]);
 
   const flatTasks = useMemo(() => {
     const result: Task[] = [];
@@ -148,7 +127,10 @@ export default function ProjectChangeModal({
   }, [tasks]);
 
   const taskLabel = (task?: Task) => (task ? `${task.wbs} ${task.title}` : '');
-  const statusOptions = project.nextStatuses ?? [];
+  const statusOptions =
+    project.status === 'aborted'
+      ? (project.reviewRequiredStatuses ?? []).filter((status) => status === 'planning')
+      : project.nextStatuses ?? [];
   const selectedStatus = statusOptions.find((status) => status === statusValue) ?? null;
   const selectedUpdateTask = flatTasks.find((task) => String(task.id) === updateForm.taskId) || null;
   const selectedDeleteTask = flatTasks.find((task) => String(task.id) === deleteTaskId) || null;
@@ -212,6 +194,31 @@ export default function ProjectChangeModal({
           payload: { status: selectedStatus }
         }
       ]);
+      return;
+    }
+
+    if (itemType === 'project_owner') {
+      if (!ownerValue) {
+        setError('请选择新的项目负责人');
+        return;
+      }
+      if (ownerValue === project.owner) {
+        setError(`新的项目负责人与当前负责人「${project.owner}」一致，无需变更`);
+        return;
+      }
+      if (items.some((item) => item.type === 'project_owner')) {
+        setError('一份变更申请只能包含一条责任人变更');
+        return;
+      }
+      setItems((prev) => [
+        ...prev,
+        {
+          type: 'project_owner',
+          summary: `项目负责人：${project.owner} → ${ownerValue}`,
+          payload: { owner: ownerValue, previousOwner: project.owner }
+        }
+      ]);
+      setOwnerValue('');
       return;
     }
 
@@ -304,69 +311,73 @@ export default function ProjectChangeModal({
     setDeleteTaskId('');
   };
 
-  const chainReady = roles.every((role) => (nodeStates[role.key] || []).length > 0);
+  const notifierDefaults = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          project.owner,
+          ...roles.flatMap((role) =>
+            role.defaultReviewers.length
+              ? role.defaultReviewers
+              : role.candidates.map((c) => c.name)
+          )
+        ])
+      ).filter((name) => name !== (getIdentity() || CURRENT_USER.name)),
+    [project.owner, roles]
+  );
 
-  const handleSubmit = async (event: FormEvent) => {
+  /** 第一步：只校验变更内容，提交时再进入第二步确认审批节点 */
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     setError('');
     if (reason.trim().length < 4) {
-      setError('请填写变更原因，说明为什么要调整项目周期、项目状态或任务分解');
+      setError('请填写变更原因，说明为什么要调整项目负责人、项目周期、项目状态或任务分解');
       return;
     }
     if (!items.length) {
       setError('请至少添加一条变更内容');
       return;
     }
-    if (!chainReady) {
-      setError('每个审批节点都需要至少一位审批人');
-      return;
-    }
-    if (!notifiers.length) {
-      setError('请至少选择一位变更通知人');
-      return;
-    }
+    setStage('flow');
+  };
 
-    setSubmitting(true);
-    try {
-      await api.createChange(project.id, {
-        reason: reason.trim(),
-        impact: impact.trim(),
-        notifiers,
-        nodes: roles.map((role) => ({ roleKey: role.key, reviewers: nodeStates[role.key] || [] })),
-        items: items.map((item) => ({ type: item.type, payload: item.payload })),
-        requirementChangeId: linkedChangeId || undefined
-      });
-      const linked = pendingRequirementChanges?.find((item) => item.id === linkedChangeId);
-      toast(
-        linked
-          ? `已发起项目变更并关联需求变更 ${linked.code}，审批链：${roles.map((role) => role.label).join(' → ')}`
-          : `已发起项目变更，审批链：${roles.map((role) => role.label).join(' → ')}`
-      );
-      onCreated();
-      onClose();
-    } catch (requestError) {
-      setError((requestError as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
+  /** 第二步：审批链路确认后真正提交变更 */
+  const handleFlowConfirm = async ({ nodes, notifiers }: ProjectChangeFlowInput) => {
+    await api.createChange(project.id, {
+      reason: reason.trim(),
+      impact: impact.trim(),
+      notifiers,
+      nodes,
+      items: items.map((item) => ({ type: item.type, payload: item.payload })),
+      requirementChangeId: linkedChangeId || undefined
+    });
+    const linked = pendingRequirementChanges?.find((item) => item.id === linkedChangeId);
+    toast(
+      linked
+        ? `已发起项目变更并关联需求变更 ${linked.code}，审批链：${roles.map((role) => role.label).join(' → ')}`
+        : `已发起项目变更，审批链：${roles.map((role) => role.label).join(' → ')}`
+    );
+    onCreated();
+    onClose();
   };
 
   return (
+    <>
     <Modal
-      open={open}
+      open={open && stage === 'form'}
       onClose={onClose}
       title="发起项目变更"
-      subtitle={`${project.code} · 项目已锁定，周期、任务分解与项目状态的改动需 ${roles
+      subtitle={`${project.code} · 项目已锁定，项目负责人、周期、任务分解与项目状态的改动需 ${roles
         .map((role) => role.label)
         .join(' → ')} 顺序审批`}
       width={760}
       footer={
         <>
-          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={submitting}>
+          <button className="btn btn-ghost" type="button" onClick={onClose}>
             取消
           </button>
-          <button className="btn btn-primary" type="submit" form="project-change-form" disabled={submitting}>
-            {submitting ? <Spinner /> : <Route size={14} />}
+          <button className="btn btn-primary" type="submit" form="project-change-form">
+            <Route size={14} />
             提交变更申请
           </button>
         </>
@@ -494,11 +505,34 @@ export default function ProjectChangeModal({
                 </select>
               </FormField>
               <p className="change-current-value">
-                {selectedStatus === 'aborted' || selectedStatus === 'completed'
-                  ? `变更为「${PROJECT_STATUS_META[selectedStatus]?.label}」后项目进入终态，任务点检与其他变更都会关闭。`
-                  : `当前状态「${PROJECT_STATUS_META[project.status]?.label}」，审批通过后自动切换为「${
-                      selectedStatus ? PROJECT_STATUS_META[selectedStatus]?.label : '—'
-                    }」。`}
+                {project.status === 'aborted' && selectedStatus === 'planning'
+                  ? '重启项目：审批通过后项目回到「规划中」，任务与项目周期保留，可重新发起启动确认。'
+                  : selectedStatus === 'aborted' || selectedStatus === 'completed'
+                    ? `变更为「${PROJECT_STATUS_META[selectedStatus]?.label}」后项目进入终态，任务点检与其他变更都会关闭。`
+                    : `当前状态「${PROJECT_STATUS_META[project.status]?.label}」，审批通过后自动切换为「${
+                        selectedStatus ? PROJECT_STATUS_META[selectedStatus]?.label : '—'
+                      }」。`}
+              </p>
+            </div>
+          )}
+
+          {itemType === 'project_owner' && (
+            <div className="form-grid">
+              <FormField label="新的项目负责人" required span={2}>
+                <MemberPicker
+                  members={MEMBERS.map((member) => ({
+                    name: member.name,
+                    role: roleOf(member.name)
+                  }))}
+                  value={ownerValue}
+                  onChange={(value) => setOwnerValue(value as string)}
+                  mode="single"
+                  placeholder="输入姓名或角色搜索新的项目负责人…"
+                />
+              </FormField>
+              <p className="change-current-value">
+                当前负责人「{project.owner}」；审批期间保持不变，全部节点通过后才切换为
+                {ownerValue ? `「${ownerValue}」` : '新的负责人'}。变更理由使用上方「变更原因」字段。
               </p>
             </div>
           )}
@@ -704,74 +738,31 @@ export default function ProjectChangeModal({
           )}
         </div>
 
-        <div className="change-roles">
-          <div className="change-roles-head">
-            <Route size={14} />
-            <strong>审批节点</strong>
-            <span>顺序审批，任意节点驳回都会结束流程并通知你</span>
-          </div>
-          {roles.map((role) => {
-            const reviewers = nodeStates[role.key] || [];
-            return (
-              <div className="change-role" key={role.key}>
-                <span className="change-role-seq">{role.sequence}</span>
-                <div className="change-role-body">
-                  <div className="change-role-title">
-                    <strong>{role.label}</strong>
-                    <p>{role.duty}</p>
-                  </div>
-                  <div className="change-people">
-                    {!role.candidates.length ? (
-                      <span className="change-no-candidate">该角色还没有可选审批人</span>
-                    ) : (
-                      <MemberPicker
-                        members={role.candidates.map((c) => ({ name: c.name, role: c.role }))}
-                        value={reviewers}
-                        onChange={(v) =>
-                          setNodeStates((prev) => ({
-                            ...prev,
-                            [role.key]: v as string[]
-                          }))
-                        }
-                        mode="multi"
-                        placeholder={`输入姓名或角色搜索「${role.label}」审批人…`}
-                      />
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="change-notify">
-          <div className="change-notify-head">
-            <Users size={14} />
-            <strong>变更通知人</strong>
-            <span>审批全部通过并生效后，向这些人推送变更结论</span>
-          </div>
-          <div className="change-people">
-            <MemberPicker
-              members={MEMBERS.map((m) => ({ name: m.name, role: roleOf(m.name) }))}
-              value={notifiers}
-              onChange={(v) => setNotifiers(v as string[])}
-              mode="multi"
-              placeholder="输入姓名或角色搜索变更通知人…"
-            />
-          </div>
-        </div>
-
         <div className="change-summary">
           <span className="change-summary-label">变更清单</span>
           <strong>
             {items.length ? `${items.length} 条改动` : '还没有添加变更内容'}
           </strong>
           <p>
-            提交后进入 {roles.map((role) => role.label).join(' → ')} 顺序审批；
-            全部通过后由系统自动写入项目周期、项目状态与任务分解，并通知 {notifiers.length || '—'} 位通知人。
+            提交时再确认审批节点与通知人，随后进入 {roles.map((role) => role.label).join(' → ')} 顺序审批；
+            全部通过后由系统自动写入项目负责人、项目周期、项目状态与任务分解。
           </p>
         </div>
       </form>
     </Modal>
+
+    <ProjectChangeFlowModal
+      open={open && stage === 'flow'}
+      onClose={() => setStage('form')}
+      roles={roles}
+      brief={{
+        title: '变更原因',
+        meta: `${project.code} · ${items.length} 条改动`,
+        description: reason.trim()
+      }}
+      notifierDefaults={notifierDefaults}
+      onConfirm={handleFlowConfirm}
+    />
+    </>
   );
 }

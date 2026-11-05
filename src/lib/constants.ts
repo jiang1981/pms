@@ -3,13 +3,16 @@ import type {
   ChangeDecision,
   ChangeItemKind,
   ChangeStatus,
+  DataScope,
   IssueStatus,
   IssueType,
   Member,
   NotifyChannel,
+  PermissionGroup,
   Priority,
   ProjectDocumentKind,
   ProjectStatus,
+  ProjectSubState,
   RequirementStatus,
   ReviewEvidence,
   ReviewFlowStatus,
@@ -21,21 +24,84 @@ import type {
   Tone
 } from './types';
 
-// 花名册只保留姓名与头像色，人员身份一律取自系统角色
-export const MEMBERS: Member[] = [
-  { name: '陈晨', color: '#2f6b5f' },
-  { name: '林一', color: '#5268b0' },
-  { name: '周扬', color: '#a06a21' },
-  { name: '沈悦', color: '#a45572' },
-  { name: '顾行', color: '#39748d' },
-  { name: '苏禾', color: '#70624d' },
-  { name: '岑野', color: '#4a7fa6' },
-  { name: '罗川', color: '#2f5f8f' },
-  { name: '谭静', color: '#8d5a86' },
-  { name: '吴畏', color: '#5c7a4f' },
-  { name: '邹楠', color: '#9c6b3f' },
-  { name: '邵宁', color: '#42536b' }
+/** 全局可见权限由内置角色承载，不在角色设置与用户附加权限的可勾选清单中展示 */
+export const HIDDEN_PERMISSION_KEYS = new Set(['project:viewAll']);
+
+/** 角色设置与用户附加权限共用的可见权限目录：过滤口径只在这里定义一次 */
+export function visiblePermissionGroups(groups: PermissionGroup[]): PermissionGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    permissions: group.permissions.filter(
+      (permission) => !HIDDEN_PERMISSION_KEYS.has(permission.key)
+    )
+  }));
+}
+
+/** 统计数据按同一份可见目录计算，避免出现「显示项比计数少」 */
+export function visiblePermissionCount(keys: string[], groups: PermissionGroup[]): number {
+  const visible = new Set(
+    groups.flatMap((group) => group.permissions.map((permission) => permission.key))
+  );
+  return keys.filter((key) => visible.has(key)).length;
+}
+
+/** 角色数据范围档位：一个角色一个档位，不支持用户级覆盖 */
+export const DATA_SCOPE_OPTIONS: {
+  key: DataScope;
+  label: string;
+  description: string;
+  impact: string;
+}[] = [
+  {
+    key: 'all',
+    label: '全部',
+    description: '所有项目及其下属的需求、任务、Issue、变更与周报。',
+    impact: '可见全公司业务数据'
+  },
+  {
+    key: 'owned',
+    label: '我负责的',
+    description: '我负责的项目、我承担任务的项目，以及我参与需求所转出的项目。',
+    impact: '覆盖负责与参与范围'
+  },
+  {
+    key: 'involved',
+    label: '我参与的（默认）',
+    description: '我承担任务、参与需求、提交或被指派 Issue、参与变更的项目。',
+    impact: '普通成员默认口径'
+  },
+  {
+    key: 'self',
+    label: '仅本人相关',
+    description: '我负责或承担任务的项目；需求只看我提交的，Issue 只看我登记的，周报只看本人。',
+    impact: '最窄的个人范围'
+  }
 ];
+
+export function dataScopeLabel(scope: DataScope): string {
+  return DATA_SCOPE_OPTIONS.find((option) => option.key === scope)?.label || '我参与的';
+}
+
+// 花名册保留姓名、头像色与账号（姓名拼音全拼），人员身份一律取自系统角色
+export const MEMBERS: Member[] = [
+  { name: '陈晨', color: '#2f6b5f', employeeId: 'chenchen' },
+  { name: '林一', color: '#5268b0', employeeId: 'linyi' },
+  { name: '周扬', color: '#a06a21', employeeId: 'zhouyang' },
+  { name: '沈悦', color: '#a45572', employeeId: 'shenyue' },
+  { name: '顾行', color: '#39748d', employeeId: 'guxing' },
+  { name: '苏禾', color: '#70624d', employeeId: 'suhe' },
+  { name: '岑野', color: '#4a7fa6', employeeId: 'cenye' },
+  { name: '罗川', color: '#2f5f8f', employeeId: 'luochuan' },
+  { name: '谭静', color: '#8d5a86', employeeId: 'tanjing' },
+  { name: '吴畏', color: '#5c7a4f', employeeId: 'wuwei' },
+  { name: '邹楠', color: '#9c6b3f', employeeId: 'zounan' },
+  { name: '邵宁', color: '#42536b', employeeId: 'shaoning' }
+];
+
+/** 按姓名取账号（姓名拼音全拼）；历史/外部人员不在花名册时返回空字符串 */
+export function employeeIdOf(name: string): string {
+  return MEMBERS.find((member) => member.name === name)?.employeeId ?? '';
+}
 
 export const CURRENT_USER = MEMBERS[0];
 
@@ -56,7 +122,7 @@ export const REQUIREMENT_STATUS_META: Record<
 > = {
   draft: { label: '草稿', tone: 'neutral' },
   reviewing: { label: '评审中', tone: 'info' },
-  approved: { label: '已通过', tone: 'success' },
+  approved: { label: '待立项', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   converted: { label: '已转项目', tone: 'info' },
   completed: { label: '已完成', tone: 'success' },
@@ -69,6 +135,12 @@ export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; tone: T
   on_hold: { label: '已暂停', tone: 'warning' },
   aborted: { label: '已中止', tone: 'danger' },
   completed: { label: '已完成', tone: 'success' }
+};
+
+export const PROJECT_SUB_STATE_META: Record<ProjectSubState, { label: string; tone: Tone }> = {
+  startup_confirming: { label: '启动确认中', tone: 'warning' },
+  change_reviewing: { label: '变更审批中', tone: 'warning' },
+  running: { label: '正常推进', tone: 'success' }
 };
 
 export const TASK_STATUS_META: Record<TaskStatus, { label: string; tone: Tone }> = {
@@ -118,7 +190,9 @@ export const REVIEW_NODE_META: Record<
   rejected: { label: '已驳回', tone: 'danger' },
   skipped: { label: '已跳过', tone: 'neutral' },
   // 发起需求变更后原评审链上未结论的节点
-  aborted: { label: '已中止', tone: 'neutral' }
+  aborted: { label: '已中止', tone: 'neutral' },
+  // 通知节点到达即自动完成，不产生审批结论
+  notified: { label: '已通知', tone: 'info' }
 };
 
 export const REVIEW_FLOW_STATUS_META: Record<
@@ -162,12 +236,15 @@ export const CHANGE_STATUS_META: Record<ChangeStatus, { label: string; tone: Ton
 export const CHANGE_DECISION_META: Record<ChangeDecision, { label: string; tone: Tone }> = {
   pending: { label: '待审批', tone: 'neutral' },
   approved: { label: '已通过', tone: 'success' },
-  rejected: { label: '已驳回', tone: 'danger' }
+  rejected: { label: '已驳回', tone: 'danger' },
+  // 通知节点到达即自动完成，不阻塞审批
+  notified: { label: '已通知', tone: 'info' }
 };
 
 export const CHANGE_ITEM_TYPE_META: Record<ChangeItemKind, { label: string; hint: string }> = {
   project_period: { label: '项目周期调整', hint: '顺延或提前项目的开始/完成日期' },
   project_status: { label: '变更项目状态', hint: '暂停、恢复、中止或结项，审批通过后自动生效' },
+  project_owner: { label: '责任人变更', hint: '更换项目负责人，审批通过后才正式切换，变更理由使用上方「变更原因」' },
   task_add: { label: '新增任务', hint: '在任务分解中补充一级或二级任务' },
   task_update: { label: '修改任务', hint: '调整任务的责任人、工期或日期' },
   task_delete: { label: '删除任务', hint: '从任务分解中移除尚未展开的任务' }
@@ -176,6 +253,7 @@ export const CHANGE_ITEM_TYPE_META: Record<ChangeItemKind, { label: string; hint
 export const CHANGE_ITEM_TYPES: ChangeItemKind[] = [
   'project_period',
   'project_status',
+  'project_owner',
   'task_add',
   'task_update',
   'task_delete'

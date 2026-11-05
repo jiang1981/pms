@@ -708,62 +708,6 @@
   line-height: 1.6;
 }
 
-.req-change-diff {
-  display: grid;
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.req-change-diff li {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 10px;
-  align-items: baseline;
-  padding: 9px 11px;
-  border: 1px solid var(--accent-200);
-  border-radius: 9px;
-  background: var(--surface);
-}
-
-.req-change-diff li > span {
-  color: var(--ink-400);
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.req-change-diff p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  margin: 0;
-  font-size: 10px;
-  line-height: 1.6;
-  word-break: break-word;
-}
-
-.req-change-diff p.is-from {
-  color: var(--ink-400);
-  text-decoration: line-through;
-}
-
-.req-change-diff p.is-to {
-  color: var(--accent-800);
-  font-weight: 600;
-}
-
-.req-change-diff-empty {
-  margin: 0;
-  padding: 10px 11px;
-  border: 1px dashed var(--line);
-  border-radius: 9px;
-  color: var(--ink-400);
-  font-size: 9.5px;
-  line-height: 1.6;
-}
-
 .req-change-summary {
   display: grid;
   gap: 4px;
@@ -786,12 +730,6 @@
   color: var(--accent-700);
   font-size: 8.5px;
   font-weight: 600;
-}
-
-@container (max-width: 560px) {
-  .req-change-diff li {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* 变更记录：一次变更 = 原因 + 差异 + 逐节点结论 + 落地结果 */
@@ -840,201 +778,6 @@
   margin-top: 2px;
 }
 
-.req-change-timeline {
-  position: relative;
-  list-style: none;
-  margin: 0;
-  padding: 14px 22px 18px;
-}
-
-.req-change-timeline::before {
-  content: '';
-  position: absolute;
-  left: 28px;
-  top: 14px;
-  bottom: 18px;
-  width: 2px;
-  background: linear-gradient(to bottom, var(--warning-400), var(--line) 20%, var(--line));
-  border-radius: 2px;
-}
-
-.req-change-tl-node {
-  position: relative;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 10px;
-  padding-bottom: 14px;
-}
-
-.req-change-tl-node:last-child {
-  padding-bottom: 0;
-}
-
-.req-change-tl-dot {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  width: 10px;
-  height: 10px;
-  margin: 6px auto 0;
-  border-radius: 50%;
-  background: var(--ink-300);
-  border: 2px solid var(--surface);
-  box-shadow: 0 0 0 1.5px var(--ink-300);
-  z-index: 1;
-}
-
-.req-change-tl-node.is-active .req-change-tl-dot {
-  background: var(--warning-500);
-  box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 5px rgba(234, 179, 8, 0.2);
-  animation: req-change-pulse 2s ease-out infinite;
-}
-
-.req-change-tl-node.is-approved .req-change-tl-dot {
-  background: var(--accent-500);
-  box-shadow: 0 0 0 1.5px var(--accent-500);
-}
-
-.req-change-tl-node.is-rejected .req-change-tl-dot {
-  background: var(--danger-500);
-  box-shadow: 0 0 0 1.5px var(--danger-500);
-}
-
-@keyframes req-change-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 5px rgba(234, 179, 8, 0.2); }
-  50% { box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 8px rgba(234, 179, 8, 0.05); }
-}
-
-.req-change-tl-body {
-  display: grid;
-  gap: 6px;
-  padding: 6px 12px 10px;
-  border-radius: 9px;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  container-type: inline-size;
-}
-
-.req-change-tl-node.is-active .req-change-tl-body {
-  border-color: var(--warning-200);
-  background: var(--warning-25, #fffbeb);
-}
-
-.req-change-tl-node.is-approved .req-change-tl-body {
-  border-color: var(--accent-100, #a7f3d0);
-}
-
-.req-change-tl-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.req-change-tl-head .requirement-code {
-  font-size: 9.5px;
-}
-
-.req-change-tl-who {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--ink-500);
-  font-size: 9px;
-}
-
-.req-change-tl-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  color: var(--ink-400);
-  font-size: 9px;
-}
-
-.req-change-tl-reason {
-  margin: 0;
-  color: var(--ink-700);
-  font-size: 9.5px;
-  line-height: 1.6;
-}
-
-.req-change-tl-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  color: var(--warning-700);
-  font-size: 9px;
-  line-height: 1.5;
-}
-
-.req-change-tl-note svg {
-  flex-shrink: 0;
-}
-
-.req-change-tl-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-  border-top: 1px dashed var(--line);
-}
-
-.req-change-tl-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-size: 9px;
-  line-height: 1.4;
-}
-
-.req-change-tl-stat.is-ok {
-  background: var(--accent-50, #ecfdf5);
-  color: var(--accent-700, #047857);
-}
-
-.req-change-tl-stat.is-ok svg {
-  color: var(--accent-600, #059669);
-}
-
-.req-change-tl-stat.is-reject {
-  background: var(--danger-50, #fef2f2);
-  color: var(--danger-700, #b91c1c);
-}
-
-.req-change-tl-stat.is-reject svg {
-  color: var(--danger-500);
-}
-
-.req-change-tl-applied {
-  color: var(--ink-500);
-  font-size: 9px;
-  line-height: 1.5;
-}
-
-.req-change-tl-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  padding: 2px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--ink-500);
-  font-size: 9px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.req-change-tl-link:hover {
-  border-color: var(--accent-500);
-  color: var(--accent-700, #047857);
-}
-
 .req-change-link.is-change {
   border-color: var(--accent-200);
   color: var(--accent-700);
@@ -1053,11 +796,6 @@
 }
 
 @container (max-width: 460px) {
-  .req-change-diff li,
-  .req-change-diff.is-compact li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .req-change-item-time {
     margin-left: 0;
   }
@@ -1330,7 +1068,7 @@
   overflow-y: auto;
 }
 
-.req-change-diff-panel .req-change-diff {
+.req-change-diff-panel .change-diff {
   margin-top: 4px;
 }
 
@@ -1346,7 +1084,7 @@
   font-size: 11px;
 }
 
-.req-change-diff-panel .req-change-diff.is-compact li {
+.req-change-diff-panel .change-diff.is-compact li {
   background: var(--surface);
   border-color: var(--accent-100);
   padding: 8px 10px;

@@ -7,10 +7,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Ban,
+  BellRing,
   CalendarDays,
   Check,
   CheckCircle2,
-  Circle,
+  ChevronDown,
+  CircleSlash,
   ClipboardCheck,
   Clock3,
   CornerDownRight,
@@ -20,24 +22,33 @@ import {
   FileText,
   Flag,
   GitCompareArrows,
+  History,
   Layers3,
   ListTree,
   Lock,
   Package,
-  Pause,
   PenTool,
   Play,
   Plus,
+  RefreshCw,
   Send,
-  Settings2,
   ShieldCheck,
   SquarePen,
+  Star,
   Timer,
   Trash2,
-  UserRound
+  Undo2,
+  X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { MEMBERS, assigneeSummary } from '../lib/constants';
+import {
+  CHANGE_DECISION_META,
+  PROJECT_STATUS_META,
+  REQUIREMENT_STATUS_META,
+  REVIEW_NODE_META,
+  assigneeNames,
+  assigneeSummary
+} from '../lib/constants';
 import {
   formatDate,
   formatDateRange,
@@ -48,17 +59,27 @@ import {
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { ChangeNode, Checkin, Project, ProjectDocument, ProjectStatus, Task } from '../lib/types';
+import type {
+  ChangeNode,
+  Checkin,
+  Project,
+  ProjectChange,
+  ProjectDocument,
+  ProjectStartupRecord,
+  ProjectStatus,
+  RequirementReviewNode,
+  Task,
+  TaskStatus,
+  Tone
+} from '../lib/types';
 import TaskFormModal from '../components/TaskFormModal';
 import CheckinModal from '../components/CheckinModal';
 import IssueFormModal from '../components/IssueFormModal';
 import ProjectDocumentModal from '../components/ProjectDocumentModal';
 import LaunchProjectModal from '../components/LaunchProjectModal';
-import ProjectStatusModal from '../components/ProjectStatusModal';
 import ProjectChangeModal from '../components/ProjectChangeModal';
-import type { ChangePrefill } from '../components/ProjectChangeModal';
-import ProjectChangeTimeline from '../components/ProjectChangeTimeline';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
+import { Tabs } from '../components/Tabs';
 import {
   Avatar,
   Badge,
@@ -73,24 +94,22 @@ import {
   ProgressBar,
   ProgressRing,
   ProjectStatusBadge,
-  Spinner,
   TaskOwnersChip,
   TaskStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
+import '../components/requirement-flow.css';
 import './project-detail.css';
 
-type DetailTab = 'overview' | 'tasks' | 'checkins' | 'changes';
+type DetailTab = 'overview' | 'tasks' | 'checkins' | 'journey';
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'changes'];
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'journey'];
 
 interface TaskModalState {
   open: boolean;
   task?: Task | null;
   parent?: Task | null;
 }
-
-const STATUS_ACTION_RANK: ProjectStatus[] = ['on_hold', 'completed', 'aborted'];
 
 const docIcon = (kind: ProjectDocument['kind']) =>
   kind === 'requirement'
@@ -103,30 +122,337 @@ const docIcon = (kind: ProjectDocument['kind']) =>
           ? Layers3
           : FileText;
 
-const STATUS_ACTIONS: Partial<
-  Record<ProjectStatus, { label: string; icon: typeof Pause; className: string }>
-> = {
-  on_hold: { label: '暂停项目', icon: Pause, className: 'btn-secondary' },
-  in_progress: { label: '恢复项目', icon: Play, className: 'btn-secondary' },
-  completed: { label: '标记完成', icon: CheckCircle2, className: 'btn-secondary' },
-  aborted: { label: '中止项目', icon: Ban, className: 'btn-ghost action-danger' }
-};
+type FlowNodeMark = 'approved' | 'rejected' | 'notified' | 'skipped' | 'pending';
+
+interface FlowRecordNode {
+  key: string;
+  title: string;
+  typeLabel?: string;
+  typeTone?: Tone;
+  statusLabel: string;
+  statusTone: Tone;
+  mark: FlowNodeMark;
+  index: number;
+  people: string[];
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  showDecided: boolean;
+  duty?: string;
+  note?: string;
+  checklist: string[];
+}
+
+interface JourneyEvent {
+  key: string;
+  category: string;
+  tone: Tone;
+  title: string;
+  actor: string;
+  time: string;
+  /** 父记录状态徽标：启动确认轮次、变更、需求评审等带节点的记录使用 */
+  statusLabel?: string;
+  statusTone?: Tone;
+  /** 一行摘要：节点数 / 已决数 / 当前节点或本轮确认分布 */
+  summary?: string;
+  detail?: string;
+  nodes?: FlowRecordNode[];
+  notifiers?: string[];
+  defaultOpen?: boolean;
+}
+
+const JOURNEY_PAGE = 10;
+/** 同一类里最新一条带节点的记录默认展开，其余折叠 */
+const JOURNEY_PARENT_CATEGORIES = ['启动确认', '项目变更', '需求评审'];
+
+/** 流程留痕节点：复用需求详情「需求流转」的 req-node 体系，不另造一套节点样式 */
+function FlowNodeItem({ node }: { node: FlowRecordNode }) {
+  return (
+    <li className={`req-node is-${node.mark}${node.mark === 'pending' ? ' is-active' : ''}`}>
+      <span className="req-node-mark">
+        {node.mark === 'approved' ? (
+          <Check size={12} />
+        ) : node.mark === 'rejected' ? (
+          <X size={12} />
+        ) : node.mark === 'notified' ? (
+          <BellRing size={12} />
+        ) : node.mark === 'skipped' ? (
+          <CircleSlash size={12} />
+        ) : (
+          node.index
+        )}
+      </span>
+      <div className="req-node-body">
+        <div className="req-node-top">
+          <strong>{node.title}</strong>
+          {node.typeLabel ? <Badge tone={node.typeTone ?? 'neutral'}>{node.typeLabel}</Badge> : null}
+          <Badge tone={node.statusTone} dot>
+            {node.statusLabel}
+          </Badge>
+          <span className="req-node-people">
+            {node.people.map((name) => (
+              <span className="req-node-person" key={name}>
+                <Avatar name={name} size={19} />
+                {name}
+              </span>
+            ))}
+          </span>
+        </div>
+        {node.duty ? <p className="req-node-duty">{node.duty}</p> : null}
+        {node.showDecided ? (
+          <div className="req-node-decided">
+            {node.decidedBy ? <Avatar name={node.decidedBy} size={19} /> : null}
+            <strong>{node.decidedBy ?? node.people[0]}</strong>
+            {node.decidedAt ? <em>{formatShortDateTime(node.decidedAt)}</em> : null}
+          </div>
+        ) : null}
+        {node.checklist.length ? (
+          <div className="req-node-checklist">
+            {node.checklist.map((item, index) => (
+              <span key={`${item}-${index}`}>
+                <Check size={11} />
+                {item}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {node.note ? <p className="req-node-note">{node.note}</p> : null}
+      </div>
+    </li>
+  );
+}
+
+/** 启动确认节点：按任务责任人逐人留痕，复用需求流转的 req-node 样式 */
+function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupRecord; index: number; isMine: boolean }) {
+  const pending = record.status === 'pending';
+  const rejected = record.status === 'rejected';
+  const mark = pending ? String(index) : rejected ? <X size={12} /> : <Check size={12} />;
+  return (
+    <li className={`req-node is-${pending ? 'pending' : rejected ? 'rejected' : 'approved'}${isMine && pending ? ' is-active' : ''}`}>
+      <span className="req-node-mark">{mark}</span>
+      <div className="req-node-body">
+        <div className="req-node-top">
+          <span className="req-node-person">
+            <Avatar name={record.ownerName} size={19} />
+            {record.ownerName}
+          </span>
+          <span className="req-node-tag">任务负责人</span>
+          <Badge tone={record.statusMeta.tone} dot>
+            {record.statusMeta.label}
+          </Badge>
+          {isMine && pending ? <Badge tone="warning">你</Badge> : null}
+        </div>
+        {record.taskTitle ? <p className="req-node-duty">任务：{record.taskTitle}</p> : null}
+        {!pending && record.decidedAt ? (
+          <div className="req-node-decided">
+            <strong>{rejected ? '拒绝' : '确认'}</strong>
+            <em>{formatShortDateTime(record.decidedAt)}</em>
+          </div>
+        ) : null}
+        {!pending && record.comment ? <p className="req-node-note">{record.comment}</p> : null}
+      </div>
+    </li>
+  );
+}
+
+/** 项目变更审批节点：按顺序展示审批人、结论、时间与意见，当前节点高亮 */
+function ChangeApprovalItem({ node, isActive }: { node: ChangeNode; isActive: boolean }) {
+  const decision = CHANGE_DECISION_META[node.decision];
+  const isNotify = node.nodeType === 'notify';
+  const mark =
+    node.decision === 'approved' ? (
+      <Check size={12} />
+    ) : node.decision === 'rejected' ? (
+      <X size={12} />
+    ) : node.decision === 'notified' ? (
+      <BellRing size={12} />
+    ) : (
+      node.sequence
+    );
+  const markClass =
+    node.decision === 'approved'
+      ? 'approved'
+      : node.decision === 'rejected'
+        ? 'rejected'
+        : node.decision === 'notified'
+          ? 'notified'
+          : 'pending';
+  return (
+    <li className={`req-node is-${markClass}${isActive ? ' is-active' : ''}`}>
+      <span className="req-node-mark">{mark}</span>
+      <div className="req-node-body">
+        <div className="req-node-top">
+          <strong>
+            {node.sequence}. {node.roleLabel}
+          </strong>
+          <span className="req-node-tag">{isNotify ? '通知节点' : '审批节点'}</span>
+          <Badge tone={decision.tone} dot>
+            {decision.label}
+          </Badge>
+          <span className="req-node-people">
+            {node.reviewers.map((name) => (
+              <span className="req-node-person" key={name}>
+                <Avatar name={name} size={19} />
+                {name}
+              </span>
+            ))}
+          </span>
+        </div>
+        {isNotify || (node.decision !== 'pending' && node.decidedAt) ? (
+          <div className="req-node-decided">
+            <strong>{isNotify ? '通知时间' : node.reviewer ?? '—'}</strong>
+            <em>{formatShortDateTime(node.decidedAt ?? node.createdAt)}</em>
+          </div>
+        ) : null}
+        {node.decision !== 'pending' && node.note ? <p className="req-node-note">{node.note}</p> : null}
+      </div>
+    </li>
+  );
+}
+
+/** 项目变更审批节点：把变更项作为每个已通过节点的核对项 */
+function changeJourneyNodes(change: ProjectChange): FlowRecordNode[] {
+  const checklist = change.items.map((item) => `${item.typeLabel}：${item.summary}`);
+  return change.nodes.map((node) => {
+    const decision = CHANGE_DECISION_META[node.decision];
+    const isPending = node.decision === 'pending';
+    return {
+      key: `change-${change.id}-node-${node.id}`,
+      title: node.roleLabel,
+      typeLabel: node.nodeType === 'notify' ? '通知节点' : '审批节点',
+      typeTone: node.nodeType === 'notify' ? 'info' : 'neutral',
+      statusLabel: decision.label,
+      statusTone: decision.tone,
+      mark:
+        node.decision === 'approved'
+          ? 'approved'
+          : node.decision === 'rejected'
+            ? 'rejected'
+            : node.decision === 'notified'
+              ? 'notified'
+              : 'pending',
+      index: node.sequence,
+      people: node.reviewers,
+      decidedBy: node.reviewer,
+      decidedAt: node.decidedAt,
+      showDecided: node.nodeType !== 'notify' && !isPending,
+      duty: isPending ? node.roleDuty : undefined,
+      note: !isPending && node.note ? node.note : undefined,
+      checklist: node.decision === 'approved' ? checklist : []
+    };
+  });
+}
+
+/** 关联需求评审节点：父记录挂在需求评审结论上，子节点沿用同一套 req-node 留痕 */
+function reviewJourneyNodes(nodes: RequirementReviewNode[]): FlowRecordNode[] {
+  return nodes.map((node) => {
+    const meta = REVIEW_NODE_META[node.decision];
+    const isNotify = node.nodeType === 'notify';
+    return {
+      key: `review-node-${node.id}`,
+      title: node.roleLabel,
+      typeLabel: isNotify ? '通知节点' : '审批节点',
+      typeTone: isNotify ? 'info' : 'neutral',
+      statusLabel: meta.label,
+      statusTone: meta.tone,
+      mark:
+        node.decision === 'approved'
+          ? 'approved'
+          : node.decision === 'rejected'
+            ? 'rejected'
+            : node.decision === 'notified'
+              ? 'notified'
+              : node.decision === 'skipped' || node.decision === 'aborted'
+                ? 'skipped'
+                : 'pending',
+      index: node.sequence,
+      people: node.reviewers,
+      decidedBy: node.reviewer,
+      decidedAt: node.decidedAt,
+      showDecided: !isNotify && node.decision !== 'pending' && Boolean(node.decidedAt),
+      duty: node.decision === 'pending' ? node.roleDuty : undefined,
+      note:
+        node.decision === 'skipped' || node.decision === 'aborted'
+          ? node.skipReason
+          : node.note || (isNotify ? '通知节点到达即自动完成' : undefined),
+      checklist: node.decision === 'approved' ? node.checklist : []
+    };
+  });
+}
+
+/** 启动确认节点：每个任务责任人一条，自动确认、拒绝原因与终止状态都在节点上呈现 */
+function startupJourneyNodes(
+  records: ProjectStartupRecord[],
+  taskCounts: Map<string, number>
+): FlowRecordNode[] {
+  return records.map((record, index) => {
+    const auto = record.comment.includes('自动确认');
+    const count = taskCounts.get(record.ownerName) ?? 1;
+    const statusLabel =
+      record.status === 'confirmed'
+        ? auto
+          ? '自动确认'
+          : '已确认'
+        : record.status === 'pending'
+          ? '待确认'
+          : record.status === 'rejected'
+            ? '已拒绝'
+            : '已终止';
+    const statusTone: Tone =
+      record.status === 'confirmed'
+        ? 'success'
+        : record.status === 'pending'
+          ? 'warning'
+          : record.status === 'rejected'
+            ? 'danger'
+            : 'neutral';
+    return {
+      key: `startup-record-${record.id}`,
+      title: record.taskTitle && count <= 1 ? record.taskTitle : `${record.ownerName} · 负责 ${count} 项任务`,
+      typeLabel: '确认节点',
+      typeTone: 'info',
+      statusLabel,
+      statusTone,
+      mark:
+        record.status === 'confirmed'
+          ? 'approved'
+          : record.status === 'rejected'
+            ? 'rejected'
+            : record.status === 'cancelled'
+              ? 'skipped'
+              : 'pending',
+      index: index + 1,
+      people: [record.ownerName],
+      decidedBy: record.ownerName,
+      decidedAt: record.decidedAt,
+      showDecided: record.status !== 'pending' && Boolean(record.decidedAt),
+      duty: record.status === 'pending' ? '等待责任人核对负责任务的内容与日期后确认' : undefined,
+      note: auto
+        ? '项目负责人自动确认，无需手动操作'
+        : record.status === 'rejected'
+          ? `拒绝原因：${record.comment || '未填写'}`
+          : record.status === 'cancelled'
+            ? '本轮已结束，无需再确认'
+            : undefined,
+      checklist: []
+    };
+  });
+}
 
 const LIFECYCLE_NOTES: Partial<Record<ProjectStatus, { title: string; body: string }>> = {
   planning: {
-    title: '项目处于规划中，尚未启动',
-    body: '完成任务分解并确认周期后点击「启动项目」，日期检测通过即进入「进行中」，项目周期与任务分解随之锁定。'
+    title: '项目处于规划中',
+    body: '完成任务分解并指定责任人后点击「启动项目」，日期检测通过后通知全部任务责任人确认；发起后项目立即进入「进行中 · 启动确认中」，全部确认后转为正常推进。'
   },
   on_hold: {
     title: '项目已暂停',
     body: '暂停期间仍可记录任务点检；恢复为「进行中」可直接操作，其余状态变更与周期调整需发起项目变更。'
   },
   aborted: {
-    title: '项目已中止，进入终态',
-    body: '任务点检与项目变更均已关闭，中止原因已记录在系统设置的操作日志中。'
+    title: '项目已中止',
+    body: '任务点检已关闭；如需恢复，可发起「重启项目」变更，审批通过后回到规划中，任务与周期保留。'
   },
   completed: {
-    title: '项目已完成，进入终态',
+    title: '项目已完成',
     body: '任务点检与项目变更均已关闭；如需继续交付请另立新项目。'
   }
 };
@@ -173,27 +499,58 @@ function taskStateIcon(task: Task) {
   return null;
 }
 
+/** 父任务状态按子任务汇总：全未开始→待开始；全完成→已完成；其余（含部分完成）→进行中；无子任务用自身状态 */
+function aggregateTaskStatus(task: Task): TaskStatus {
+  const leaves: Task[] = [];
+  const walk = (list: Task[]) =>
+    list.forEach((item) => (item.children?.length ? walk(item.children) : leaves.push(item)));
+  walk(task.children ?? []);
+  if (!leaves.length) return task.status;
+  if (leaves.every((leaf) => leaf.status === 'done')) return 'done';
+  if (leaves.every((leaf) => leaf.status === 'todo')) return 'todo';
+  return 'in_progress';
+}
+
 function TaskRow({
   task,
   isChild,
   locked,
+  editLocked,
   lockHint,
   canEdit = true,
+  isProjectOwner = false,
+  checkinAllowed = true,
+  checkinDisabledTitle = '项目尚未启动，暂不能点检任务',
+  actorName,
+  canDelete = false,
   onCheckin,
   onEdit,
+  onDelete,
   onAddChild
 }: {
   task: Task;
   isChild?: boolean;
   locked?: boolean;
+  /** 任务字段编辑的冻结态：仅项目已完成/已中止时禁用，进行中与暂停仍允许负责人或责任人编辑 */
+  editLocked?: boolean;
   lockHint?: string;
   canEdit?: boolean;
+  isProjectOwner?: boolean;
+  checkinAllowed?: boolean;
+  checkinDisabledTitle?: string;
+  actorName?: string;
+  /** 仅规划期项目负责人可删除；已启动项目仍需走项目变更 */
+  canDelete?: boolean;
   onCheckin: (task: Task) => void;
   onEdit: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   onAddChild?: (task: Task) => void;
 }) {
   const isLeaf = !task.children?.length;
-  const canAddChild = canEdit && !isChild && (isLeaf ? task.progress === 0 : true);
+  const isActorAssignee = Boolean(actorName && assigneeNames(task).includes(actorName));
+  const canCheckin = isLeaf && (isActorAssignee || isProjectOwner);
+  const canAddChild = !isChild && (isActorAssignee || isProjectOwner) && (isLeaf ? task.progress === 0 : true);
+  const editDisabled = editLocked ?? locked;
   return (
     <div className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'}`}>
       <div className="task-info-cell">
@@ -204,6 +561,11 @@ function TaskRow({
         <div className="task-info-copy">
           <div className="task-title-line">
             <span className="wbs-text">{task.wbs}</span>
+            {isActorAssignee && (
+              <span className="task-mine-tag" title="我承担的任务" aria-label="我承担的任务">
+                <Star size={12} strokeWidth={1.25} fill="currentColor" aria-hidden="true" />
+              </span>
+            )}
             <strong>{task.title}</strong>
             <PriorityBadge priority={task.priority} />
             {task.blocked && task.progress < 100 && (
@@ -228,6 +590,14 @@ function TaskRow({
                 {task.doneSubtasks}/{task.totalSubtasks} 子任务
               </span>
             )}
+            <span className="task-inline-facts">
+              <span className="task-inline-owner">
+                <TaskOwnersChip task={task} size={18} />
+              </span>
+              <span className={`task-inline-date ${task.isOverdue ? 'is-overdue' : ''}`}>
+                {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
+              </span>
+            </span>
           </div>
           {task.blocker && task.progress < 100 && (
             <div className="task-blocker-line">
@@ -242,7 +612,7 @@ function TaskRow({
       <div className="task-progress-cell">
         <div className="task-progress-number">
           <span>{task.progress}%</span>
-          {isLeaf && <TaskStatusBadge status={task.status} />}
+          <TaskStatusBadge status={isLeaf ? task.status : aggregateTaskStatus(task)} />
         </div>
         <ProgressBar
           value={task.progress}
@@ -255,159 +625,59 @@ function TaskRow({
         {task.isOverdue && <em>已逾期</em>}
       </div>
       <div className="task-actions-cell">
-        {isLeaf && (
-          <button className="task-checkin-btn" onClick={() => onCheckin(task)}>
+        {isLeaf && (canCheckin ? (
+          <button
+            className="task-checkin-btn task-action-btn"
+            onClick={() => onCheckin(task)}
+            disabled={!checkinAllowed}
+            aria-disabled={!checkinAllowed}
+            title={checkinAllowed ? '点检任务' : checkinDisabledTitle}
+          >
             <ClipboardCheck size={12} />
             点检
           </button>
-        )}
+        ) : (
+          <span className="task-checkin-none" role="note" aria-label="仅任务负责人或项目负责人可点检" title="只有任务负责人或项目负责人可以点检">
+            —
+          </span>
+        ))}
         {canAddChild && (
           <button
-            className="icon-button"
+            className="task-addchild-btn task-action-btn"
             title={locked ? lockHint : '添加子任务'}
+            aria-label="添加子任务"
+            aria-disabled={Boolean(locked)}
             disabled={locked}
             onClick={() => onAddChild?.(task)}
           >
-            {locked ? <Lock size={13} /> : <Plus size={14} />}
+            <Plus size={12} />
+            拆解
           </button>
         )}
         {canEdit ? (
           <button
             className="icon-button"
-            title={locked ? lockHint : '编辑任务'}
-            disabled={locked}
+            title={editDisabled ? '项目已完成或已中止，任务不能再编辑' : '编辑任务'}
+            aria-label="编辑任务"
+            disabled={editDisabled}
             onClick={() => onEdit(task)}
           >
-            {locked ? <Lock size={13} /> : <SquarePen size={13} />}
+            <SquarePen size={13} />
+          </button>
+        ) : null}
+        {canDelete ? (
+          <button
+            className="icon-button task-delete-btn"
+            title={task.children?.length ? '请先删除该任务下的子任务' : '删除任务'}
+            aria-label="删除任务"
+            disabled={Boolean(task.children?.length)}
+            onClick={() => onDelete?.(task)}
+          >
+            <Trash2 size={13} />
           </button>
         ) : null}
       </div>
     </div>
-  );
-}
-
-function ProjectSettingsModal({
-  open,
-  onClose,
-  project,
-  onSaved
-}: {
-  open: boolean;
-  onClose: () => void;
-  project: Project;
-  onSaved: () => void;
-}) {
-  const locked = Boolean(project.isLocked);
-  const [form, setForm] = useState({
-    owner: project.owner,
-    startDate: project.startDate || '',
-    endDate: project.endDate || ''
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const { toast } = useToast();
-
-  useEffect(() => {
-    if (open) {
-      setForm({
-        owner: project.owner,
-        startDate: project.startDate || '',
-        endDate: project.endDate || ''
-      });
-      setError('');
-    }
-  }, [open, project]);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    setError('');
-    try {
-      await api.updateProject(project.id, form);
-      toast('项目设置已更新');
-      onSaved();
-      onClose();
-    } catch (requestError) {
-      setError((requestError as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="项目设置"
-      subtitle="调整项目负责人和交付周期。任务进度仍由点检记录驱动。"
-      width={560}
-      footer={
-        <>
-          <button className="btn btn-ghost" type="button" onClick={onClose} disabled={saving}>
-            取消
-          </button>
-          <button className="btn btn-primary" type="submit" form="project-settings-form" disabled={saving}>
-            {saving ? <Spinner /> : <Settings2 size={14} />}
-            保存设置
-          </button>
-        </>
-      }
-    >
-      <form id="project-settings-form" onSubmit={submit}>
-        {error && <div className="form-error">{error}</div>}
-        {locked && (
-          <div className="change-lock-banner">
-            <strong>
-              <Lock size={13} /> {project.lockHint || '项目已进入执行阶段'}
-            </strong>
-            <p>交付周期需要在「项目变更」中申请，按项目负责人 → 产品负责人 → 工控软件室主任顺序审批，通过后自动生效。</p>
-          </div>
-        )}
-        <div className="form-grid">
-          <div className="form-field status-static-field">
-            <span className="field-label">项目阶段</span>
-            <div className="status-static-value">
-              <ProjectStatusBadge status={project.status} />
-              <span>
-                阶段通过详情页的「启动项目 / 暂停 / 中止 / 完成」调整，全部任务点检到 100% 时会自动完成。
-              </span>
-            </div>
-          </div>
-          <label className="form-field">
-            <span className="field-label">项目负责人</span>
-            <select
-              className="select"
-              value={form.owner}
-              onChange={(event) => setForm((prev) => ({ ...prev, owner: event.target.value }))}
-            >
-              {MEMBERS.map((member) => (
-                <option key={member.name}>{member.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="form-field">
-            <span className="field-label">开始日期</span>
-            <input
-              className="input"
-              type="date"
-              value={form.startDate}
-              disabled={locked}
-              onChange={(event) => setForm((prev) => ({ ...prev, startDate: event.target.value }))}
-            />
-          </label>
-          <label className="form-field">
-            <span className="field-label">目标完成日期</span>
-            <input
-              className="input"
-              type="date"
-              value={form.endDate}
-              disabled={locked}
-              onChange={(event) => setForm((prev) => ({ ...prev, endDate: event.target.value }))}
-            />
-          </label>
-        </div>
-      </form>
-    </Modal>
   );
 }
 
@@ -419,19 +689,34 @@ export default function ProjectDetail() {
   const navigate = useNavigate();
   const { can, actor } = useSession();
   const { toast } = useToast();
-  const [tab, setTab] = useState<DetailTab>(() =>
-    DETAIL_TABS.includes(searchParams.get('tab') as DetailTab)
-      ? (searchParams.get('tab') as DetailTab)
-      : 'overview'
-  );
+  const [tab, setTab] = useState<DetailTab>(() => {
+    const requested = searchParams.get('tab');
+    // 旧深链 ?tab=changes 已并入项目历程，直接落到新 tab，避免空白页
+    if (requested === 'changes') return 'journey';
+    return DETAIL_TABS.includes(requested as DetailTab) ? (requested as DetailTab) : 'overview';
+  });
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'changes') {
+      navigate(`/projects/${id}?tab=journey`, { replace: true });
+    }
+  }, [searchParams, id, navigate]);
   const [taskModal, setTaskModal] = useState<TaskModalState>({ open: false });
   const [checkinTask, setCheckinTask] = useState<Task | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [launchOpen, setLaunchOpen] = useState(false);
-  const [statusTarget, setStatusTarget] = useState<ProjectStatus | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [journeyLimit, setJourneyLimit] = useState(JOURNEY_PAGE);
+  const [expandedJourney, setExpandedJourney] = useState<Record<string, boolean>>({});
+  const requirementId = data?.project.requirementId ?? null;
+  const { data: linkedRequirement } = useApi(
+    () => (tab === 'journey' && requirementId ? api.getRequirement(requirementId) : Promise.resolve(null)),
+    [requirementId, tab]
+  );
+  const [startupBusy, setStartupBusy] = useState<'' | 'confirm' | 'reject' | 'withdraw'>('');
   const [issueModalOpen, setIssueModalOpen] = useState(false);
   const [changeModalOpen, setChangeModalOpen] = useState(false);
-  const [changePrefill, setChangePrefill] = useState<ChangePrefill | null>(null);
+  const [presetChangeStatus, setPresetChangeStatus] = useState<ProjectStatus | undefined>(undefined);
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
@@ -473,25 +758,405 @@ export default function ProjectDetail() {
 
   const { taskStats } = project;
   const locked = Boolean(project.isLocked);
+  /** 启动确认中仍允许项目负责人调整任务结构，与规划期一致；启动完成后才锁定 */
+  const structureLocked = Boolean(project.structureLocked ?? locked);
   const changes = data.changes;
-  const reviewingChanges = changes.filter((change) => change.status === 'reviewing').length;
   const targetChange = changes.find((change) => change.id === decisionTarget?.changeId) ?? null;
   const targetNode = targetChange?.nodes.find((node) => node.id === decisionTarget?.nodeId) ?? null;
   const healthTone =
     project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
   const isPlanning = project.status === 'planning';
   const isClosed = project.status === 'completed' || project.status === 'aborted';
-  /** 责任人可以点检和写周报，任务分解与状态流转仍由项目负责人（或全局范围角色）维护。 */
+  /** 项目启动前（规划中 / 启动确认中）不允许点检；进行中若启动确认未完成或变更审批中也暂不允许 */
+  const startup = data.startup;
+  const startupActive = Boolean(startup?.active);
+  const startupInvite = startup?.myInvite ?? null;
+  const startupAutoConfirmed = Boolean(startupInvite?.comment?.includes('自动确认'));
+  const needsStartupConfirm = Boolean(startupActive && startupInvite?.status === 'pending');
+
+  /** 任务负责人可点检并在自己的任务下拆子任务；一级任务与状态流转仍由项目负责人维护。 */
   const isProjectManager =
-    can('project:settings') && (can('project:viewAll') || project.owner === actor?.name);
-  const nextStatuses = (project.nextStatuses ?? []).sort(
-    (a, b) => STATUS_ACTION_RANK.indexOf(a) - STATUS_ACTION_RANK.indexOf(b)
+    can('project:settings') && (actor?.dataScope === 'all' || project.owner === actor?.name);
+  const isProjectOwner = Boolean(actor?.name) && (actor?.dataScope === 'all' || project.owner === actor?.name);
+
+  /** 流程卡：当前状态区 + 启动确认 / 项目变更统一时间轴 */
+  const startupTotal = startup?.total ?? 0;
+  const startupConfirmed = startup?.confirmed ?? 0;
+  const startupEvents = startup?.events ?? [];
+  /** 撤回启动确认只给项目负责人或本轮发起人，避免有管理权限的旁观者也看到同一个入口 */
+  const startupInitiator =
+    [...startupEvents].reverse().find((event) => event.action === 'initiate_project_startup')?.actor ?? null;
+  const startupRounds = startup?.rounds?.length
+    ? startup.rounds
+    : startup?.records?.length
+      ? [{ round: startup.round, records: startup.records }]
+      : [];
+  const startupPercent = startupTotal ? Math.round((startupConfirmed / startupTotal) * 100) : 0;
+  const startupAutoCount = (startup?.records ?? []).filter((record) =>
+    record.comment?.includes('自动确认')
+  ).length;
+  const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
+  const activeChangeNode = activeChange?.activeNode ?? null;
+  const activeChangeTypes = activeChange
+    ? [...new Set(activeChange.items.map((item) => item.typeLabel))]
+    : [];
+  const changePercent = activeChange?.nodeCount
+    ? Math.round((activeChange.decidedCount / activeChange.nodeCount) * 100)
+    : 0;
+  const canDecideChange = Boolean(
+    activeChangeNode && actor?.name && activeChangeNode.reviewers.includes(actor.name)
   );
-  const reviewRequiredStatuses = project.reviewRequiredStatuses ?? [];
+  const canWithdrawChange = Boolean(activeChange && actor?.name && activeChange.applicant === actor.name);
+  /** 服务端派生子状态；旧响应缺失时按在途数据回退 */
+  const subState = project.subState ?? (startupActive ? 'startup_confirming' : null);
+  const startupConfirming = subState === 'startup_confirming';
+  const canWithdrawStartup = Boolean(
+    startupConfirming && actor?.name && (project.owner === actor.name || startupInitiator === actor.name)
+  );
+  const changeReviewing = subState === 'change_reviewing';
+  const hasReviewingChange = Boolean(project.changeReviewing) || Boolean(activeChange);
+  const stageMeta: { label: string; tone: Tone } = {
+    label:
+      project.subStateLabel ||
+      (startupConfirming
+        ? `进行中 · 启动确认中`
+        : changeReviewing
+          ? '进行中 · 变更审批中'
+          : project.status === 'in_progress'
+            ? '进行中 · 正常推进'
+            : PROJECT_STATUS_META[project.status]?.label || project.status),
+    tone:
+      (project.subStateTone as Tone | undefined) ||
+      (startupConfirming || changeReviewing ? 'warning' : PROJECT_STATUS_META[project.status]?.tone || 'neutral')
+  };
+  /** 启动确认文案按身份分句：待确认人 / 项目负责人 / 其他成员各一句，避免同一句话对谁都适用 */
+  const startupIdentityNote = !startupConfirming
+    ? ''
+    : needsStartupConfirm
+      ? '你有待确认的启动邀请，可先调整自己负责的任务内容与日期，再确认启动。'
+      : startupAutoConfirmed
+        ? '你是项目负责人，你负责的任务已自动确认；其余责任人的确认进度见下方。'
+        : startupInvite?.status === 'confirmed'
+          ? '你已确认启动，等待其余任务责任人确认。'
+          : project.owner === actor?.name
+            ? '你是项目负责人，本轮由各任务责任人确认启动；确认情况见下方列表。'
+            : '本轮由各任务责任人确认启动，你可以在下方查看确认进度。';
+  const stageNote = startupConfirming
+    ? `启动确认进行中，仍有 ${startup?.pending ?? 0} 人待确认；全部确认后转为「进行中 · 正常推进」。`
+    : changeReviewing
+      ? '项目已启动，当前有项目变更在审批中；审批链全部通过后变更才会生效。'
+      : project.status === 'planning'
+        ? '项目处于规划中，完成日期核对后可由项目负责人发起启动确认。'
+        : project.status === 'in_progress'
+          ? '项目已启动，任务按计划推进，当前没有待审批的变更。'
+          : project.status === 'on_hold'
+            ? '项目已暂停，暂停期间仍可记录任务点检；恢复或调整请发起项目变更。'
+            : project.status === 'completed'
+              ? '项目已完成归档，如需重新调整范围需新立项。'
+              : '项目已中止；如需恢复，可发起「重启项目」变更，审批通过后回到规划中。';
+  /** 点检禁用原因：与后端 409 文案保持一致 */
+  const checkinBlockedReason =
+    project.status === 'in_progress'
+      ? startupConfirming
+        ? '启动确认未完成，暂不能点检任务'
+        : changeReviewing
+          ? '变更审批中，暂不能点检任务'
+          : ''
+      : '';
+  const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
+  const canCreateChange = Boolean(
+    isProjectOwner &&
+      !isPlanning &&
+      project.status !== 'completed' &&
+      !startupConfirming &&
+      !activeChange
+  );
+
+  /** 项目历程：按项目编号可聚合的留痕，按时间倒序；无留痕的节点不造假，直接不渲染 */
+  const journeyEvents: JourneyEvent[] = [];
+  const creationSource = mergedRequirements.length
+    ? `合并立项 · 合并 ${mergedRequirements.length} 条需求（${mergedRequirements.map((item) => item.code).join('、')}）`
+    : project.requirementId
+      ? `需求转项目 · ${project.requirementCode ?? '需求'}${project.requirementTitle ? `「${project.requirementTitle}」` : ''}`
+      : '手工创建';
+  /** 任务只有 createdAt / updatedAt，没有操作人留痕：创建时生成的结构并入创建记录，不再单独成条 */
+  const allTaskNodes: Task[] = [];
+  const collectTaskNodes = (list: Task[]) => {
+    list.forEach((task) => {
+      allTaskNodes.push(task);
+      if (task.children?.length) collectTaskNodes(task.children);
+    });
+  };
+  collectTaskNodes(project.tasks ?? []);
+  const projectStartAt = new Date(project.createdAt).getTime();
+  const initialTasks = allTaskNodes.filter(
+    (task) => Math.abs(new Date(task.createdAt).getTime() - projectStartAt) <= 10 * 60 * 1000
+  );
+  journeyEvents.push({
+    key: 'project-create',
+    category: '项目创建',
+    tone: 'neutral',
+    title: '项目创建',
+    actor: '未留痕',
+    time: project.createdAt,
+    detail: `来源：${creationSource}${initialTasks.length ? ` · 含 ${initialTasks.length} 项初始任务` : ''}`
+  });
+
+  const linked = linkedRequirement?.requirement;
+  const linkedNodes = linkedRequirement?.reviewNodes ?? [];
+  if (linked?.reviewedAt) {
+    const reviewMeta = REQUIREMENT_STATUS_META[linked.status];
+    const decidedCount = linkedNodes.filter(
+      (node) => node.decision === 'approved' || node.decision === 'rejected' || node.decision === 'notified'
+    ).length;
+    const allAborted =
+      linkedNodes.length > 0 &&
+      linkedNodes.every((node) => node.decision === 'aborted' || node.decision === 'skipped');
+    const pendingNode = linkedNodes.find((node) => node.decision === 'pending');
+    journeyEvents.push({
+      key: `requirement-${linked.id}`,
+      category: '需求评审',
+      tone: reviewMeta.tone,
+      title: `需求评审 · ${linked.code}`,
+      actor: linked.reviewer ?? '未留痕',
+      time: linked.reviewedAt,
+      statusLabel: reviewMeta.label,
+      statusTone: reviewMeta.tone,
+      summary: linkedNodes.length
+        ? `${linkedNodes.length} 个评审节点 · ${
+            allAborted ? '原评审链已中止' : `已决 ${decidedCount}`
+          }${pendingNode ? ` · 当前节点 ${pendingNode.roleLabel}` : ''}`
+        : undefined,
+      detail: linked.reviewNote || `需求「${linked.title}」评审结论：${reviewMeta.label}`,
+      nodes: linkedNodes.length ? reviewJourneyNodes(linkedNodes) : undefined,
+      notifiers: linkedRequirement?.notifiers ?? []
+    });
+  }
+
+  /** 后续新增/拆解/编辑的任务按更新时间聚合；创建时生成的初始任务已并入项目创建记录 */
+  const changedTasks = allTaskNodes.filter((task) => {
+    const createdAt = new Date(task.createdAt).getTime();
+    const updatedAt = new Date(task.updatedAt).getTime();
+    return Math.abs(createdAt - projectStartAt) > 10 * 60 * 1000 || updatedAt - createdAt > 60 * 1000;
+  });
+  if (changedTasks.length) {
+    const latestUpdate = changedTasks
+      .map((task) => task.updatedAt)
+      .sort((a, b) => b.localeCompare(a))[0];
+    journeyEvents.push({
+      key: 'task-change',
+      category: '任务结构',
+      tone: 'neutral',
+      title: `任务结构变更 · ${changedTasks.length} 项`,
+      actor: '未留痕',
+      time: latestUpdate,
+      detail: `记录到新增/拆解/编辑的任务：${changedTasks
+        .slice(0, 4)
+        .map((task) => `${task.wbs ? `${task.wbs} ` : ''}${task.title}`)
+        .join('、')}${changedTasks.length > 4 ? ` 等 ${changedTasks.length} 项` : ''}。任务删除暂无留痕，未计入`
+    });
+  }
+
+  /** 启动确认按轮次聚合为父记录：审计事件按 detail 里的「第 N 轮」归组，自动确认事件跟随最近的发起轮次 */
+  const auditsByRound = new Map<number, typeof startupEvents>();
+  let currentRound = 0;
+  startupEvents.forEach((event) => {
+    const roundMatch = /第\s*(\d+)\s*轮/.exec(event.detail);
+    if (roundMatch) currentRound = Number(roundMatch[1]);
+    if (!currentRound) return;
+    auditsByRound.set(currentRound, [...(auditsByRound.get(currentRound) ?? []), event]);
+  });
+  const startupTaskCounts = new Map<string, number>();
+  leaves.forEach((task) =>
+    assigneeNames(task).forEach((name) =>
+      startupTaskCounts.set(name, (startupTaskCounts.get(name) ?? 0) + 1)
+    )
+  );
+  const consumedStartupAudits = new Set<number>();
+
+  startupRounds.forEach(({ round, records }) => {
+    const audits = [...(auditsByRound.get(round) ?? [])].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt)
+    );
+    audits.forEach((event) => consumedStartupAudits.add(event.id));
+    const initiate = audits.find((event) => event.action === 'initiate_project_startup');
+    const autoCount = records.filter(
+      (record) => record.status === 'confirmed' && record.comment.includes('自动确认')
+    ).length;
+    const manualConfirmed = records.filter(
+      (record) => record.status === 'confirmed' && !record.comment.includes('自动确认')
+    ).length;
+    const pendingRecords = records.filter((record) => record.status === 'pending');
+    const rejectedRecords = records.filter((record) => record.status === 'rejected');
+    const cancelledRecords = records.filter((record) => record.status === 'cancelled');
+    const withdrawn = audits.some((event) => event.action === 'withdraw_project_startup');
+    const launched = audits.some(
+      (event) =>
+        event.action === 'startup_completed' ||
+        event.action === 'auto_launch_project' ||
+        event.action === 'launch_project'
+    );
+    const rejected = rejectedRecords.length > 0;
+    const allConfirmed = records.length > 0 && records.every((record) => record.status === 'confirmed');
+    const status: { label: string; tone: Tone } = rejected
+      ? { label: '已拒绝', tone: 'danger' }
+      : withdrawn
+        ? { label: '已撤回', tone: 'neutral' }
+        : launched && allConfirmed
+          ? { label: '启动完成', tone: 'success' }
+          : allConfirmed
+            ? { label: '已全部确认', tone: 'success' }
+            : pendingRecords.length
+              ? { label: '启动确认中', tone: 'warning' }
+              : { label: '已结束', tone: 'neutral' };
+    const withdrawAudit = audits.find((event) => event.action === 'withdraw_project_startup');
+    const conclusion = rejected
+      ? `本轮因 ${rejectedRecords[0].ownerName} 拒绝而终止${
+          rejectedRecords[0].comment ? `：${rejectedRecords[0].comment}` : ''
+        }，其余 ${cancelledRecords.length} 位责任人已终止，项目状态回退为「规划中」`
+      : withdrawn
+        ? `由 ${withdrawAudit?.actor ?? '发起人'} 撤回，${cancelledRecords.length} 位待确认责任人已终止，项目状态回退为「规划中」`
+        : launched
+          ? '全部责任人已确认，启动完成，项目保持「进行中」并转为「正常推进」，锁定周期'
+          : pendingRecords.length
+            ? `项目已进入「进行中 · 启动确认中」，等待 ${pendingRecords.map((record) => record.ownerName).join('、')} 确认`
+            : '本轮全部责任人已确认';
+    const summary = `邀请 ${records.length} 位责任人 · ${autoCount} 人自动确认 · ${manualConfirmed} 人已确认${
+      pendingRecords.length ? ` · ${pendingRecords.length} 人待确认` : ''
+    }${rejectedRecords.length ? ` · ${rejectedRecords.length} 人拒绝` : ''}${
+      cancelledRecords.length ? ` · ${cancelledRecords.length} 人已终止` : ''
+    }`;
+    journeyEvents.push({
+      key: `startup-round-${round}`,
+      category: '启动确认',
+      tone: rejected ? 'danger' : withdrawn ? 'neutral' : 'info',
+      title: `启动确认 · 第 ${round} 轮`,
+      actor: initiate?.actor ?? '未留痕',
+      time: initiate?.createdAt ?? records[0]?.createdAt ?? project.createdAt,
+      statusLabel: status.label,
+      statusTone: status.tone,
+      summary,
+      detail: conclusion,
+      nodes: startupJourneyNodes(records, startupTaskCounts)
+    });
+  });
+
+  /** 未归入某轮的审计（历史数据缺记录）保留为简洁事件，避免丢留痕 */
+  startupEvents
+    .filter((event) => !consumedStartupAudits.has(event.id))
+    .forEach((event) => {
+      const roundMatch = /第\s*(\d+)\s*轮/.exec(event.detail);
+      journeyEvents.push({
+        key: `startup-${event.id}`,
+        category: '启动确认',
+        tone: event.actionTone,
+        title: `${event.actionLabel}${roundMatch ? `（第 ${roundMatch[1]} 轮）` : ''}`,
+        actor: event.actor,
+        time: event.createdAt,
+        detail: event.detail
+      });
+    });
+
+  /** 项目变更：一条变更一个父记录，审批/通知节点作为子节点；生效、撤回放进状态与结论行，不再单独占时间线 */
+  changes.forEach((change) => {
+    const itemSummary = change.items.map((item) => item.summary).join('；');
+    const restart = change.items.some(
+      (item) =>
+        item.summary.includes('重启项目') ||
+        (item.type === 'project_status' && item.payload?.status === 'planning')
+    );
+    journeyEvents.push({
+      key: `change-${change.id}`,
+      category: '项目变更',
+      tone:
+        change.status === 'rejected'
+          ? 'danger'
+          : change.status === 'reviewing'
+            ? 'warning'
+            : change.status === 'approved'
+              ? 'success'
+              : 'neutral',
+      title: `项目变更 · ${change.code}${restart ? ' · 重启项目' : ''}`,
+      actor: change.applicant,
+      time: change.createdAt,
+      statusLabel: change.statusMeta.label,
+      statusTone: change.statusMeta.tone,
+      summary: `${change.nodeCount} 个节点 · 已决 ${change.decidedCount}${
+        change.activeNode ? ` · 当前节点 ${change.activeNode.roleLabel}` : ''
+      }`,
+      detail: `变更项 ${change.items.length} 条：${itemSummary}。原因：${change.reason || '未填写'}${
+        change.appliedAt ? `；生效于 ${formatShortDateTime(change.appliedAt)}` : ''
+      }${restart && change.status === 'approved' ? '；重启结论：已中止 → 规划中' : ''}${
+        change.status === 'withdrawn' && change.finishedAt
+          ? `；撤回于 ${formatShortDateTime(change.finishedAt)}`
+          : ''
+      }`,
+      nodes: changeJourneyNodes(change),
+      notifiers: change.notifierMembers.map((member) => member.name)
+    });
+  });
+
+  /** 同类里最新一条带节点的记录默认展开；历史轮次/历史变更保持折叠 */
+  JOURNEY_PARENT_CATEGORIES.forEach((category) => {
+    const latest = journeyEvents
+      .filter((event) => event.category === category && event.nodes?.length)
+      .sort((a, b) => b.time.localeCompare(a.time))[0];
+    if (latest) latest.defaultOpen = true;
+  });
+
+  const journeySorted = [...journeyEvents].sort((a, b) => {
+    const timeDiff = b.time.localeCompare(a.time);
+    return timeDiff !== 0 ? timeDiff : b.key.localeCompare(a.key);
+  });
+  const hasFlowActions = needsStartupConfirm;
   const lifecycleNote = LIFECYCLE_NOTES[project.status];
+  const LifecycleIcon =
+    project.status === 'completed'
+      ? CheckCircle2
+      : project.status === 'aborted'
+        ? Ban
+        : project.status === 'on_hold'
+          ? Clock3
+          : Flag;
 
   const handleTaskSaved = () => {
     reload();
+  };
+
+  /** 发起项目变更入口统一走这里：互斥与状态判定以后端 changeGuard 为准，冲突时只提示原因 */
+  const changeBlockReason = project.changeGuard?.reason ?? '';
+  /** 已中止项目可通过「重启项目」预设状态变更项，审批通过后回到规划中 */
+  const requestChange = () => {
+    if (changeBlockReason) {
+      toast(changeBlockReason);
+      return;
+    }
+    setPresetChangeStatus(undefined);
+    setChangeModalOpen(true);
+  };
+  const requestRestart = () => {
+    if (!isProjectOwner) {
+      toast('只有项目负责人可以发起重启项目变更');
+      return;
+    }
+    if (!canCreateChange) {
+      toast(changeBlockReason || '当前存在在途变更，请先完成或撤回');
+      return;
+    }
+    setPresetChangeStatus('planning');
+    setChangeModalOpen(true);
+  };
+
+  /** 规划期项目负责人可直接删除任务；已启动项目的删除仍走项目变更 */
+  const deleteTask = async (task: Task) => {
+    if (!window.confirm(`确定删除任务「${task.title}」？删除后不可恢复。`)) return;
+    try {
+      await api.deleteTask(task.id);
+      toast(`已删除任务「${task.title}」`);
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    }
   };
 
   const removeDocument = async (doc: ProjectDocument) => {
@@ -503,6 +1168,168 @@ export default function ProjectDetail() {
       toast((requestError as Error).message);
     }
   };
+
+  const confirmStartup = async () => {
+    setStartupBusy('confirm');
+    try {
+      const result = await api.confirmProjectStartup(project.id);
+      toast(
+        result.launched
+          ? '全部任务责任人已确认，启动完成，项目转为「进行中 · 正常推进」'
+          : `已确认启动，仍有 ${result.startup.pending} 位责任人待确认`
+      );
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+      reload();
+    } finally {
+      setStartupBusy('');
+    }
+  };
+
+  const rejectStartup = async () => {
+    if (!rejectReason.trim()) {
+      toast('请填写拒绝启动的原因');
+      return;
+    }
+    setStartupBusy('reject');
+    try {
+      await api.rejectProjectStartup(project.id, rejectReason.trim());
+      toast('已拒绝本次启动，项目已回退到「规划中」，已通知项目负责人');
+      setRejectOpen(false);
+      setRejectReason('');
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setStartupBusy('');
+    }
+  };
+
+  const withdrawStartup = async () => {
+    setStartupBusy('withdraw');
+    try {
+      await api.withdrawProjectStartup(project.id);
+      toast('已撤回本次启动确认，项目已回退到「规划中」');
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setStartupBusy('');
+    }
+  };
+
+  /** 页头承载撤回 / 发起 / 去审批；确认启动与拒绝启动统一放在「当前状态」卡底部，同一动作只留一个入口 */
+  const flowActionButtons = needsStartupConfirm ? (
+    <>
+      <button
+        className="btn btn-primary btn-sm"
+        onClick={confirmStartup}
+        disabled={startupBusy === 'confirm'}
+      >
+        <CheckCircle2 size={13} /> {startupBusy === 'confirm' ? '确认中...' : '确认启动'}
+      </button>
+      <button
+        className="btn btn-secondary btn-sm"
+        onClick={() => setRejectOpen(true)}
+        disabled={startupBusy === 'reject'}
+      >
+        <Ban size={13} /> 拒绝（填原因）
+      </button>
+    </>
+  ) : null;
+
+  /** 页头只放当前最该做的一件事：主操作 + 至多一个次操作；破坏性/中断类操作（撤回）一律用描边次按钮，拒绝启动只留在流程卡 */
+  const headerActionButtons: JSX.Element[] = [];
+  if (isProjectManager && isPlanning && !startupActive) {
+    headerActionButtons.push(
+      <button className="btn btn-primary btn-sm" key="header-launch" onClick={() => setLaunchOpen(true)}>
+        <Play size={13} /> 启动项目
+      </button>
+    );
+  }
+  if (startupConfirming) {
+    // 确认启动统一收口到「当前状态」卡底部；页头只保留负责人/发起人的撤回入口
+    if (canWithdrawStartup) {
+      headerActionButtons.push(
+        <button
+          className="btn btn-secondary btn-sm"
+          key="header-withdraw-startup"
+          onClick={withdrawStartup}
+          disabled={startupBusy === 'withdraw'}
+        >
+          <Undo2 size={13} /> 撤回启动确认
+        </button>
+      );
+    }
+  }
+  if (project.status === 'in_progress' && !startupConfirming) {
+    if (changeReviewing) {
+      if (canDecideChange && activeChangeNode) {
+        headerActionButtons.push(
+          <button
+            className="btn btn-primary btn-sm"
+            key="header-decide"
+            onClick={() =>
+              setDecisionTarget({ changeId: activeChange!.id, nodeId: activeChangeNode.id })
+            }
+          >
+            <ShieldCheck size={13} /> 去审批
+          </button>
+        );
+      }
+      if (canWithdrawChange) {
+        headerActionButtons.push(
+          <button
+            className="btn btn-secondary btn-sm"
+            key="header-withdraw-change"
+            onClick={async () => {
+              try {
+                await api.withdrawChange(activeChange!.id);
+                toast('已撤回本次项目变更');
+                reload();
+              } catch (requestError) {
+                toast((requestError as Error).message, 'error');
+              }
+            }}
+          >
+            <Undo2 size={13} /> 撤回变更
+          </button>
+        );
+      }
+    } else if (canCreateChange) {
+      headerActionButtons.push(
+        <button className="btn btn-primary btn-sm" key="header-change" onClick={requestChange}>
+          <GitCompareArrows size={13} /> 发起项目变更
+        </button>
+      );
+    }
+  }
+  if (project.status === 'on_hold' && canCreateChange) {
+    headerActionButtons.push(
+      <button className="btn btn-primary btn-sm" key="header-change" onClick={requestChange}>
+        <GitCompareArrows size={13} /> 发起项目变更
+      </button>
+    );
+  }
+  if (project.status === 'aborted' && isProjectOwner && canCreateChange) {
+    headerActionButtons.push(
+      <button className="btn btn-primary btn-sm" key="header-restart" onClick={requestRestart}>
+        <RefreshCw size={13} /> 重启项目
+      </button>,
+      <button className="btn btn-secondary btn-sm" key="header-change" onClick={requestChange}>
+        <GitCompareArrows size={13} /> 发起项目变更
+      </button>
+    );
+  }
+
+  /** 启动确认期间在顶部横幅提示待确认进度，与暂停/终态的样式语言保持一致 */
+  const bannerNote = startupConfirming
+    ? {
+        title: `启动确认进行中 · 待确认 ${startup?.pending ?? 0} 人`,
+        body: `第 ${startup?.round ?? 0} 轮共 ${startupTotal} 位任务责任人，已确认 ${startupConfirmed} 位（含负责人自动确认 ${startupAutoCount} 位）；全部确认后转为「进行中 · 正常推进」。`
+      }
+    : lifecycleNote;
 
   const dateGroups = createDateGroups(data.checkins);
 
@@ -516,7 +1343,11 @@ export default function ProjectDetail() {
         <div className="project-detail-heading">
           <div className="project-detail-tags">
             <span className="project-code-large">{project.code}</span>
-            <ProjectStatusBadge status={project.status} />
+            <ProjectStatusBadge
+              status={project.status}
+              label={project.subStateLabel}
+              tone={project.subStateTone}
+            />
             <PriorityBadge priority={project.priority} />
             <HealthBadge health={project.health} />
           </div>
@@ -545,78 +1376,22 @@ export default function ProjectDetail() {
             </span>
           </div>
         </div>
-        <div className="project-detail-actions">
-          {isProjectManager ? (
-            <button className="btn btn-secondary" onClick={() => setSettingsOpen(true)}>
-              <Settings2 size={15} />
-              项目设置
-            </button>
-          ) : null}
-          {isProjectManager && isPlanning ? (
-            <button
-              className="btn btn-secondary"
-              onClick={() => setTaskModal({ open: true, task: null, parent: null })}
-            >
-              <Plus size={15} />
-              新增任务
-            </button>
-          ) : null}
-          {isProjectManager && !isPlanning && !isClosed
-            ? nextStatuses.map((status) => {
-                const action = STATUS_ACTIONS[status];
-                if (!action) return null;
-                const Icon = action.icon;
-                const needsReview = reviewRequiredStatuses.includes(status);
-                return (
-                  <button
-                    key={status}
-                    className={`btn ${action.className}`}
-                    title={needsReview ? project.statusReviewHint : undefined}
-                    onClick={() => {
-                      if (needsReview) {
-                        setChangePrefill({ itemType: 'project_status', status });
-                        setChangeModalOpen(true);
-                      } else {
-                        setStatusTarget(status);
-                      }
-                    }}
-                  >
-                    <Icon size={15} />
-                    {action.label}
-                    {needsReview ? <span className="btn-flow-tag">评审</span> : null}
-                  </button>
-                );
-              })
-            : null}
-          {isProjectManager && isPlanning ? (
-            <button className="btn btn-primary" onClick={() => setLaunchOpen(true)}>
-              <Play size={15} />
-              启动项目
-            </button>
-          ) : null}
-          {isProjectManager && locked && !isClosed ? (
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                setChangePrefill(null);
-                setChangeModalOpen(true);
-              }}
-            >
-              <GitCompareArrows size={15} />
-              发起项目变更
-            </button>
-          ) : null}
-        </div>
+        {headerActionButtons.length ? (
+          <div className="project-detail-actions">{headerActionButtons}</div>
+        ) : null}
       </header>
 
-      {lifecycleNote ? (
-        <div className={`lifecycle-banner is-${project.status}`}>
-          <span className="lifecycle-banner-icon">
-            {isClosed ? <Ban size={15} /> : <Flag size={15} />}
+      {bannerNote ? (
+        <div
+          className={`lifecycle-banner is-${project.status}${startupConfirming ? ' is-startup-confirming' : ''}`}
+          role="status"
+        >
+          <span className="lifecycle-banner-icon" aria-hidden="true">
+            <LifecycleIcon size={16} strokeWidth={2} />
           </span>
-          <div>
-            <strong>{lifecycleNote.title}</strong>
-            <p>{lifecycleNote.body}</p>
+          <div className="lifecycle-banner-copy">
+            <strong>{bannerNote.title}</strong>
+            <p>{bannerNote.body}</p>
           </div>
         </div>
       ) : null}
@@ -630,45 +1405,36 @@ export default function ProjectDetail() {
             </span>
             <h2>{project.goal || project.description || '尚未设置项目目标'}</h2>
             {project.requirementId && (
-              <Link to={`/requirements/${project.requirementId}`} className="command-requirement-link">
-                <FileInput size={12} />
-                立项需求：{project.requirementCode} · {project.requirementTitle}
-                {mergedRequirements.length > 0 ? ` 等 ${mergedRequirements.length + 1} 条需求合并立项` : ''}
-                <ArrowRight size={12} />
-              </Link>
+              <div className="command-requirements">
+                <Link
+                  to={`/requirements/${project.requirementId}`}
+                  className="command-requirement-link"
+                  title={`${project.requirementCode ?? ''} · ${project.requirementTitle ?? ''}`}
+                >
+                  <FileInput size={12} />
+                  <span className="command-requirement-label">主需求：</span>
+                  <span className="command-requirement-name">
+                    {project.requirementCode} · {project.requirementTitle}
+                  </span>
+                  <ArrowRight size={12} />
+                </Link>
+                {mergedRequirements.map((requirement) => (
+                  <Link
+                    key={requirement.id}
+                    to={`/requirements/${requirement.id}`}
+                    className="command-requirement-link command-requirement-merged"
+                    title={`${requirement.code} · ${requirement.title}`}
+                  >
+                    <CornerDownRight size={12} />
+                    <span className="command-requirement-label">合并：</span>
+                    <span className="command-requirement-name">
+                      {requirement.code} · {requirement.title}
+                    </span>
+                    <ArrowRight size={12} />
+                  </Link>
+                ))}
+              </div>
             )}
-          </div>
-        </div>
-        <div className="command-metrics">
-          <div className="command-metric">
-            <span>任务完成</span>
-            <strong>
-              {taskStats.done}
-              <em> / {taskStats.total}</em>
-            </strong>
-            <div className="command-metric-bar">
-              <ProgressBar
-                value={taskStats.total ? (taskStats.done / taskStats.total) * 100 : 0}
-                height={4}
-              />
-            </div>
-          </div>
-          <div className="command-metric">
-            <span>推进中</span>
-            <strong>{taskStats.inProgress}</strong>
-            <small>{taskStats.todo} 项尚未开始</small>
-          </div>
-          <div className="command-metric command-metric-risk">
-            <span>需要关注</span>
-            <strong>{risks.length}</strong>
-            <small>{risks.length ? '阻塞或已逾期任务' : '当前风险可控'}</small>
-          </div>
-          <div className="command-metric">
-            <span>计划进度</span>
-            <strong>{project.expectedProgress}%</strong>
-            <small className={project.progress < project.expectedProgress ? 'text-danger' : 'text-accent'}>
-              {project.progress >= project.expectedProgress ? '符合时间节奏' : '低于时间进度'}
-            </small>
           </div>
         </div>
         <div className="command-benchmark">
@@ -694,35 +1460,164 @@ export default function ProjectDetail() {
                 : project.health.label}
           </p>
         </div>
+        <div className="command-metrics">
+          <div className="command-metrics-facts">
+            <div className="command-metric">
+              <span>任务完成</span>
+              <strong>
+                {taskStats.done}
+                <em>/ {taskStats.total}</em>
+              </strong>
+            </div>
+            <div className="command-metric">
+              <span>推进中</span>
+              <strong>{taskStats.inProgress}</strong>
+              <em>{taskStats.todo} 项尚未开始</em>
+            </div>
+            <div className={`command-metric ${risks.length ? 'command-metric-risk' : ''}`}>
+              <span>需要关注</span>
+              <strong>{risks.length}</strong>
+              <em>{risks.length ? '阻塞或已逾期任务' : '当前风险可控'}</em>
+            </div>
+            <div className="command-metric">
+              <span>计划进度</span>
+              <strong>
+                {project.expectedProgress}
+                <em>%</em>
+              </strong>
+              <em className={project.progress < project.expectedProgress ? 'text-danger' : 'text-accent'}>
+                {project.progress >= project.expectedProgress ? '符合时间节奏' : '低于时间进度'}
+              </em>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <nav className="project-tabs">
-        <button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>
-          项目概览
-        </button>
-        <button className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>
-          任务分解 <span>{taskStats.total}</span>
-        </button>
-        <button className={tab === 'checkins' ? 'active' : ''} onClick={() => setTab('checkins')}>
-          进度点检 <span>{data.checkins.length}</span>
-        </button>
-        <button className={tab === 'changes' ? 'active' : ''} onClick={() => setTab('changes')}>
-          项目变更 <span>{changes.length}</span>
-          {reviewingChanges > 0 && <em className="tab-dot" />}
-        </button>
-      </nav>
+      <section className="panel flow-card">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">当前状态</h2>
+            <p>项目当前所处阶段与可执行的操作</p>
+          </div>
+          <div className="flow-header-badges">
+            <Badge tone={stageMeta.tone} dot>
+              {stageMeta.label}
+            </Badge>
+            {startupConfirming && hasReviewingChange ? (
+              <Badge tone="warning">变更审批中</Badge>
+            ) : null}
+          </div>
+        </div>
+
+        {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
+          <div className="flow-current">
+            <div className="flow-stage">
+              <div className="flow-stage-main">
+                <span className="flow-stage-kicker">当前阶段</span>
+                <strong>{stageMeta.label}</strong>
+                {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
+              </div>
+              <p>
+                {stageNote}
+                {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
+              </p>
+            </div>
+
+            {startupConfirming ? (
+              <>
+                <div className="flow-progress-line">
+                  <span>确认进度</span>
+                  <strong>
+                    {startupConfirmed}/{startupTotal}
+                  </strong>
+                </div>
+                <ProgressBar value={startupPercent} height={5} tone="warning" />
+                {(startup?.records ?? []).length ? (
+                  <ol className="req-node-list flow-node-scroll">
+                    {(startup?.records ?? []).map((record, index) => (
+                      <StartupConfirmItem
+                        key={record.id}
+                        record={record}
+                        index={index + 1}
+                        isMine={record.ownerName === actor?.name && record.status === 'pending'}
+                      />
+                    ))}
+                  </ol>
+                ) : null}
+              </>
+            ) : activeChange ? (
+              <>
+                <div className="flow-change-line">
+                  <span className="change-code">{activeChange.code}</span>
+                  {activeChangeTypes.map((type) => (
+                    <span className="change-item-type" key={type}>
+                      {type}
+                    </span>
+                  ))}
+                </div>
+                <p className="flow-change-reason">{activeChange.reason}</p>
+                <div className="flow-progress-line">
+                  <span>审批进度</span>
+                  <strong>
+                    {activeChange.decidedCount}/{activeChange.nodeCount} 节点
+                  </strong>
+                </div>
+                <ProgressBar value={changePercent} height={5} tone="warning" />
+                {(activeChange.nodes ?? []).length ? (
+                  <ol className="req-node-list flow-node-scroll">
+                    {(activeChange.nodes ?? []).map((node) => (
+                      <ChangeApprovalItem
+                        key={node.id}
+                        node={node}
+                        isActive={node.id === activeChangeNode?.id}
+                      />
+                    ))}
+                  </ol>
+                ) : null}
+              </>
+            ) : project.status === 'completed' || project.status === 'aborted' || project.status === 'on_hold' ? (
+              <div className="flow-info-line">
+                <span>状态更新时间</span>
+                <strong>{formatShortDateTime(project.updatedAt)}</strong>
+              </div>
+            ) : null}
+
+            {hasFlowActions ? <div className="flow-actions">{flowActionButtons}</div> : null}
+          </div>
+        ) : (
+          <div className="flow-current">
+            <EmptyState
+              compact
+              icon={History}
+              title="暂无状态信息"
+              description="项目状态数据异常，请刷新页面或联系管理员。"
+            />
+          </div>
+        )}
+      </section>
+
+      <Tabs
+        ariaLabel="项目详情视图"
+        items={[
+          { key: 'overview', label: '项目概览' },
+          { key: 'tasks', label: '任务分解', count: taskStats.total },
+          { key: 'checkins', label: '进度点检', count: data.checkins.length },
+          { key: 'journey', label: '项目历程', count: journeySorted.length }
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === 'overview' && (
         <div className="project-overview-grid">
-          <div className="project-overview-main">
-            <section className="panel phase-panel">
+            <section className="panel phase-panel overview-phases">
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">阶段进度</h2>
                   <p>按任务分组查看各阶段的推进情况</p>
                 </div>
-                {locked ? (
-                  <button className="btn btn-secondary btn-sm" onClick={() => setChangeModalOpen(true)}>
+                {structureLocked && isProjectOwner ? (
+                  <button className="btn btn-secondary btn-sm" onClick={requestChange}>
                     <GitCompareArrows size={13} /> 变更任务分解
                   </button>
                 ) : isProjectManager ? (
@@ -754,16 +1649,18 @@ export default function ProjectDetail() {
                               : `${phase.estimateDays} 人天 · ${formatDate(phase.dueDate)} 截止`}
                           </span>
                         </div>
+                      </div>
+                      <div className="phase-progress">
+                        <div className="phase-progress-top">
+                          <strong>{phase.progress}%</strong>
+                          <span>{phase.children?.length ? '汇总进度' : '任务进度'}</span>
+                        </div>
                         <ProgressBar
                           value={phase.progress}
                           height={5}
                           tone={phase.blocked ? 'danger' : phase.progress >= 100 ? 'accent' : 'info'}
                           className="phase-progress-bar"
                         />
-                      </div>
-                      <div className="phase-progress-value">
-                        <strong>{phase.progress}%</strong>
-                        <span>{phase.children?.length ? '汇总进度' : '任务进度'}</span>
                       </div>
                     </div>
                   ))}
@@ -788,40 +1685,7 @@ export default function ProjectDetail() {
               )}
             </section>
 
-            {mergedRequirements.length > 0 && (
-              <section className="panel merged-requirements-panel">
-                <div className="panel-header">
-                  <div>
-                    <h2 className="panel-title">合并立项需求</h2>
-                    <p>本项目由 {mergedRequirements.length + 1} 条评审通过的需求合并而来，各自保留评审留痕</p>
-                  </div>
-                  <span className="merged-count">{mergedRequirements.length + 1}</span>
-                </div>
-                <div className="merged-requirement-list">
-                  {project.requirementId && (
-                    <Link to={`/requirements/${project.requirementId}`} className="merged-requirement-row is-main">
-                      <span className="merged-requirement-tag">主需求</span>
-                      <strong>{project.requirementCode}</strong>
-                      <p>{project.requirementTitle}</p>
-                      <ArrowRight size={13} />
-                    </Link>
-                  )}
-                  {mergedRequirements.map((requirement) => (
-                    <Link
-                      key={requirement.id}
-                      to={`/requirements/${requirement.id}`}
-                      className="merged-requirement-row"
-                    >
-                      <span className="merged-requirement-tag">合并</span>
-                      <strong>{requirement.code}</strong>
-                      <p>{requirement.title}</p>
-                      <ArrowRight size={13} />
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            )}
-
+            <div className="overview-resources">
             <section className="panel project-docs-panel">
               <div className="panel-header">
                 <div>
@@ -949,15 +1813,17 @@ export default function ProjectDetail() {
                           <Package size={14} />
                         </span>
                         <div className="project-release-main">
-                          <strong>{item.softwareName}</strong>
-                          <em>{item.version}</em>
+                          <div className="project-release-title">
+                            <strong>{item.softwareName}</strong>
+                            <em>{item.version}</em>
+                            <Badge tone={item.statusMeta.tone}>{item.statusMeta.label}</Badge>
+                          </div>
+                          <span className="project-release-date">
+                            {item.releasedAt
+                              ? formatShortDateTime(item.releasedAt)
+                              : `计划 ${formatDate(item.releaseDate)}`}
+                          </span>
                         </div>
-                        <Badge tone={item.statusMeta.tone}>{item.statusMeta.label}</Badge>
-                        <span className="project-release-date">
-                          {item.releasedAt
-                            ? formatShortDateTime(item.releasedAt)
-                            : `计划 ${formatDate(item.releaseDate)}`}
-                        </span>
                         <ArrowRight size={14} />
                       </Link>
                     ))}
@@ -972,8 +1838,9 @@ export default function ProjectDetail() {
                 )}
               </section>
             )}
+            </div>
 
-            <section className="panel recent-checkins-panel">
+            <section className="panel recent-checkins-panel overview-activity">
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">最近点检</h2>
@@ -990,7 +1857,13 @@ export default function ProjectDetail() {
                   title="还没有点检记录"
                   description="进入任务分解，对执行中的任务记录第一次进展。"
                   action={
-                    <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      disabled={isPlanning}
+                      aria-disabled={isPlanning}
+                      title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
+                      onClick={() => setTab('tasks')}
+                    >
                       去任务列表
                     </button>
                   }
@@ -1015,16 +1888,15 @@ export default function ProjectDetail() {
                       </div>
                       <div className="recent-checkin-progress">
                         <strong>{checkin.progress}%</strong>
-                        <ProgressBar value={checkin.progress} height={4} />
+                        <ProgressBar value={checkin.progress} height={5} />
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </section>
-          </div>
 
-          <aside className="project-overview-side">
+          <aside className="overview-attention">
             <section className={`panel risk-panel ${risks.length ? 'has-risk' : ''}`}>
               <div className="panel-header">
                 <div>
@@ -1070,12 +1942,14 @@ export default function ProjectDetail() {
                   <h2 className="panel-title">项目 Issue</h2>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setIssueModalOpen(true)}
-                >
-                  <Plus size={13} /> 登记
-                </button>
+                {can('issue:create') && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setIssueModalOpen(true)}
+                  >
+                    <Plus size={13} /> 登记
+                  </button>
+                )}
               </div>
               {openIssues.length ? (
                 <div className="proj-issue-list">
@@ -1130,18 +2004,18 @@ export default function ProjectDetail() {
               <h2 className="panel-title">任务分解</h2>
               <p>项目进度按叶子任务工时加权计算，父级任务进度自动汇总</p>
             </div>
-            {locked ? (
+            {structureLocked ? (
               <span className="task-lock-flag">
                 <Lock size={13} /> 已锁定 · 增删改需走项目变更
               </span>
-            ) : (
+            ) : isProjectOwner ? (
               <button
                 className="btn btn-primary btn-sm"
                 onClick={() => setTaskModal({ open: true, task: null, parent: null })}
               >
                 <Plus size={14} /> 新增一级任务
               </button>
-            )}
+            ) : null}
           </div>
           {project.tasks?.length ? (
             <>
@@ -1157,11 +2031,22 @@ export default function ProjectDetail() {
                   <div className="task-group" key={rootTask.id}>
                     <TaskRow
                       task={rootTask}
-                      locked={locked}
+                      locked={structureLocked}
                       lockHint={project.lockHint}
-                      canEdit={isProjectManager}
+                      canEdit={
+                        isProjectOwner ||
+                        isProjectManager ||
+                        assigneeNames(rootTask).includes(actor?.name ?? '')
+                      }
+                      editLocked={isClosed}
+                      canDelete={isProjectOwner && !structureLocked}
+                      isProjectOwner={isProjectOwner}
+                      checkinAllowed={checkinAllowed}
+                      checkinDisabledTitle={checkinBlockedReason || '项目尚未启动，暂不能点检任务'}
+                      actorName={actor?.name ?? ''}
                       onCheckin={setCheckinTask}
                       onEdit={(task) => setTaskModal({ open: true, task })}
+                      onDelete={deleteTask}
                       onAddChild={(task) => setTaskModal({ open: true, parent: task, task: null })}
                     />
                     {rootTask.children?.map((child) => (
@@ -1169,11 +2054,21 @@ export default function ProjectDetail() {
                         key={child.id}
                         task={child}
                         isChild
-                        locked={locked}
+                        locked={structureLocked}
                         lockHint={project.lockHint}
-                        canEdit={isProjectManager}
+                        canEdit={
+                          isProjectOwner ||
+                          isProjectManager ||
+                          assigneeNames(child).includes(actor?.name ?? '')
+                        }
+                        editLocked={isClosed}
+                        canDelete={isProjectOwner && !structureLocked}
+                        isProjectOwner={isProjectOwner}
+                        checkinAllowed={checkinAllowed}
+                        actorName={actor?.name ?? ''}
                         onCheckin={setCheckinTask}
                         onEdit={(task) => setTaskModal({ open: true, task })}
+                        onDelete={deleteTask}
                       />
                     ))}
                   </div>
@@ -1183,13 +2078,9 @@ export default function ProjectDetail() {
                 <span>
                   <ListTree size={13} /> {taskStats.total} 项可执行任务 · {taskStats.done} 项已完成
                 </span>
-                {locked ? (
-                  <button className="link-button" onClick={() => setChangeModalOpen(true)}>
+                {structureLocked && isProjectOwner && (
+                  <button className="link-button" onClick={requestChange}>
                     <GitCompareArrows size={12} /> 发起变更调整任务分解
-                  </button>
-                ) : (
-                  <button className="link-button" onClick={() => setTaskModal({ open: true, task: null, parent: null })}>
-                    <Plus size={12} /> 添加任务
                   </button>
                 )}
               </div>
@@ -1252,7 +2143,13 @@ export default function ProjectDetail() {
                 <strong>{data.checkins.filter((checkin) => checkin.blocker).length} 条</strong>
               </div>
             </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={isPlanning}
+              aria-disabled={isPlanning}
+              title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
+              onClick={() => setTab('tasks')}
+            >
               <ClipboardCheck size={13} /> 去任务列表点检
             </button>
           </div>
@@ -1270,7 +2167,13 @@ export default function ProjectDetail() {
                 title="暂无点检记录"
                 description="执行中的任务需要定期点检，让项目进度保持透明。"
                 action={
-                  <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={isPlanning}
+                    aria-disabled={isPlanning}
+                    title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
+                    onClick={() => setTab('tasks')}
+                  >
                     开始第一次点检
                   </button>
                 }
@@ -1327,61 +2230,132 @@ export default function ProjectDetail() {
         </section>
       )}
 
-      {tab === 'changes' && (
-        <section className="panel change-tab-panel">
+      {tab === 'journey' && (
+        <section className="panel journey-panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">项目变更</h2>
-              <p>
-                {locked
-                  ? '项目周期与任务分解已锁定，改动需在下方发起变更评审。'
-                  : '项目处于「规划中」，可直接调整周期与任务分解；推进到「进行中」后改动需走变更评审。'}
-              </p>
+              <h2 className="panel-title">项目历程</h2>
+              <p>从创建、需求评审、任务结构、启动确认到变更与状态流转的全生命周期留痕</p>
             </div>
-            {locked && (
-              <button className="btn btn-primary btn-sm" onClick={() => setChangeModalOpen(true)}>
-                <GitCompareArrows size={13} /> 发起项目变更
-              </button>
-            )}
+            <Badge tone="neutral">{journeySorted.length} 条</Badge>
           </div>
-          {(data.pendingRequirementChanges?.length ?? 0) > 0 && (
-            <div className="change-req-todo">
-              <FileText size={15} />
-              <div>
-                <strong>
-                  {data.pendingRequirementChanges.length} 条需求变更已审批，还没有对应的项目变更
-                </strong>
-                <p>
-                  需求内容改了以后，由项目负责人发起项目变更评估周期与任务分解；发起时选中对应的需求变更，需求侧就能追到这次项目变更。
-                </p>
-              </div>
-              {locked && (
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    setChangePrefill(null);
-                    setChangeModalOpen(true);
-                  }}
-                >
-                  <GitCompareArrows size={13} /> 去发起项目变更
-                </button>
-              )}
+          {journeySorted.length ? (
+            <div className="journey-body">
+              <ul className="change-tl journey-list">
+                {journeySorted.slice(0, journeyLimit).map((event) => {
+                  const isOpen = expandedJourney[event.key] ?? Boolean(event.defaultOpen);
+                  const nodes = event.nodes ?? [];
+                  const hasNodes = nodes.length > 0;
+                  const childrenId = `journey-children-${event.key}`;
+                  const toggleOpen = () =>
+                    setExpandedJourney((prev) => ({ ...prev, [event.key]: !isOpen }));
+                  const head = (
+                    <>
+                      <Badge tone={event.tone}>{event.category}</Badge>
+                      <strong className="journey-title">{event.title}</strong>
+                      {event.statusLabel ? (
+                        <Badge tone={event.statusTone ?? 'neutral'} dot>
+                          {event.statusLabel}
+                        </Badge>
+                      ) : null}
+                      {event.actor && event.actor !== '未留痕' ? (
+                        <span className="change-tl-who">
+                          <Avatar name={event.actor} size={16} /> {event.actor}
+                        </span>
+                      ) : (
+                        <span className="change-tl-who">操作人未留痕</span>
+                      )}
+                      <span className="change-tl-time">
+                        <Clock3 size={10} /> {formatShortDateTime(event.time)}
+                      </span>
+                      {hasNodes ? (
+                        <ChevronDown
+                          size={12}
+                          className={`journey-caret${isOpen ? ' is-open' : ''}`}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </>
+                  );
+                  return (
+                    <li
+                      key={event.key}
+                      className={`change-tl-node${
+                        event.tone === 'danger'
+                          ? ' is-rejected'
+                          : event.tone === 'warning'
+                            ? ' is-active'
+                            : event.tone === 'success'
+                              ? ' is-approved'
+                              : ''
+                      }`}
+                    >
+                      <span className="change-tl-dot" />
+                      <div className="change-tl-body">
+                        {hasNodes ? (
+                          <button
+                            type="button"
+                            className="change-tl-head journey-parent"
+                            aria-expanded={isOpen}
+                            aria-controls={childrenId}
+                            onClick={toggleOpen}
+                          >
+                            {head}
+                          </button>
+                        ) : (
+                          <div className="change-tl-head">{head}</div>
+                        )}
+                        {event.summary ? <p className="journey-summary">{event.summary}</p> : null}
+                        {event.detail ? <p className="change-tl-reason">{event.detail}</p> : null}
+                        {hasNodes ? (
+                          <div id={childrenId} className="journey-children" hidden={!isOpen}>
+                            <ol
+                              className={`req-node-list journey-node-list${
+                                nodes.length > 6 ? ' is-scroll' : ''
+                              }`}
+                            >
+                              {nodes.map((node) => (
+                                <FlowNodeItem node={node} key={node.key} />
+                              ))}
+                            </ol>
+                            {event.notifiers?.length ? (
+                              <p className="req-flow-cc">
+                                结论知会
+                                {event.notifiers.map((name) => (
+                                  <span className="req-flow-cc-person" key={name}>
+                                    <Avatar name={name} size={18} /> {name}
+                                  </span>
+                                ))}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {journeySorted.length > journeyLimit ? (
+                <div className="journey-more">
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setJourneyLimit((limit) => limit + JOURNEY_PAGE)}
+                  >
+                    <History size={13} /> 加载更多（剩余 {journeySorted.length - journeyLimit} 条）
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="journey-body">
+              <EmptyState
+                compact
+                icon={History}
+                title="暂无历程记录"
+                description="项目创建、启动确认、项目变更等动作形成留痕后会显示在这里。"
+              />
             </div>
           )}
-          <ProjectChangeTimeline
-            changes={changes}
-            onDecide={(change, node) => setDecisionTarget({ changeId: change.id, nodeId: node.id })}
-            onWithdraw={async (change) => {
-              try {
-                await api.withdrawChange(change.id);
-                toast(`已撤回 ${change.code}`);
-                reload();
-              } catch (requestError) {
-                toast((requestError as Error).message, 'error');
-              }
-            }}
-            onNew={() => setChangeModalOpen(true)}
-          />
         </section>
       )}
 
@@ -1391,19 +2365,28 @@ export default function ProjectDetail() {
         project={project}
         task={taskModal.task}
         parentTask={taskModal.parent}
+        startupEditing={Boolean(
+          startupActive &&
+            !isProjectManager &&
+            taskModal.task &&
+            assigneeNames(taskModal.task).includes(actor?.name ?? '')
+        )}
         onSaved={handleTaskSaved}
       />
       <ProjectChangeModal
         open={changeModalOpen}
-        onClose={() => setChangeModalOpen(false)}
+        onClose={() => {
+          setChangeModalOpen(false);
+          setPresetChangeStatus(undefined);
+        }}
         project={project}
         roles={data.changeRoles}
         tasks={project.tasks ?? []}
-        initial={changePrefill}
         pendingRequirementChanges={data.pendingRequirementChanges}
+        presetStatus={presetChangeStatus}
         onCreated={() => {
           reload();
-          setTab('changes');
+          setTab('journey');
         }}
       />
       <ChangeDecisionModal
@@ -1428,22 +2411,8 @@ export default function ProjectDetail() {
           }
         }}
       />
-      <ProjectSettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        project={project}
-        onSaved={reload}
-      />
       {launchOpen ? (
         <LaunchProjectModal project={project} onClose={() => setLaunchOpen(false)} onLaunched={reload} />
-      ) : null}
-      {statusTarget ? (
-        <ProjectStatusModal
-          project={project}
-          status={statusTarget}
-          onClose={() => setStatusTarget(null)}
-          onDone={reload}
-        />
       ) : null}
       <IssueFormModal
         open={issueModalOpen}
@@ -1458,6 +2427,48 @@ export default function ProjectDetail() {
         onClose={() => setDocModalOpen(false)}
         onSaved={reload}
       />
+      <Modal
+        open={rejectOpen}
+        onClose={() => {
+          setRejectOpen(false);
+          setRejectReason('');
+        }}
+        title="拒绝启动确认"
+        subtitle="拒绝后本轮启动确认立即终止，项目保持在「规划中」，请把需要调整的问题说明清楚。"
+        footer={
+          <>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => {
+                setRejectOpen(false);
+                setRejectReason('');
+              }}
+            >
+              取消
+            </button>
+            <button
+              className="btn btn-danger"
+              type="button"
+              onClick={rejectStartup}
+              disabled={startupBusy === 'reject' || !rejectReason.trim()}
+            >
+              <Ban size={14} /> 确认拒绝
+            </button>
+          </>
+        }
+      >
+        <label className="form-field">
+          <span className="field-label">拒绝原因</span>
+          <textarea
+            className="textarea"
+            rows={4}
+            value={rejectReason}
+            onChange={(event) => setRejectReason(event.target.value)}
+            placeholder="例如：任务周期与人力安排不符，需要先调整开始/截止日期后再启动"
+          />
+        </label>
+      </Modal>
     </div>
   );
 }

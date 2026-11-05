@@ -27,7 +27,11 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
     setFailure('');
     try {
       const result = await api.launchProject(project.id);
-      toast(`项目已启动并锁定，状态改为「进行中」，已通知 ${result.notified} 位成员`);
+      toast(
+        result.autoLaunched
+          ? '全部任务责任人均为项目负责人，已自动确认并直接进入「进行中」'
+          : `已发起启动确认，等待 ${result.startup.pending} 位任务责任人确认；全部确认后项目自动进入「进行中」`
+      );
       onLaunched();
       onClose();
     } catch (requestError) {
@@ -42,8 +46,8 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
     <Modal
       open
       onClose={saving ? () => undefined : onClose}
-      title="启动项目"
-      subtitle="启动前会检测项目周期与任务日期是否合理；通过后项目进入「进行中」，周期与任务分解随即锁定。"
+      title="发起启动确认"
+      subtitle="启动前会检测项目周期与任务日期是否合理；通过后不会立即进入进行中，需全部任务责任人确认后才正式启动并锁定周期。"
       width={640}
       footer={
         <>
@@ -57,7 +61,7 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
             disabled={saving || loading || !check?.ok}
           >
             {saving ? <Spinner /> : <Play size={14} />}
-            确认启动
+            发起确认
           </button>
         </>
       }
@@ -100,7 +104,7 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
               <CheckCircle2 size={14} />
               <div>
                 <strong>日期检测通过</strong>
-                <span>项目与任务周期衔接合理，可以启动并进入锁定状态。</span>
+                <span>项目与任务周期衔接合理，可以发起启动确认并通知任务责任人。</span>
               </div>
             </section>
           )}
@@ -121,7 +125,7 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
 
           <p className="launch-check-note">
             <ShieldOff size={13} />
-            启动后如需调整项目周期或任务分解，请在详情页发起「项目变更」并按审批链通过。
+            发起后项目仍处于「规划中」，全部任务责任人确认后才会进入「进行中」；期间责任人可修改自己负责任务的内容与时间。
           </p>
         </div>
       ) : null}

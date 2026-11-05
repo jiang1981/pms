@@ -6,14 +6,20 @@ import type {
   ControlSoftware,
   FlowsData,
   FlowView,
+  FlowNodeType,
   Issue,
   IssueCounts,
+  IssueEvent,
+  IssueNote,
+  IssueNoteReply,
   LaunchCheck,
   NotifyChannelResult,
   OverviewData,
+  DataScope,
   Project,
   ProjectDetailData,
   ProjectDocument,
+  ProjectStartupState,
   ProjectStatus,
   Priority,
   ReportDraft,
@@ -23,6 +29,7 @@ import type {
   RequirementCounts,
   RequirementFlowStep,
   RequirementNote,
+  RequirementNoteReply,
   RequirementReviewNode,
   RequirementStage,
   RequirementStatus,
@@ -107,6 +114,18 @@ export interface ProjectInput {
   requirementId?: number | null;
   /** 合并立项：除 requirementId 之外一并转入的项目需求 */
   requirementIds?: number[];
+  /** 两步向导第二步的任务分解；不传时后端维持默认生成 4 个一级任务 */
+  tasks?: Array<{
+    title: string;
+    description?: string;
+    assignee: string;
+    priority: string;
+    estimateDays: number;
+    startDate: string;
+    dueDate: string;
+    /** 草稿阶段还没有任务 id，用本数组中的父任务下标表达父子关系（父项必须先于子项提交） */
+    parentIndex?: number | null;
+  }>;
 }
 
 export interface TaskInput {
@@ -125,7 +144,6 @@ export interface CheckinInput {
   progress: number;
   note: string;
   blocker: string;
-  author: string;
 }
 
 export interface ReportInput {
@@ -251,6 +269,7 @@ export interface RoleInput {
   key?: string;
   label: string;
   description: string;
+  dataScope?: DataScope;
   permissions: string[];
 }
 
@@ -286,6 +305,7 @@ export interface FlowStepInput {
   defaultReviewers: string[];
   skippable: boolean;
   active: boolean;
+  nodeType: FlowNodeType;
   checklist: string[];
   evidence: { attachmentRequired: string; trial: 'none' | 'required' };
 }
@@ -428,6 +448,24 @@ export const api = {
   deleteRequirementNote: (noteId: number) =>
     request<{ ok: boolean }>(`/api/requirements/notes/${noteId}`, json('DELETE', {})),
 
+  addIssueNote: (
+    id: number | string,
+    content: string,
+    attachments?: { name: string; data: string; type?: string }[]
+  ) =>
+    request<{ note: IssueNote }>(`/api/issues/${id}/notes`, json('POST', { content, attachments })),
+  addIssueNoteReply: (issueId: number | string, noteId: number, content: string) =>
+    request<{ reply: IssueNoteReply }>(
+      `/api/issues/${issueId}/notes/${noteId}/replies`,
+      json('POST', { content })
+    ),
+
+  addRequirementNoteReply: (reqId: number | string, noteId: number, content: string) =>
+    request<{ reply: RequirementNoteReply }>(
+      `/api/requirements/${reqId}/notes/${noteId}/replies`,
+      json('POST', { content })
+    ),
+
   getProjects: (status?: string) => {
     const suffix = status && status !== 'all' ? `?status=${status}` : '';
     return request<{ projects: Project[]; counts: Record<string, number>; canViewAll: boolean }>(
@@ -440,18 +478,38 @@ export const api = {
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
     request<{ project: Project }>(`/api/projects/${id}`, json('PATCH', input)),
   getLaunchCheck: (id: number | string) =>
-    request<{ project: Project; check: LaunchCheck; transitions: Record<string, ProjectStatus[]> }>(
-      `/api/projects/${id}/launch-check`
-    ),
+    request<{
+      project: Project;
+      check: LaunchCheck;
+      transitions: Record<string, ProjectStatus[]>;
+      startup: ProjectStartupState;
+    }>(`/api/projects/${id}/launch-check`),
   launchProject: (id: number | string) =>
-    request<{ project: Project; check: LaunchCheck; notified: number }>(
-      `/api/projects/${id}/launch`,
-      json('POST', {})
+    request<{
+      project: Project;
+      check: LaunchCheck;
+      startup: ProjectStartupState;
+      notified: number;
+      autoConfirmed: number;
+      autoLaunched: boolean;
+    }>(`/api/projects/${id}/launch`, json('POST', {})),
+  confirmProjectStartup: (id: number | string) =>
+    request<{
+      launched: boolean;
+      notified: number;
+      startup: ProjectStartupState;
+      check: LaunchCheck;
+      project: Project;
+    }>(`/api/projects/${id}/startup/confirm`, json('POST', {})),
+  rejectProjectStartup: (id: number | string, comment: string) =>
+    request<{ startup: ProjectStartupState; notified: number; project: Project }>(
+      `/api/projects/${id}/startup/reject`,
+      json('POST', { comment })
     ),
-  updateProjectStatus: (id: number | string, input: { status: ProjectStatus; reason?: string }) =>
-    request<{ project: Project; transitions: Record<string, ProjectStatus[]>; notified: number; releaseHint?: number }>(
-      `/api/projects/${id}/status`,
-      json('POST', input)
+  withdrawProjectStartup: (id: number | string) =>
+    request<{ startup: ProjectStartupState; notified: number; project: Project }>(
+      `/api/projects/${id}/startup/withdraw`,
+      json('POST', {})
     ),
   getChangeConfig: () =>
     request<{
@@ -503,7 +561,8 @@ export const api = {
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return request<{ issues: Issue[]; counts: IssueCounts; scopeNote?: string }>(`/api/issues${suffix}`);
   },
-  getIssue: (id: number | string) => request<{ issue: Issue }>(`/api/issues/${id}`),
+  getIssue: (id: number | string) =>
+    request<{ issue: Issue; notes: IssueNote[]; events: IssueEvent[] }>(`/api/issues/${id}`),
   createIssue: (input: IssueInput) => request<{ issue: Issue }>('/api/issues', json('POST', input)),
   updateIssue: (id: number | string, input: IssueUpdateInput) =>
     request<{ issue: Issue }>(`/api/issues/${id}`, json('PATCH', input)),

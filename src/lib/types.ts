@@ -10,6 +10,8 @@ export type RequirementStatus =
   | 'completed'
   | 'withdrawn';
 export type ProjectStatus = 'planning' | 'in_progress' | 'on_hold' | 'aborted' | 'completed';
+/** 服务端派生的进行中 / 暂停子状态，不新增数据库状态值 */
+export type ProjectSubState = 'startup_confirming' | 'change_reviewing' | 'running';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type IssueType = 'risk' | 'bug' | 'blocker' | 'dependency';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -20,12 +22,16 @@ export type SoftwareVersionStatus =
   | 'approved'
   | 'rejected'
   | 'released';
-export type ReviewNodeDecision = 'pending' | 'approved' | 'rejected' | 'skipped' | 'aborted';
+export type ReviewNodeDecision = 'pending' | 'approved' | 'rejected' | 'skipped' | 'aborted' | 'notified';
+/** 节点类型：approval=需审批决策；notify=只发通知，到达即自动完成 */
+export type FlowNodeType = 'approval' | 'notify';
 export type ReviewFlowStatus = 'reviewing' | 'approved' | 'rejected';
 
 export interface Member {
   name: string;
   color: string;
+  /** 账号（姓名拼音全拼），与 systemUsers.employeeId 对应 */
+  employeeId?: string;
 }
 
 export interface Health {
@@ -73,6 +79,8 @@ export interface Requirement {
   canChange?: boolean;
   /** 与 canChange 同时由服务端给出：不能发起变更时说明原因，用于把「重新录入新需求」告诉提出人 */
   changeBlockReason?: string;
+  /** 服务端给出的变更互斥判定：同一需求已有进行中的需求变更时 blocked=true */
+  changeGuard?: ChangeGuard | null;
   /** 创建时可选指定参考的工控软件版本 */
   softwareVersionId?: number | null;
   softwareId?: number | null;
@@ -94,6 +102,16 @@ export interface RequirementNoteAttachment {
   createdAt: string;
 }
 
+export interface RequirementNoteReply {
+  id: number;
+  noteId: number;
+  content: string;
+  mentionedNames: string[];
+  author: string;
+  authorMember?: Member | null;
+  createdAt: string;
+}
+
 export interface RequirementNote {
   id: number;
   requirementId: number;
@@ -102,7 +120,40 @@ export interface RequirementNote {
   author: string;
   authorMember?: Member | null;
   attachments: RequirementNoteAttachment[];
+  replyCount: number;
+  replies: RequirementNoteReply[];
   createdAt: string;
+}
+
+/** Issue 备注复用需求备注的附件/回复结构，只是归属字段换成 issueId */
+export type IssueNoteAttachment = RequirementNoteAttachment;
+export type IssueNoteReply = RequirementNoteReply;
+
+export interface IssueNote {
+  id: number;
+  issueId: number;
+  content: string;
+  mentionedNames: string[];
+  author: string;
+  authorMember?: Member | null;
+  attachments: IssueNoteAttachment[];
+  replyCount: number;
+  replies: IssueNoteReply[];
+  createdAt: string;
+}
+
+/** Issue 处理记录：谁在什么时候做了什么、前后值 */
+export interface IssueEvent {
+  id: number;
+  issueId: number;
+  actor: string;
+  action: 'create' | 'status' | 'resolution' | 'owner' | 'update';
+  field: string | null;
+  fromValue: string | null;
+  toValue: string | null;
+  detail: string;
+  createdAt: string;
+  actorMember?: Member | null;
 }
 
 export interface RequirementChangeNode {
@@ -111,6 +162,7 @@ export interface RequirementChangeNode {
   roleKey: string;
   roleLabel: string;
   sequence: number;
+  nodeType: FlowNodeType;
   reviewers: string[];
   reviewerMembers: Member[];
   decision: ReviewNodeDecision;
@@ -294,6 +346,12 @@ export interface Project {
   requirementStatus?: RequirementStatus | null;
   owner: string;
   status: ProjectStatus;
+  /** 服务端派生的子状态；规划中 / 终态为空 */
+  subState?: ProjectSubState | null;
+  subStateLabel?: string;
+  subStateTone?: Tone;
+  /** 启动确认与变更审批同时成立时，变更作为附加徽标 */
+  changeReviewing?: boolean;
   priority: Priority;
   startDate: string | null;
   endDate: string | null;
@@ -308,12 +366,16 @@ export interface Project {
   expectedProgress: number;
   tasks?: Task[];
   isLocked?: boolean;
+  /** 启动确认中仍允许项目负责人调整任务结构；此字段与 isLocked 分开 */
+  structureLocked?: boolean;
   lockHint?: string;
   nextStatuses?: ProjectStatus[];
   reviewRequiredStatuses?: ProjectStatus[];
   statusReviewHint?: string;
   myRole?: string | null;
   activeChange?: ActiveChangeBrief | null;
+  /** 服务端给出的变更互斥判定：同一项目已有进行中的项目变更时 blocked=true */
+  changeGuard?: ChangeGuard | null;
   mergedRequirementIds?: number[];
   mergedCount?: number;
   mergedRequirements?: RequirementBrief[];
@@ -325,6 +387,55 @@ export interface LaunchCheck {
   warnings: string[];
   today: string;
   taskCount: number;
+}
+
+export type ProjectStartupStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
+
+export interface ProjectStartupRecord {
+  id: number;
+  projectId: number;
+  taskId: number | null;
+  taskTitle: string | null;
+  round: number;
+  ownerName: string;
+  status: ProjectStartupStatus;
+  statusMeta: { label: string; tone: Tone };
+  comment: string;
+  decidedAt: string | null;
+  createdAt: string;
+  member: { name: string; color: string };
+}
+
+export interface ProjectStartupEvent {
+  id: number;
+  actor: string;
+  action: string;
+  actionLabel: string;
+  actionTone: Tone;
+  detail: string;
+  createdAt: string;
+  member: { name: string; color: string };
+}
+
+/** 项目历程按轮次展示启动确认留痕：每轮一组确认记录，records 顶层字段仍是最新一轮 */
+export interface ProjectStartupRound {
+  round: number;
+  records: ProjectStartupRecord[];
+}
+
+export interface ProjectStartupState {
+  active: boolean;
+  round: number;
+  total: number;
+  confirmed: number;
+  pending: number;
+  rejected: number;
+  cancelled: number;
+  pendingNames: string[];
+  records: ProjectStartupRecord[];
+  rounds: ProjectStartupRound[];
+  events: ProjectStartupEvent[];
+  myInvite: ProjectStartupRecord | null;
 }
 
 export interface AutoCompletedProject {
@@ -443,6 +554,7 @@ export interface ReviewNode {
   roleKey: string;
   roleLabel: string;
   sequence: number;
+  nodeType: FlowNodeType;
   skipped: boolean;
   skipReason: string;
   reviewers: string[];
@@ -900,6 +1012,7 @@ export interface MyTaskBrief {
   wbs: string;
   title: string;
   progress: number;
+  status: TaskStatus;
   priority: Priority;
   dueDate: string | null;
   blocked: boolean;
@@ -909,8 +1022,20 @@ export interface MyTaskBrief {
   projectName?: string;
 }
 
+export interface MyTaskTab {
+  /** 全量计数，不受列表条数上限影响 */
+  count: number;
+  items: MyTaskBrief[];
+}
+
 export interface MyWorkbench {
   tasks: MyTaskBrief[];
+  /** 工作台「我的任务」的三个口径，切换 tab 不再重新请求 */
+  taskTabs: {
+    week: MyTaskTab;
+    month: MyTaskTab;
+    all: MyTaskTab;
+  };
   softwareReviews: {
     reviewId: number;
     nodeId: number;
@@ -1009,14 +1134,19 @@ export type ChangeStatus = 'reviewing' | 'approved' | 'rejected' | 'withdrawn';
 export type ChangeItemKind =
   | 'project_period'
   | 'project_status'
+  | 'project_owner'
   | 'task_add'
   | 'task_update'
   | 'task_delete';
-export type ChangeDecision = 'pending' | 'approved' | 'rejected';
+export type ChangeDecision = 'pending' | 'approved' | 'rejected' | 'notified';
 
 export interface ChangeItemPayload {
+  /** 项目状态变更项的目标状态 */
+  status?: ProjectStatus;
   startDate?: string | null;
   endDate?: string | null;
+  owner?: string;
+  previousOwner?: string;
   parentId?: number | null;
   taskId?: number;
   patch?: Record<string, unknown>;
@@ -1043,6 +1173,7 @@ export interface ChangeNode {
   roleKey: string;
   roleLabel: string;
   sequence: number;
+  nodeType: FlowNodeType;
   reviewers: string[];
   reviewerMembers: Member[];
   decision: ChangeDecision;
@@ -1097,10 +1228,33 @@ export interface ActiveChangeBrief {
   itemCount: number;
 }
 
+/** 变更互斥判定结果：前端只读，展示文案与冲突编号，不在前端自行推算 */
+export interface ChangeGuard {
+  blocked: boolean;
+  kind: 'requirement_change' | 'project_change' | null;
+  conflictCode: string;
+  reason: string;
+  requirementChange: {
+    id: number;
+    code: string;
+    status: RequirementChangeStatus;
+    applicant: string;
+    createdAt: string;
+  } | null;
+  projectChange: {
+    id: number;
+    code: string;
+    status: ChangeStatus;
+    applicant: string;
+    createdAt: string;
+  } | null;
+}
+
 export interface ChangeRoleConfig {
   key: string;
   label: string;
   sequence: number;
+  nodeType: FlowNodeType;
   duty: string;
   defaultReviewers: string[];
   candidateSource: 'member' | 'projectOwner';
@@ -1125,7 +1279,7 @@ export interface ProjectDocument {
   requirementId: number | null;
 }
 
-/** 项目侧待跟进的需求变更：已生效但还没发起项目变更 */
+/** 项目侧待跟进的需求变更：已审批但还没发起项目变更 */
 export interface PendingRequirementChange {
   id: number;
   code: string;
@@ -1148,6 +1302,7 @@ export interface ProjectDetailData {
   manualDocCount: number;
   releaseVersions: RequirementStageVersion[];
   pendingRequirementChanges: PendingRequirementChange[];
+  startup: ProjectStartupState;
 }
 
 export interface PermissionMeta {
@@ -1165,11 +1320,14 @@ export interface PermissionGroup {
   permissions: PermissionMeta[];
 }
 
+export type DataScope = 'all' | 'owned' | 'involved' | 'self';
+
 export interface Actor {
   name: string;
   color: string;
   roleKey: string;
   roleLabel: string;
+  dataScope: DataScope;
   permissions: string[];
   accountStatus: 'active' | 'disabled' | 'unassigned';
 }
@@ -1228,6 +1386,7 @@ export interface RoleView {
   label: string;
   description: string;
   scope: 'system' | 'custom';
+  dataScope: DataScope;
   permissions: string[];
   permissionCount: number;
   createdAt?: string;
@@ -1324,6 +1483,7 @@ export interface FlowStep {
   defaultReviewers: string[];
   skippable: boolean;
   active: boolean;
+  nodeType: FlowNodeType;
   checklist: string[];
   evidence: FlowEvidence;
   candidates?: { name: string; role: string }[];
@@ -1360,6 +1520,7 @@ export interface RequirementReviewNode {
   roleKey: string;
   roleLabel: string;
   sequence: number;
+  nodeType: FlowNodeType;
   skipped: boolean;
   skipReason: string;
   reviewers: string[];
