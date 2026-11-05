@@ -46,7 +46,7 @@ const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
   { key: 'draft', label: '草稿' },
   { key: 'reviewing', label: '评审中' },
-  { key: 'approved', label: '已通过' },
+  { key: 'approved', label: '待立项' },
   { key: 'converted', label: '已转项目' },
   { key: 'completed', label: '已完成' },
   { key: 'rejected', label: '已驳回' },
@@ -172,9 +172,12 @@ export default function Requirements() {
         </p>
       ) : null}
 
-      <div className="req-metric-row">
-        <button className="req-metric" onClick={() => setActiveTab('all')}>
-          <span className="req-metric-icon req-icon-neutral">
+      <div className="metric-row">
+        <button
+          className={`metric ${activeTab === 'all' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('all')}
+        >
+          <span className="metric-icon icon-neutral">
             <FileText size={16} />
           </span>
           <div>
@@ -183,10 +186,10 @@ export default function Requirements() {
           </div>
         </button>
         <button
-          className={`req-metric ${activeTab === 'reviewing' ? 'is-active' : ''}`}
+          className={`metric ${activeTab === 'reviewing' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('reviewing')}
         >
-          <span className="req-metric-icon req-icon-warning">
+          <span className="metric-icon icon-warning">
             <Clock3 size={16} />
           </span>
           <div>
@@ -196,22 +199,22 @@ export default function Requirements() {
           <em>需要处理</em>
         </button>
         <button
-          className={`req-metric ${activeTab === 'approved' ? 'is-active' : ''}`}
+          className={`metric ${activeTab === 'approved' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('approved')}
         >
-          <span className="req-metric-icon req-icon-success">
+          <span className="metric-icon icon-success">
             <CheckCircle2 size={16} />
           </span>
           <div>
-            <span>已通过 · 待立项</span>
+            <span>待立项</span>
             <strong>{counts?.approved ?? 0}</strong>
           </div>
         </button>
         <button
-          className={`req-metric ${activeTab === 'converted' ? 'is-active' : ''}`}
+          className={`metric ${activeTab === 'converted' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('converted')}
         >
-          <span className="req-metric-icon req-icon-info">
+          <span className="metric-icon icon-info">
             <FolderKanban size={16} />
           </span>
           <div>
@@ -249,7 +252,7 @@ export default function Requirements() {
       {mergeable.length > 1 ? (
         <p className="req-merge-hint">
           <GitMerge size={13} />
-          同一批「已通过」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定；只有在某条需求的审批链上给出过结论的人才能勾选它。
+          同一批「待立项」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定；只有在某条需求的审批链上给出过结论的人才能勾选它。
         </p>
       ) : null}
 
@@ -283,7 +286,7 @@ export default function Requirements() {
               className="btn btn-primary btn-sm"
               disabled={selected.length < 2}
               onClick={startMerge}
-              title={selected.length < 2 ? '至少勾选两条已通过需求才能合并立项' : ''}
+              title={selected.length < 2 ? '至少勾选两条待立项需求才能合并立项' : ''}
             >
               合并立项 <ArrowRight size={14} />
             </button>

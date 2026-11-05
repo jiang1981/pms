@@ -1,105 +1,9 @@
-.req-metric-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.req-metric {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-height: 74px;
-  padding: 13px 15px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface);
-  text-align: left;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
-}
-
-.req-metric:hover,
-.req-metric.is-active {
-  border-color: var(--accent-200);
-  background: var(--accent-50);
-}
-
-.req-metric:hover {
-  transform: translateY(-1px);
-}
-
-.req-metric-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-}
-
-.req-icon-neutral {
-  color: var(--ink-500);
-  background: var(--surface-muted);
-}
-
-.req-icon-warning {
-  color: var(--warning-700);
-  background: var(--warning-50);
-}
-
-.req-icon-success {
-  color: var(--accent-600);
-  background: var(--accent-50);
-}
-
-.req-icon-info {
-  color: var(--info-600);
-  background: var(--info-50);
-}
-
-.req-metric > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.req-metric > div span {
-  color: var(--ink-500);
-  font-size: 10px;
-}
-
-.req-metric > div strong {
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.045em;
-  line-height: 1.15;
-}
-
-.req-metric em {
-  position: absolute;
-  right: 12px;
-  top: 12px;
-  padding: 2px 5px;
-  border-radius: 4px;
-  color: var(--warning-700);
-  background: var(--warning-100);
-  font-size: 8px;
-  font-style: normal;
-  font-weight: 500;
-}
-
 .requirements-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   padding: 10px 13px;
   border-radius: 12px;
   box-shadow: var(--shadow-sm);
@@ -122,8 +26,10 @@
 }
 
 .req-search {
-  width: 245px;
-  flex: 0 0 auto;
+  width: 100%;
+  flex: 1;
+  max-width: 340px;
+  margin-left: auto;
 }
 
 .req-search .input {
@@ -429,6 +335,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 12px 22px;
+  border-top: 1px solid var(--line);
   background: var(--surface-soft);
   color: var(--ink-400);
   font-size: 9.5px;
@@ -449,6 +356,8 @@
 
   .req-search {
     width: 100%;
+    max-width: none;
+    margin-left: 0;
   }
 }
 
@@ -464,12 +373,6 @@
   }
 }
 
-@media (max-width: 920px) {
-  .req-metric-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 700px) {
   .requirement-table-head {
     display: none;
@@ -478,7 +381,7 @@
   .requirement-row {
     grid-template-columns: minmax(0, 1fr) auto 14px;
     gap: 10px;
-    padding: 15px 16px;
+    padding: 17px 16px;
   }
 
   .requirement-proposer {
@@ -499,33 +402,6 @@
 }
 
 @media (max-width: 460px) {
-  .req-metric-row {
-    gap: 8px;
-  }
-
-  .req-metric {
-    min-height: 66px;
-    padding: 10px;
-    gap: 8px;
-  }
-
-  .req-metric-icon {
-    width: 29px;
-    height: 29px;
-  }
-
-  .req-metric > div strong {
-    font-size: 19px;
-  }
-
-  .req-metric > div span {
-    font-size: 9px;
-  }
-
-  .req-metric em {
-    display: none;
-  }
-
   .requirement-row {
     grid-template-columns: minmax(0, 1fr) 14px;
   }

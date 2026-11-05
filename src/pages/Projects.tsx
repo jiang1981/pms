@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowUpRight,
   CalendarDays,
+  CheckCircle2,
+  ChevronRight,
   CircleAlert,
+  Clock3,
+  FileText,
   FolderKanban,
   FolderPlus,
   GitCompareArrows,
@@ -15,9 +18,10 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Project } from '../lib/types';
-import { formatDate, formatDateRange, remainingLabel } from '../lib/format';
+import { formatDateRange, remainingLabel } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
+import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
 import {
   Avatar,
@@ -55,19 +59,17 @@ function projectTimeLabel(project: Project) {
   return remainingLabel(project.daysLeft, project.endDate);
 }
 
-function ProjectCard({ project }: { project: Project }) {
+function ProjectRow({ project }: { project: Project }) {
   const { taskStats } = project;
   const progressTone =
     project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
 
   return (
-    <Link to={`/projects/${project.id}`} className="project-card">
-      <div className="project-card-top">
-        <div className="project-card-ident">
-          <span className="project-card-code">{project.code}</span>
-          <span className="project-card-status">
-            <ProjectStatusBadge status={project.status} />
-          </span>
+    <Link to={`/projects/${project.id}`} className="project-row">
+      <div className="project-main-cell">
+        <div className="project-tags">
+          <span className="project-code">{project.code}</span>
+          <PriorityBadge priority={project.priority} />
           {project.myRole && (
             <span className="project-mine-flag" title={`你与该项目：${project.myRole}`}>
               {project.myRole}
@@ -84,34 +86,36 @@ function ProjectCard({ project }: { project: Project }) {
             </span>
           )}
         </div>
+        <h3>{project.name}</h3>
+        <p>{project.description || '暂未填写项目概述'}</p>
+      </div>
+
+      <div className="project-status-cell">
+        <ProjectStatusBadge
+          status={project.status}
+          label={project.subStateLabel}
+          tone={project.subStateTone}
+        />
         <HealthBadge health={project.health} />
       </div>
-      <div className="project-card-title-line">
-        <h2>{project.name}</h2>
-        <PriorityBadge priority={project.priority} />
-      </div>
-      <p className="project-card-desc">{project.description || '暂未填写项目概述'}</p>
 
-      <div className="project-card-people">
-        <span className="owner-chip">
-          <Avatar name={project.owner} size={25} />
-          {project.owner}
-        </span>
-        <span className="project-card-period">
-          <CalendarDays size={12} />
-          {formatDateRange(project.startDate, project.endDate)}
-        </span>
+      <div className="project-owner-cell">
+        <Avatar name={project.owner} size={27} />
+        <strong>{project.owner}</strong>
       </div>
 
-      <div className="project-card-progress">
+      <div className="project-progress-cell">
         <div className="project-progress-label">
-          <span>整体进度</span>
+          <span>
+            {project.expectedProgress ? `整体进度 · 计划 ${project.expectedProgress}%` : '整体进度'}
+          </span>
           <strong>{project.progress}%</strong>
         </div>
-        <ProgressBar value={project.progress} tone={progressTone} height={7} />
+        <ProgressBar value={project.progress} tone={progressTone} height={5} />
         <div className="project-progress-caption">
           <span>
-            {project.expectedProgress ? `计划应达 ${project.expectedProgress}%` : '尚未进入执行周期'}
+            <CalendarDays size={11} />
+            {formatDateRange(project.startDate, project.endDate)}
           </span>
           <span
             className={
@@ -126,32 +130,31 @@ function ProjectCard({ project }: { project: Project }) {
         </div>
       </div>
 
-      <div className="project-card-footer">
-        <div className="project-task-stats">
-          <span>
-            <ListChecks size={12} /> {taskStats.done}/{taskStats.total || 0} 任务
-          </span>
-          {taskStats.blocked > 0 && (
-            <span className="task-stat-alert">
-              <CircleAlert size={11} /> {taskStats.blocked} 阻塞
-            </span>
-          )}
-          {taskStats.overdue > 0 && (
-            <span className="task-stat-alert">
-              <CircleAlert size={11} /> {taskStats.overdue} 逾期
-            </span>
-          )}
-        </div>
-        <span className="project-open-link">
-          进入项目 <ArrowUpRight size={13} />
+      <div className="project-task-cell">
+        <span>
+          <ListChecks size={12} /> {taskStats.done}/{taskStats.total || 0} 任务
         </span>
+        {taskStats.blocked > 0 && (
+          <span className="task-stat-alert">
+            <CircleAlert size={11} /> {taskStats.blocked} 阻塞
+          </span>
+        )}
+        {taskStats.overdue > 0 && (
+          <span className="task-stat-alert">
+            <CircleAlert size={11} /> {taskStats.overdue} 逾期
+          </span>
+        )}
       </div>
+
+      <ChevronRight size={16} className="project-chevron" />
     </Link>
   );
 }
 
 export default function Projects() {
   const { data, loading, error, reload } = useApi(() => api.getProjects(), []);
+  const { can } = useSession();
+  const canCreate = can('project:create');
   const [activeTab, setActiveTab] = useState<ProjectTab>('all');
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
@@ -170,7 +173,19 @@ export default function Projects() {
     });
   }, [data, activeTab, search]);
 
-  const paging = usePagination(filtered, 4, `${activeTab}|${search}`);
+  const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
+
+  const counts = data?.counts;
+  // 风险项目：非终态且健康度偏离理想状态（延期、有风险、进度滞后、临近交付、已暂停）
+  const riskCount = data
+    ? data.projects.filter(
+        (project) =>
+          !isClosedStatus(project.status) &&
+          (project.health.tone === 'danger' ||
+            project.health.tone === 'warning' ||
+            project.health.key === 'paused')
+      ).length
+    : 0;
 
   const openCreate = () => {
     navigate('/projects/new');
@@ -183,10 +198,12 @@ export default function Projects() {
         title="项目管理"
         description="从需求立项到任务交付，持续看清项目进度、风险与团队节奏。"
         actions={
-          <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={16} />
-            创建项目
-          </button>
+          canCreate ? (
+            <button className="btn btn-primary" onClick={openCreate}>
+              <Plus size={16} />
+              创建项目
+            </button>
+          ) : undefined
         }
       />
 
@@ -194,9 +211,61 @@ export default function Projects() {
         <p className="scope-note">
           <CircleAlert size={13} />
           按角色可见范围，这里只列出你负责、承担任务或参与评审的项目（{data.projects.length} 个）。
-          需要看到全部项目，请在系统设置中为你的角色勾选「项目 · 查看全部项目」。
+          需要看到全部项目，只能使用内置「团队管理」角色；全局可见权限由系统内置，不支持在角色设置中勾选。
         </p>
       )}
+
+      <div className="metric-row">
+        <button
+          className={`metric ${activeTab === 'all' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('all')}
+        >
+          <span className="metric-icon icon-neutral">
+            <FileText size={16} />
+          </span>
+          <div>
+            <span>全部项目</span>
+            <strong>{counts?.all ?? 0}</strong>
+          </div>
+        </button>
+        <button
+          className={`metric ${activeTab === 'in_progress' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('in_progress')}
+        >
+          <span className="metric-icon icon-info">
+            <Clock3 size={16} />
+          </span>
+          <div>
+            <span>进行中</span>
+            <strong>{counts?.in_progress ?? 0}</strong>
+          </div>
+          {riskCount > 0 && <em>{riskCount} 有风险</em>}
+        </button>
+        <button
+          className={`metric ${activeTab === 'planning' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('planning')}
+        >
+          <span className="metric-icon icon-warning">
+            <FolderKanban size={16} />
+          </span>
+          <div>
+            <span>规划中 · 待启动</span>
+            <strong>{counts?.planning ?? 0}</strong>
+          </div>
+        </button>
+        <button
+          className={`metric ${activeTab === 'completed' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('completed')}
+        >
+          <span className="metric-icon icon-success">
+            <CheckCircle2 size={16} />
+          </span>
+          <div>
+            <span>已完成</span>
+            <strong>{counts?.completed ?? 0}</strong>
+          </div>
+        </button>
+      </div>
 
       <div className="projects-toolbar panel">
         <div className="segmented">
@@ -239,33 +308,43 @@ export default function Projects() {
             description={
               search
                 ? '尝试其他关键词，或清除搜索查看全部项目。'
-                : '可以从已通过评审的需求创建立项，也可以直接创建一个新项目。'
+                : canCreate
+                  ? '可以从待立项的需求创建立项，也可以直接创建一个新项目。'
+                  : '当前可见范围内暂无项目，可联系具备创建项目权限的成员发起立项。'
             }
             action={
               search ? (
                 <button className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>
                   清空搜索
                 </button>
-              ) : (
+              ) : canCreate ? (
                 <button className="btn btn-primary btn-sm" onClick={openCreate}>
                   <FolderPlus size={14} /> 创建项目
                 </button>
-              )
+              ) : undefined
             }
           />
         </div>
       ) : (
-        <>
-          <div className="project-cards-grid">
+        <div className="panel project-table-panel">
+          <div className="project-table-head">
+            <span>项目</span>
+            <span>状态</span>
+            <span>负责人</span>
+            <span>周期 / 进度</span>
+            <span>任务</span>
+            <span />
+          </div>
+          <div className="project-list">
             {paging.items.map((project) => (
-              <ProjectCard key={project.id} project={project} />
+              <ProjectRow key={project.id} project={project} />
             ))}
           </div>
-          <div className="projects-list-foot">
+          <div className="project-table-footer">
             <span>项目进度按叶子任务工时加权自动计算</span>
-            <Pager state={paging} unit="个项目" sizes={[4, 8, 12]} />
+            <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );

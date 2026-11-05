@@ -8,6 +8,7 @@
   color: #fff;
   font-family: var(--font-display);
   font-weight: 600;
+  line-height: 1;
   letter-spacing: -0.02em;
   user-select: none;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
@@ -662,7 +663,8 @@
 .software-table-footer .pager,
 .report-list-footer .pager,
 .user-table-footer .pager,
-.projects-list-foot .pager {
+.projects-list-foot .pager,
+.project-table-footer .pager {
   padding: 0;
   border-top: none;
   background: none;
@@ -686,5 +688,275 @@
   .user-table-footer,
   .projects-list-foot {
     flex-wrap: wrap;
+  }
+}
+
+/* ---------- Metric row (页面顶部统计卡片) ---------- */
+.metric-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.metric {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 74px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.metric:hover,
+.metric.is-active {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+}
+
+.metric:hover {
+  transform: translateY(-1px);
+}
+
+.metric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+}
+
+.icon-neutral {
+  color: var(--ink-500);
+  background: var(--surface-muted);
+}
+
+.icon-warning {
+  color: var(--warning-700);
+  background: var(--warning-50);
+}
+
+.icon-success {
+  color: var(--accent-600);
+  background: var(--accent-50);
+}
+
+.icon-info {
+  color: var(--info-600);
+  background: var(--info-50);
+}
+
+.metric > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.metric > div span {
+  color: var(--ink-500);
+  font-size: 10px;
+}
+
+.metric > div strong {
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+
+.metric em {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--warning-700);
+  background: var(--warning-100);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+/* 指标卡补充信息：数值单位与说明行，供需要更多上下文的页面复用 */
+.metric .metric-unit {
+  margin-left: 2px;
+  color: var(--ink-400);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.metric .metric-note {
+  position: static;
+  margin-top: 2px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-400);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+@media (max-width: 920px) {
+  .metric-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .metric-row {
+    gap: 8px;
+  }
+
+  .metric {
+    min-height: 66px;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .metric-icon {
+    width: 29px;
+    height: 29px;
+  }
+
+  .metric > div strong {
+    font-size: 19px;
+  }
+
+  .metric > div span {
+    font-size: 9px;
+  }
+
+  .metric em {
+    display: none;
+  }
+}
+
+/* ---------- Tabs：项目详情 / 需求详情 / 审批台账 / 我的任务共用 ---------- */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border-bottom: 1px solid var(--line-strong);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* 页头下方独立一行，与下方内容留 18px */
+.tabs-wrap--page {
+  margin-bottom: 18px;
+}
+
+/* 面板内嵌：外层左右内缩与 panel-header 对齐，nav 的下划线随之缩进 */
+.tabs-wrap--panel {
+  padding: 0 22px;
+}
+
+.tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 12px 1px 13px;
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.tabs button::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background 0.16s ease;
+}
+
+.tabs button:hover {
+  color: var(--ink-800);
+}
+
+.tabs button.active {
+  color: var(--ink-950);
+  font-weight: 600;
+}
+
+.tabs button.active::after {
+  background: var(--accent-600);
+}
+
+.tabs button:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}
+
+.tabs .tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--ink-400);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.tabs button.active .tab-count {
+  color: var(--accent-600);
+  background: var(--accent-50);
+}
+
+.tabs .tab-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning-500);
+}
+
+@media (max-width: 760px) {
+  .tabs {
+    gap: 18px;
+  }
+
+  .tabs button {
+    font-size: 12px;
+  }
+
+  .tabs-wrap--panel {
+    padding: 0 17px;
+  }
+}
+
+@media (max-width: 480px) {
+  .tabs-wrap--page {
+    margin-bottom: 15px;
   }
 }
