@@ -13,6 +13,7 @@ import { flowChain, flowStepByKey } from './flow-config.js';
 import {
   PROJECT_TRANSITIONS,
   assertStatusTransition,
+  deriveProjectSubState,
   syncRequirementCompletion
 } from './project-lifecycle.js';
 import { httpError, parseDateInput, requireDateRange, text } from './validate.js';
@@ -27,7 +28,7 @@ export const STATUS_CHANGE_REVIEW_HINT =
 
 export const CHANGE_STATUS = {
   reviewing: { label: '审批中', tone: 'warning' },
-  approved: { label: '已生效', tone: 'success' },
+  approved: { label: '已审批', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   withdrawn: { label: '已撤回', tone: 'neutral' }
 };
@@ -35,6 +36,7 @@ export const CHANGE_STATUS = {
 export const CHANGE_ITEM_TYPES = {
   project_period: { label: '项目周期调整' },
   project_status: { label: '变更项目状态' },
+  project_owner: { label: '责任人变更' },
   task_add: { label: '新增任务' },
   task_update: { label: '修改任务' },
   task_delete: { label: '删除任务' }
@@ -66,21 +68,35 @@ export function isProjectLocked(project) {
   return LOCKED_PROJECT_STATUSES.includes(project.status);
 }
 
+/**
+ * 任务结构是否锁定：启动确认中（进行中的子状态）仍允许项目负责人新增 / 拆解 / 删除任务，
+ * 与规划期一致；启动完成后进入既有锁定 + 变更审批口径。
+ */
+export function isTaskStructureLocked(project) {
+  if (!project) return true;
+  if (project.status === 'in_progress' && deriveProjectSubState(project).subState === 'startup_confirming') {
+    return false;
+  }
+  return isProjectLocked(project);
+}
+
 function projectStatusLabel(status) {
   return PROJECT_STATUS[status]?.label || status;
 }
 
-/** 已启动的项目（进行中 / 已暂停）改状态要走变更评审；暂停后恢复不再重复评审 */
+/** 已启动的项目（进行中 / 已暂停）改状态要走变更评审；暂停后恢复不再重复评审；中止重启需评审 */
 export function statusChangeRequiresReview(project, target) {
+  if (project.status === 'aborted' && target === 'planning') return true;
   if (project.status !== 'in_progress' && project.status !== 'on_hold') return false;
   if (project.status === 'on_hold' && target === 'in_progress') return false;
   return true;
 }
 
 export function reviewRequiredStatuses(project) {
-  return (PROJECT_TRANSITIONS[project.status] || []).filter((status) =>
-    statusChangeRequiresReview(project, status)
-  );
+  const list = [...(PROJECT_TRANSITIONS[project.status] || [])];
+  // 已中止允许通过「重启项目」变更回到规划中。
+  if (project.status === 'aborted') list.push('planning');
+  return list.filter((status) => statusChangeRequiresReview(project, status));
 }
 
 export function changeChain(project) {
@@ -179,11 +195,29 @@ export function validateChangeItem(input, project) {
     if (status === project.status) {
       throw httpError(400, `项目当前已是「${projectStatusLabel(status)}」，无需变更状态`);
     }
-    assertStatusTransition(project.status, status);
+    const restart = project.status === 'aborted' && status === 'planning';
+    if (!restart) assertStatusTransition(project.status, status);
     return {
       type,
       payload: { status },
-      summary: `项目状态：${projectStatusLabel(project.status)} → ${projectStatusLabel(status)}`
+      summary: restart
+        ? '重启项目：已中止 → 规划中'
+        : `项目状态：${projectStatusLabel(project.status)} → ${projectStatusLabel(status)}`
+    };
+  }
+
+  if (type === 'project_owner') {
+    const owner = text(payload.owner);
+    if (!owner) throw httpError(400, '请选择新的项目负责人');
+    const invalid = unknownMemberName([owner]);
+    if (invalid) throw httpError(400, `新的项目负责人 ${invalid} 不是有效成员`);
+    if (owner === project.owner) {
+      throw httpError(400, `项目负责人已是 ${owner}，无需变更`);
+    }
+    return {
+      type,
+      payload: { owner, previousOwner: project.owner },
+      summary: `项目负责人：${project.owner} → ${owner}`
     };
   }
 
@@ -250,6 +284,7 @@ export function summarizeChangeItem(item) {
 
 function notifyStatusChange(project, status, operator) {
   const label = projectStatusLabel(status);
+  const restart = project.status === 'aborted' && status === 'planning';
   const recipients = new Set([
     project.owner,
     ...projectTasks(project.id).flatMap((task) => assigneesOf(task))
@@ -258,10 +293,14 @@ function notifyStatusChange(project, status, operator) {
     if (!recipient || recipient === operator) continue;
     notify({
       kind: `project_${status}`,
-      title: `项目「${project.name}」状态更新为「${label}」`,
-      body: `${operator} 发起的项目变更已通过审批，项目状态由「${projectStatusLabel(
-        project.status
-      )}」调整为「${label}」。`,
+      title: restart
+        ? `项目已重启：${project.name}`
+        : `项目「${project.name}」状态更新为「${label}」`,
+      body: restart
+        ? `${operator} 发起的「重启项目」变更已通过审批，项目状态由「已中止」回到「规划中」，任务与周期保留，可重新发起启动确认。`
+        : `${operator} 发起的项目变更已通过审批，项目状态由「${projectStatusLabel(
+            project.status
+          )}」调整为「${label}」。`,
       recipient,
       sender: operator,
       link: `/projects/${project.id}`,
@@ -293,24 +332,44 @@ export function applyChangeItems(project, items, operator) {
       if (current.status === payload.status) {
         throw httpError(409, `变更生效失败：项目已经是「${projectStatusLabel(payload.status)}」`);
       }
-      if (isProjectClosed(current.status)) {
+      const restart = current.status === 'aborted' && payload.status === 'planning';
+      if (isProjectClosed(current.status) && !restart) {
         throw httpError(
           409,
           `变更生效失败：项目已进入「${projectStatusLabel(current.status)}」终态，请驳回该变更`
         );
       }
-      assertStatusTransition(current.status, payload.status);
+      if (!restart) assertStatusTransition(current.status, payload.status);
       db.prepare('UPDATE projects SET status = ?, updatedAt = ? WHERE id = ?').run(
         payload.status,
         now,
         project.id
       );
-      effects.push(`项目状态调整为「${projectStatusLabel(payload.status)}」`);
+      effects.push(
+        restart
+          ? '项目重启：已中止 → 规划中'
+          : `项目状态调整为「${projectStatusLabel(payload.status)}」`
+      );
       notifyStatusChange(current, payload.status, operator);
       if (payload.status === 'completed') {
         const completed = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
         const count = syncRequirementCompletion(completed);
         if (count) effects.push(`${count} 条关联需求进度自动更新为「已完成」`);
+      }
+      continue;
+    }
+    if (item.type === 'project_owner') {
+      const current = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+      if (!current) throw httpError(409, '变更生效失败：项目已不存在');
+      if (current.owner === payload.owner) {
+        effects.push(`项目负责人已是「${payload.owner}」，无需调整`);
+      } else {
+        db.prepare('UPDATE projects SET owner = ?, updatedAt = ? WHERE id = ?').run(
+          payload.owner,
+          now,
+          project.id
+        );
+        effects.push(`项目负责人由「${current.owner}」调整为「${payload.owner}」`);
       }
       continue;
     }

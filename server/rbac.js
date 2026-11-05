@@ -87,14 +87,74 @@ PERMISSION_GROUPS.forEach((group) => {
   });
 });
 
-/** 全局可见权限：只有团队管理角色保留，其余角色按「与自己相关」收敛 */
+/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖 */
+export const DATA_SCOPE_KEYS = ['all', 'owned', 'involved', 'self'];
+export const DEFAULT_DATA_SCOPE = 'involved';
+
+export function normalizeDataScope(input, fallback = DEFAULT_DATA_SCOPE) {
+  return DATA_SCOPE_KEYS.includes(input) ? input : fallback;
+}
+
+/** 全局可见权限由内置角色承载，不在可勾选权限清单中展示 */
 export const GLOBAL_SCOPE_PERMISSIONS = ['project:viewAll', 'report:viewAll'];
 export const GLOBAL_SCOPE_ROLE_KEYS = ['teamManager'];
+
+/** 只能由角色承载、不再允许单独授予个人的附加权限 */
+export const PERSONAL_EXTRA_BLOCKED_PERMISSIONS = ['project:viewAll'];
+
+/** 用户附加权限入库前的统一收敛（角色权限不受影响） */
+export function normalizeUserExtraPermissions(input) {
+  return normalizePermissions(input).filter((key) => !PERSONAL_EXTRA_BLOCKED_PERMISSIONS.includes(key));
+}
+
+/**
+ * 角色保存时的权限收敛：
+ * - 团队管理保留固有全局可见权限，即使前端清单不再展示该项；
+ * - 其他角色忽略界面无法授予的权限，避免保存被旧数据/前端残留阻断。
+ */
+export function normalizeRolePermissions(input, current = null) {
+  const permissions = normalizePermissions(input);
+  if (!current || !GLOBAL_SCOPE_ROLE_KEYS.includes(current.key)) {
+    return permissions.filter((key) => !PERSONAL_EXTRA_BLOCKED_PERMISSIONS.includes(key));
+  }
+  const existingGlobal = normalizePermissions(current.permissions).filter((key) =>
+    GLOBAL_SCOPE_PERMISSIONS.includes(key)
+  );
+  return Array.from(new Set([...permissions, ...existingGlobal]));
+}
+
+/** 首次增加 dataScope 列时执行一次：内置全局角色与历史持有 project:viewAll 的角色映射为 all */
+export function migrateRoleDataScopes(db, now = new Date().toISOString()) {
+  const rows = db.prepare('SELECT id, key, permissions FROM systemRoles').all();
+  for (const row of rows) {
+    const permissions = normalizePermissions(row.permissions);
+    const scope =
+      row.key === 'teamManager' || row.key === 'admin' || permissions.includes('project:viewAll')
+        ? 'all'
+        : 'involved';
+    db.prepare('UPDATE systemRoles SET dataScope = ?, updatedAt = ? WHERE id = ?').run(scope, now, row.id);
+  }
+}
+
+/** 清理历史上授予个人的全局可见权限，后续只保留角色级授权 */
+export function retirePersonalViewAll(db, now = new Date().toISOString()) {
+  for (const user of db.prepare('SELECT id, extraPermissions FROM systemUsers').all()) {
+    const current = normalizePermissions(user.extraPermissions);
+    const kept = current.filter((key) => !PERSONAL_EXTRA_BLOCKED_PERMISSIONS.includes(key));
+    if (kept.length === current.length) continue;
+    db.prepare('UPDATE systemUsers SET extraPermissions = ?, updatedAt = ? WHERE id = ?').run(
+      JSON.stringify(kept),
+      now,
+      user.id
+    );
+  }
+}
 
 export const BUILTIN_ROLES = [
   {
     key: 'teamManager',
     label: '团队管理',
+    dataScope: 'all',
     description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看团队口径的经营驾驶舱。',
     permissions: [
       'requirement:create',
@@ -121,6 +181,7 @@ export const BUILTIN_ROLES = [
   {
     key: 'developer',
     label: '开发工程师',
+    dataScope: 'involved',
     description: '参与需求技术评审，承接任务分解与进度点检，登记软件版本并在试流、设备安装节点提交结论。',
     permissions: [
       'requirement:create',
@@ -139,6 +200,7 @@ export const BUILTIN_ROLES = [
   {
     key: 'tester',
     label: '测试工程师',
+    dataScope: 'involved',
     description: '参与需求可测试性评审，上传系统测试报告参与版本评审，跟进缺陷与阻塞。',
     permissions: [
       'requirement:create',
@@ -154,13 +216,15 @@ export const BUILTIN_ROLES = [
   {
     key: 'guest',
     label: '游客',
+    dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与周报，可登记 Issue、录入需求。',
     permissions: ['requirement:create', 'issue:create']
   },
   {
     key: 'admin',
     label: '系统管理员',
-    description: '维护角色、成员账号、部门与团队和审批流，拥有全部业务操作权限；业务数据默认只看到与自己相关的部分。',
+    dataScope: 'all',
+    description: '维护角色、成员账号、部门与团队和审批流，拥有全部业务操作权限；数据范围默认全部可见。',
     permissions: ALL_PERMISSIONS.filter((key) => !GLOBAL_SCOPE_PERMISSIONS.includes(key))
   }
 ];
@@ -252,6 +316,7 @@ export function roleView(role) {
     label: role.label,
     description: role.description || '',
     scope: role.scope,
+    dataScope: normalizeDataScope(role.dataScope),
     permissions,
     permissionCount: permissions.length,
     createdAt: role.createdAt,
@@ -290,6 +355,7 @@ export function actorView(db, name) {
       color: member.color,
       roleKey: fallback.key,
       roleLabel: `${fallback.label}（未分配账号）`,
+      dataScope: normalizeDataScope(fallback.dataScope),
       permissions: fallback.permissions.slice(),
       accountStatus: 'unassigned'
     };
@@ -301,6 +367,7 @@ export function actorView(db, name) {
       color: member.color,
       roleKey: role.key,
       roleLabel: `${role.label}（账号已停用）`,
+      dataScope: role.dataScope,
       permissions: [],
       accountStatus: 'disabled'
     };
@@ -310,6 +377,7 @@ export function actorView(db, name) {
     color: member.color,
     roleKey: role.key,
     roleLabel: role.label,
+    dataScope: role.dataScope,
     permissions: mergePermissions(role.permissions, account.extraPermissions),
     accountStatus: 'active'
   };
@@ -436,13 +504,13 @@ export function dropMemberRoleColumn(db) {
  * 保留角色同步新的名称/说明。已是新目录时不做任何改动，避免覆盖管理员的手工调整。
  */
 export function alignRoleCatalog(db, now = new Date().toISOString()) {
-  const rows = db.prepare('SELECT id, key, label, description FROM systemRoles').all();
+  const rows = db.prepare('SELECT id, key, label, description, scope FROM systemRoles').all();
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const wantedKeys = BUILTIN_ROLES.map((role) => role.key);
   const legacyKeys = Object.keys(LEGACY_ROLE_KEYS);
   const needsAlign =
-    rows.length !== wantedKeys.length ||
-    rows.some((row) => !wantedKeys.includes(row.key)) ||
+    BUILTIN_ROLES.some((role) => !byKey.has(role.key)) ||
+    rows.some((row) => legacyKeys.includes(row.key)) ||
     BUILTIN_ROLES.some((role) => byKey.get(role.key)?.label !== role.label);
   if (!needsAlign) return false;
 
@@ -461,17 +529,26 @@ export function alignRoleCatalog(db, now = new Date().toISOString()) {
       }
       const insert = db
         .prepare(
-          `INSERT INTO systemRoles (key, label, description, scope, permissions, createdAt, updatedAt)
-           VALUES (?, ?, ?, 'system', ?, ?, ?)`
+          `INSERT INTO systemRoles (key, label, description, scope, dataScope, permissions, createdAt, updatedAt)
+           VALUES (?, ?, ?, 'system', ?, ?, ?, ?)`
         )
-        .run(role.key, role.label, role.description, JSON.stringify(normalizePermissions(role.permissions)), now, now);
+        .run(
+          role.key,
+          role.label,
+          role.description,
+          normalizeDataScope(role.dataScope),
+          JSON.stringify(normalizePermissions(role.permissions)),
+          now,
+          now
+        );
       byKey.set(role.key, { id: Number(insert.lastInsertRowid), key: role.key });
     }
 
     const users = db.prepare('SELECT id, name, roleId FROM systemUsers').all();
     for (const user of users) {
       const current = rows.find((row) => row.id === user.roleId);
-      if (!current || wantedKeys.includes(current.key)) continue;
+      if (!current) continue;
+      if (wantedKeys.includes(current.key) || current.scope === 'custom') continue;
       const target = MEMBER_ROLE_KEYS[user.name] || LEGACY_ROLE_KEYS[current.key] || 'developer';
       const role = byKey.get(target);
       if (!role) continue;
@@ -510,8 +587,8 @@ export function seedRbac(db, now = new Date().toISOString()) {
   if (existing > 0) return;
 
   const insertRole = db.prepare(`
-    INSERT INTO systemRoles (key, label, description, scope, permissions, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO systemRoles (key, label, description, scope, dataScope, permissions, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const roleIds = {};
   db.exec('BEGIN');
@@ -522,6 +599,7 @@ export function seedRbac(db, now = new Date().toISOString()) {
         role.label,
         role.description,
         'system',
+        normalizeDataScope(role.dataScope),
         JSON.stringify(normalizePermissions(role.permissions)),
         now,
         now
@@ -536,7 +614,7 @@ export function seedRbac(db, now = new Date().toISOString()) {
     MEMBERS.forEach((member, index) => {
       const roleKey = MEMBER_ROLE_KEYS[member.name] || 'developer';
       const roleId = roleIds[roleKey] ?? roleIds.admin;
-      const employeeId = `PMS-${String(index + 1).padStart(3, '0')}`;
+      const employeeId = member.employeeId || `user-${String(index + 1).padStart(2, '0')}`;
       insertUser.run(
         member.name,
         employeeId,

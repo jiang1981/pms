@@ -25,7 +25,9 @@ import {
   alignRoleCatalog,
   convergeVisibilityGrants,
   grantRequirementReview,
+  migrateRoleDataScopes,
   retirePermissions,
+  retirePersonalViewAll,
   dropMemberRoleColumn,
   MEMBER_TEAMS,
   MEMBER_DEPARTMENTS
@@ -98,6 +100,20 @@ db.exec(`
     sortOrder INTEGER NOT NULL DEFAULT 0,
     createdAt TEXT NOT NULL,
     updatedAt TEXT NOT NULL
+  );
+
+  /** 项目启动确认：规划中项目发起启动后，每个任务责任人各一条，全部确认后才真正进入进行中 */
+  CREATE TABLE IF NOT EXISTS projectStartupConfirmations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    taskId INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    round INTEGER NOT NULL DEFAULT 1,
+    ownerName TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    comment TEXT NOT NULL DEFAULT '',
+    decidedAt TEXT,
+    createdAt TEXT NOT NULL,
+    UNIQUE(projectId, round, ownerName)
   );
 
   CREATE TABLE IF NOT EXISTS checkins (
@@ -196,6 +212,7 @@ db.exec(`
     roleKey TEXT NOT NULL,
     roleLabel TEXT NOT NULL,
     sequence INTEGER NOT NULL,
+    nodeType TEXT NOT NULL DEFAULT 'approval',
     skipped INTEGER NOT NULL DEFAULT 0,
     skipReason TEXT NOT NULL DEFAULT '',
     reviewers TEXT NOT NULL DEFAULT '[]',
@@ -232,6 +249,7 @@ db.exec(`
     roleKey TEXT NOT NULL,
     roleLabel TEXT NOT NULL,
     sequence INTEGER NOT NULL,
+    nodeType TEXT NOT NULL DEFAULT 'approval',
     reviewers TEXT NOT NULL DEFAULT '[]',
     decision TEXT NOT NULL DEFAULT 'pending',
     reviewer TEXT,
@@ -276,6 +294,7 @@ db.exec(`
     roleKey TEXT NOT NULL,
     roleLabel TEXT NOT NULL,
     sequence INTEGER NOT NULL,
+    nodeType TEXT NOT NULL DEFAULT 'approval',
     reviewers TEXT NOT NULL DEFAULT '[]',
     decision TEXT NOT NULL DEFAULT 'pending',
     reviewer TEXT,
@@ -305,6 +324,63 @@ db.exec(`
     createdAt TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_noteAttachments_note ON requirementNoteAttachments(noteId);
+
+  /** 备注回复 — 独立表，一条回复归属于一条顶层备注（noteId） */
+  CREATE TABLE IF NOT EXISTS requirementNoteReplies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    noteId INTEGER NOT NULL REFERENCES requirementNotes(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    mentionedNames TEXT NOT NULL DEFAULT '[]',
+    author TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_noteReplies_note ON requirementNoteReplies(noteId, createdAt ASC);
+
+  /** Issue 备注 — 结构与需求备注对齐，Issue 删除时级联清理备注、附件与回复 */
+  CREATE TABLE IF NOT EXISTS issueNotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    issueId INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    mentionedNames TEXT NOT NULL DEFAULT '[]',
+    author TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_issueNotes_issue ON issueNotes(issueId, createdAt DESC);
+
+  CREATE TABLE IF NOT EXISTS issueNoteAttachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    noteId INTEGER NOT NULL REFERENCES issueNotes(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    storedName TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mimeType TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_issueNoteAttachments_note ON issueNoteAttachments(noteId);
+
+  CREATE TABLE IF NOT EXISTS issueNoteReplies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    noteId INTEGER NOT NULL REFERENCES issueNotes(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    mentionedNames TEXT NOT NULL DEFAULT '[]',
+    author TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_issueNoteReplies_note ON issueNoteReplies(noteId, createdAt ASC);
+
+  /** Issue 处理记录 — 登记、状态流转、解决说明、负责人与信息编辑都会写入；Issue 删除时级联清理 */
+  CREATE TABLE IF NOT EXISTS issueEvents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    issueId INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    field TEXT,
+    fromValue TEXT,
+    toValue TEXT,
+    detail TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_issueEvents_issue ON issueEvents(issueId, createdAt DESC);
 
   CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -383,6 +459,7 @@ db.exec(`
     requiredPermission TEXT NOT NULL DEFAULT '',
     skippable INTEGER NOT NULL DEFAULT 0,
     active INTEGER NOT NULL DEFAULT 1,
+    nodeType TEXT NOT NULL DEFAULT 'approval',
     checklist TEXT NOT NULL DEFAULT '[]',
     attachmentRequired TEXT NOT NULL DEFAULT '',
     trialRequired INTEGER NOT NULL DEFAULT 0,
@@ -396,6 +473,7 @@ db.exec(`
     roleKey TEXT NOT NULL,
     roleLabel TEXT NOT NULL,
     sequence INTEGER NOT NULL,
+    nodeType TEXT NOT NULL DEFAULT 'approval',
     skipped INTEGER NOT NULL DEFAULT 0,
     skipReason TEXT NOT NULL DEFAULT '',
     reviewers TEXT NOT NULL DEFAULT '[]',
@@ -420,6 +498,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId);
   CREATE INDEX IF NOT EXISTS idx_checkins_task ON checkins(taskId);
+  CREATE INDEX IF NOT EXISTS idx_project_startup ON projectStartupConfirmations(projectId, round, status);
   CREATE INDEX IF NOT EXISTS idx_reports_week ON weeklyReports(weekStart);
   CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
   CREATE INDEX IF NOT EXISTS idx_issues_project ON issues(projectId);
@@ -452,8 +531,9 @@ const SOFTWARE_VERSION_COLUMNS = {
 
 function ensureColumn(table, name, definition) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
-  if (columns.some((column) => column.name === name)) return;
+  if (columns.some((column) => column.name === name)) return false;
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+  return true;
 }
 
 function dropColumn(table, name) {
@@ -1882,7 +1962,18 @@ ensureColumn('requirementChangeNodes', 'checklist', "TEXT NOT NULL DEFAULT '[]'"
 backfillProjectCompletedAt();
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
+// 老库升级：启动确认表补齐轮次与拒绝说明字段（新库由上面的 CREATE TABLE 直接建好）
+ensureColumn('projectStartupConfirmations', 'round', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('projectStartupConfirmations', 'comment', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('projectStartupConfirmations', 'decidedAt', 'TEXT');
 ensureColumn('systemFlowSteps', 'defaultReviewers', "TEXT NOT NULL DEFAULT '[]'");
+// 节点类型：approval=审批节点（需决策），notify=通知节点（到达即自动完成）
+ensureColumn('systemFlowSteps', 'nodeType', "TEXT NOT NULL DEFAULT 'approval'");
+// 实例侧同步快照节点类型；历史节点默认按审批节点解释，保证在途流程继续可审批
+ensureColumn('requirementReviewNodes', 'nodeType', "TEXT NOT NULL DEFAULT 'approval'");
+ensureColumn('requirementChangeNodes', 'nodeType', "TEXT NOT NULL DEFAULT 'approval'");
+ensureColumn('projectChangeNodes', 'nodeType', "TEXT NOT NULL DEFAULT 'approval'");
+ensureColumn('softwareReviewNodes', 'nodeType', "TEXT NOT NULL DEFAULT 'approval'");
 migrateDefaultReviewersColumn(db);
 migrateRosterRoleColumns(db);
 dropMemberRoleColumn(db);
@@ -1890,10 +1981,14 @@ seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);
 seedVersionReviewFlow();
+// 角色数据范围档位：仅首次建列时执行一次映射，后续以角色设置为准
+const addedRoleDataScope = ensureColumn('systemRoles', 'dataScope', "TEXT NOT NULL DEFAULT 'involved'");
 seedRbac(db);
 alignRoleCatalog(db);
+if (addedRoleDataScope) migrateRoleDataScopes(db);
 upgradeRbacGrants(db);
 convergeVisibilityGrants(db);
+retirePersonalViewAll(db);
 grantRequirementReview(db);
 retirePermissions(db);
 migrateDefaultFlowChains(db);

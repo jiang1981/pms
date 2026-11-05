@@ -5,8 +5,8 @@ import { httpError, text } from './validate.js';
 
 /** 需求变更的状态：与需求本体状态解耦，需求可以已立项仍在做变更评审 */
 export const REQUIREMENT_CHANGE_STATUS = {
-  reviewing: { label: '变更评审中', tone: 'warning' },
-  approved: { label: '已生效', tone: 'success' },
+  reviewing: { label: '审批中', tone: 'warning' },
+  approved: { label: '已审批', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   withdrawn: { label: '已撤回', tone: 'neutral' }
 };
@@ -172,6 +172,8 @@ export function requirementChangeNodeView(row) {
   const reviewers = safeJson(row.reviewers, []);
   return {
     ...row,
+    // 历史实例没有 nodeType 列值，统一按审批节点解释，避免在途流程卡住
+    nodeType: row.nodeType === 'notify' ? 'notify' : 'approval',
     reviewers,
     reviewerMembers: reviewers.map(memberOf),
     checklist: safeJson(row.checklist, []),
@@ -288,7 +290,7 @@ export function requirementChangeBlock(requirement) {
     // 项目在规划中/进行中/已暂停 → 都允许
     return '';
   }
-  // 未立项的需求：必须是已通过评审或评审中的需求才能发起变更
+  // 未立项的需求：待立项或评审中的需求才能发起变更
   // draft 没通过评审过、rejected 被驳回、withdrawn 已撤回 → 不允许
   if (['draft', 'rejected', 'withdrawn'].includes(requirement.status)) {
     const label = REQUIREMENT_STATUS[requirement.status]?.label || requirement.status;

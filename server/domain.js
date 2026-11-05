@@ -1,20 +1,20 @@
 import { daysBetween, toDateStr } from './date.js';
 import { db } from './db.js';
 
-// 花名册只保留姓名与头像色，岗位由系统角色（RBAC）给出
+// 花名册保留姓名、头像色与账号（姓名拼音全拼），岗位由系统角色（RBAC）给出
 export const MEMBERS = [
-  { name: '陈晨', color: '#2f6b5f' },
-  { name: '林一', color: '#5268b0' },
-  { name: '周扬', color: '#a06a21' },
-  { name: '沈悦', color: '#a45572' },
-  { name: '顾行', color: '#39748d' },
-  { name: '苏禾', color: '#70624d' },
-  { name: '岑野', color: '#4a7fa6' },
-  { name: '罗川', color: '#2f5f8f' },
-  { name: '谭静', color: '#8d5a86' },
-  { name: '吴畏', color: '#5c7a4f' },
-  { name: '邹楠', color: '#9c6b3f' },
-  { name: '邵宁', color: '#42536b' }
+  { name: '陈晨', color: '#2f6b5f', employeeId: 'chenchen' },
+  { name: '林一', color: '#5268b0', employeeId: 'linyi' },
+  { name: '周扬', color: '#a06a21', employeeId: 'zhouyang' },
+  { name: '沈悦', color: '#a45572', employeeId: 'shenyue' },
+  { name: '顾行', color: '#39748d', employeeId: 'guxing' },
+  { name: '苏禾', color: '#70624d', employeeId: 'suhe' },
+  { name: '岑野', color: '#4a7fa6', employeeId: 'cenye' },
+  { name: '罗川', color: '#2f5f8f', employeeId: 'luochuan' },
+  { name: '谭静', color: '#8d5a86', employeeId: 'tanjing' },
+  { name: '吴畏', color: '#5c7a4f', employeeId: 'wuwei' },
+  { name: '邹楠', color: '#9c6b3f', employeeId: 'zounan' },
+  { name: '邵宁', color: '#42536b', employeeId: 'shaoning' }
 ];
 
 export const CURRENT_USER = MEMBERS[0];
@@ -23,7 +23,7 @@ export const REQUIREMENT_STATUS = {
   draft: { label: '草稿', tone: 'neutral' },
   reviewing: { label: '评审中', tone: 'info' },
   // 变更评审并入「评审中」档，区分是否在做变更评审由 activeChange 字段告知
-  approved: { label: '已通过', tone: 'success' },
+  approved: { label: '待立项', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
   converted: { label: '已转项目', tone: 'info' },
   completed: { label: '已完成', tone: 'success' },

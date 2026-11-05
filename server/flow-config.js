@@ -204,6 +204,7 @@ export function defaultSteps(flowKey) {
     defaultReviewers: [...(step.defaultReviewers || [])],
     skippable: DEFAULT_SKIPPABLE[flowKey] === true,
     active: true,
+    nodeType: step.nodeType === 'notify' ? 'notify' : 'approval',
     checklist: [...(step.checklist || [])],
     evidence: { ...(step.evidence || { attachmentRequired: '', trial: 'none' }) }
   }));
@@ -223,6 +224,7 @@ function rowView(row) {
     defaultReviewers: parseJson(row.defaultReviewers, []),
     skippable: row.skippable === 1,
     active: row.active === 1,
+    nodeType: row.nodeType === 'notify' ? 'notify' : 'approval',
     checklist: parseJson(row.checklist, []),
     evidence: { attachmentRequired: row.attachmentRequired || '', trial }
   };
@@ -294,6 +296,8 @@ export function candidatesForStep(flowKey, step, context = {}) {
   return pool
     .filter((member) => !excluded.has(member.name))
     .filter((member) => {
+      // 通知节点只负责发消息，不按审批权限筛人
+      if (step.nodeType === 'notify') return true;
       if (!step.requiredPermission) return true;
       const account = accounts.get(member.name);
       return Boolean(account && account.status === 'active' && account.permissions.has(step.requiredPermission));
@@ -336,6 +340,9 @@ function validateSteps(input) {
       .slice(0, 8);
     const trial = raw?.evidence?.trial === 'required' ? 'required' : 'none';
     const attachmentRequired = text(raw?.evidence?.attachmentRequired).slice(0, 40);
+    // 通知节点只发通知、不需要任何人决策，因此不保留审批权限、跳过与证据配置
+    const nodeType = raw?.nodeType === 'notify' ? 'notify' : 'approval';
+    const notifyNode = nodeType === 'notify';
     const defaultReviewers = [
       ...new Set(
         (Array.isArray(raw?.defaultReviewers) ? raw.defaultReviewers : [])
@@ -353,16 +360,21 @@ function validateSteps(input) {
       label,
       sequence: index + 1,
       duty: text(raw?.duty).slice(0, 120),
-      candidateSource,
-      requiredPermission: text(raw?.requiredPermission),
+      candidateSource: notifyNode ? 'member' : candidateSource,
+      requiredPermission: notifyNode ? '' : text(raw?.requiredPermission),
       defaultReviewers,
-      skippable: raw?.skippable === true,
+      skippable: notifyNode ? false : raw?.skippable === true,
       // 审批流表只保存当前链路，不再保留停用节点
       active: true,
-      checklist,
-      evidence: { attachmentRequired, trial }
+      nodeType,
+      checklist: notifyNode ? [] : checklist,
+      evidence: notifyNode ? { attachmentRequired: '', trial: 'none' } : { attachmentRequired, trial }
     };
   });
+  // 通知节点不产生审批结论，整条链全是通知节点会让需求/变更无审自动通过
+  if (!steps.some((step) => step.nodeType === 'approval')) {
+    throw bad('审批流至少需要一个审批节点');
+  }
   return steps;
 }
 
@@ -381,8 +393,8 @@ function insertStep(flowKey, step, now) {
     db.prepare(`
       INSERT INTO systemFlowSteps
         (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
-         skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         skippable, active, nodeType, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
   insertStepStmt.run(
     flowKey,
@@ -395,6 +407,7 @@ function insertStep(flowKey, step, now) {
     JSON.stringify(step.defaultReviewers),
     step.skippable ? 1 : 0,
     step.active ? 1 : 0,
+    step.nodeType,
     JSON.stringify(step.checklist),
     step.evidence.attachmentRequired,
     step.evidence.trial === 'required' ? 1 : 0,
@@ -465,6 +478,7 @@ export function flowView(flowKey) {
         step.defaultReviewers,
         step.skippable,
         step.active,
+        step.nodeType,
         step.checklist,
         step.evidence
       ])
@@ -537,8 +551,8 @@ export function migrateDefaultFlowChains(dbInstance = db, now = new Date().toISO
   const insert = dbInstance.prepare(`
     INSERT INTO systemFlowSteps
       (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
-       skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       skippable, active, nodeType, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   let changed = false;
   dbInstance.exec('BEGIN');
@@ -566,6 +580,7 @@ export function migrateDefaultFlowChains(dbInstance = db, now = new Date().toISO
           JSON.stringify(step.defaultReviewers),
           step.skippable ? 1 : 0,
           step.active ? 1 : 0,
+          step.nodeType,
           JSON.stringify(step.checklist),
           step.evidence.attachmentRequired,
           step.evidence.trial === 'required' ? 1 : 0,
@@ -589,8 +604,8 @@ export function seedFlowSteps(dbInstance = db, now = new Date().toISOString()) {
   const insert = dbInstance.prepare(`
     INSERT INTO systemFlowSteps
       (flowKey, stepKey, label, sequence, duty, candidateSource, requiredPermission, defaultReviewers,
-       skippable, active, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       skippable, active, nodeType, checklist, attachmentRequired, trialRequired, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   dbInstance.exec('BEGIN');
   try {
@@ -607,6 +622,7 @@ export function seedFlowSteps(dbInstance = db, now = new Date().toISOString()) {
           JSON.stringify(step.defaultReviewers),
           step.skippable ? 1 : 0,
           step.active ? 1 : 0,
+          step.nodeType,
           JSON.stringify(step.checklist),
           step.evidence.attachmentRequired,
           step.evidence.trial === 'required' ? 1 : 0,

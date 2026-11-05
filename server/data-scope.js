@@ -1,25 +1,34 @@
 import { db } from './db.js';
 import { assigneesOf, safeJson } from './domain.js';
-import { can } from './rbac.js';
+import { DEFAULT_DATA_SCOPE, normalizeDataScope } from './rbac.js';
 import { httpError } from './validate.js';
 
-/** 项目与 Issue 只有团队管理保留「查看全部」；审批类数据（需求、工控软件、项目变更）对所有人一律按参与方收敛。 */
+/** 数据范围由角色档位决定，权限键 project:viewAll 仅保留为兼容层 */
 export { GLOBAL_SCOPE_PERMISSIONS, GLOBAL_SCOPE_ROLE_KEYS } from './rbac.js';
 
+export function dataScopeOf(req) {
+  return normalizeDataScope(req.actor?.dataScope, DEFAULT_DATA_SCOPE);
+}
+
+/** 兼容旧判定入口：所有模块统一按角色 dataScope === 'all' 判断全局可见 */
 export function hasGlobalScope(req) {
-  return can(req.actor, 'project:viewAll');
+  return dataScopeOf(req) === 'all';
 }
 
 const PROJECT_LABELS = { owner: '项目负责人', task: '承担任务', change: '发起过变更' };
 
-export function relatedProjectMap(actorName) {
-  const rows = db
-    .prepare(
-      `SELECT id AS projectId, 'owner' AS role FROM projects WHERE owner = ?
-       UNION SELECT projectId, 'change' FROM projectChanges WHERE applicant = ?`
-    )
-    .all(actorName, actorName);
+/**
+ * 各档位可见项目集合：
+ * - all：全部项目
+ * - owned：我负责的项目 + 我承担任务的项目 + 我参与的需求所转项目
+ * - involved：owned + 我提交/被指派的 Issue 所属项目 + 我参与变更的项目
+ * - self：只有我负责的项目 + 我承担任务的项目（不因需求/Issue/变更参与而扩展）
+ */
+export function relatedProjectMap(actorName, scope = DEFAULT_DATA_SCOPE) {
   const map = new Map();
+  const rows = db
+    .prepare(`SELECT id AS projectId, 'owner' AS role FROM projects WHERE owner = ?`)
+    .all(actorName);
   for (const row of rows) {
     if (!map.has(row.projectId)) map.set(row.projectId, PROJECT_LABELS[row.role] || row.role);
   }
@@ -29,28 +38,38 @@ export function relatedProjectMap(actorName) {
       map.set(task.projectId, PROJECT_LABELS.task);
     }
   }
-  const reviewingChanges = db
-    .prepare("SELECT id, projectId FROM projectChanges WHERE status = 'reviewing'")
-    .all();
-  for (const change of reviewingChanges) {
-    const nodes = db
-      .prepare("SELECT reviewers FROM projectChangeNodes WHERE changeId = ? AND decision = 'pending'")
-      .all(change.id);
-    for (const node of nodes) {
-      if (safeJson(node.reviewers, []).includes(actorName) && !map.has(change.projectId)) {
-        map.set(change.projectId, '变更审批人');
+  if (scope === 'self') return map;
+
+  if (scope === 'involved') {
+    for (const row of db.prepare('SELECT projectId FROM projectChanges WHERE applicant = ?').all(actorName)) {
+      if (!map.has(row.projectId)) map.set(row.projectId, PROJECT_LABELS.change);
+    }
+    const reviewingChanges = db
+      .prepare("SELECT id, projectId FROM projectChanges WHERE status = 'reviewing'")
+      .all();
+    for (const change of reviewingChanges) {
+      const nodes = db
+        .prepare("SELECT reviewers FROM projectChangeNodes WHERE changeId = ? AND decision = 'pending'")
+        .all(change.id);
+      for (const node of nodes) {
+        if (safeJson(node.reviewers, []).includes(actorName) && !map.has(change.projectId)) {
+          map.set(change.projectId, '变更审批人');
+        }
       }
     }
+    for (const row of db
+      .prepare('SELECT projectId FROM issues WHERE (reporter = ? OR owner = ?) AND projectId IS NOT NULL')
+      .all(actorName, actorName)) {
+      if (!map.has(row.projectId)) map.set(row.projectId, '我参与的 Issue');
+    }
   }
-  // 需求→项目的反向补全：参与过的需求所转化出的项目，也应可见。
-  // 需求侧已有 projectLinkedRequirementIds 做了「项目 → 关联需求」的对称逻辑，
-  // 这里补上需求侧参与方 → 项目的可见性，避免需求详情能看、关联项目 403。
+
+  // 需求→项目的反向补全：owned / involved 都保留现有「参与需求」口径
   const linkedRequirements = db
     .prepare('SELECT id, projectId FROM requirements WHERE projectId IS NOT NULL')
     .all();
   const reqProjectById = new Map(linkedRequirements.map((r) => [r.id, r.projectId]));
-  const relatedReqs = relatedRequirementMap(actorName);
-  for (const [reqId] of relatedReqs) {
+  for (const [reqId] of relatedRequirementMap(actorName, scope)) {
     const pid = reqProjectById.get(reqId);
     if (pid != null && !map.has(pid)) {
       map.set(pid, '来自你参与的需求');
@@ -66,7 +85,7 @@ export function scopeProjects(req, projects) {
       myRole: project.owner === req.actorName ? '项目负责人' : null
     }));
   }
-  const related = relatedProjectMap(req.actorName);
+  const related = relatedProjectMap(req.actorName, dataScopeOf(req));
   return projects
     .filter((project) => related.has(project.id))
     .map((project) => ({ ...project, myRole: related.get(project.id) }));
@@ -74,36 +93,41 @@ export function scopeProjects(req, projects) {
 
 export function assertProjectVisible(req, projectId) {
   if (hasGlobalScope(req)) return;
-  if (relatedProjectMap(req.actorName).has(Number(projectId))) return;
+  if (relatedProjectMap(req.actorName, dataScopeOf(req)).has(Number(projectId))) return;
   throw httpError(
     403,
-    '该项目不在你的负责范围内（仅可见自己负责或承担任务的项目），如需查看请联系项目负责人或在系统中申请「查看全部项目」权限'
+    '该项目不在你的数据范围内，如需查看请联系项目负责人或由系统管理员调整你的角色数据范围'
   );
+}
+
+/** 项目负责人（含 dataScope=all 的全局角色），沿用现有项目数据口径。 */
+export function isProjectOwner(req, projectId) {
+  if (hasGlobalScope(req)) return true;
+  const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw httpError(404, '项目不存在');
+  return project.owner === req.actorName;
 }
 
 /** 责任人只负责执行：任务分解的增删改仍限项目负责人，点检与周报另行放开。 */
 export function assertProjectOwned(req, projectId) {
-  if (hasGlobalScope(req)) return;
-  const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
-  if (!project) throw httpError(404, '项目不存在');
-  if (project.owner !== req.actorName) {
-    throw httpError(403, '项目结构与任务分解由项目负责人维护，你可以点检自己承担的任务并填写项目周报');
-  }
+  if (isProjectOwner(req, projectId)) return;
+  throw httpError(403, '项目结构与任务分解由项目负责人维护，你可以点检自己承担的任务并填写项目周报');
 }
 
-/** 我提交、我评审（含流程中被点名的节点）、或知会我的需求；在项目里担了任务不等于参与这条需求 */
-export function relatedRequirementMap(actorName) {
+/** 我提交、我评审（含流程中被点名的节点）、或知会我的需求；self 档位只保留我提交的需求 */
+export function relatedRequirementMap(actorName, scope = DEFAULT_DATA_SCOPE) {
   const map = new Map();
   const rows = db
     .prepare('SELECT id, code, title, proposer, reviewer, reviewNotifiers, status FROM requirements')
     .all();
   for (const row of rows) {
-    // 草稿只属于提出人，其他同事在提交评审前看不到
     if (row.status === 'draft' && row.proposer !== actorName) continue;
     if (row.proposer === actorName) map.set(row.id, '我提交的需求');
+    else if (scope === 'self') continue;
     else if (row.reviewer === actorName) map.set(row.id, '需求评审人');
     else if (safeJson(row.reviewNotifiers, []).includes(actorName)) map.set(row.id, '评审知会人');
   }
+  if (scope === 'self') return map;
   const nodes = db
     .prepare("SELECT requirementId, reviewers FROM requirementReviewNodes WHERE reviewers != '[]'")
     .all();
@@ -112,7 +136,6 @@ export function relatedRequirementMap(actorName) {
       map.set(node.requirementId, '需求评审人');
     }
   }
-  // 需求变更的评审人、知会人也算这条需求的参与方
   for (const row of db
     .prepare(
       `SELECT rc.requirementId AS requirementId, rc.notifiers AS notifiers, rcn.reviewers AS reviewers
@@ -127,15 +150,18 @@ export function relatedRequirementMap(actorName) {
   return map;
 }
 
-/** 需求是审批载体，团队管理也只看自己参与的那几条 */
+/** all：全部需求；self：只看我提交的；owned / involved：沿用参与口径 */
 export function scopeRequirements(req, requirements) {
-  const related = relatedRequirementMap(req.actorName);
+  if (hasGlobalScope(req)) {
+    return requirements.filter((requirement) => requirement.status !== 'draft' || requirement.proposer === req.actorName);
+  }
+  const related = relatedRequirementMap(req.actorName, dataScopeOf(req));
   return requirements.filter((requirement) => related.has(requirement.id));
 }
 
 /** 这条需求立项到的项目归我负责或我承担任务，只用于详情可读，不进列表 */
-function projectLinkedRequirementIds(actorName) {
-  const projectIds = new Set(relatedProjectMap(actorName).keys());
+function projectLinkedRequirementIds(actorName, scope = DEFAULT_DATA_SCOPE) {
+  const projectIds = new Set(relatedProjectMap(actorName, scope).keys());
   const ids = new Set();
   for (const row of db.prepare('SELECT id, projectId FROM requirements WHERE projectId IS NOT NULL').all()) {
     if (projectIds.has(row.projectId)) ids.add(row.id);
@@ -145,44 +171,71 @@ function projectLinkedRequirementIds(actorName) {
 
 export function assertRequirementVisible(req, requirementId) {
   const id = Number(requirementId);
-  if (relatedRequirementMap(req.actorName).has(id)) return;
-  if (projectLinkedRequirementIds(req.actorName).has(id)) return;
-  throw httpError(403, '这条需求与你无关，仅可查看自己提交、自己评审或被知会的需求');
+  const row = db.prepare('SELECT status, proposer FROM requirements WHERE id = ?').get(id);
+  if (hasGlobalScope(req)) {
+    if (!row || row.status !== 'draft' || row.proposer === req.actorName) return;
+    throw httpError(403, '这条需求还在他人草稿中，无法查看');
+  }
+  const scope = dataScopeOf(req);
+  if (relatedRequirementMap(req.actorName, scope).has(id)) return;
+  if (projectLinkedRequirementIds(req.actorName, scope).has(id)) return;
+  throw httpError(403, '这条需求不在你的数据范围内，无法查看');
 }
 
-/** 我登记、我负责、或来自我参与项目的 Issue */
-export function relatedIssueIds(actorName) {
-  const projectIds = new Set(relatedProjectMap(actorName).keys());
+/**
+ * Issue 可见性按档位收敛：
+ * - self：只看我登记的 Issue
+ * - owned / involved：可见项目下的 Issue + 我提出的 Issue
+ * 未关联项目的历史 Issue 仅提出人/负责人本人可见。
+ */
+export function relatedIssueIds(actorName, scope = DEFAULT_DATA_SCOPE) {
   const ids = new Set();
-  for (const row of db.prepare('SELECT id, owner, reporter, projectId FROM issues').all()) {
-    if (row.owner === actorName || row.reporter === actorName || projectIds.has(row.projectId)) {
-      ids.add(row.id);
-    }
+  const projectIds =
+    scope === 'self' ? [] : Array.from(relatedProjectMap(actorName, scope).keys());
+  if (projectIds.length) {
+    const placeholders = projectIds.map(() => '?').join(',');
+    const rows = db
+      .prepare(`SELECT id FROM issues WHERE projectId IN (${placeholders})`)
+      .all(...projectIds);
+    for (const row of rows) ids.add(row.id);
+  }
+  if (actorName) {
+    const rows = db
+      .prepare('SELECT id FROM issues WHERE reporter = ? OR (projectId IS NULL AND owner = ?)')
+      .all(actorName, actorName);
+    for (const row of rows) ids.add(row.id);
   }
   return ids;
 }
 
 export function scopeIssues(req, issues) {
   if (hasGlobalScope(req)) return issues;
-  const ids = relatedIssueIds(req.actorName);
+  const ids = relatedIssueIds(req.actorName, dataScopeOf(req));
   return issues.filter((issue) => ids.has(issue.id));
 }
 
 export function assertIssueVisible(req, issueId) {
   if (hasGlobalScope(req)) return;
-  if (relatedIssueIds(req.actorName).has(Number(issueId))) return;
-  throw httpError(403, '这个 Issue 与你无关，仅可查看自己登记、自己负责或来自你参与项目的 Issue');
+  if (relatedIssueIds(req.actorName, dataScopeOf(req)).has(Number(issueId))) return;
+  throw httpError(403, '这个 Issue 不在你的数据范围内，无法查看');
 }
 
-/** 我负责的台账、我登记的版本、以及我在评审链上的软件 */
-export function relatedSoftwareIds(actorName) {
+/**
+ * 工控软件可见性：
+ * - self：只看我负责的台账
+ * - owned：负责人 + 我登记的版本
+ * - involved：再含我发起或参与评审的软件
+ */
+export function relatedSoftwareIds(actorName, scope = DEFAULT_DATA_SCOPE) {
   const ids = new Set();
   for (const row of db.prepare('SELECT id, owner FROM controlSoftware').all()) {
     if (row.owner === actorName) ids.add(row.id);
   }
+  if (scope === 'self') return ids;
   for (const row of db.prepare('SELECT softwareId FROM softwareVersions WHERE operator = ?').all(actorName)) {
     if (row.softwareId) ids.add(row.softwareId);
   }
+  if (scope === 'owned') return ids;
   for (const row of db.prepare('SELECT softwareId FROM softwareReviews WHERE initiator = ?').all(actorName)) {
     if (row.softwareId) ids.add(row.softwareId);
   }
@@ -200,23 +253,25 @@ export function relatedSoftwareIds(actorName) {
   return ids;
 }
 
-/** 版本评审同样是审批载体，不看全局 */
 export function scopeSoftware(req, items) {
-  const ids = relatedSoftwareIds(req.actorName);
+  if (hasGlobalScope(req)) return items;
+  const ids = relatedSoftwareIds(req.actorName, dataScopeOf(req));
   return items.filter((item) => ids.has(item.id));
 }
 
 export function assertSoftwareVisible(req, softwareId) {
-  if (relatedSoftwareIds(req.actorName).has(Number(softwareId))) return;
-  throw httpError(403, '这套工控软件不在你的范围内，仅可查看自己负责、自己登记版本或需要自己评审的软件');
+  if (hasGlobalScope(req)) return;
+  if (relatedSoftwareIds(req.actorName, dataScopeOf(req)).has(Number(softwareId))) return;
+  throw httpError(403, '这套工控软件不在你的数据范围内，无法查看');
 }
 
-/** 我发起的变更，以及我在审批链上（含已给结论）的变更 */
-export function relatedChangeIds(actorName) {
+/** 变更可见性：self 只看我发起的；owned / involved 沿用「我发起 + 我审批」 */
+export function relatedChangeIds(actorName, scope = DEFAULT_DATA_SCOPE) {
   const ids = new Set();
   for (const row of db.prepare('SELECT id, applicant FROM projectChanges').all()) {
     if (row.applicant === actorName) ids.add(row.id);
   }
+  if (scope === 'self') return ids;
   for (const node of db.prepare('SELECT changeId, reviewer, reviewers FROM projectChangeNodes').all()) {
     if (node.reviewer === actorName || safeJson(node.reviewers, []).includes(actorName)) ids.add(node.changeId);
   }
@@ -224,18 +279,30 @@ export function relatedChangeIds(actorName) {
 }
 
 export function assertChangeVisible(req, changeId) {
-  if (relatedChangeIds(req.actorName).has(Number(changeId))) return;
-  throw httpError(403, '这条变更申请与你无关，仅可查看自己发起或需要自己审批的变更');
+  if (hasGlobalScope(req)) return;
+  if (relatedChangeIds(req.actorName, dataScopeOf(req)).has(Number(changeId))) return;
+  throw httpError(403, '这条变更申请不在你的数据范围内，无法查看');
 }
 
 export function scopeHint(req, subject) {
+  if (hasGlobalScope(req)) return '';
+  const scope = dataScopeOf(req);
   const labels = {
-    requirement: '仅显示与你相关的需求（你提交的、你评审的、以及知会你的）',
-    issue: '仅显示与你相关的 Issue（你登记的、你负责的、以及来自你参与项目的）',
-    software: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
+    requirement: {
+      self: '仅显示你提交的需求',
+      owned: '仅显示你参与的需求（你提交、评审或被知会的）',
+      involved: '仅显示你参与的需求（你提交、评审或被知会的）'
+    },
+    issue: {
+      self: '仅显示你登记的 Issue',
+      owned: '仅显示你负责或承担任务的项目下的 Issue，以及你提出的 Issue',
+      involved: '仅显示你参与项目下的 Issue，以及你提出或被指派的 Issue'
+    },
+    software: {
+      self: '仅显示你负责的工控软件',
+      owned: '仅显示你负责或登记版本的工控软件',
+      involved: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
+    }
   };
-  if (!labels[subject]) return '';
-  // 审批类数据对所有角色都是个人口径，只有 Issue 仍区分「查看全部」
-  if (subject === 'issue' && hasGlobalScope(req)) return '';
-  return labels[subject];
+  return labels[subject]?.[scope] || '';
 }
