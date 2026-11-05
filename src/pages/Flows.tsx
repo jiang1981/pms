@@ -15,7 +15,7 @@ import { api, type FlowStepInput } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
-import ReviewerFilterPicker from '../components/ReviewerFilterPicker';
+import { MemberPicker } from '../components/MemberPicker';
 import type { FlowStep, FlowView } from '../lib/types';
 import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import './system.css';
@@ -42,6 +42,7 @@ function toInput(steps: DraftStep[]): FlowStepInput[] {
     defaultReviewers: step.defaultReviewers,
     skippable: step.skippable,
     active: true,
+    nodeType: step.nodeType,
     checklist: step.checklist.map((item) => item.trim()).filter(Boolean),
     evidence: {
       attachmentRequired: step.evidence.attachmentRequired.trim(),
@@ -108,20 +109,23 @@ export default function Flows() {
     setDraft((current) => current.filter((_, position) => position !== index));
   };
 
-  const addStep = () => {
+  const addStep = (nodeType: FlowStep['nodeType']) => {
+    const stamp = Date.now().toString(36);
+    const notifyNode = nodeType === 'notify';
     setDraft((current) => [
       ...current,
       {
-        key: `step${Date.now().toString(36)}`,
-        keyDraft: `step${Date.now().toString(36)}`,
-        label: '新评审节点',
+        key: `step${stamp}`,
+        keyDraft: `step${stamp}`,
+        label: notifyNode ? '新通知节点' : '新评审节点',
         sequence: current.length + 1,
         duty: '',
         candidateSource: 'member',
         requiredPermission: '',
         defaultReviewers: [],
-        skippable: true,
+        skippable: notifyNode ? false : true,
         active: true,
+        nodeType,
         checklist: [],
         evidence: { attachmentRequired: '', trial: 'none' }
       }
@@ -163,7 +167,7 @@ export default function Flows() {
       <PageHeader
         eyebrow="系统设置"
         title="审批流设置"
-        description="维护需求评审、项目变更、工控软件发布的节点链路、评审要点与证据要求。调整只影响新发起的流程，进行中的流程保留当时快照。"
+        description="维护需求评审、项目变更、工控软件发布的节点链路、评审要点与证据要求。节点分审批节点与通知节点：通知节点到达即自动完成、只发通知不阻塞流程。调整只影响新发起的流程，进行中的流程保留当时快照。"
         actions={
           <div className="flow-header-actions">
             <button className="btn btn-secondary" onClick={() => setResetting(flow)} disabled={!editable}>
@@ -210,6 +214,7 @@ export default function Flows() {
                 {index > 0 ? <ArrowRight size={13} className="chain-arrow" aria-hidden="true" /> : null}
                 <span className={`chain-node ${step.running ? 'running' : ''}`}>
                   <b>{index + 1}</b>
+                  {step.nodeType === 'notify' ? '通知 · ' : ''}
                   {step.label}
                   {step.running ? <em>{step.running} 个在跑</em> : null}
                 </span>
@@ -240,16 +245,18 @@ export default function Flows() {
                   onChange={(event) => update(index, { label: event.target.value })}
                 />
                 <span className="flow-step-meta">
-                  {step.candidateSource === 'projectOwner'
-                    ? '项目负责人'
-                    : '阶段命名，评审人由提出人挑选'}
-                  {step.defaultReviewers.length ? ` · 默认 ${step.defaultReviewers.join('、')}` : ''}
-                  {' · '}
-                  {permissionLabel(data?.permissionOptions || [], step.requiredPermission)}
+                  {step.nodeType === 'notify'
+                    ? `通知节点 · 通知对象 ${step.defaultReviewers.length} 人`
+                    : `${step.candidateSource === 'projectOwner' ? '项目负责人' : '阶段命名，评审人由提出人挑选'}${
+                        step.defaultReviewers.length ? ` · 默认 ${step.defaultReviewers.join('、')}` : ''
+                      } · ${permissionLabel(data?.permissionOptions || [], step.requiredPermission)}`}
                 </span>
               </div>
               <div className="flow-step-tools">
-                {step.skippable ? <Badge tone="neutral">可跳过</Badge> : null}
+                <Badge tone={step.nodeType === 'notify' ? 'info' : 'neutral'}>
+                  {step.nodeType === 'notify' ? '通知节点' : '审批节点'}
+                </Badge>
+                {step.skippable && step.nodeType !== 'notify' ? <Badge tone="neutral">可跳过</Badge> : null}
                 {editable ? (
                   <>
                     <button
@@ -285,173 +292,219 @@ export default function Flows() {
                   onChange={(event) => update(index, { keyDraft: event.target.value })}
                 />
               </FormField>
-              <FormField label="候选人来源" hint="评审人不按岗位预筛，由提出人在发起时挑选">
-                <select
-                  className="select"
-                  value={step.candidateSource}
-                  disabled={!editable}
-                  onChange={(event) =>
-                    update(index, { candidateSource: event.target.value as FlowStep['candidateSource'] })
-                  }
-                >
-                  <option value="member">阶段命名（全体花名册成员可选）</option>
-                  <option value="projectOwner">按项目负责人</option>
-                </select>
-              </FormField>
-              <FormField label="所需权限" hint="只有拥有该权限的启用账号才会成为候选">
-                <select
-                  className="select"
-                  value={step.requiredPermission}
-                  disabled={!editable}
-                  onChange={(event) => update(index, { requiredPermission: event.target.value })}
-                >
-                  {(data?.permissionOptions || []).map((option) => (
-                    <option key={option.key} value={option.key}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
+              {step.nodeType !== 'notify' ? (
+                <>
+                  <FormField label="候选人来源" hint="评审人不按岗位预筛，由提出人在发起时挑选">
+                    <select
+                      className="select"
+                      value={step.candidateSource}
+                      disabled={!editable}
+                      onChange={(event) =>
+                        update(index, { candidateSource: event.target.value as FlowStep['candidateSource'] })
+                      }
+                    >
+                      <option value="member">阶段命名（全体花名册成员可选）</option>
+                      <option value="projectOwner">按项目负责人</option>
+                    </select>
+                  </FormField>
+                  <FormField label="所需权限" hint="只有拥有该权限的启用账号才会成为候选">
+                    <select
+                      className="select"
+                      value={step.requiredPermission}
+                      disabled={!editable}
+                      onChange={(event) => update(index, { requiredPermission: event.target.value })}
+                    >
+                      {(data?.permissionOptions || []).map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
+                </>
+              ) : null}
               <FormField
-                label="默认候选人"
-                hint="发起评审时该节点自动带上这些人，最多 5 位；提出人仍可改选、加选或全部换掉"
+                label={step.nodeType === 'notify' ? '通知对象' : '默认候选人'}
+                hint={
+                  step.nodeType === 'notify'
+                    ? '通知节点到达后自动给这些人发通知，不阻塞流程、无需任何人决策'
+                    : '发起评审时该节点自动带上这些人，最多 5 位；提出人仍可改选、加选或全部换掉'
+                }
                 span={2}
               >
                 <div className="flow-defaults">
-                  {step.candidateSource === 'projectOwner' ? (
+                  {step.nodeType !== 'notify' && step.candidateSource === 'projectOwner' ? (
                     <p className="flow-defaults-note">该节点由项目负责人审批，不设默认候选人</p>
                   ) : (
                     <>
-                      <ReviewerFilterPicker
+                      <MemberPicker
                         members={data?.members || []}
                         value={step.defaultReviewers}
                         disabled={!editable}
                         max={MAX_DEFAULT_REVIEWERS}
-                        disabledHint="当前身份不可调整默认候选人"
+                        disabledHint={
+                          step.nodeType === 'notify' ? '当前身份不可调整通知对象' : '当前身份不可调整默认候选人'
+                        }
                         onChange={(names) =>
-                          update(index, { defaultReviewers: names.slice(0, MAX_DEFAULT_REVIEWERS) })
+                          update(index, {
+                            defaultReviewers: (names as string[]).slice(0, MAX_DEFAULT_REVIEWERS)
+                          })
                         }
                       />
                       <p className="flow-defaults-note">
                         {step.defaultReviewers.length
                           ? `已选 ${step.defaultReviewers.length} 位：${step.defaultReviewers.join('、')}`
-                          : '未设默认候选人，发起时由提出人自己挑选'}
+                          : step.nodeType === 'notify'
+                            ? '未选通知对象，发起流程时需补充'
+                            : '未设默认候选人，发起时由提出人自己挑选'}
                       </p>
                     </>
                   )}
                 </div>
               </FormField>
-              <FormField label="节点职责 / 确认重点" span={2}>
-                <input
-                  className="input"
-                  placeholder="一句话说明该节点把关什么"
-                  value={step.duty}
-                  disabled={!editable}
-                  onChange={(event) => update(index, { duty: event.target.value })}
-                />
-              </FormField>
-              <FormField label="通过需上传的证据" hint="留空表示不需要附件" span={2}>
-                <input
-                  className="input"
-                  placeholder="例如：系统测试报告 / 试流报告"
-                  value={step.evidence.attachmentRequired}
-                  disabled={!editable}
-                  onChange={(event) =>
-                    update(index, {
-                      evidence: { ...step.evidence, attachmentRequired: event.target.value }
-                    })
-                  }
-                />
-              </FormField>
-            </div>
-
-            <div className="flow-switches">
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={step.skippable}
-                  disabled={!editable}
-                  onChange={(event) => update(index, { skippable: event.target.checked })}
-                />
-                <span>发起时允许跳过</span>
-              </label>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={step.evidence.trial === 'required'}
-                  disabled={!editable}
-                  onChange={(event) =>
-                    update(index, {
-                      evidence: { ...step.evidence, trial: event.target.checked ? 'required' : 'none' }
-                    })
-                  }
-                />
-                <span>通过需提交试流结论</span>
-              </label>
-              {step.running ? (
-                <span className="flow-running">
-                  <GitBranch size={13} />
-                  {step.running} 个流程正停在该节点，暂时不能删除
-                </span>
+              {step.nodeType !== 'notify' ? (
+                <>
+                  <FormField label="节点职责 / 确认重点" span={2}>
+                    <input
+                      className="input"
+                      placeholder="一句话说明该节点把关什么"
+                      value={step.duty}
+                      disabled={!editable}
+                      onChange={(event) => update(index, { duty: event.target.value })}
+                    />
+                  </FormField>
+                  <FormField label="通过需上传的证据" hint="留空表示不需要附件" span={2}>
+                    <input
+                      className="input"
+                      placeholder="例如：系统测试报告 / 试流报告"
+                      value={step.evidence.attachmentRequired}
+                      disabled={!editable}
+                      onChange={(event) =>
+                        update(index, {
+                          evidence: { ...step.evidence, attachmentRequired: event.target.value }
+                        })
+                      }
+                    />
+                  </FormField>
+                </>
               ) : null}
             </div>
 
-            <div className="flow-checklist">
-              <div className="flow-checklist-head">
-                <ListChecks size={15} />
-                <strong>评审要点清单</strong>
-                <span>{step.checklist.length} 项 · 通过前需逐项确认</span>
-                {editable ? (
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    disabled={step.checklist.length >= 8}
-                    onClick={() => update(index, { checklist: [...step.checklist, ''] })}
-                  >
-                    <Plus size={13} />
-                    添加要点
-                  </button>
-                ) : null}
-              </div>
-              {step.checklist.map((item, itemIndex) => (
-                <div className="checklist-row" key={itemIndex}>
-                  <input
-                    className="input"
-                    value={item}
-                    disabled={!editable}
-                    placeholder="例如：已把测试结果上传至 SVN 目录"
-                    onChange={(event) =>
-                      update(index, {
-                        checklist: step.checklist.map((value, position) =>
-                          position === itemIndex ? event.target.value : value
-                        )
-                      })
-                    }
-                  />
-                  {editable ? (
-                    <button
-                      className="icon-button"
-                      aria-label="删除要点"
-                      onClick={() =>
-                        update(index, { checklist: step.checklist.filter((_, position) => position !== itemIndex) })
+            {step.nodeType !== 'notify' ? (
+              <>
+                <div className="flow-switches">
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={step.skippable}
+                      disabled={!editable}
+                      onChange={(event) => update(index, { skippable: event.target.checked })}
+                    />
+                    <span>发起时允许跳过</span>
+                  </label>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={step.evidence.trial === 'required'}
+                      disabled={!editable}
+                      onChange={(event) =>
+                        update(index, {
+                          evidence: { ...step.evidence, trial: event.target.checked ? 'required' : 'none' }
+                        })
                       }
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    />
+                    <span>通过需提交试流结论</span>
+                  </label>
+                  {step.running ? (
+                    <span className="flow-running">
+                      <GitBranch size={13} />
+                      {step.running} 个流程正停在该节点，暂时不能删除
+                    </span>
                   ) : null}
                 </div>
-              ))}
-              {!step.checklist.length ? (
-                <p className="checklist-empty">未配置要点，评审人只需给出结论。</p>
-              ) : null}
-            </div>
+
+                <div className="flow-checklist">
+                  <div className="flow-checklist-head">
+                    <ListChecks size={15} />
+                    <strong>评审要点清单</strong>
+                    <span>{step.checklist.length} 项 · 通过前需逐项确认</span>
+                    {editable ? (
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        disabled={step.checklist.length >= 8}
+                        onClick={() => update(index, { checklist: [...step.checklist, ''] })}
+                      >
+                        <Plus size={13} />
+                        添加要点
+                      </button>
+                    ) : null}
+                  </div>
+                  {step.checklist.map((item, itemIndex) => (
+                    <div className="checklist-row" key={itemIndex}>
+                      <input
+                        className="input"
+                        value={item}
+                        disabled={!editable}
+                        placeholder="例如：已把测试结果上传至 SVN 目录"
+                        onChange={(event) =>
+                          update(index, {
+                            checklist: step.checklist.map((value, position) =>
+                              position === itemIndex ? event.target.value : value
+                            )
+                          })
+                        }
+                      />
+                      {editable ? (
+                        <button
+                          className="icon-button"
+                          aria-label="删除要点"
+                          onClick={() =>
+                            update(index, { checklist: step.checklist.filter((_, position) => position !== itemIndex) })
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                  {!step.checklist.length ? (
+                    <p className="checklist-empty">未配置要点，评审人只需给出结论。</p>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <div className="flow-switches">
+                {step.running ? (
+                  <span className="flow-running">
+                    <GitBranch size={13} />
+                    {step.running} 个流程正停在该节点，暂时不能删除
+                  </span>
+                ) : null}
+                <span className="flow-running">通知节点到达即自动完成，不需要任何人审批</span>
+              </div>
+            )}
           </section>
         ))}
 
         {editable ? (
-          <button className="btn btn-secondary flow-add" disabled={draft.length >= 8} onClick={addStep}>
-            <Plus size={15} />
-            新增节点（最多 8 个，当前 {draft.length} 个）
-          </button>
+          <div className="flow-header-actions">
+            <button
+              className="btn btn-secondary flow-add"
+              disabled={draft.length >= 8}
+              onClick={() => addStep('approval')}
+            >
+              <Plus size={15} />
+              新增审批节点（最多 8 个，当前 {draft.length} 个）
+            </button>
+            <button
+              className="btn btn-secondary flow-add"
+              disabled={draft.length >= 8}
+              onClick={() => addStep('notify')}
+            >
+              <Plus size={15} />
+              新增通知节点
+            </button>
+          </div>
         ) : null}
       </div>
 
