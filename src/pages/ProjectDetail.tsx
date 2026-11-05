@@ -849,18 +849,11 @@ export default function ProjectDetail() {
             ? '你是项目负责人，本轮由各任务责任人确认启动；确认情况见下方列表。'
             : '本轮由各任务责任人确认启动，你可以在下方查看确认进度。';
   const stageNote = startupConfirming
-    ? `启动确认进行中，仍有 ${startup?.pending ?? 0} 人待确认；全部确认后转为「进行中 · 正常推进」。`
+    ? '本轮由任务责任人核对任务内容与日期，全部确认后转入「进行中 · 正常推进」。'
     : changeReviewing
       ? '项目已启动，当前有项目变更在审批中；审批链全部通过后变更才会生效。'
-      : project.status === 'planning'
-        ? '项目处于规划中，完成日期核对后可由项目负责人发起启动确认。'
-        : project.status === 'in_progress'
-          ? '项目已启动，任务按计划推进，当前没有待审批的变更。'
-          : project.status === 'on_hold'
-            ? '项目已暂停，暂停期间仍可记录任务点检；恢复或调整请发起项目变更。'
-            : project.status === 'completed'
-              ? '项目已完成归档，如需重新调整范围需新立项。'
-              : '项目已中止；如需恢复，可发起「重启项目」变更，审批通过后回到规划中。';
+      : LIFECYCLE_NOTES[project.status]?.body ??
+        '项目已启动，任务按计划推进，当前没有待审批的变更。';
   /** 点检禁用原因：与后端 409 文案保持一致 */
   const checkinBlockedReason =
     project.status === 'in_progress'
@@ -1116,15 +1109,6 @@ export default function ProjectDetail() {
     return timeDiff !== 0 ? timeDiff : b.key.localeCompare(a.key);
   });
   const hasFlowActions = needsStartupConfirm;
-  const lifecycleNote = LIFECYCLE_NOTES[project.status];
-  const LifecycleIcon =
-    project.status === 'completed'
-      ? CheckCircle2
-      : project.status === 'aborted'
-        ? Ban
-        : project.status === 'on_hold'
-          ? Clock3
-          : Flag;
 
   const handleTaskSaved = () => {
     reload();
@@ -1330,14 +1314,6 @@ export default function ProjectDetail() {
     );
   }
 
-  /** 启动确认期间在顶部横幅提示待确认进度，与暂停/终态的样式语言保持一致 */
-  const bannerNote = startupConfirming
-    ? {
-        title: `启动确认进行中 · 待确认 ${startup?.pending ?? 0} 人`,
-        body: `第 ${startup?.round ?? 0} 轮共 ${startupTotal} 位任务责任人，已确认 ${startupConfirmed} 位（含负责人自动确认 ${startupAutoCount} 位）；全部确认后转为「进行中 · 正常推进」。`
-      }
-    : lifecycleNote;
-
   const dateGroups = createDateGroups(data.checkins);
 
   return (
@@ -1387,21 +1363,6 @@ export default function ProjectDetail() {
           <div className="project-detail-actions">{headerActionButtons}</div>
         ) : null}
       </header>
-
-      {bannerNote ? (
-        <div
-          className={`lifecycle-banner is-${project.status}${startupConfirming ? ' is-startup-confirming' : ''}`}
-          role="status"
-        >
-          <span className="lifecycle-banner-icon" aria-hidden="true">
-            <LifecycleIcon size={16} strokeWidth={2} />
-          </span>
-          <div className="lifecycle-banner-copy">
-            <strong>{bannerNote.title}</strong>
-            <p>{bannerNote.body}</p>
-          </div>
-        </div>
-      ) : null}
 
       <Tabs
         ariaLabel="项目详情视图"
@@ -1542,6 +1503,18 @@ export default function ProjectDetail() {
                 {stageNote}
                 {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
               </p>
+              {startupConfirming ? (
+                <div className="flow-stage-facts">
+                  <span>共 {startupTotal} 位任务责任人</span>
+                  <span>已确认 {startupConfirmed} 位（含负责人自动确认 {startupAutoCount} 位）</span>
+                  <span>待确认 {startup?.pending ?? 0} 位</span>
+                </div>
+              ) : changeReviewing && activeChangeNode ? (
+                <div className="flow-stage-facts">
+                  <span>当前节点 {activeChangeNode.roleLabel}</span>
+                  <span>待办 {activeChangeNode.reviewers.join('、')}</span>
+                </div>
+              ) : null}
             </div>
 
             {startupConfirming ? (

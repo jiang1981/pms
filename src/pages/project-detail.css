@@ -1741,86 +1741,6 @@
   cursor: not-allowed;
 }
 
-/* 生命周期状态条 —— 以项目 command-card 为卡片基准：18px 圆角、shadow-card、
-   统一的 1px var(--line) 描边与 surface 表面，仅在需要提醒的中途态给一层洗底。 */
-.lifecycle-banner {
-  --banner-rail: 3px;
-  --banner-tone: var(--ink-400);
-  --banner-tile: var(--surface-muted);
-  --banner-tile-ink: var(--ink-700);
-  --banner-surface: var(--surface);
-  --banner-border: var(--line);
-  position: relative;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 14px;
-  row-gap: 4px;
-  margin-bottom: 14px;
-  padding: 18px 22px 18px 24px;
-  overflow: hidden;
-  border: 1px solid var(--banner-border);
-  border-radius: 18px;
-  background: var(--banner-surface);
-  box-shadow: var(--shadow-card);
-}
-
-.lifecycle-banner::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: 0;
-  width: var(--banner-rail);
-  border-radius: 0 2px 2px 0;
-  background: var(--banner-tone);
-}
-
-.lifecycle-banner-icon {
-  display: inline-flex;
-  grid-row: 1 / span 2;
-  align-self: center;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  background: var(--banner-tile);
-  color: var(--banner-tile-ink);
-}
-
-.lifecycle-banner-copy {
-  min-width: 0;
-}
-
-.lifecycle-banner-copy strong,
-.lifecycle-banner-copy p {
-  grid-column: 2;
-  min-width: 0;
-  word-break: break-word;
-}
-
-.lifecycle-banner-copy strong { grid-row: 1; }
-.lifecycle-banner-copy p    { grid-row: 2; }
-
-.lifecycle-banner-copy strong {
-  color: var(--ink-900);
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
-}
-
-.lifecycle-banner-copy p {
-  max-width: 680px;
-  margin-top: 4px;
-  color: var(--ink-600);
-  font-size: 11.5px;
-  line-height: 1.7;
-  text-wrap: pretty;
-}
-
 /* 页头主操作：按状态出现，最多一个主按钮 + 一个次按钮；无操作时不渲染容器 */
 .project-detail-actions {
   display: flex;
@@ -1880,131 +1800,6 @@
   }
 }
 
-
-/* 规划中沿用状态徽标 neutral 语义：中性指示条 + 中性图标底座 */
-.lifecycle-banner.is-planning {
-  --banner-tone: var(--ink-400);
-  --banner-tile: var(--surface-muted);
-  --banner-tile-ink: var(--ink-700);
-}
-
-/* 暂停是唯一需要提醒的中途态：保留轻量 warning-50 洗底，边框回归卡片线 */
-.lifecycle-banner.is-on_hold {
-  --banner-tone: var(--warning-500);
-  --banner-tile: var(--warning-100);
-  --banner-tile-ink: var(--warning-700);
-  --banner-surface: var(--warning-50);
-}
-
-.lifecycle-banner.is-aborted {
-  --banner-tone: var(--danger-500);
-  --banner-tile: var(--danger-50);
-  --banner-tile-ink: var(--danger-700);
-}
-
-.lifecycle-banner.is-completed {
-  --banner-tone: var(--accent-500);
-  --banner-tile: var(--accent-50);
-  --banner-tile-ink: var(--accent-700);
-}
-
-/* 终态降权：中性 surface-soft + 更细的指示条 + 更浅的标题，
-   与 command-card 的 active surface 拉开一级明度 */
-.lifecycle-banner.is-completed,
-.lifecycle-banner.is-aborted {
-  --banner-rail: 2px;
-  --banner-surface: var(--surface-soft);
-  padding-top: 16px;
-  padding-bottom: 16px;
-}
-
-.lifecycle-banner.is-completed .lifecycle-banner-icon,
-.lifecycle-banner.is-aborted .lifecycle-banner-icon {
-  background: var(--surface-muted);
-}
-
-.lifecycle-banner.is-completed strong,
-.lifecycle-banner.is-aborted strong {
-  color: var(--ink-700);
-}
-
-/* —— 窄屏：图标列收敛、gap/padding 减紧，description 允许换行自然对齐 —— */
-@media (max-width: 760px) {
-  .lifecycle-banner {
-    grid-template-columns: 32px minmax(0, 1fr);
-    column-gap: 12px;
-    padding: 16px 18px 16px 20px;
-    border-radius: 16px;
-  }
-
-  .lifecycle-banner::before {
-    top: 12px;
-    bottom: 12px;
-  }
-
-  .lifecycle-banner-icon {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-  }
-}
-
-@media (max-width: 480px) {
-  .lifecycle-banner {
-    grid-template-columns: 28px minmax(0, 1fr);
-    column-gap: 10px;
-    padding: 14px 14px 14px 16px;
-    border-radius: 14px;
-  }
-
-  .lifecycle-banner::before {
-    top: 10px;
-    bottom: 10px;
-  }
-
-  .lifecycle-banner strong {
-    font-size: 12.5px;
-  }
-
-  .lifecycle-banner p {
-    font-size: 11px;
-  }
-
-  .lifecycle-banner-icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 9px;
-  }
-}
-
-/* 极窄视口（360px 左右）：进一步压缩图标列与内边距，description 允许全宽换行 */
-@media (max-width: 400px) {
-  .lifecycle-banner {
-    grid-template-columns: 26px minmax(0, 1fr);
-    column-gap: 10px;
-    padding: 13px 13px 13px 15px;
-  }
-
-  .lifecycle-banner::before {
-    top: 9px;
-    bottom: 9px;
-  }
-
-  .lifecycle-banner-icon {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-  }
-
-  .lifecycle-banner strong {
-    font-size: 12px;
-  }
-
-  .lifecycle-banner p {
-    font-size: 10.5px;
-    line-height: 1.65;
-  }
-}
 
 .status-static-field {
   grid-column: span 2;
@@ -3047,6 +2842,23 @@
   color: var(--ink-500);
   font-size: 10px;
   line-height: 1.65;
+}
+
+/* 关键信息行：合并原独立横幅里的轮次/确认人数、当前节点与待办人 */
+.project-detail-page .flow-stage-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.project-detail-page .flow-stage-facts > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .project-detail-page .flow-progress-line {
