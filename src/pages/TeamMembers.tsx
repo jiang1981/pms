@@ -5,7 +5,7 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import type { TeamData, TeamDepartment, TeamMemberRow, TeamRow } from '../lib/types';
-import ReviewerFilterPicker from '../components/ReviewerFilterPicker';
+import { MemberPicker } from '../components/MemberPicker';
 import {
   Avatar,
   Badge,
@@ -561,12 +561,12 @@ export default function TeamMembers() {
             </FormField>
           )}
           <FormField label="负责人">
-            <ReviewerFilterPicker
+            <MemberPicker
               members={pickerMembers}
               value={teamForm.lead}
               max={1}
               placeholder="输入姓名或系统角色搜索负责人"
-              onChange={(names) => setTeamForm({ ...teamForm, lead: names })}
+              onChange={(names) => setTeamForm({ ...teamForm, lead: names as string[] })}
             />
           </FormField>
           <FormField label="团队说明" span={2}>
@@ -614,12 +614,12 @@ export default function TeamMembers() {
             />
           </FormField>
           <FormField label="负责人">
-            <ReviewerFilterPicker
+            <MemberPicker
               members={pickerMembers}
               value={deptForm.lead}
               max={1}
               placeholder="输入姓名或系统角色搜索负责人"
-              onChange={(names) => setDeptForm({ ...deptForm, lead: names })}
+              onChange={(names) => setDeptForm({ ...deptForm, lead: names as string[] })}
             />
           </FormField>
           <FormField label="部门说明" span={2}>
@@ -659,10 +659,10 @@ export default function TeamMembers() {
           span={2}
           hint="已经在别的团队的账号被选中后，会从原团队移到这个团队"
         >
-          <ReviewerFilterPicker
+          <MemberPicker
             members={pickerMembers}
             value={picked}
-            onChange={setPicked}
+            onChange={(names) => setPicked(names as string[])}
             placeholder="输入姓名或系统角色搜索，例如「顾行」「测试工程师」"
           />
         </FormField>
