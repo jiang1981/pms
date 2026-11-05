@@ -1403,6 +1403,20 @@ export default function ProjectDetail() {
         </div>
       ) : null}
 
+      <Tabs
+        ariaLabel="项目详情视图"
+        items={[
+          { key: 'overview', label: '项目概览' },
+          { key: 'tasks', label: '任务分解', count: taskStats.total },
+          { key: 'checkins', label: '进度点检', count: data.checkins.length },
+          { key: 'journey', label: '项目历程', count: journeySorted.length }
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {tab === 'overview' && (
+        <>
       <section className="project-command-card">
         <div className="command-summary">
           <ProgressRing value={project.progress} size={118} stroke={9} label="整体进度" />
@@ -1609,17 +1623,8 @@ export default function ProjectDetail() {
         )}
       </section>
 
-      <Tabs
-        ariaLabel="项目详情视图"
-        items={[
-          { key: 'overview', label: '项目概览' },
-          { key: 'tasks', label: '任务分解', count: taskStats.total },
-          { key: 'checkins', label: '进度点检', count: data.checkins.length },
-          { key: 'journey', label: '项目历程', count: journeySorted.length }
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
+        </>
+      )}
 
       {tab === 'overview' && (
         <div className="project-overview-grid">
