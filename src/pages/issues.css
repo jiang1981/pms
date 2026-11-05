@@ -453,21 +453,14 @@
 
 .issue-detail-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 9px;
   flex: 0 0 auto;
 }
 
-.issue-delete {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink-400);
-}
-
-.issue-delete:hover {
-  border-color: var(--danger-100);
-  color: var(--danger-600);
-  background: var(--danger-50);
+.issue-detail-page .owner-chip {
+  font-size: 10.5px;
 }
 
 .issue-detail-grid {
@@ -733,6 +726,52 @@
   line-height: 1.6;
 }
 
+/* 处理记录：时间线复用 change-tl 的视觉，只补 Issue 侧的留白与空态 */
+.issue-events {
+  margin-top: 14px;
+}
+
+.issue-events-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--ink-400);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.issue-events-empty svg {
+  flex: 0 0 auto;
+}
+
+.issue-event-detail {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.65;
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.issue-resolution-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.issue-resolution-kicker {
+  display: block;
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 /* ---------- Detail sidebar ---------- */
 .issue-action-card {
   padding: 20px;
@@ -841,57 +880,6 @@
 .issue-project-link > svg {
   flex: 0 0 auto;
   color: var(--ink-300);
-}
-
-.issue-info-card {
-  padding: 20px;
-}
-
-.issue-info-card h2 {
-  color: var(--ink-900);
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.issue-info-list {
-  display: flex;
-  flex-direction: column;
-  margin-top: 13px;
-}
-
-.issue-info-list > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 10.5px;
-}
-
-.issue-info-list > div:last-child {
-  border-bottom: none;
-}
-
-.issue-info-list > div > span:first-child {
-  color: var(--ink-400);
-  flex: 0 0 auto;
-}
-
-.issue-info-list > div > strong {
-  color: var(--ink-700);
-  font-size: 10.5px;
-  font-weight: 500;
-  text-align: right;
-}
-
-.issue-info-list .info-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-700);
-  font-size: 10.5px;
 }
 
 @media (max-width: 1180px) {

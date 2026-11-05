@@ -75,6 +75,8 @@ export default function ReviewTimeline({
                   <Check size={12} />
                 ) : node.decision === 'rejected' ? (
                   <X size={12} />
+                ) : node.decision === 'notified' ? (
+                  <BellRing size={12} />
                 ) : node.skipped ? (
                   <CircleSlash size={12} />
                 ) : (
@@ -84,13 +86,16 @@ export default function ReviewTimeline({
               <div className="review-node-body">
                 <div className="review-node-top">
                   <strong>{node.roleLabel}</strong>
+                  <Badge tone={node.nodeType === 'notify' ? 'info' : 'neutral'}>
+                    {node.nodeType === 'notify' ? '通知节点' : '审批节点'}
+                  </Badge>
                   <Badge tone={meta.tone} dot>
                     {meta.label}
                   </Badge>
-                  {node.evidence.attachmentRequired && node.decision === 'pending' && (
+                  {node.nodeType !== 'notify' && node.evidence.attachmentRequired && node.decision === 'pending' && (
                     <span className="review-node-tag">需上传{node.evidence.attachmentRequired}</span>
                   )}
-                  {node.evidence.trial === 'required' && node.decision === 'pending' && (
+                  {node.nodeType !== 'notify' && node.evidence.trial === 'required' && node.decision === 'pending' && (
                     <span className="review-node-tag">需提交试流结论</span>
                   )}
                   <span className="review-node-people">
@@ -112,7 +117,14 @@ export default function ReviewTimeline({
                   )}
                 </div>
 
-                {!node.skipped && node.decision === 'pending' && node.roleFocus && (
+                {node.nodeType === 'notify' && node.decision === 'notified' ? (
+                  <p className="review-node-duty">
+                    到达即已通知以上 {node.reviewerMembers.length} 人，流程自动推进，无需评审
+                    {node.decidedAt ? ` · ${formatShortDateTime(node.decidedAt)}` : ''}
+                  </p>
+                ) : null}
+
+                {!node.skipped && node.nodeType !== 'notify' && node.decision === 'pending' && node.roleFocus && (
                   <p className="review-node-duty">{node.roleFocus}</p>
                 )}
 
@@ -122,7 +134,7 @@ export default function ReviewTimeline({
                   </p>
                 )}
 
-                {node.decision !== 'pending' && !node.skipped && (
+                {node.decision !== 'pending' && !node.skipped && node.nodeType !== 'notify' && (
                   <>
                     <div className="review-node-decided">
                       <Avatar name={node.reviewer ?? ''} size={19} />
@@ -156,7 +168,7 @@ export default function ReviewTimeline({
       {review.status !== 'reviewing' && (
         <p className="review-flow-foot">
           {review.status === 'approved'
-            ? `全部节点已通过，${version.version} 已可安排现场发布，通知人已收到结论。`
+            ? `全部审批节点已通过，${version.version} 已可安排现场发布，通知人已收到结论。`
             : '流程已在某个节点驳回并结束，发起人已收到通知，可补充材料后重新发起评审。'}
         </p>
       )}

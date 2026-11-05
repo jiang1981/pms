@@ -7,6 +7,7 @@ import { useSession } from '../lib/session';
 import type { Requirement, RequirementChange, RequirementChangeNode, RequirementFlowStep } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
+import './change-timeline.css';
 import './requirement-flow.css';
 
 interface Props {
@@ -135,7 +136,7 @@ export default function RequirementChangeDecisionModal({
 
         <div className="req-change-section">
           <h3>本次变更内容</h3>
-          <ul className="req-change-diff">
+          <ul className="change-diff">
             {change.diff.map((item) => (
               <li key={item.key}>
                 <span>{item.label}</span>

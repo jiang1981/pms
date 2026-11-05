@@ -8,6 +8,7 @@ import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
 import { FormField, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
+import './change-timeline.css';
 
 /** 表单模式 */
 export type RequirementFormMode = 'create' | 'draft' | 'change';
@@ -743,7 +744,7 @@ function ChangeLayout({
               <p className="req-change-diff-count">
                 共 <strong>{diff.length + (docChanged ? 1 : 0)}</strong> 项改动
               </p>
-              <ul className="req-change-diff is-compact">
+              <ul className="change-diff is-compact">
                 {diff.map((row) => (
                   <li key={row.key}>
                     <span>{row.label}</span>
@@ -761,7 +762,7 @@ function ChangeLayout({
               </ul>
             </>
           ) : (
-            <p className="req-change-diff-empty">打开任一字段旁的"改这个"开关并编辑，这里会实时列出差异。</p>
+            <p className="change-diff-empty">打开任一字段旁的"改这个"开关并编辑，这里会实时列出差异。</p>
           )}
         </aside>
       </section>

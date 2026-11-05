@@ -1,0 +1,292 @@
+/* ---------------- 变更记录共享样式：需求变更 / 项目变更 ---------------- */
+
+/* 差异行：一次改动 = 字段标签 + 原值 + 新值，两边共用同一套密度与视觉 */
+.change-diff {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change-diff li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 9px 11px;
+  border: 1px solid var(--accent-200);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.change-diff li.is-single {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.change-diff li > span {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.change-diff p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.change-diff p.is-from {
+  color: var(--ink-400);
+  text-decoration: line-through;
+}
+
+.change-diff p.is-to {
+  color: var(--accent-800);
+  font-weight: 600;
+}
+
+.change-diff-empty {
+  margin: 0;
+  padding: 10px 11px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+/* 时间轴：竖线 + 节点圆点 + 卡片体 */
+.change-tl {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 14px 22px 18px;
+}
+
+.change-tl::before {
+  content: '';
+  position: absolute;
+  left: 28px;
+  top: 14px;
+  bottom: 18px;
+  width: 2px;
+  background: linear-gradient(to bottom, var(--warning-400), var(--line) 20%, var(--line));
+  border-radius: 2px;
+}
+
+.change-tl.is-in-panel {
+  padding-top: 10px;
+}
+
+.change-tl.is-in-panel::before {
+  top: 10px;
+}
+
+.change-tl-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.change-tl-node:last-child {
+  padding-bottom: 0;
+}
+
+.change-tl-dot {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 10px;
+  height: 10px;
+  margin: 6px auto 0;
+  border-radius: 50%;
+  background: var(--ink-300);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink-300);
+  z-index: 1;
+}
+
+.change-tl-node.is-active .change-tl-dot {
+  background: var(--warning-500);
+  box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 5px rgba(234, 179, 8, 0.2);
+  animation: change-tl-pulse 2s ease-out infinite;
+}
+
+.change-tl-node.is-approved .change-tl-dot {
+  background: var(--accent-500);
+  box-shadow: 0 0 0 1.5px var(--accent-500);
+}
+
+.change-tl-node.is-rejected .change-tl-dot {
+  background: var(--danger-500);
+  box-shadow: 0 0 0 1.5px var(--danger-500);
+}
+
+@keyframes change-tl-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 5px rgba(234, 179, 8, 0.2); }
+  50% { box-shadow: 0 0 0 2px var(--warning-500), 0 0 0 8px rgba(234, 179, 8, 0.05); }
+}
+
+.change-tl-body {
+  display: grid;
+  gap: 6px;
+  padding: 6px 12px 10px;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  container-type: inline-size;
+}
+
+.change-tl-node.is-active .change-tl-body {
+  border-color: var(--warning-200);
+  background: var(--warning-25, #fffbeb);
+}
+
+.change-tl-node.is-approved .change-tl-body {
+  border-color: var(--accent-100);
+}
+
+.change-tl-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.change-tl-head .requirement-code,
+.change-tl-head .project-code {
+  font-size: 9.5px;
+}
+
+.change-tl-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-500);
+  font-size: 9px;
+}
+
+.change-tl-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.change-tl-reason {
+  margin: 0;
+  color: var(--ink-700);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.change-tl-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--warning-700);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.change-tl-note svg {
+  flex-shrink: 0;
+}
+
+.change-tl-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+
+.change-tl-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.change-tl-stat.is-ok {
+  background: var(--accent-50);
+  color: var(--accent-700);
+}
+
+.change-tl-stat.is-ok svg {
+  color: var(--accent-600);
+}
+
+.change-tl-stat.is-reject {
+  background: var(--danger-50);
+  color: var(--danger-700);
+}
+
+.change-tl-stat.is-reject svg {
+  color: var(--danger-500);
+}
+
+.change-tl-applied {
+  color: var(--ink-500);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.change-tl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink-500);
+  font-size: 9px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.change-tl-link:hover {
+  border-color: var(--accent-500);
+  color: var(--accent-700);
+}
+
+.change-tl-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.change-tl-actions .change-tl-link {
+  margin-left: 0;
+}
+
+@container (max-width: 560px) {
+  .change-diff li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 460px) {
+  .change-diff li,
+  .change-diff.is-compact li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

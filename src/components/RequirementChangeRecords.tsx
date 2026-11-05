@@ -1,8 +1,10 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, CircleAlert, CircleDot, Clock, FileText, Link2, X } from 'lucide-react';
-import { formatDateTime, formatShortDateTime } from '../lib/format';
+import { ArrowRight, Check, CircleAlert, CircleDot, Clock, Link2, X } from 'lucide-react';
+import { CHANGE_STATUS_META } from '../lib/constants';
+import { formatShortDateTime } from '../lib/format';
 import type { RequirementChange } from '../lib/types';
 import { Avatar, Badge } from './ui';
+import './change-timeline.css';
 import './requirement-flow.css';
 
 interface Props {
@@ -30,7 +32,7 @@ export default function RequirementChangeRecords({ changes, activeChangeId, bloc
           <h2>历史变更</h2>
           <p>
             {activeHere
-              ? `「${activeHere.code}」评审进行中，以下共 ${historyChanges.length} 次已结束变更`
+              ? `「${activeHere.code}」审批进行中，以下共 ${historyChanges.length} 次已结束变更`
               : `${historyChanges.length} 次已结束变更`}
           </p>
         </div>
@@ -43,21 +45,21 @@ export default function RequirementChangeRecords({ changes, activeChangeId, bloc
         </p>
       )}
 
-      <ol className="req-change-timeline">
+      <ol className="change-tl">
         {activeHere && (
-          <li className="req-change-tl-node is-active">
-            <span className="req-change-tl-dot" />
-            <div className="req-change-tl-body">
-              <div className="req-change-tl-head">
+          <li className="change-tl-node is-active">
+            <span className="change-tl-dot" />
+            <div className="change-tl-body">
+              <div className="change-tl-head">
                 <span className="requirement-code">{activeHere.code}</span>
-                <Badge tone="warning" dot>评审中</Badge>
-                <span className="req-change-tl-time">
+                <Badge tone="warning" dot>{CHANGE_STATUS_META.reviewing.label}</Badge>
+                <span className="change-tl-time">
                   <Clock size={11} /> {formatShortDateTime(activeHere.createdAt)}
                 </span>
               </div>
-              <p className="req-change-tl-reason">{activeHere.reason}</p>
+              <p className="change-tl-reason">{activeHere.reason}</p>
               {activeHere.diff.length > 0 && (
-                <ul className="req-change-diff is-compact">
+                <ul className="change-diff is-compact">
                   {activeHere.diff.map((item) => (
                     <li key={item.key}>
                       <span>{item.label}</span>
@@ -67,7 +69,7 @@ export default function RequirementChangeRecords({ changes, activeChangeId, bloc
                   ))}
                 </ul>
               )}
-              <p className="req-change-tl-note">
+              <p className="change-tl-note">
                 <CircleDot size={11} /> 评审现场在左侧「需求流转 · 变更评审」
               </p>
             </div>
@@ -82,30 +84,30 @@ export default function RequirementChangeRecords({ changes, activeChangeId, bloc
             .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''))[0];
 
           return (
-            <li key={change.id} className={`req-change-tl-node is-${change.status}`}>
-              <span className="req-change-tl-dot" />
-              <div className="req-change-tl-body">
-                <div className="req-change-tl-head">
+            <li key={change.id} className={`change-tl-node is-${change.status}`}>
+              <span className="change-tl-dot" />
+              <div className="change-tl-body">
+                <div className="change-tl-head">
                   <span className="requirement-code">{change.code}</span>
                   <Badge
-                    tone={change.status === 'approved' ? 'success' : change.status === 'rejected' ? 'danger' : 'neutral'}
+                    tone={CHANGE_STATUS_META[change.status].tone}
                     dot
                   >
-                    {change.statusLabel}
+                    {CHANGE_STATUS_META[change.status].label}
                   </Badge>
-                  <span className="req-change-tl-who">
+                  <span className="change-tl-who">
                     <Avatar name={change.applicant} size={16} />
                     {change.applicant}
                   </span>
-                  <span className="req-change-tl-time">
+                  <span className="change-tl-time">
                     <Clock size={11} /> {formatShortDateTime(change.createdAt)}
                   </span>
                 </div>
 
-                <p className="req-change-tl-reason">{change.reason}</p>
+                <p className="change-tl-reason">{change.reason}</p>
 
                 {change.diff.length > 0 && (
-                  <ul className="req-change-diff is-compact">
+                  <ul className="change-diff is-compact">
                     {change.diff.map((item) => (
                       <li key={item.key}>
                         <span>{item.label}</span>
@@ -116,27 +118,27 @@ export default function RequirementChangeRecords({ changes, activeChangeId, bloc
                   </ul>
                 )}
 
-                <div className="req-change-tl-footer">
+                <div className="change-tl-footer">
                   {change.status === 'approved' && (
-                    <span className="req-change-tl-stat is-ok">
+                    <span className="change-tl-stat is-ok">
                       <Check size={11} />
                       {approvedNodes.length}/{change.nodes.length} 节点通过
                     </span>
                   )}
                   {change.status === 'rejected' && (
-                    <span className="req-change-tl-stat is-reject">
+                    <span className="change-tl-stat is-reject">
                       <X size={11} />
                       {rejectedNodes[0]?.roleLabel || '某节点'}驳回
                       {lastDecided?.reviewer && ` · ${lastDecided.reviewer}`}
                     </span>
                   )}
                   {change.applyNote && (
-                    <span className="req-change-tl-applied">{change.applyNote}</span>
+                    <span className="change-tl-applied">{change.applyNote}</span>
                   )}
                   {(change.project || change.projectChange) && (
                     <button
                       type="button"
-                      className="req-change-tl-link"
+                      className="change-tl-link"
                       onClick={() => navigate(`/projects/${change.project?.id}`)}
                     >
                       <Link2 size={11} />

@@ -13,15 +13,16 @@ import {
   Play,
   RotateCcw,
   ShieldCheck,
-  Trash2,
-  UserRound
+  Trash2
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { ISSUE_TYPE_META } from '../lib/constants';
+import { ISSUE_STATUS_META, ISSUE_TYPE_META } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
-import type { IssueStatus } from '../lib/types';
+import type { IssueEvent, IssueStatus } from '../lib/types';
 import { useApi } from '../hooks/useApi';
+import { useSession } from '../lib/session';
 import IssueFormModal from '../components/IssueFormModal';
+import IssueNotes from '../components/IssueNotes';
 import {
   Avatar,
   ConfirmDialog,
@@ -35,6 +36,30 @@ import {
 } from '../components/ui';
 import { useToast } from '../components/Toast';
 import './issues.css';
+import '../components/change-timeline.css';
+
+function statusLabel(value: string | null) {
+  if (!value) return '未设置';
+  return ISSUE_STATUS_META[value as IssueStatus]?.label ?? value;
+}
+
+/** 处理记录文案：谁（在卡片头部）+ 做了什么 + 前后状态 */
+function issueEventText(event: IssueEvent) {
+  switch (event.action) {
+    case 'create':
+      return '登记了这个 Issue';
+    case 'status':
+      return `将状态从 ${statusLabel(event.fromValue)} 改为 ${statusLabel(event.toValue)}`;
+    case 'owner':
+      return `将负责人从 ${event.fromValue || '未指派'} 改为 ${event.toValue || '未指派'}`;
+    case 'resolution':
+      return '更新了解决说明';
+    case 'update':
+      return `更新了${event.detail || 'Issue 信息'}`;
+    default:
+      return event.detail || '更新了 Issue';
+  }
+}
 
 function dueCopy(dueDate: string | null, daysLeft: number | null, settled: boolean) {
   if (settled) return '已完成闭环';
@@ -49,6 +74,7 @@ export default function IssueDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { data, loading, error, reload } = useApi(() => api.getIssue(id!), [id]);
+  const { actor, can } = useSession();
   const { toast } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
@@ -83,6 +109,10 @@ export default function IssueDetail() {
   }
 
   const issue = data.issue;
+  const events = data.events ?? [];
+  // 编辑权收口到提出人；状态流转等协作能力仍按 issue:update 权限判断。
+  const isReporter = Boolean(actor && actor.name === issue.reporter);
+  const canCollaborate = can('issue:update');
   const isOpen = issue.status === 'open';
   const isInProgress = issue.status === 'in_progress';
   const isResolved = issue.status === 'resolved';
@@ -150,32 +180,49 @@ export default function IssueDetail() {
           </div>
           <h1>{issue.title}</h1>
           <div className="issue-detail-meta">
-            <span className="owner-chip">
-              <Avatar name={issue.reporter} size={23} />
-              {issue.reporter} 提出
-            </span>
-            <span className="meta-divider" />
-            <span className="meta-item">
-              <UserRound size={13} /> 负责人 {issue.owner}
-            </span>
-            <span className="meta-divider" />
+            {issue.reporter && (
+              <>
+                <span className="owner-chip">
+                  <Avatar name={issue.reporter} size={23} />
+                  {issue.reporter} · 提出人
+                </span>
+                <span className="meta-divider" />
+              </>
+            )}
+            {issue.owner && issue.owner !== issue.reporter && (
+              <>
+                <span className="owner-chip">
+                  <Avatar name={issue.owner} size={23} />
+                  {issue.owner} · 负责人
+                </span>
+                <span className="meta-divider" />
+              </>
+            )}
             <span>登记于 {formatDate(issue.createdAt.slice(0, 10), true)}</span>
+            <span className="meta-divider" />
+            <span>更新于 {formatDateTime(issue.updatedAt)}</span>
           </div>
         </div>
-        <div className="issue-detail-actions">
-          <button className="btn btn-secondary" onClick={() => setEditOpen(true)}>
-            <Pencil size={15} />
-            编辑信息
-          </button>
-          <button
-            className="icon-button issue-delete"
-            aria-label="删除 Issue"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
+        {isReporter && (
+          <div className="issue-detail-actions">
+            <button className="btn btn-primary" onClick={() => setEditOpen(true)}>
+              <Pencil size={15} />
+              编辑信息
+            </button>
+            <button className="btn btn-danger-soft" onClick={() => setDeleteOpen(true)}>
+              <Trash2 size={15} />
+              删除
+            </button>
+          </div>
+        )}
       </header>
+
+      {!isReporter && (
+        <p className="scope-note">
+          <ShieldCheck size={13} />
+          该 Issue 由 {issue.reporter} 提出，你只能查看；如需调整内容请联系提出人。
+        </p>
+      )}
 
       <div className="issue-detail-grid">
         <div className="issue-detail-main">
@@ -286,7 +333,7 @@ export default function IssueDetail() {
             <div className="issue-panel-head">
               <div>
                 <span className="paper-kicker">03 / 处理记录</span>
-                <h2>解决说明</h2>
+                <h2>动作记录</h2>
               </div>
               {issue.resolvedAt && (
                 <span className="issue-resolution-date">
@@ -295,22 +342,57 @@ export default function IssueDetail() {
                 </span>
               )}
             </div>
-            {issue.resolution ? (
-              <div className="issue-resolution-note">
-                <CheckCircle2 size={18} />
-                <p className="pre-line">{issue.resolution}</p>
-              </div>
+
+            {events.length > 0 ? (
+              <ol className="change-tl is-in-panel issue-events">
+                {events.map((event) => (
+                  <li key={event.id} className="change-tl-node">
+                    <span className="change-tl-dot" />
+                    <div className="change-tl-body">
+                      <div className="change-tl-head">
+                        <span className="change-tl-who">
+                          <Avatar name={event.actor} size={16} />
+                          {event.actor}
+                        </span>
+                        <span className="change-tl-time">
+                          <Clock3 size={11} />
+                          {formatDateTime(event.createdAt)}
+                        </span>
+                      </div>
+                      <p className="change-tl-reason">{issueEventText(event)}</p>
+                      {event.action === 'resolution' && event.detail && (
+                        <p className="issue-event-detail">{event.detail}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
             ) : (
-              <div className="issue-resolution-empty">
-                <span>
-                  <ShieldCheck size={18} />
-                </span>
-                <div>
-                  <strong>尚未记录解决说明</strong>
-                  <p>处理完成后填写原因、方案与验证结果，便于后续回溯和复盘。</p>
-                </div>
-              </div>
+              <p className="issue-events-empty">
+                <Clock3 size={13} />
+                暂无处理记录；之后的登记、状态流转与信息变更会自动记录在这里。
+              </p>
             )}
+
+            <div className="issue-resolution-block">
+              <span className="issue-resolution-kicker">解决说明</span>
+              {issue.resolution ? (
+                <div className="issue-resolution-note">
+                  <CheckCircle2 size={18} />
+                  <p className="pre-line">{issue.resolution}</p>
+                </div>
+              ) : (
+                <div className="issue-resolution-empty">
+                  <span>
+                    <ShieldCheck size={18} />
+                  </span>
+                  <div>
+                    <strong>尚未记录解决说明</strong>
+                    <p>处理完成后填写原因、方案与验证结果，便于后续回溯和复盘。</p>
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
         </div>
 
@@ -344,6 +426,7 @@ export default function IssueDetail() {
 
             {actionError && <div className="form-error">{actionError}</div>}
 
+            {canCollaborate && (
             <div className="issue-action-buttons">
               {isOpen && (
                 <>
@@ -398,6 +481,10 @@ export default function IssueDetail() {
                 </button>
               )}
             </div>
+            )}
+            {!canCollaborate && (
+              <p className="issue-action-tip">当前角色没有处理 Issue 的权限，只能查看；如需推进状态请联系负责人或系统管理员。</p>
+            )}
             <p className="issue-action-tip">
               {isSettled
                 ? `由 ${issue.owner} 负责跟进，最近更新于 ${formatDate(issue.updatedAt.slice(0, 10))}`
@@ -423,49 +510,16 @@ export default function IssueDetail() {
             </button>
           )}
 
-          <section className="panel issue-info-card">
-            <h2>Issue 信息</h2>
-            <div className="issue-info-list">
-              <div>
-                <span>Issue 编号</span>
-                <strong>{issue.code}</strong>
-              </div>
-              <div>
-                <span>Issue 类型</span>
-                <strong>{typeMeta.label}</strong>
-              </div>
-              <div>
-                <span>严重程度</span>
-                <PriorityBadge priority={issue.severity} />
-              </div>
-              <div>
-                <span>负责人</span>
-                <span className="info-member">
-                  <Avatar name={issue.owner} size={20} />
-                  {issue.owner}
-                </span>
-              </div>
-              <div>
-                <span>提出人</span>
-                <span className="info-member">
-                  <Avatar name={issue.reporter} size={20} />
-                  {issue.reporter}
-                </span>
-              </div>
-              <div>
-                <span>目标日期</span>
-                <strong className={issue.isOverdue ? 'text-danger' : ''}>
-                  {issue.dueDate ? formatDate(issue.dueDate, true) : '未设置'}
-                </strong>
-              </div>
-              <div>
-                <span>最近更新</span>
-                <strong>{formatDateTime(issue.updatedAt)}</strong>
-              </div>
-            </div>
-          </section>
         </aside>
       </div>
+
+      {/* 备注独立放在页面底部，不进入 tab 或左右栏 */}
+      <IssueNotes
+        issueId={issue.id}
+        notes={data.notes ?? []}
+        toast={toast}
+        onChanged={reload}
+      />
 
       <IssueFormModal
         open={editOpen}

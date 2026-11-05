@@ -27,7 +27,8 @@ import {
   Undo2,
   UserRound,
   X,
-  XCircle
+  XCircle,
+  MessageCircle
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
 import type { RequirementFlowStartInput } from '../lib/api';
@@ -44,6 +45,7 @@ import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementRemindModal from '../components/RequirementRemindModal';
 import RequirementStagePanel from '../components/RequirementStagePanel';
+import { Tabs } from '../components/Tabs';
 import {
   Avatar,
   Badge,
@@ -95,6 +97,143 @@ function CriteriaList({ value }: { value: string }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** 备注卡片（含回复展开/收起 + 回复输入 + @提及） */
+function NoteCardWithReplies({
+  note,
+  reqId,
+  toast
+}: {
+  note: RequirementNote;
+  reqId: number;
+  toast: (msg: string, type?: 'success' | 'error') => void;
+}) {
+  const [replies, setReplies] = useState(note.replies || []);
+  const [expanded, setExpanded] = useState(false);
+  const [replyInput, setReplyInput] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+
+  const submitReply = async () => {
+    const content = replyInput.trim();
+    if (!content) return;
+    setReplyBusy(true);
+    try {
+      const r = await api.addRequirementNoteReply(reqId, note.id, content);
+      setReplies((prev) => [...prev, r.reply]);
+      setReplyInput('');
+    } catch (e: any) {
+      toast(e?.message || '回复失败');
+    } finally {
+      setReplyBusy(false);
+    }
+  };
+
+  return (
+    <article className="req-note-item">
+      <header className="req-note-item-head">
+        <span className="req-note-author">
+          <Avatar name={note.author} size={14} />
+          {note.author}
+        </span>
+        <time>{formatDateTime(note.createdAt)}</time>
+        {note.replyCount > 0 && (
+          <button
+            type="button"
+            className="req-note-reply-toggle"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            <MessageCircle size={11} />
+            {expanded ? '收起' : `${note.replyCount} 条回复`}
+          </button>
+        )}
+      </header>
+      <p className="req-note-content">
+        {renderWithMentions(note.content, note.mentionedNames)}
+      </p>
+      {note.attachments.length > 0 && (
+        <div className="req-note-atts-saved">
+          {note.attachments.map((a) => (
+            <a
+              key={a.id}
+              href={`/api/uploads/${a.storedName}`}
+              target="_blank"
+              rel="noreferrer"
+              className={`req-note-att-saved ${a.mimeType.startsWith('image/') ? 'is-img' : ''}`}
+              title={a.name}
+            >
+              {a.mimeType.startsWith('image/') && a.url ? (
+                <img src={a.url} alt={a.name} loading="lazy" />
+              ) : (
+                <>
+                  <FileText size={16} />
+                  <span className="req-note-att-saved-info">
+                    <strong>{a.name.length > 16 ? a.name.slice(0, 14) + '…' : a.name}</strong>
+                    <small>{(a.size / 1024).toFixed(1)} KB</small>
+                  </span>
+                  <Download size={11} />
+                </>
+              )}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* 回复列表 + 输入（展开态） */}
+      {expanded && replies.length > 0 && (
+        <div className="req-note-replies">
+          {replies.map((r) => (
+            <div key={r.id} className="req-note-reply">
+              <header className="req-note-reply-head">
+                <Avatar name={r.author} size={11} />
+                <span className="req-note-reply-author">{r.author}</span>
+                <time>{formatDateTime(r.createdAt)}</time>
+              </header>
+              <p className="req-note-reply-content">
+                {renderWithMentions(r.content, r.mentionedNames)}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 回复输入框（展开态） */}
+      {expanded && (
+        <div className="req-note-reply-input">
+          <textarea
+            value={replyInput}
+            onChange={(e) => setReplyInput(e.target.value.slice(0, 500))}
+            placeholder="回复这条备注，输入 @ 可提及成员..."
+            rows={2}
+            disabled={replyBusy}
+          />
+          <div className="req-note-reply-foot">
+            <span className="req-note-count">{replyInput.length}/500</span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={submitReply}
+              disabled={replyBusy || !replyInput.trim()}
+            >
+              {replyBusy ? '提交中...' : '回复'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 没展开时也给一个「回复」入口，有回复时显示在 toggle 旁边也够了 */}
+      {!expanded && (
+        <button
+          type="button"
+          className="req-note-reply-entry"
+          onClick={() => setExpanded(true)}
+        >
+          <MessageCircle size={10} />
+          回复
+        </button>
+      )}
+    </article>
   );
 }
 
@@ -157,6 +296,7 @@ export default function RequirementDetail() {
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
+  const [activeTab, setActiveTab] = useState<'overview' | 'changes'>('overview');
   const [noteInput, setNoteInput] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
   /** @提及弹层状态 */
@@ -347,6 +487,16 @@ export default function RequirementDetail() {
     setFormOpen(true);
   };
 
+  /** 发起需求变更入口：互斥判定以后端 changeGuard 为准，冲突时直接提示原因 */
+  const requestChange = () => {
+    const guard = requirement?.changeGuard;
+    if (guard?.blocked) {
+      toast(guard.reason);
+      return;
+    }
+    openForm('change');
+  };
+
   /** 第一步：表单校验通过后存 content，打开链路选择 */
   const handleFormSubmit = async ({ content, reason }: RequirementFormSubmitInput) => {
     setPendingContent(content);
@@ -514,7 +664,7 @@ export default function RequirementDetail() {
             </button>
           )}
           {requirement.canChange && (
-            <button className="btn btn-secondary" onClick={() => openForm('change')}>
+            <button className="btn btn-secondary" onClick={requestChange}>
               <GitCompareArrows size={15} />
               发起需求变更
             </button>
@@ -534,8 +684,26 @@ export default function RequirementDetail() {
         </div>
       </header>
 
+      <Tabs
+        ariaLabel="需求详情视图"
+        items={[
+          { key: 'overview', label: '需求概览' },
+          {
+            key: 'changes',
+            label: '需求变更',
+            count: changes.length > 0 ? changes.length : undefined,
+            badge: changes.some((c) => c.status === 'reviewing') ? <em className="tab-dot" /> : null
+          }
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+
       <div className="req-detail-grid">
         <div className="req-detail-main">
+          {/* ===== Tab 1: 需求概览 ===== */}
+          {activeTab === 'overview' && (
+            <>
           <section className="panel requirement-paper">
             <div className="paper-section">
               <span className="paper-kicker">01 / 需求背景</span>
@@ -796,9 +964,23 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
+            </>
+          )}
 
-          {/* 备注区放在变更记录之前，便于参与方快速看到实时沟通 */}
-          <section className="panel req-notes">
+          {/* ===== Tab 2: 需求变更 ===== */}
+          {activeTab === 'changes' && (
+            <RequirementChangeRecords
+              changes={changes}
+              activeChangeId={data.activeChangeId}
+              blockReason={requirement.changeBlockReason || ''}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* 备注区独立放在 tab 容器之后，始终可见 */}
+      {/* ===== 需求备注 ===== */}
+      <section className="panel req-notes">
             <div className="req-notes-head">
               <h3>需求备注</h3>
               <span className="req-notes-count">{notes.length} 条</span>
@@ -943,66 +1125,19 @@ export default function RequirementDetail() {
               <p className="req-notes-empty">还没有备注，上面添加一条试试～</p>
             )}
 
+            {notes.length > 0 && (
+              <div className="req-notes-list">
             {notes.map((note) => (
-              <article key={note.id} className="req-note-item">
-                <header className="req-note-item-head">
-                  <span className="req-note-author">
-                    <Avatar name={note.author} size={14} />
-                    {note.author}
-                  </span>
-                  <time>{formatDateTime(note.createdAt)}</time>
-                  {actor && (actor.name === note.author || can('management:all')) && (
-                    <button
-                      type="button"
-                      className="req-note-del"
-                      title="删除这条备注"
-                      onClick={() => handleDeleteNote(note.id)}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  )}
-                </header>
-                <p className="req-note-content">
-                  {renderWithMentions(note.content, note.mentionedNames)}
-                </p>
-                {note.attachments.length > 0 && (
-                  <div className="req-note-atts-saved">
-                    {note.attachments.map((a) => (
-                      <a
-                        key={a.id}
-                        href={`/api/uploads/${a.storedName}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={`req-note-att-saved ${a.mimeType.startsWith('image/') ? 'is-img' : ''}`}
-                        title={a.name}
-                      >
-                        {a.mimeType.startsWith('image/') && a.url ? (
-                          <img src={a.url} alt={a.name} loading="lazy" />
-                        ) : (
-                          <>
-                            <FileText size={16} />
-                            <span className="req-note-att-saved-info">
-                              <strong>{a.name.length > 16 ? a.name.slice(0, 14) + '…' : a.name}</strong>
-                              <small>{(a.size / 1024).toFixed(1)} KB</small>
-                            </span>
-                            <Download size={11} />
-                          </>
-                        )}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </article>
+              <NoteCardWithReplies
+                key={note.id}
+                note={note}
+                reqId={requirement.id}
+                toast={toast}
+              />
             ))}
+              </div>
+            )}
           </section>
-
-          <RequirementChangeRecords
-            changes={changes}
-            activeChangeId={data.activeChangeId}
-            blockReason={requirement.changeBlockReason || ''}
-          />
-        </div>
-      </div>
 
       <RequirementForm
         open={formOpen}
