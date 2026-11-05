@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -7,26 +7,261 @@ import {
   ArrowRight,
   CheckCircle2,
   FileInput,
-  Flag,
   GitMerge,
-  ScrollText,
+  ListChecks,
+  ListTree,
+  Plus,
   ShieldOff,
+  SquarePen,
+  Trash2,
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, PRIORITIES, REQUIREMENT_STATUS_META } from '../lib/constants';
+import { MEMBERS, PRIORITIES, REQUIREMENT_STATUS_META, roleOf } from '../lib/constants';
 import { addDays, formatDate, toDateInput } from '../lib/format';
 import type { Priority, Requirement } from '../lib/types';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
-import { EmptyState, FormField, LoadingBlock, PageHeader, Spinner } from '../components/ui';
+import {
+  EmptyState,
+  FormField,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  PriorityBadge,
+  ProgressBar,
+  Spinner,
+  TaskOwnersChip,
+  TaskStatusBadge
+} from '../components/ui';
+import { MemberPicker } from '../components/MemberPicker';
 import './projects.css';
 
+const DEFAULT_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 const steps = [
-  { icon: FileInput, title: '确认需求结论', text: '立项信息默认沿用评审通过的需求，可在此调整范围与目标。' },
-  { icon: Flag, title: '明确责任与周期', text: '负责人负责推进点检，起止日期决定后续时间进度基线。' },
-  { icon: ScrollText, title: '拆解任务交付', text: '创建后进入项目详情继续拆解任务、指定责任人并启动项目。' }
+  { icon: FileInput, title: '项目信息', text: '填写名称、负责人与交付周期，关联需求会自动回填。' },
+  { icon: ListChecks, title: '任务分解', text: '确认任务层级、责任人与计划时间，提交后一次性创建。' }
 ];
+
+/** 第二步的任务草稿：auto* 标记表示该字段仍跟随第一步的默认值；parentKey 为 null 表示一级任务 */
+interface DraftTask {
+  key: number;
+  /* 草稿阶段的父子关系用本地 key 表达，提交时再转换成数组下标交给后端 */
+  parentKey: number | null;
+  title: string;
+  assignee: string;
+  priority: string;
+  estimateDays: number;
+  startDate: string;
+  dueDate: string;
+  autoDates: boolean;
+  autoAssignee: boolean;
+  autoEstimate: boolean;
+}
+
+function isValidDate(value: string) {
+  return DATE_PATTERN.test(value) && !Number.isNaN(new Date(`${value}T00:00:00`).getTime());
+}
+
+/** 把项目周期均分给任务，保证默认任务日期能覆盖整个项目区间 */
+function taskSegments(startDate: string, endDate: string, count: number) {
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  const total = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+  if (!Number.isFinite(total) || total < 1) return [];
+  return Array.from({ length: count }, (_, index) => {
+    const from = Math.floor((index * total) / count);
+    const to = Math.max(Math.floor(((index + 1) * total) / count) - 1, from);
+    return {
+      startDate: toDateInput(addDays(start, from)),
+      dueDate: toDateInput(addDays(start, to)),
+      estimateDays: to - from + 1
+    };
+  });
+}
+
+interface DraftTaskPatch {
+  title: string;
+  assignee: string;
+  priority: string;
+  estimateDays: number;
+  startDate: string;
+  dueDate: string;
+}
+
+/**
+ * 草稿任务编辑弹窗：不落库、不走 TaskFormModal 的创建/更新接口，
+ * 只把编辑结果回填到第二步的本地任务列表。
+ */
+function DraftTaskModal({
+  open,
+  task,
+  roster,
+  onClose,
+  onSave
+}: {
+  open: boolean;
+  task: DraftTask | null;
+  roster: Array<{ name: string; role: string }>;
+  onClose: () => void;
+  onSave: (patch: DraftTaskPatch) => void;
+}) {
+  const [form, setForm] = useState<DraftTaskPatch>({
+    title: '',
+    assignee: '',
+    priority: 'P1',
+    estimateDays: 1,
+    startDate: '',
+    dueDate: ''
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!open || !task) return;
+    setForm({
+      title: task.title,
+      assignee: task.assignee,
+      priority: task.priority,
+      estimateDays: task.estimateDays,
+      startDate: task.startDate,
+      dueDate: task.dueDate
+    });
+    setErrors({});
+  }, [open, task?.key]);
+
+  const updateField = (key: keyof DraftTaskPatch, value: string | number) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const next: Record<string, string> = {};
+    if (!form.title.trim()) next.title = '请填写任务名称';
+    if (!form.assignee) next.assignee = '请选择任务责任人';
+    if (!isValidDate(form.startDate)) next.startDate = '请选择开始日期';
+    if (!isValidDate(form.dueDate)) next.dueDate = '请选择截止日期';
+    else if (isValidDate(form.startDate) && form.dueDate < form.startDate) {
+      next.dueDate = '截止日期不能早于开始日期';
+    }
+    if (!(Number(form.estimateDays) > 0)) next.estimateDays = '预估工时需大于 0';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    onSave({ ...form, title: form.title.trim() });
+  };
+
+  const assigneeOptions =
+    form.assignee && !roster.some((member) => member.name === form.assignee)
+      ? [{ name: form.assignee, role: roleOf(form.assignee) }, ...roster]
+      : roster;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="编辑草稿任务"
+      subtitle="修改只保存在当前创建流程中，点击「创建项目」后才会生成正式任务。"
+      width={600}
+      footer={
+        <>
+          <button className="btn btn-ghost" type="button" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn-primary" type="submit" form="draft-task-form">
+            保存任务
+          </button>
+        </>
+      }
+    >
+      <form id="draft-task-form" onSubmit={submit}>
+        {Object.keys(errors).length > 0 && (
+          <div className="form-error">
+            <AlertCircle size={14} /> 请先修正任务信息
+          </div>
+        )}
+        <div className="form-grid">
+          <FormField label="任务名称" required span={2}>
+            <input
+              className={`input ${errors.title ? 'input-error' : ''}`}
+              value={form.title}
+              onChange={(event) => updateField('title', event.target.value)}
+              placeholder="例如：方案设计"
+              aria-invalid={Boolean(errors.title)}
+              autoFocus
+            />
+            {errors.title && <span className="field-error">{errors.title}</span>}
+          </FormField>
+          <FormField label="责任人" required>
+            <MemberPicker
+              members={assigneeOptions}
+              value={form.assignee}
+              onChange={(value) => updateField('assignee', value as string)}
+              mode="single"
+              placeholder="搜索任务责任人…"
+            />
+            {errors.assignee && <span className="field-error">{errors.assignee}</span>}
+          </FormField>
+          <FormField label="优先级">
+            <select
+              className="select"
+              value={form.priority}
+              onChange={(event) => updateField('priority', event.target.value)}
+            >
+              {PRIORITIES.map((priority) => (
+                <option key={priority} value={priority}>
+                  {priority}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="预估工时（人天）">
+            <input
+              className={`input ${errors.estimateDays ? 'input-error' : ''}`}
+              type="number"
+              min="0.5"
+              step="0.5"
+              value={form.estimateDays}
+              onChange={(event) => updateField('estimateDays', Number(event.target.value))}
+              aria-invalid={Boolean(errors.estimateDays)}
+            />
+            {errors.estimateDays && <span className="field-error">{errors.estimateDays}</span>}
+          </FormField>
+          <FormField label="计划时间" required>
+            <div className="date-pair">
+              <input
+                className={`input ${errors.startDate ? 'input-error' : ''}`}
+                type="date"
+                value={form.startDate}
+                onChange={(event) => updateField('startDate', event.target.value)}
+                aria-label="任务开始日期"
+                aria-invalid={Boolean(errors.startDate)}
+              />
+              <span>至</span>
+              <input
+                className={`input ${errors.dueDate ? 'input-error' : ''}`}
+                type="date"
+                value={form.dueDate}
+                onChange={(event) => updateField('dueDate', event.target.value)}
+                aria-label="任务截止日期"
+                aria-invalid={Boolean(errors.dueDate)}
+              />
+            </div>
+            {(errors.startDate || errors.dueDate) && (
+              <span className="field-error">{errors.startDate || errors.dueDate}</span>
+            )}
+          </FormField>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 export default function ProjectCreate() {
   const [searchParams] = useSearchParams();
@@ -46,17 +281,34 @@ export default function ProjectCreate() {
 
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [loadingRequirement, setLoadingRequirement] = useState(linkedIds.length > 0);
+  // 负责人默认值 = 当前登录用户；会话晚到时由下方 effect 补齐
   const [form, setForm] = useState({
     name: '',
     description: '',
     goal: '',
-    owner: actor?.name ?? CURRENT_USER.name,
+    owner: actor?.name ?? '',
     priority: 'P1',
     startDate: toDateInput(new Date()),
     endDate: toDateInput(addDays(new Date(), 30))
   });
+  const [step, setStep] = useState<1 | 2>(1);
+  const [tasks, setTasks] = useState<DraftTask[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [taskErrors, setTaskErrors] = useState<Record<number, Record<string, string>>>({});
+  /** 当前弹窗编辑的草稿任务；isNew 用于取消时丢弃新增的空任务 */
+  const [editing, setEditing] = useState<{ key: number; isNew: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  /** 用户是否手动改过负责人：改过之后不再被「当前登录用户」默认值覆盖 */
+  const ownerTouched = useRef(false);
+  const taskKey = useRef(0);
+
+  // 会话异步加载完成或切换身份后，若用户还没动过负责人，则同步为当前登录用户
+  useEffect(() => {
+    const name = actor?.name;
+    if (!name || ownerTouched.current) return;
+    setForm((prev) => (prev.owner === name ? prev : { ...prev, owner: name }));
+  }, [actor?.name]);
 
   useEffect(() => {
     if (!linkedIds.length) {
@@ -96,7 +348,6 @@ export default function ProjectCreate() {
           name: items[0].title,
           description: items.map((item) => item.description).filter(Boolean).join('\n\n'),
           goal: items.map((item) => item.businessValue).filter(Boolean).join('\n'),
-          owner: items[0].proposer || prev.owner,
           priority: highest,
           endDate: expected ?? prev.endDate
         }));
@@ -123,24 +374,293 @@ export default function ProjectCreate() {
     return can('project:create');
   }, [can, requirements]);
 
+  // 花名册候选项；兼容需求提出人等历史数据不在花名册中的情况
+  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  const ownerOptions =
+    form.owner && !roster.some((member) => member.name === form.owner)
+      ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]
+      : roster;
+
   const update = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const removeRequirement = (id: number) => {
     setRequirements((current) => current.filter((item) => item.id !== id));
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const days = useMemo(() => {
+    if (!isValidDate(form.startDate) || !isValidDate(form.endDate)) return 0;
+    return Math.max(
+      1,
+      Math.round((new Date(form.endDate).getTime() - new Date(form.startDate).getTime()) / 86_400_000) + 1
+    );
+  }, [form.startDate, form.endDate]);
+
+  const rootTasks = useMemo(() => tasks.filter((task) => task.parentKey === null), [tasks]);
+
+  // 第一步信息变化时，仅同步一级任务中尚未手动改过的默认值；子任务保留自己的计划日期
+  useEffect(() => {
+    setTasks((prev) => {
+      const roots = prev.filter((task) => task.parentKey === null);
+      if (!roots.length) return prev;
+      const segments = taskSegments(form.startDate, form.endDate, roots.length);
+      let changed = false;
+      const next = prev.map((task) => {
+        if (task.parentKey !== null) return task;
+        let item = task;
+        const segment = segments[roots.findIndex((root) => root.key === task.key)];
+        if (task.autoDates && segment) {
+          if (
+            item.startDate !== segment.startDate ||
+            item.dueDate !== segment.dueDate ||
+            (item.autoEstimate && item.estimateDays !== segment.estimateDays)
+          ) {
+            item = {
+              ...item,
+              startDate: segment.startDate,
+              dueDate: segment.dueDate,
+              estimateDays: item.autoEstimate ? segment.estimateDays : item.estimateDays
+            };
+            changed = true;
+          }
+        }
+        if (task.autoAssignee && form.owner && item.assignee !== form.owner) {
+          item = { ...item, assignee: form.owner };
+          changed = true;
+        }
+        return item;
+      });
+      return changed ? next : prev;
+    });
+  }, [form.startDate, form.endDate, form.owner, rootTasks.length]);
+
+  const validateInfo = () => {
+    const next: Record<string, string> = {};
+    if (!form.name.trim()) next.name = '请填写项目名称';
+    else if (form.name.trim().length < 2) next.name = '项目名称至少 2 个字';
+    if (!form.owner) next.owner = '请选择项目负责人';
+    if (!isValidDate(form.startDate)) next.startDate = '请选择开始日期';
+    if (!isValidDate(form.endDate)) next.endDate = '请选择目标完成日期';
+    else if (isValidDate(form.startDate) && form.endDate < form.startDate) {
+      next.endDate = '目标完成日期不能早于开始日期';
+    }
+    return next;
+  };
+
+  const buildDefaultTasks = (): DraftTask[] => {
+    const segments = taskSegments(form.startDate, form.endDate, DEFAULT_TASK_TITLES.length);
+    return DEFAULT_TASK_TITLES.map((title, index) => {
+      const segment = segments[index] ?? { startDate: form.startDate, dueDate: form.endDate, estimateDays: 1 };
+      return {
+        key: ++taskKey.current,
+        parentKey: null,
+        title,
+        assignee: form.owner,
+        priority: form.priority,
+        estimateDays: segment.estimateDays,
+        startDate: segment.startDate,
+        dueDate: segment.dueDate,
+        autoDates: true,
+        autoAssignee: true,
+        autoEstimate: true
+      };
+    });
+  };
+
+  const goNext = () => {
+    const next = validateInfo();
+    setErrors(next);
+    if (Object.keys(next).length) {
+      setError('');
+      return;
+    }
+    setTasks((prev) => (prev.length ? prev : buildDefaultTasks()));
+    setError('');
+    setTaskErrors({});
+    setStep(2);
+  };
+
+  const updateTask = (key: number, patch: Partial<DraftTask>) => {
+    setTasks((prev) => prev.map((task) => (task.key === key ? { ...task, ...patch } : task)));
+    setTaskErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const addTask = () => {
+    const last = rootTasks[rootTasks.length - 1];
+    const projectStart = isValidDate(form.startDate) ? new Date(`${form.startDate}T00:00:00`) : new Date();
+    const projectEnd = isValidDate(form.endDate) ? new Date(`${form.endDate}T00:00:00`) : projectStart;
+    let start = last?.dueDate && isValidDate(last.dueDate)
+      ? addDays(new Date(`${last.dueDate}T00:00:00`), 1)
+      : projectStart;
+    if (start > projectEnd) start = projectEnd;
+    const key = ++taskKey.current;
+    setTasks((prev) => [
+      ...prev,
+      {
+        key,
+        parentKey: null,
+        title: '',
+        assignee: form.owner,
+        priority: form.priority,
+        estimateDays: 1,
+        startDate: toDateInput(start),
+        dueDate: toDateInput(projectEnd),
+        autoDates: false,
+        autoAssignee: true,
+        autoEstimate: false
+      }
+    ]);
+    setEditing({ key, isNew: true });
+  };
+
+  /** 拆解子任务：草稿阶段先挂到父任务下，责任人默认当前操作人，日期继承父任务区间 */
+  const addChildTask = (parentKey: number) => {
+    const parent = tasks.find((task) => task.key === parentKey);
+    if (!parent || parent.parentKey !== null) return;
+    const key = ++taskKey.current;
+    const child: DraftTask = {
+      key,
+      parentKey,
+      title: '',
+      assignee: actor?.name ?? form.owner,
+      priority: parent.priority,
+      estimateDays: 1,
+      startDate: isValidDate(parent.startDate) ? parent.startDate : form.startDate,
+      dueDate: isValidDate(parent.dueDate) ? parent.dueDate : form.endDate,
+      autoDates: false,
+      autoAssignee: false,
+      autoEstimate: false
+    };
+    setTasks((prev) => {
+      const parentIndex = prev.findIndex((task) => task.key === parentKey);
+      if (parentIndex < 0) return prev;
+      // 插到该一级任务现有子任务之后，数组顺序始终是「父 → 子」，提交时可直接按下标建树
+      let insertAt = parentIndex + 1;
+      while (insertAt < prev.length && prev[insertAt].parentKey === parentKey) insertAt += 1;
+      const next = [...prev];
+      next.splice(insertAt, 0, child);
+      return next;
+    });
+    setEditing({ key, isNew: true });
+  };
+
+  const removeTask = (key: number) => {
+    const target = tasks.find((task) => task.key === key);
+    if (!target) return;
+    if (target.parentKey === null) {
+      // 父任务不做级联删除；同时必须保留至少一个一级任务（子任务不计入）
+      if (tasks.some((task) => task.parentKey === key)) return;
+      if (rootTasks.length <= 1) return;
+    }
+    setTasks((prev) => prev.filter((task) => task.key !== key));
+    setTaskErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setEditing((prev) => (prev?.key === key ? null : prev));
+  };
+
+  const cancelEditing = () => {
+    // 新增任务取消时直接丢弃，避免留下一条空任务
+    if (editing?.isNew) {
+      setTasks((prev) => prev.filter((task) => task.key !== editing.key));
+      setTaskErrors((prev) => {
+        if (!prev[editing.key]) return prev;
+        const next = { ...prev };
+        delete next[editing.key];
+        return next;
+      });
+    }
+    setEditing(null);
+  };
+
+  const saveDraft = (patch: DraftTaskPatch) => {
+    const task = editing ? tasks.find((item) => item.key === editing.key) : null;
+    if (!task) {
+      setEditing(null);
+      return;
+    }
+    // 只锁定用户真正改过的字段，未改动的日期/工时继续跟随第一步周期
+    updateTask(task.key, {
+      ...patch,
+      autoDates:
+        patch.startDate !== task.startDate || patch.dueDate !== task.dueDate ? false : task.autoDates,
+      autoAssignee: patch.assignee !== task.assignee ? false : task.autoAssignee,
+      autoEstimate:
+        patch.estimateDays !== task.estimateDays ? false : task.autoEstimate
+    });
+    setEditing(null);
+    setError('');
+  };
+
+  const validateTasks = () => {
+    const result: Record<number, Record<string, string>> = {};
+    for (const task of tasks) {
+      const row: Record<string, string> = {};
+      if (!task.title.trim()) row.title = '请填写任务名称';
+      if (!task.assignee) row.assignee = '请选择任务责任人';
+      if (!isValidDate(task.startDate)) row.startDate = '请选择开始日期';
+      if (!isValidDate(task.dueDate)) row.dueDate = '请选择截止日期';
+      else if (isValidDate(task.startDate) && task.dueDate < task.startDate) {
+        row.dueDate = '截止日期不能早于开始日期';
+      }
+      if (!(Number(task.estimateDays) > 0)) row.estimateDays = '预估工时需大于 0';
+      if (Object.keys(row).length) result[task.key] = row;
+    }
+    return result;
+  };
+
+  const handleCreate = async () => {
+    const infoErrors = validateInfo();
+    setErrors(infoErrors);
+    if (Object.keys(infoErrors).length) {
+      setStep(1);
+      return;
+    }
+    const nextTaskErrors = validateTasks();
+    setTaskErrors(nextTaskErrors);
+    if (Object.keys(nextTaskErrors).length) {
+      // 任务行现在只读展示，校验失败时直接打开首个有问题的任务弹窗就地修正
+      const firstKey = Number(Object.keys(nextTaskErrors)[0]);
+      if (Number.isInteger(firstKey)) setEditing({ key: firstKey, isNew: false });
+      setError('任务分解还有未完成的内容，请按提示修正后再创建');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
       const ids = requirements.map((item) => item.id);
+      // 数组顺序始终「父在前、子在后」，用下标把草稿父子关系交给后端解析成真实 parentId
+      const taskIndexByKey = new Map(tasks.map((task, index) => [task.key, index]));
       const { project } = await api.createProject({
         ...form,
+        name: form.name.trim(),
         requirementId: ids[0] ?? null,
-        requirementIds: ids
+        requirementIds: ids,
+        tasks: tasks.map((task) => ({
+          title: task.title.trim(),
+          description: '',
+          assignee: task.assignee,
+          priority: task.priority,
+          estimateDays: task.estimateDays,
+          startDate: task.startDate,
+          dueDate: task.dueDate,
+          parentIndex: task.parentKey === null ? null : (taskIndexByKey.get(task.parentKey) ?? null)
+        }))
       });
       toast(
         ids.length > 1 ? `${ids.length} 条需求已合并立项` : ids.length ? '需求已成功转化为项目' : '项目创建成功',
@@ -152,6 +672,106 @@ export default function ProjectCreate() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFormSubmit = (event: FormEvent) => {
+    // 回车只用于第一步进入下一步；第二步必须点「创建项目」，避免误提交
+    event.preventDefault();
+    if (step === 1) goNext();
+  };
+
+  const editingTask = editing ? tasks.find((task) => task.key === editing.key) ?? null : null;
+
+  /** 渲染一行草稿任务：一级 / 二级共用详情页的任务行类名与层级样式 */
+  const renderDraftRow = (task: DraftTask, wbs: string, isChild: boolean, childCount: number) => {
+    const hasError = Object.keys(taskErrors[task.key] ?? {}).length > 0;
+    const owners = { assignee: task.assignee, assignees: [task.assignee] };
+    // 父任务有子任务时禁止删除（不做级联）；一级任务至少保留 1 条
+    const deleteDisabled = !isChild && (childCount > 0 || rootTasks.length <= 1);
+    const deleteHint = isChild
+      ? '删除任务'
+      : childCount > 0
+        ? '请先删除该任务下的子任务'
+        : rootTasks.length <= 1
+          ? '至少保留一个一级任务'
+          : '删除任务';
+    return (
+      <div
+        key={task.key}
+        className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'} ${hasError ? 'is-draft-error' : ''}`}
+      >
+        <div className="task-info-cell">
+          {isChild && <span className="task-tree-branch" aria-hidden="true" />}
+          <span className="task-state-icon" aria-hidden="true" />
+          <div className="task-info-copy">
+            <div className="task-title-line">
+              <span className="wbs-text">{wbs}</span>
+              <strong>{task.title.trim() || '未命名任务'}</strong>
+              <PriorityBadge priority={task.priority as Priority} />
+            </div>
+            <div className="task-subline">
+              <span>{task.estimateDays} 人天 · 待创建</span>
+              <span className="task-inline-facts">
+                <span className="task-inline-owner">
+                  <TaskOwnersChip task={owners} size={18} />
+                </span>
+                <span className="task-inline-date">
+                  {isValidDate(task.dueDate)
+                    ? `${formatDate(task.dueDate)} 截止`
+                    : '未设置截止日期'}
+                </span>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="task-owner-cell">
+          <TaskOwnersChip task={owners} />
+        </div>
+        <div className="task-progress-cell">
+          <div className="task-progress-number">
+            <span>0%</span>
+            <TaskStatusBadge status="todo" />
+          </div>
+          <ProgressBar value={0} height={5} tone="info" />
+        </div>
+        <div className="task-due-cell">
+          <span>{isValidDate(task.dueDate) ? formatDate(task.dueDate) : '未设置'}</span>
+        </div>
+        <div className="task-actions-cell">
+          {!isChild && (
+            <button
+              className="task-addchild-btn task-action-btn"
+              type="button"
+              title="拆解子任务"
+              aria-label={`为第 ${wbs} 个任务添加子任务`}
+              onClick={() => addChildTask(task.key)}
+            >
+              <Plus size={12} />
+              拆解
+            </button>
+          )}
+          <button
+            className="icon-button"
+            type="button"
+            title="编辑任务"
+            aria-label={`编辑任务 ${wbs}`}
+            onClick={() => setEditing({ key: task.key, isNew: false })}
+          >
+            <SquarePen size={13} />
+          </button>
+          <button
+            className="icon-button task-delete-btn"
+            type="button"
+            title={deleteHint}
+            aria-label={`删除任务 ${wbs}`}
+            disabled={deleteDisabled}
+            onClick={() => removeTask(task.key)}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+    );
   };
 
   if (linkedIds.length && loadingRequirement) {
@@ -183,13 +803,6 @@ export default function ProjectCreate() {
     );
   }
 
-  const days = Math.max(
-    1,
-    Math.round(
-      (new Date(form.endDate).getTime() - new Date(form.startDate).getTime()) / 86_400_000
-    ) + 1
-  );
-
   return (
     <div className="page projects-page project-create-page">
       <Link to={mainRequirement ? `/requirements/${mainRequirement.id}` : '/projects'} className="back-link">
@@ -201,26 +814,75 @@ export default function ProjectCreate() {
         eyebrow={mainRequirement ? '需求转化' : '交付中心'}
         title={isMerge ? '多条需求合并立项' : mainRequirement ? '审核通过并关联项目' : '创建新项目'}
         description={
-          mainRequirement
-            ? '需求已完成评审，补充项目目标与交付周期即可立项，立项后仍可继续拆解任务。'
-            : '明确目标、负责人和交付周期，创建后可继续拆解任务并安排进度点检。'
+          step === 1
+            ? mainRequirement
+              ? '需求已完成评审，补充项目目标与交付周期即可进入任务分解。'
+              : '明确目标、负责人和交付周期，下一步确认任务分解后一次性创建。'
+            : '确认任务层级、责任人与计划时间，提交后项目与任务同时生成。'
         }
         actions={
-          <>
-            <button className="btn btn-ghost" onClick={() => navigate(-1)} disabled={submitting}>
-              取消
-            </button>
-            <button className="btn btn-primary" type="submit" form="project-create-form" disabled={submitting}>
-              {submitting ? <Spinner /> : <ArrowRight size={14} />}
-              {isMerge ? '合并创建项目' : '创建项目'}
-            </button>
-          </>
+          step === 1 ? (
+            <>
+              <button className="btn btn-ghost" type="button" onClick={() => navigate(-1)} disabled={submitting}>
+                取消
+              </button>
+              <button className="btn btn-primary" type="button" onClick={goNext} disabled={submitting}>
+                <ArrowRight size={14} />
+                下一步：任务分解
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn btn-secondary" type="button" onClick={() => setStep(1)} disabled={submitting}>
+                <ArrowLeft size={14} />
+                上一步
+              </button>
+              <button className="btn btn-primary" type="button" onClick={handleCreate} disabled={submitting}>
+                {submitting ? <Spinner /> : <ArrowRight size={14} />}
+                {isMerge ? '合并创建项目' : '创建项目'}
+              </button>
+            </>
+          )
         }
       />
 
-      <div className="project-create-layout">
-        <form id="project-create-form" className="panel project-create-form" onSubmit={handleSubmit}>
-          {requirements.length > 0 && (
+      <nav className="wizard-steps" aria-label="创建项目步骤">
+        <button
+          type="button"
+          className={`wizard-step ${step === 1 ? 'is-current' : 'is-done'}`}
+          onClick={() => {
+            if (step === 2) setStep(1);
+          }}
+          aria-current={step === 1 ? 'step' : undefined}
+        >
+          <span className="wizard-step-index">{step === 2 ? <CheckCircle2 size={13} /> : '1'}</span>
+          <span className="wizard-step-copy">
+            <strong>1 项目信息</strong>
+            <em>名称、负责人与交付周期</em>
+          </span>
+        </button>
+        <span className="wizard-step-line" aria-hidden="true" />
+        <button
+          type="button"
+          className={`wizard-step ${step === 2 ? 'is-current' : ''}`}
+          disabled={step === 1}
+          aria-current={step === 2 ? 'step' : undefined}
+        >
+          <span className="wizard-step-index">2</span>
+          <span className="wizard-step-copy">
+            <strong>2 任务分解</strong>
+            <em>任务层级、责任人与计划时间</em>
+          </span>
+        </button>
+      </nav>
+
+      <div className={`project-create-layout ${step === 2 ? 'is-task-step' : ''}`}>
+        <form
+          id="project-create-form"
+          className={`project-create-form ${step === 1 ? 'panel' : 'is-plain'}`}
+          onSubmit={handleFormSubmit}
+        >
+          {step === 1 && requirements.length > 0 && (
             <div className="linked-requirement">
               <span className="linked-requirement-icon">
                 {isMerge ? <GitMerge size={16} /> : <FileInput size={16} />}
@@ -259,92 +921,180 @@ export default function ProjectCreate() {
             </div>
           )}
 
-          <div className="form-grid">
-            <FormField label="项目名称" required span={2}>
-              <input
-                className="input"
-                value={form.name}
-                onChange={(event) => update('name', event.target.value)}
-                placeholder="例如：客户 360° 视图升级"
-                autoFocus
-              />
-            </FormField>
-            <FormField label="项目概述" span={2}>
-              <textarea
-                className="textarea"
-                value={form.description}
-                onChange={(event) => update('description', event.target.value)}
-                placeholder="描述项目要解决的问题与范围边界"
-                rows={3}
-              />
-            </FormField>
-            <FormField label="项目目标" span={2} hint="目标越清晰，后续进度判断越准确。">
-              <textarea
-                className="textarea"
-                value={form.goal}
-                onChange={(event) => update('goal', event.target.value)}
-                placeholder="例如：上线后核心流程耗时下降 50%，并完成全量用户迁移"
-                rows={2}
-              />
-            </FormField>
-            <FormField label="项目负责人" required hint="负责人可拆解任务、点检进度并提交周报。">
-              <select
-                className="select"
-                value={form.owner}
-                onChange={(event) => update('owner', event.target.value)}
+          {step === 1 ? (
+            <div className="form-grid">
+              <FormField label="项目名称" required span={2}>
+                <input
+                  className={`input ${errors.name ? 'input-error' : ''}`}
+                  value={form.name}
+                  onChange={(event) => update('name', event.target.value)}
+                  placeholder="例如：客户 360° 视图升级"
+                  aria-invalid={Boolean(errors.name)}
+                  autoFocus
+                />
+                {errors.name && <span className="field-error">{errors.name}</span>}
+              </FormField>
+              <FormField label="项目概述" span={2}>
+                <textarea
+                  className="textarea"
+                  value={form.description}
+                  onChange={(event) => update('description', event.target.value)}
+                  placeholder="描述项目要解决的问题与范围边界"
+                  rows={3}
+                />
+              </FormField>
+              <FormField label="项目目标" span={2} hint="目标越清晰，后续进度判断越准确。">
+                <textarea
+                  className="textarea"
+                  value={form.goal}
+                  onChange={(event) => update('goal', event.target.value)}
+                  placeholder="例如：上线后核心流程耗时下降 50%，并完成全量用户迁移"
+                  rows={2}
+                />
+              </FormField>
+              <FormField
+                label="项目负责人"
+                required
+                hint="默认当前登录用户，可手动调整；负责人可拆解任务、点检进度并提交周报。"
               >
-                {MEMBERS.map((member) => (
-                  <option key={member.name}>{member.name}</option>
-                ))}
-              </select>
-            </FormField>
-            <FormField label="优先级">
-              <select
-                className="select"
-                value={form.priority}
-                onChange={(event) => update('priority', event.target.value)}
-              >
-                {PRIORITIES.map((priority) => (
-                  <option key={priority} value={priority}>
-                    {priority}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-            <FormField label="开始日期">
-              <input
-                className="input"
-                type="date"
-                value={form.startDate}
-                onChange={(event) => update('startDate', event.target.value)}
-              />
-            </FormField>
-            <FormField label="目标完成日期" hint={`周期共 ${days} 天`}>
-              <input
-                className="input"
-                type="date"
-                value={form.endDate}
-                onChange={(event) => update('endDate', event.target.value)}
-              />
-            </FormField>
-          </div>
+                <MemberPicker
+                  members={ownerOptions}
+                  value={form.owner}
+                  onChange={(value) => {
+                    // 用户一旦手动选择，就不再让默认值覆盖
+                    ownerTouched.current = true;
+                    update('owner', value as string);
+                  }}
+                  mode="single"
+                  placeholder="输入姓名或角色搜索项目负责人…"
+                />
+                {errors.owner && <span className="field-error">{errors.owner}</span>}
+              </FormField>
+              <FormField label="优先级">
+                <select
+                  className="select"
+                  value={form.priority}
+                  onChange={(event) => update('priority', event.target.value)}
+                >
+                  {PRIORITIES.map((priority) => (
+                    <option key={priority} value={priority}>
+                      {priority}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="开始日期" required>
+                <input
+                  className={`input ${errors.startDate ? 'input-error' : ''}`}
+                  type="date"
+                  value={form.startDate}
+                  onChange={(event) => update('startDate', event.target.value)}
+                  aria-invalid={Boolean(errors.startDate)}
+                />
+                {errors.startDate && <span className="field-error">{errors.startDate}</span>}
+              </FormField>
+              <FormField label="目标完成日期" required hint={days ? `周期共 ${days} 天` : '请先选择起止日期'}>
+                <input
+                  className={`input ${errors.endDate ? 'input-error' : ''}`}
+                  type="date"
+                  value={form.endDate}
+                  onChange={(event) => update('endDate', event.target.value)}
+                  aria-invalid={Boolean(errors.endDate)}
+                />
+                {errors.endDate && <span className="field-error">{errors.endDate}</span>}
+              </FormField>
+            </div>
+          ) : (
+            <>
+              <div className="wizard-summary">
+                <div>
+                  <span>项目名称</span>
+                  <strong>{form.name.trim() || '未填写'}</strong>
+                </div>
+                <div>
+                  <span>项目负责人</span>
+                  <strong>{form.owner || '未选择'}</strong>
+                </div>
+                <div>
+                  <span>计划周期</span>
+                  <strong>
+                    {isValidDate(form.startDate) && isValidDate(form.endDate)
+                      ? `${formatDate(form.startDate)} – ${formatDate(form.endDate)}（${days} 天）`
+                      : '待填写'}
+                  </strong>
+                </div>
+                <div>
+                  <span>优先级 / 关联需求</span>
+                  <strong>
+                    {form.priority}
+                    {requirements.length ? ` · ${requirements.length} 条需求` : ' · 未关联需求'}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="project-detail-page task-tree-draft">
+                <section className="panel task-tree-panel">
+                  <div className="panel-header task-tree-header">
+                    <div>
+                      <h2 className="panel-title">任务分解</h2>
+                      <p>按项目周期生成一级任务，可继续拆解子任务；当前为草稿态，点击「创建项目」后一次性落库</p>
+                    </div>
+                    <button className="btn btn-primary btn-sm" type="button" onClick={addTask}>
+                      <Plus size={14} /> 新增一级任务
+                    </button>
+                  </div>
+
+                  <div className="task-tree-head">
+                    <span>任务</span>
+                    <span>责任人</span>
+                    <span>进度</span>
+                    <span>截止日期</span>
+                    <span>操作</span>
+                  </div>
+
+                  <div className="task-tree-body">
+                    {rootTasks.map((root, rootIndex) => {
+                      const children = tasks.filter((task) => task.parentKey === root.key);
+                      const rootWbs = String(rootIndex + 1);
+                      return (
+                        <div className="task-group" key={root.key}>
+                          {renderDraftRow(root, rootWbs, false, children.length)}
+                          {children.map((child, childIndex) =>
+                            renderDraftRow(child, `${rootWbs}.${childIndex + 1}`, true, children.length)
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="task-tree-footer">
+                    <span>
+                      <ListTree size={13} /> {rootTasks.length} 个一级任务 · {tasks.length - rootTasks.length} 个子任务 ·
+                      草稿态，提交项目后生成正式任务
+                    </span>
+                    <span>至少保留 1 个一级任务</span>
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
         </form>
 
         <aside className="project-create-aside">
           <section className="panel project-create-steps">
             <h3>
               <CheckCircle2 size={15} />
-              立项三步
+              立项两步
             </h3>
             <ol>
-              {steps.map((step) => (
-                <li key={step.title}>
+              {steps.map((item, index) => (
+                <li key={item.title} className={step === index + 1 ? 'is-active' : ''}>
                   <span className="project-create-step-icon">
-                    <step.icon size={14} />
+                    <item.icon size={14} />
                   </span>
                   <div>
-                    <strong>{step.title}</strong>
-                    <p>{step.text}</p>
+                    <strong>{item.title}</strong>
+                    <p>{item.text}</p>
                   </div>
                 </li>
               ))}
@@ -354,7 +1104,10 @@ export default function ProjectCreate() {
           <section className="panel project-create-note">
             <strong>提交后会发生什么</strong>
             <p>
-              项目创建后状态为「规划中」，可继续拆解任务、指定多个责任人；点击启动项目会校验周期与任务日期，通过后锁定基线并进入「进行中」。
+              点击「创建项目」后，项目与第二步确认的任务会在同一事务内一次性写入，任一任务校验失败都会整体回滚。
+            </p>
+            <p>
+              项目状态为「规划中」，周期由任务日期派生（最早开始 / 最晚截止）；点击「发起启动确认」会再次校验周期与任务日期，全部责任人确认后才锁定基线并进入「进行中」。
             </p>
             {mainRequirement && (
               <p>
@@ -366,6 +1119,14 @@ export default function ProjectCreate() {
           </section>
         </aside>
       </div>
+
+      <DraftTaskModal
+        open={Boolean(editingTask)}
+        task={editingTask}
+        roster={roster}
+        onClose={cancelEditing}
+        onSave={saveDraft}
+      />
     </div>
   );
 }
