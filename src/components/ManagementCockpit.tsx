@@ -19,8 +19,7 @@ import {
   assigneeSummary
 } from '../lib/constants';
 import { formatDate } from '../lib/format';
-import { usePagination } from '../lib/usePagination';
-import { Pager } from './Pager';
+import { Tabs } from './Tabs';
 import type {
   ApprovalResult,
   ChartSlice,
@@ -453,7 +452,6 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
   const navigate = useNavigate();
   const [tab, setTab] = useState<'active' | 'done'>('active');
   const done = approvals.done;
-  const donePaging = usePagination(done, 6, 'approval-ledger-done');
   const myDecided = done.filter((item) => item.myDecision).length;
 
   return (
@@ -472,18 +470,16 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
           </p>
         </div>
       </header>
-      <div className="cockpit-tabs">
-        <button
-          type="button"
-          className={tab === 'active' ? 'is-on' : ''}
-          onClick={() => setTab('active')}
-        >
-          待审 {approvals.total}
-        </button>
-        <button type="button" className={tab === 'done' ? 'is-on' : ''} onClick={() => setTab('done')}>
-          已完成 {done.length}
-        </button>
-      </div>
+      <Tabs
+        variant="panel"
+        ariaLabel="审批台账视图"
+        items={[
+          { key: 'active', label: '待审', count: approvals.total },
+          { key: 'done', label: '已完成', count: done.length }
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === 'active' ? (
         approvals.items.length === 0 ? (
@@ -491,7 +487,7 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
             没有轮到你、也没有你发起或接收的待审条目，流程很干净。
           </p>
         ) : (
-          <div className="cockpit-approvals">
+          <div className="cockpit-approvals panel-list">
             {approvals.items.map((item) => (
               <button
                 key={`${item.kind}-${item.id}`}
@@ -528,8 +524,8 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
         <p className="cockpit-empty pad">你参与过的评审都还在途，结束后会留在这里。</p>
       ) : (
         <>
-          <div className="cockpit-approvals">
-            {donePaging.items.map((item) => {
+          <div className="cockpit-approvals panel-list">
+            {done.map((item) => {
               const meta = APPROVAL_RESULT_META[item.result];
               return (
                 <button key={`${item.kind}-${item.id}`} className="cockpit-approval" onClick={() => navigate(item.link)}>
@@ -561,9 +557,6 @@ export function ApprovalLedger({ approvals }: { approvals: CockpitApprovalBlock 
                 </button>
               );
             })}
-          </div>
-          <div className="cockpit-ledger-foot">
-            <Pager state={donePaging} unit="条已审结" sizes={[6, 12, 24]} />
           </div>
         </>
       )}

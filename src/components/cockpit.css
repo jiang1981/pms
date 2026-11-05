@@ -19,7 +19,7 @@
   grid-template-columns: 30px minmax(0, 1fr) auto;
   align-items: start;
   gap: 11px;
-  padding: 16px 22px 12px;
+  padding: 20px 22px 12px;
 }
 
 .cockpit-icon {
@@ -35,7 +35,7 @@
 .cockpit-head h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 16px;
   color: var(--ink-900);
 }
 
@@ -446,39 +446,7 @@
   padding: 2px 22px 8px;
 }
 
-/* 台账只收本人参与的链路，用「在途 / 已完成」两档切换 */
-.cockpit-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 22px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface-soft);
-}
-
-.cockpit-tabs button {
-  flex: 1;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink-500);
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
-}
-
-.cockpit-tabs button.is-on {
-  background: var(--surface);
-  color: var(--ink-900);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
-}
-
-.cockpit-ledger-foot {
-  padding: 4px 22px 14px;
-}
+/* 台账只收本人参与的链路，用「待审 / 已完成」两档切换（tab 用共享 Tabs） */
 
 .cockpit-approval {
   position: relative;
@@ -486,7 +454,7 @@
   width: 100%;
   padding: 11px 78px 12px 0;
   border: none;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--line);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -638,10 +606,20 @@
 
   .cockpit-head {
     grid-template-columns: 30px minmax(0, 1fr);
+    padding: 17px 17px 12px;
   }
 
   .cockpit-link {
     grid-column: 2;
     justify-self: start;
+  }
+
+  /* 与面板头 / 共享 tabs 的 17px 内边距保持一致 */
+  .cockpit-approvals {
+    padding: 2px 17px 8px;
+  }
+
+  .cockpit-empty.pad {
+    margin: 2px 17px 18px;
   }
 }

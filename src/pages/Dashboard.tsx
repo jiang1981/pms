@@ -14,11 +14,10 @@ import {
   Inbox,
   ListTodo,
   Plus,
-  Sparkles,
   Timer
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META, roleOf } from '../lib/constants';
+import { REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META, TASK_STATUS_META, roleOf } from '../lib/constants';
 import {
   formatDate,
   formatDateRange,
@@ -29,25 +28,35 @@ import {
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
+import type { MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
 import { useToast } from '../components/Toast';
 import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import type { RequirementInput } from '../lib/api';
 import { ApprovalLedger } from '../components/ManagementCockpit';
+import { Tabs } from '../components/Tabs';
 import {
   Avatar,
   AvatarGroup,
   Badge,
+  EmptyState,
   ErrorBlock,
   HealthBadge,
   LoadingBlock,
   PageHeader,
   PriorityBadge,
-  ProgressBar
+  ProgressBar,
+  ReportStatusBadge
 } from '../components/ui';
 import './dashboard.css';
+
+const METRIC_TONE: Record<string, string> = {
+  accent: 'success',
+  blue: 'info',
+  gold: 'warning',
+  red: 'warning'
+};
 
 function StatCard({
   icon: Icon,
@@ -55,7 +64,7 @@ function StatCard({
   value,
   suffix,
   detail,
-  tone,
+  tone = 'accent',
   onClick
 }: {
   icon: typeof Inbox;
@@ -67,19 +76,18 @@ function StatCard({
   onClick?: () => void;
 }) {
   return (
-    <button className={`stat-card stat-${tone || 'accent'}`} onClick={onClick}>
-      <div className="stat-top">
-        <span className="stat-icon">
-          <Icon size={17} strokeWidth={1.9} />
-        </span>
-        <ArrowUpRight size={15} className="stat-arrow" />
+    <button className="metric" onClick={onClick}>
+      <span className={`metric-icon icon-${METRIC_TONE[tone] ?? 'success'}`}>
+        <Icon size={16} />
+      </span>
+      <div>
+        <span>{label}</span>
+        <strong>
+          {value}
+          {suffix ? <span className="metric-unit">{suffix}</span> : null}
+        </strong>
+        {detail ? <em className="metric-note">{detail}</em> : null}
       </div>
-      <div className="stat-label">{label}</div>
-      <div className="stat-value">
-        {value}
-        {suffix && <span>{suffix}</span>}
-      </div>
-      <div className="stat-detail">{detail}</div>
     </button>
   );
 }
@@ -94,18 +102,115 @@ interface TodoItem {
   onClick: () => void;
 }
 
-/** 工作台不再按角色分样式，所有人同一套内容，数据仍按各自可见范围收敛 */
-const WORKBENCH_SECTIONS = [
-  'myrequirements',
-  'mytasks',
-  'approval',
-  'myversions',
-  'verification',
-  'project',
-  'requirement',
-  'risk',
-  'report'
+type TaskTabKey = 'week' | 'month' | 'all';
+
+const TASK_TAB_STORAGE_KEY = 'pms.dashboard.taskTab';
+const TASK_TABS: { key: TaskTabKey; label: string }[] = [
+  { key: 'week', label: '本周' },
+  { key: 'month', label: '本月' },
+  { key: 'all', label: '全部' }
 ];
+const TASK_TAB_EMPTY: Record<TaskTabKey, { title: string; description: string }> = {
+  week: {
+    title: '本周没有待完成的任务',
+    description: '截止日期落在本周一至周日的未完成任务会出现在这里。'
+  },
+  month: {
+    title: '本月没有待完成的任务',
+    description: '截止日期落在自然月内（含本周）的未完成任务会出现在这里。'
+  },
+  all: {
+    title: '没有未完成的任务',
+    description: '你负责的未完成叶子任务会按截止日期排在这里，无截止日期的排在最后。'
+  }
+};
+
+function readTaskTab(): TaskTabKey {
+  try {
+    const saved = sessionStorage.getItem(TASK_TAB_STORAGE_KEY);
+    if (saved === 'week' || saved === 'month' || saved === 'all') return saved;
+  } catch {
+    /* 隐私模式等场景读不到 sessionStorage 时使用默认值 */
+  }
+  return 'week';
+}
+
+function MyTasksPanel({
+  tabs,
+  overdue,
+  onOpen
+}: {
+  tabs: NonNullable<OverviewData['mine']>['taskTabs'];
+  overdue: number;
+  onOpen: (task: MyTaskBrief) => void;
+}) {
+  // tab 状态存 sessionStorage，重渲染 / 页面刷新都不回跳默认值
+  const [tab, setTab] = useState<TaskTabKey>(readTaskTab);
+  const current = tabs[tab];
+  const empty = TASK_TAB_EMPTY[tab];
+
+  const switchTab = (next: TaskTabKey) => {
+    setTab(next);
+    try {
+      sessionStorage.setItem(TASK_TAB_STORAGE_KEY, next);
+    } catch {
+      /* 存不下时只保留本次组件状态 */
+    }
+  };
+
+  return (
+    <section className="panel mytasks-panel">
+      <PanelHead
+        title="我的任务"
+        description="只列出未完成的叶子任务，按截止日期排序"
+        link={{ to: '/projects', label: '项目看板' }}
+      />
+      <Tabs
+        variant="panel"
+        ariaLabel="我的任务时间范围"
+        items={TASK_TABS.map((item) => ({ ...item, count: tabs[item.key].count }))}
+        value={tab}
+        onChange={switchTab}
+      />
+      {current.items.length > 0 ? (
+        <div className="mytask-list panel-list" role="tabpanel">
+          {current.items.map((task) => (
+            <button key={task.id} className="mytask-row panel-list-row" onClick={() => onOpen(task)}>
+              <div className="mytask-top">
+                <PriorityBadge priority={task.priority} />
+                <strong className="truncate" title={task.title}>
+                  {task.title}
+                </strong>
+                {task.isOverdue ? <Badge tone="danger">逾期</Badge> : null}
+                {task.blocked ? <Badge tone="warning">阻塞</Badge> : null}
+                <Badge tone={TASK_STATUS_META[task.status]?.tone ?? 'neutral'}>
+                  {TASK_STATUS_META[task.status]?.label ?? '待开始'}
+                </Badge>
+              </div>
+              <div className="mytask-meta">
+                <span className="truncate">{task.projectName || '未关联项目'}</span>
+                <span>{task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}</span>
+              </div>
+              <ProgressBar value={task.progress} tone={task.blocked ? 'danger' : 'info'} height={5} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <EmptyState compact icon={CheckCircle2} title={empty.title} description={empty.description} />
+      )}
+      {overdue > 0 ? (
+        <div className="panel-footer mytask-foot">
+          <span className="text-danger">已逾期 {overdue} 条</span>
+          <span>逾期任务单独计数，不计入本周 / 本月</span>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** 左栏放个人事务，右栏放项目 / 评审 / 周报，避免自动均分把新块挤到不相关的位置 */
+const LEFT_SECTIONS = ['myrequirements', 'mytasks', 'approval', 'myversions', 'verification'];
+const RIGHT_SECTIONS = ['project', 'requirement', 'risk', 'report'];
 
 function buildStatCards(data: OverviewData, navigate: (path: string) => void): React.ReactNode[] {
   const { stats, mine } = data;
@@ -136,18 +241,18 @@ function buildStatCards(data: OverviewData, navigate: (path: string) => void): R
 
   const reviewVersions = mine?.softwareReviews.length ?? 0;
 
-  push('open', ListTodo, '我的未完成任务', my?.openTasks ?? 0, ' 项',
+  push('open', ListTodo, '我的未完成任务', my?.openTasks ?? 0, '项',
     my && my.overdueTasks > 0
       ? `${my.overdueTasks} 项已逾期 · ${my.blockedTasks} 项阻塞`
       : data.canViewAllProjects === false
         ? '你负责或参与的项目按期推进'
         : `本周新增 ${stats.weeklyCheckins} 条进度点检`,
     my?.overdueTasks ? 'red' : 'accent', '/projects');
-  push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, ' 项',
-    `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项已通过`, 'gold', '/requirements');
-  push('version', Cpu, '待我评审版本', reviewVersions, ' 个',
+  push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, '项',
+    `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
+  push('version', Cpu, '待我评审版本', reviewVersions, '个',
     '试流、安装与发布链上的节点等你提交结论', 'accent', '/software');
-  push('verify', ClipboardCheck, '待回归验证', my?.pendingVerification ?? 0, ' 项',
+  push('verify', ClipboardCheck, '待回归验证', my?.pendingVerification ?? 0, '项',
     my?.bugs ? `${my.bugs} 个缺陷指派给你` : `已给出解决说明的 ${stats.resolvedIssues} 项等你确认`,
     my?.pendingVerification ? 'blue' : 'accent', '/issues');
   return cards;
@@ -365,14 +470,11 @@ export default function Dashboard() {
           link={{ to: '/requirements', label: '需求中心' }}
         />
         {reviewQueue.length === 0 ? (
-          <div className="review-empty">
-            <CheckCircle2 size={20} />
-            <span>评审池已清空，团队节奏良好</span>
-          </div>
+          <EmptyState compact icon={CheckCircle2} title="评审池已清空，团队节奏良好" />
         ) : (
-          <div className="review-list">
+          <div className="review-list panel-list">
             {reviewQueue.map((requirement) => (
-              <Link key={requirement.id} to={`/requirements/${requirement.id}`} className="review-row">
+              <Link key={requirement.id} to={`/requirements/${requirement.id}`} className="review-row panel-list-row">
                 <div className="review-main">
                   <div className="review-meta">
                     <PriorityBadge priority={requirement.priority} />
@@ -388,7 +490,7 @@ export default function Dashboard() {
                 <div className="review-side">
                   <Avatar name={requirement.proposer} size={26} />
                   <span>{requirement.proposer}</span>
-                  <span className="review-cta">
+                  <span className="link-button">
                     {can('requirement:review') ? '去评审' : '看进展'} <ArrowUpRight size={12} />
                   </span>
                 </div>
@@ -410,16 +512,18 @@ export default function Dashboard() {
           }
           link={{ to: '/projects', label: '全部项目' }}
         />
-        <div className="project-pulse-list">
+        <div className="project-pulse-list panel-list">
           {projects.length === 0 ? (
-            <div className="mini-empty">
-              {data.canViewAllProjects === false ? '你还没有负责或参与的项目' : '还没有进行中的项目'}
-            </div>
+            <EmptyState
+              compact
+              icon={Inbox}
+              title={data.canViewAllProjects === false ? '你还没有负责或参与的项目' : '还没有进行中的项目'}
+            />
           ) : (
             projects.map((project) => (
               <button
                 key={project.id}
-                className="project-pulse-row"
+                className="project-pulse-row panel-list-row"
                 onClick={() => navigate(`/projects/${project.id}`)}
               >
                 <div className="project-pulse-info">
@@ -478,7 +582,7 @@ export default function Dashboard() {
           )}
         </div>
         {dueSoon.length > 0 && (
-          <div className="project-pulse-footer">
+          <div className="panel-footer project-pulse-footer">
             <span className="upcoming-label">
               <CalendarClock size={13} /> 临期任务
             </span>
@@ -495,39 +599,15 @@ export default function Dashboard() {
       </section>
     ),
 
-    mytasks: () => (
-      <section className="panel mytasks-panel" key="mytasks">
-        <PanelHead
-          title={`我的任务 · ${actor?.name || ''}`}
-          description="只列出未完成的叶子任务，按截止日期排序"
-          link={{ to: '/projects', label: '项目看板' }}
+    mytasks: () =>
+      mine ? (
+        <MyTasksPanel
+          key="mytasks"
+          tabs={mine.taskTabs}
+          overdue={myStats?.overdueTasks ?? 0}
+          onOpen={(task) => navigate(`/projects/${task.projectId}`)}
         />
-        {mine && mine.tasks.length > 0 ? (
-          <div className="mytasks-list">
-            {mine.tasks.map((task) => (
-              <button key={task.id} className="mytask-row" onClick={() => navigate(`/projects/${task.projectId}`)}>
-                <div className="mytask-top">
-                  <PriorityBadge priority={task.priority} />
-                  <strong>{task.title}</strong>
-                  {task.isOverdue ? <Badge tone="danger">逾期</Badge> : null}
-                  {task.blocked ? <Badge tone="warning">阻塞</Badge> : null}
-                </div>
-                <div className="mytask-meta">
-                  <span>{task.projectName || '未关联项目'}</span>
-                  <span>{task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}</span>
-                </div>
-                <ProgressBar value={task.progress} tone={task.blocked ? 'danger' : 'info'} height={5} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="review-empty">
-            <CheckCircle2 size={20} />
-            <span>手上没有未完成任务，可以去支援他人的评审</span>
-          </div>
-        )}
-      </section>
-    ),
+      ) : null,
 
     risk: () => (
       <section className="panel issue-watch" key="risk">
@@ -537,14 +617,11 @@ export default function Dashboard() {
           link={{ to: '/issues', label: 'Issue 管理' }}
         />
         {data.issues.length === 0 ? (
-          <div className="review-empty">
-            <CheckCircle2 size={20} />
-            <span>没有未关闭的 Issue，交付节奏平稳</span>
-          </div>
+          <EmptyState compact icon={CheckCircle2} title="没有未关闭的 Issue，交付节奏平稳" />
         ) : (
-          <div className="issue-watch-list">
+          <div className="issue-watch-list panel-list">
             {data.issues.map((issue) => (
-              <button key={issue.id} className="issue-watch-row" onClick={() => navigate(`/issues/${issue.id}`)}>
+              <button key={issue.id} className="issue-watch-row panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
                 <PriorityBadge priority={issue.severity} />
                 <div className="issue-watch-main">
                   <strong>{issue.title}</strong>
@@ -552,12 +629,12 @@ export default function Dashboard() {
                     {issue.projectName || '未关联项目'} · {issue.owner} · {issue.statusMeta.label}
                   </span>
                 </div>
-                {issue.isOverdue ? <em className="issue-watch-flag">已逾期</em> : <em>{formatDate(issue.dueDate)}</em>}
+                {issue.isOverdue ? <em className="text-danger issue-watch-flag">已逾期</em> : <em>{formatDate(issue.dueDate)}</em>}
               </button>
             ))}
           </div>
         )}
-        <div className="issue-watch-foot">
+        <div className="panel-footer issue-watch-foot">
           <span>
             {stats.criticalIssues > 0 ? `${stats.criticalIssues} 个 P0 需要立刻处理` : '暂无 P0 紧急问题'}
           </span>
@@ -576,17 +653,19 @@ export default function Dashboard() {
             link={{ to: '/requirements', label: '需求列表' }}
           />
           {items.length === 0 ? (
-            <div className="review-empty">
-              <Inbox size={20} />
-              <span>还没有你提交的需求，可以先从客户反馈或现场问题写一条</span>
-            </div>
+            <EmptyState
+              compact
+              icon={Inbox}
+              title="还没有你提交的需求"
+              description="可以先从客户反馈或现场问题写一条。"
+            />
           ) : (
-            <div className="submitted-list">
+            <div className="submitted-list panel-list">
               {items.map((item) => {
                 const meta = REQUIREMENT_STATUS_META[item.status];
                 const ratio = item.totalSteps ? (item.doneSteps / item.totalSteps) * 100 : 0;
                 return (
-                  <button key={item.id} className="submitted-row" onClick={() => navigate(item.link)}>
+                  <button key={item.id} className="submitted-row panel-list-row" onClick={() => navigate(item.link)}>
                     <div className="submitted-top">
                       <PriorityBadge priority={item.priority} />
                       <span className="project-code">{item.code}</span>
@@ -595,9 +674,7 @@ export default function Dashboard() {
                     </div>
                     <strong>{item.title}</strong>
                     <div className="submitted-track-line">
-                      <span className="submitted-track">
-                        <i style={{ width: `${Math.max(ratio, 4)}%` }} />
-                      </span>
+                      <ProgressBar value={Math.max(ratio, 4)} height={5} />
                       <em>
                         {item.totalSteps
                           ? `${item.doneSteps}/${item.totalSteps} 个评审节点${item.currentNodeLabel ? ` · 当前在 ${item.currentNodeLabel}` : ''}`
@@ -606,7 +683,7 @@ export default function Dashboard() {
                     </div>
                     <div className="submitted-foot">
                       <span>{item.projectName ? `已立项 · ${item.projectName}` : `最近更新 ${timeAgo(item.updatedAt)}`}</span>
-                      <span className="review-cta">
+                      <span className="link-button">
                         查看进展 <ArrowUpRight size={12} />
                       </span>
                     </div>
@@ -629,16 +706,18 @@ export default function Dashboard() {
             link={{ to: '/software', label: '软件台账' }}
           />
           {items.length === 0 ? (
-            <div className="review-empty">
-              <Cpu size={20} />
-              <span>你还没有登记工控软件版本，台账里可以新增版本并发起评审</span>
-            </div>
+            <EmptyState
+              compact
+              icon={Cpu}
+              title="还没有登记工控软件版本"
+              description="台账里可以新增版本并发起评审。"
+            />
           ) : (
-            <div className="versions-list">
+            <div className="versions-list panel-list">
               {items.map((item) => {
                 const meta = SOFTWARE_VERSION_STATUS_META[item.status];
                 return (
-                  <button key={item.id} className="version-row" onClick={() => navigate(item.link)}>
+                  <button key={item.id} className="version-row panel-list-row" onClick={() => navigate(item.link)}>
                     <div className="version-top">
                       <strong>
                         {item.softwareName} · {item.version}
@@ -669,14 +748,11 @@ export default function Dashboard() {
             link={{ to: '/issues', label: 'Issue 管理' }}
           />
           {queue.length === 0 && bugs.length === 0 ? (
-            <div className="review-empty">
-              <CheckCircle2 size={20} />
-              <span>没有等你回归的缺陷，测试压力可控</span>
-            </div>
+            <EmptyState compact icon={CheckCircle2} title="没有等你回归的缺陷，测试压力可控" />
           ) : (
-            <div className="verify-list">
+            <div className="verify-list panel-list">
               {queue.map((issue) => (
-                <button key={`verify-${issue.id}`} className="verify-row is-ready" onClick={() => navigate(`/issues/${issue.id}`)}>
+                <button key={`verify-${issue.id}`} className="verify-row is-ready panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
                   <PriorityBadge priority={issue.severity} />
                   <div>
                     <strong>{issue.title}</strong>
@@ -688,7 +764,7 @@ export default function Dashboard() {
                 </button>
               ))}
               {bugs.map((issue) => (
-                <button key={`bug-${issue.id}`} className="verify-row" onClick={() => navigate(`/issues/${issue.id}`)}>
+                <button key={`bug-${issue.id}`} className="verify-row panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
                   <PriorityBadge priority={issue.severity} />
                   <div>
                     <strong>{issue.title}</strong>
@@ -701,7 +777,7 @@ export default function Dashboard() {
               ))}
             </div>
           )}
-          <div className="issue-watch-foot">
+          <div className="panel-footer issue-watch-foot">
             <span>
               {myStats && myStats.bugs > 0
                 ? `${myStats.bugs} 个缺陷指派给你 · 全部未关闭 ${stats.activeIssues} 项`
@@ -714,116 +790,110 @@ export default function Dashboard() {
     },
 
     report: () => (
-      <section className="weekly-spotlight" key="report">
-        <div className="weekly-spotlight-deco deco-one" />
-        <div className="weekly-spotlight-deco deco-two" />
-        <div className="weekly-spotlight-head">
-          <span className="weekly-kicker">
-            <Sparkles size={13} /> 本周周报
-          </span>
+      <section className="panel weekly-report" key="report">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">本周周报</h2>
+            <p>
+              {currentWeekReport
+                ? `${weekLabel(currentWeekReport.weekStart)} · ${formatDateRange(currentWeekReport.weekStart, currentWeekReport.weekEnd)}`
+                : `${weekLabel(new Date().toISOString().slice(0, 10))} · 尚未创建`}
+            </p>
+          </div>
           {currentWeekReport ? (
-            <span className={`weekly-status weekly-status-${currentWeekReport.status}`}>
-              {currentWeekReport.status === 'published' ? '已发布' : '草稿'}
-            </span>
+            <ReportStatusBadge status={currentWeekReport.status} />
           ) : (
-            <span className="weekly-status weekly-status-empty">未创建</span>
+            <Badge tone="neutral">未创建</Badge>
           )}
         </div>
-        {currentWeekReport ? (
-          <>
-            <div className="weekly-week">{weekLabel(currentWeekReport.weekStart)}</div>
-            <h2>{currentWeekReport.title}</h2>
-            <p className="weekly-range">
-              {formatDateRange(currentWeekReport.weekStart, currentWeekReport.weekEnd)}
-            </p>
-            <p className="weekly-summary">{currentWeekReport.summary}</p>
-            <div className="weekly-metrics">
-              <div>
-                <strong>{weekMetrics?.tasksCompleted ?? 0}</strong>
-                <span>完成任务</span>
+        <div className="weekly-body">
+          {currentWeekReport ? (
+            <>
+              <h3>{currentWeekReport.title}</h3>
+              <p className="weekly-summary">{currentWeekReport.summary}</p>
+              <div className="weekly-metrics">
+                <div>
+                  <strong>{weekMetrics?.tasksCompleted ?? 0}</strong>
+                  <span>完成任务</span>
+                </div>
+                <div>
+                  <strong>{weekMetrics?.checkins ?? 0}</strong>
+                  <span>点检记录</span>
+                </div>
+                <div>
+                  <strong>{weekMetrics?.averageProgress ?? 0}%</strong>
+                  <span>平均进度</span>
+                </div>
               </div>
-              <div>
-                <strong>{weekMetrics?.checkins ?? 0}</strong>
-                <span>点检记录</span>
+              <div className="weekly-actions">
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    navigate(
+                      currentWeekReport.status === 'draft'
+                        ? `/reports/${currentWeekReport.id}/edit`
+                        : `/reports/${currentWeekReport.id}`
+                    )
+                  }
+                >
+                  {currentWeekReport.status === 'draft' ? '继续完善' : '查看周报'}
+                  <ArrowRight size={13} />
+                </button>
+                <Link to="/reports" className="link-button">
+                  周报中心 <ArrowUpRight size={12} />
+                </Link>
               </div>
-              <div>
-                <strong>{weekMetrics?.averageProgress ?? 0}%</strong>
-                <span>平均进度</span>
+            </>
+          ) : (
+            <>
+              <h3>{canWriteReport ? '本周的项目沉淀，还差一份周报' : '本周还没有新的周报'}</h3>
+              <p className="weekly-summary">
+                {canWriteReport
+                  ? '自动汇总各项目进度、完成任务与风险，用更少时间完成本周复盘。'
+                  : '周报由项目负责人与室主任撰写，可以在周报中心查看团队本周的复盘结论。'}
+              </p>
+              <div className="weekly-actions">
+                {canWriteReport ? (
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate('/reports/new')}>
+                    生成本周周报 <ArrowRight size={13} />
+                  </button>
+                ) : (
+                  <Link to="/reports" className="link-button">
+                    周报中心 <ArrowUpRight size={13} />
+                  </Link>
+                )}
               </div>
-            </div>
-            <div className="weekly-actions">
-              <button
-                className="btn btn-sm weekly-primary-btn"
-                onClick={() =>
-                  navigate(
-                    currentWeekReport.status === 'draft'
-                      ? `/reports/${currentWeekReport.id}/edit`
-                      : `/reports/${currentWeekReport.id}`
-                  )
-                }
-              >
-                {currentWeekReport.status === 'draft' ? '继续完善' : '查看周报'}
-                <ArrowRight size={13} />
-              </button>
-              <Link to="/reports" className="weekly-text-link">
-                周报中心 <ArrowUpRight size={12} />
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="weekly-week">{weekLabel(new Date().toISOString().slice(0, 10))}</div>
-            <h2>{canWriteReport ? '本周的项目沉淀，还差一份周报' : '本周还没有新的周报'}</h2>
-            <p className="weekly-summary">
-              {canWriteReport
-                ? '自动汇总各项目进度、完成任务与风险，用更少时间完成本周复盘。'
-                : '周报由项目负责人与室主任撰写，可以在周报中心查看团队本周的复盘结论。'}
-            </p>
-            {canWriteReport ? (
-              <button className="btn btn-sm weekly-primary-btn mt-16" onClick={() => navigate('/reports/new')}>
-                生成本周周报 <ArrowRight size={13} />
-              </button>
-            ) : (
-              <Link to="/reports" className="btn btn-sm btn-secondary mt-16">
-                周报中心 <ArrowUpRight size={13} />
-              </Link>
-            )}
-          </>
-        )}
+            </>
+          )}
+        </div>
       </section>
     )
   };
 
-  const sectionKeys = WORKBENCH_SECTIONS.filter((key) => sections[key]);
-  const splitAt = Math.ceil(sectionKeys.length / 2);
-  const leftKeys = sectionKeys.slice(0, splitAt);
-  const rightKeys = sectionKeys.slice(splitAt);
+  const leftKeys = LEFT_SECTIONS.filter((key) => sections[key]);
+  const rightKeys = RIGHT_SECTIONS.filter((key) => sections[key]);
 
   const statsCards = buildStatCards(data, navigate);
 
   return (
     <div className="page dashboard-page">
-      {header(
-        <>
-          以「{actor?.roleLabel || '成员'}」身份进入，这里汇总你名下的任务、评审与版本。
-          {data.scopeNote ? (
-            <span className="scope-note">
-              <CircleAlert size={13} />
-              {data.scopeNote}
-            </span>
-          ) : null}
-        </>
-      )}
+      {header(`以「${actor?.roleLabel || '成员'}」身份进入，这里汇总你名下的任务、评审与版本。`)}
+
+      {data.scopeNote ? (
+        <p className="scope-note">
+          <CircleAlert size={13} />
+          {data.scopeNote}
+        </p>
+      ) : null}
+
+      <div className="metric-row">{statsCards}</div>
 
       <section className="panel todo-strip">
-        <div className="todo-strip-head">
-          <span className="todo-strip-title">
-            <ListTodo size={15} />
-            待我处理
-          </span>
-          <span className="todo-strip-count">
-            {todos.length ? `${todos.length} 项等你推进` : '当前没有待办，节奏很好'}
-          </span>
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">待我处理</h2>
+            <p>{todos.length ? `${todos.length} 项等你推进` : '当前没有待办，节奏很好'}</p>
+          </div>
         </div>
         {todos.length ? (
           <div className="todo-grid">
@@ -843,13 +913,14 @@ export default function Dashboard() {
             ))}
           </div>
         ) : (
-          <p className="todo-empty">
-            逾期任务、Issue、周报与未读通知都不在你名下时，这里会保持空白。要给的审批结论去下方「审批台账」看。
-          </p>
+          <EmptyState
+            compact
+            icon={ListTodo}
+            title="当前没有待办，节奏很好"
+            description="逾期任务、Issue、周报与未读通知都不在你名下时，这里会保持空白；审批结论见下方「审批台账」。"
+          />
         )}
       </section>
-
-      <div className="stats-grid">{statsCards}</div>
 
       <div className="dashboard-main-grid">
         <div className="dashboard-column">
@@ -883,13 +954,15 @@ export default function Dashboard() {
             </section>
           )}
 
-          <section className="team-pulse">
-            <div className="team-pulse-head">
-              <span>团队负载</span>
-              <span>进行中任务</span>
+          <section className="panel team-pulse">
+            <div className="panel-header team-pulse-head">
+              <div>
+                <h2 className="panel-title">团队负载</h2>
+                <p>进行中任务</p>
+              </div>
             </div>
-            <div className="team-load-list">
-              {data.teamLoad.slice(0, 4).map((member) => (
+            <div className="team-load-list panel-list">
+              {data.teamLoad.map((member) => (
                 <div className="team-load-row" key={member.name}>
                   <Avatar name={member.name} size={25} />
                   <span className="team-load-name">{member.name}</span>
@@ -901,7 +974,7 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-            <div className="team-pulse-foot">
+            <div className="panel-footer team-pulse-foot">
               <AvatarGroup names={data.teamLoad.map((member) => member.name)} limit={4} />
               <span>{roleOf(actor?.name)}视角</span>
             </div>
@@ -944,16 +1017,16 @@ function CheckinList({
 }) {
   return (
     <>
-      <div className="activity-list">
+      <div className="activity-list panel-list">
         {recentCheckins.length === 0 ? (
-          <div className="mini-empty">还没有进度点检记录</div>
+          <EmptyState compact icon={CheckCircle2} title="还没有进度点检记录" />
         ) : (
-          recentCheckins.slice(0, 5).map((checkin) => {
+          recentCheckins.map((checkin) => {
             const delta = checkin.progress - checkin.previousProgress;
             return (
               <button
                 key={checkin.id}
-                className="activity-row"
+                className="activity-row panel-list-row"
                 onClick={() => navigate(`/projects/${checkin.projectId}`)}
               >
                 <Avatar name={checkin.author} size={29} />
@@ -980,7 +1053,7 @@ function CheckinList({
           })
         )}
       </div>
-      <div className="activity-trend">
+      <div className="panel-inset activity-trend">
         <div className="trend-head">
           <span>近 7 天点检节奏</span>
           <span>{data.trend.reduce((sum, day) => sum + day.count, 0)} 次</span>
