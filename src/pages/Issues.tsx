@@ -16,6 +16,7 @@ import { ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
 import type { Issue, IssueStatus, IssueType } from '../lib/types';
 import { formatDate } from '../lib/format';
 import { useApi } from '../hooks/useApi';
+import { useSession } from '../lib/session';
 import { usePagination } from '../lib/usePagination';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
@@ -53,6 +54,7 @@ function dueLabel(issue: Issue) {
 
 export default function Issues() {
   const { data, loading, error, reload } = useApi(() => api.getIssues(), []);
+  const { can } = useSession();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
@@ -92,10 +94,12 @@ export default function Issues() {
         title="Issue 管理"
         description="把风险、缺陷和阻塞摆到台面上，明确负责人与解决时限，推动每一个问题闭环。"
         actions={
-          <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
-            <Plus size={16} />
-            登记 Issue
-          </button>
+          can('issue:create') ? (
+            <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+              <Plus size={16} />
+              登记 Issue
+            </button>
+          ) : null
         }
       />
 
@@ -216,11 +220,11 @@ export default function Issues() {
                 >
                   清空筛选
                 </button>
-              ) : (
+              ) : can('issue:create') ? (
                 <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
                   <Plus size={14} /> 登记 Issue
                 </button>
-              )
+              ) : null
             }
           />
         </div>
@@ -275,7 +279,6 @@ export default function Issues() {
                     <Avatar name={issue.owner} size={27} />
                     <div>
                       <strong>{issue.owner}</strong>
-                      <span>{issue.reporter} 提出</span>
                     </div>
                   </div>
                   <div className={`issue-due-cell ${issue.isOverdue ? 'is-overdue' : ''}`}>
