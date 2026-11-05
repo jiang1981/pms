@@ -69,6 +69,8 @@ export interface Requirement {
   projectCode?: string | null;
   projectName?: string | null;
   projectStatus?: ProjectStatus | null;
+  /** 转项目时目标项目的创建时间，用于需求历程的「转项目」节点排序 */
+  projectCreatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   proposerMember?: Member;

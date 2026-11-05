@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,15 +32,15 @@ import {
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
 import type { RequirementFlowStartInput } from '../lib/api';
-import { MEMBERS, roleOf } from '../lib/constants';
-import { formatDate, formatDateTime } from '../lib/format';
+import { MEMBERS, CHANGE_DECISION_META, CHANGE_STATUS_META, REQUIREMENT_STATUS_META, REVIEW_NODE_META, roleOf } from '../lib/constants';
+import { formatDate, formatDateTime, formatShortDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import RequirementChangeDecisionModal from '../components/RequirementChangeDecisionModal';
 import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
-import RequirementChangeRecords from '../components/RequirementChangeRecords';
+import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementRemindModal from '../components/RequirementRemindModal';
@@ -56,7 +56,15 @@ import {
   RequirementStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import type { RequirementChange, RequirementNote, RequirementReviewNode, RequirementStageKey, RequirementFlowStep } from '../lib/types';
+import type {
+  RequirementChange,
+  RequirementChangeNode,
+  RequirementNote,
+  RequirementReviewNode,
+  RequirementStageKey,
+  RequirementFlowStep,
+  Tone
+} from '../lib/types';
 import './requirement-detail.css';
 
 /** 把 @姓名 片段高亮为 .mention 标签 */
@@ -98,6 +106,83 @@ function CriteriaList({ value }: { value: string }) {
       ))}
     </ol>
   );
+}
+
+/** 需求评审节点 → 历程子节点：与需求流转、项目历程共用 req-node 结构与字段口径 */
+function reviewNodeToJourney(node: RequirementReviewNode, prefix: string): JourneyNode {
+  const meta = REVIEW_NODE_META[node.decision];
+  const aborted = node.decision === 'aborted';
+  const skipped = node.skipped || aborted;
+  const notified = node.nodeType === 'notify' && node.decision === 'notified';
+  return {
+    key: `${prefix}-${node.id}`,
+    title: node.roleLabel,
+    typeLabel: node.nodeType === 'notify' ? '通知节点' : '审批节点',
+    typeTone: node.nodeType === 'notify' ? 'info' : 'neutral',
+    statusLabel: meta.label,
+    statusTone: meta.tone,
+    mark:
+      node.decision === 'approved'
+        ? 'approved'
+        : node.decision === 'rejected'
+          ? 'rejected'
+          : node.decision === 'notified'
+            ? 'notified'
+            : skipped
+              ? 'skipped'
+              : 'pending',
+    index: node.sequence,
+    people: node.reviewers,
+    decidedBy: node.reviewer,
+    decidedAt: node.decidedAt,
+    showDecided: Boolean(node.reviewer) && !skipped,
+    duty: notified
+      ? `到达即已通知以上 ${node.reviewers.length} 人，流程自动推进${
+          node.decidedAt ? ` · ${formatShortDateTime(node.decidedAt)}` : ''
+        }`
+      : node.decision === 'pending' && !skipped
+        ? node.roleDuty
+        : undefined,
+    skip: skipped ? `${aborted ? '中止原因' : '跳过原因'}：${node.skipReason || '未填写'}` : undefined,
+    note: node.note,
+    checklist: node.checklist
+  };
+}
+
+/** 需求变更审批节点 → 历程子节点 */
+function changeNodeToJourney(node: RequirementChangeNode, prefix: string): JourneyNode {
+  const meta =
+    node.decision === 'aborted' || node.decision === 'skipped'
+      ? { label: node.decision === 'aborted' ? '已中止' : '已跳过', tone: 'neutral' as Tone }
+      : CHANGE_DECISION_META[node.decision];
+  const skipped = node.skipped || node.decision === 'aborted';
+  return {
+    key: `${prefix}-${node.id}`,
+    title: node.roleLabel,
+    typeLabel: node.nodeType === 'notify' ? '通知节点' : '审批节点',
+    typeTone: node.nodeType === 'notify' ? 'info' : 'neutral',
+    statusLabel: meta.label,
+    statusTone: meta.tone,
+    mark:
+      node.decision === 'approved'
+        ? 'approved'
+        : node.decision === 'rejected'
+          ? 'rejected'
+          : node.decision === 'notified'
+            ? 'notified'
+            : skipped
+              ? 'skipped'
+              : 'pending',
+    index: node.sequence,
+    people: node.reviewers,
+    decidedBy: node.reviewer,
+    decidedAt: node.decidedAt,
+    showDecided: Boolean(node.reviewer) && !skipped,
+    duty: node.decision === 'pending' && !skipped ? node.roleDuty : undefined,
+    skip: skipped ? `跳过原因：${node.skipReason || '未填写'}` : undefined,
+    note: node.note,
+    checklist: node.checklist
+  };
 }
 
 /** 备注卡片（含回复展开/收起 + 回复输入 + @提及） */
@@ -296,7 +381,19 @@ export default function RequirementDetail() {
   const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [changeDecide, setChangeDecide] = useState<{ change: RequirementChange; nodeId: number } | null>(null);
   const [stepSel, setStepSel] = useState<{ step: FlowStepKey; open: boolean } | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'changes'>('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'overview' | 'journey'>(() => {
+    const requested = searchParams.get('tab');
+    return requested === 'journey' || requested === 'changes' ? 'journey' : 'overview';
+  });
+  // 兼容旧「需求变更」tab 链接：重定向到需求历程，保留其它 query
+  useEffect(() => {
+    if (searchParams.get('tab') === 'changes') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'journey');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [noteInput, setNoteInput] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
   /** @提及弹层状态 */
@@ -384,6 +481,247 @@ export default function RequirementDetail() {
   const canWithdraw = isProposer && can('requirement:create') && isReviewing && !activeChange;
   // 草稿只属于提出人：继续编辑或直接提交评审
   const canEditDraft = isDraft && isProposer && can('requirement:create');
+
+  // ---------- 需求历程：创建 → 评审 → 变更 → 状态流转 → 转项目 → 澄清备注 ----------
+  const journeyEvents: JourneyEvent[] = [];
+  const changeAsc = [...changes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  /** 变更 diff 里保留了原始值，用它还原创建时的初始标题/优先级等；没有留痕时退回当前值 */
+  const initialValue = (key: string, fallback: string) => {
+    const item = changeAsc.flatMap((change) => change.diff).find((diff) => diff.key === key);
+    if (!item) return fallback;
+    return item.full ? item.full.from : item.from;
+  };
+  const statusMeta = REQUIREMENT_STATUS_META[requirement.status];
+
+  journeyEvents.push({
+    key: 'req-create',
+    category: '需求创建',
+    tone: 'neutral',
+    title: `需求创建 · ${requirement.code}`,
+    actor: requirement.proposer,
+    time: requirement.createdAt,
+    statusLabel: '草稿',
+    statusTone: 'neutral',
+    summary: `来源：${requirement.source || '未填写'} · 分类：${requirement.category}`,
+    facts: [
+      { label: '初始标题', value: initialValue('title', requirement.title) },
+      { label: '来源', value: requirement.source || '未填写' },
+      { label: '分类', value: requirement.category || '未填写' },
+      { label: '初始优先级', value: initialValue('priority', requirement.priority) },
+      { label: '期望完成', value: initialValue('expectedDate', requirement.expectedDate || '待补充') },
+      { label: '提出人', value: requirement.proposer },
+      { label: '初始背景', value: initialValue('description', requirement.description || '未填写') },
+      {
+        label: '初始验收标准',
+        value: initialValue('acceptanceCriteria', requirement.acceptanceCriteria || '未填写')
+      }
+    ]
+  });
+
+  if (nodes.length) {
+    const pendingNode = nodes.find((node) => node.decision === 'pending');
+    const allAborted = nodes.every((node) => node.decision === 'aborted' || node.skipped);
+    const hasRejected = nodes.some((node) => node.decision === 'rejected');
+    const lastDecidedAt =
+      nodes
+        .map((node) => node.decidedAt)
+        .filter((value): value is string => Boolean(value))
+        .sort()
+        .at(-1) ?? null;
+    const reviewStatus = allAborted
+      ? { label: '原链已中止', tone: 'neutral' as Tone }
+      : hasRejected
+        ? { label: '评审驳回', tone: 'danger' as Tone }
+        : pendingNode
+          ? { label: '评审中', tone: 'info' as Tone }
+          : { label: '评审通过', tone: 'success' as Tone };
+    journeyEvents.push({
+      key: 'req-review',
+      category: '需求评审',
+      tone: reviewStatus.tone,
+      title: `需求评审 · ${nodes.length} 个节点`,
+      actor: [...nodes].reverse().find((node) => node.reviewer)?.reviewer ?? '未留痕',
+      time: lastDecidedAt ?? nodes[0].createdAt,
+      statusLabel: reviewStatus.label,
+      statusTone: reviewStatus.tone,
+      summary: allAborted
+        ? '原评审链被需求变更中止'
+        : `已决 ${nodes.filter((node) => node.decision !== 'pending').length}/${nodes.length}${
+            pendingNode ? ` · 当前节点 ${pendingNode.roleLabel}` : ''
+          }`,
+      detail: requirement.reviewNote || undefined,
+      nodes: nodes.map((node) => reviewNodeToJourney(node, `rev-${requirement.id}`)),
+      notifiers: data.notifiers
+    });
+  }
+
+  changes.forEach((change) => {
+    const changeMeta = CHANGE_STATUS_META[change.status];
+    const pendingNode = change.nodes.find((node) => node.decision === 'pending');
+    const diffLabels = change.diff.map((item) => item.label);
+    const diffTitle = `${diffLabels.slice(0, 2).join('、')}${
+      diffLabels.length > 2 ? ` 等 ${diffLabels.length} 项` : ''
+    }`;
+    journeyEvents.push({
+      key: `change-${change.id}`,
+      category: '需求变更',
+      tone: changeMeta.tone,
+      title: `${change.code}${diffTitle ? ` · ${diffTitle}` : ''}`,
+      actor: change.applicant,
+      time: change.appliedAt ?? change.finishedAt ?? change.createdAt,
+      statusLabel: change.statusLabel,
+      statusTone: changeMeta.tone,
+      summary: `${change.nodes.length} 个审批节点${
+        pendingNode ? ` · 当前节点 ${pendingNode.roleLabel}` : ' · 审批已出结论'
+      }`,
+      detail: change.reason,
+      nodes: change.nodes.map((node) => changeNodeToJourney(node, `chg-${change.id}`)),
+      notifiers: change.notifiers,
+      extra: (
+        <>
+          {change.diff.length ? (
+            <ul className="change-diff is-compact">
+              {change.diff.map((item) => (
+                <li key={item.key}>
+                  <span>{item.label}</span>
+                  <p className="is-from">{item.from}</p>
+                  <p className="is-to">{item.to}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {change.project || change.projectChange ? (
+            <div className="change-tl-footer">
+              <button
+                type="button"
+                className="change-tl-link"
+                onClick={() =>
+                  navigate(`/projects/${change.project?.id ?? change.projectId}?tab=journey`)
+                }
+              >
+                <ExternalLink size={11} /> 查看关联项目
+                {change.projectChange ? `变更 ${change.projectChange.code}` : ''}
+              </button>
+            </div>
+          ) : null}
+        </>
+      )
+    });
+  });
+
+  if (nodes.length) {
+    const submittedAt = nodes
+      .map((node) => node.createdAt)
+      .sort()
+      .at(0)!;
+    journeyEvents.push({
+      key: 'status-reviewing',
+      category: '状态流转',
+      tone: 'info',
+      title: '草稿 → 评审中',
+      actor: requirement.proposer,
+      time: submittedAt,
+      statusLabel: '评审中',
+      statusTone: 'info',
+      detail: `${requirement.proposer} 提交评审 · ${nodes.length} 个评审节点`
+    });
+  }
+
+  if (requirement.reviewedAt && ['approved', 'rejected', 'converted', 'completed'].includes(requirement.status)) {
+    const reviewedLabel =
+      requirement.status === 'converted' || requirement.status === 'completed' ? '待立项' : statusMeta.label;
+    const reviewedTone = requirement.status === 'converted' || requirement.status === 'completed' ? 'success' : statusMeta.tone;
+    const overwrittenTime =
+      nodes.some((node) => node.decision === 'aborted') || changes.length > 0
+        ? ' · 发生变更时 reviewedAt 会被最新一次变更审批时间覆盖，原始评审通过时间未单独留痕'
+        : '';
+    journeyEvents.push({
+      key: 'status-reviewed',
+      category: '状态流转',
+      tone: reviewedTone,
+      title: `评审中 → ${reviewedLabel}`,
+      actor: requirement.reviewer ?? '未留痕',
+      time: requirement.reviewedAt,
+      statusLabel: reviewedLabel,
+      statusTone: reviewedTone,
+      detail: `${requirement.reviewNote || `评审结论：${reviewedLabel}`}${overwrittenTime}`
+    });
+  }
+
+  if (requirement.status === 'withdrawn') {
+    journeyEvents.push({
+      key: 'status-withdrawn',
+      category: '状态流转',
+      tone: 'neutral',
+      title: '评审中 → 已撤回',
+      actor: requirement.proposer,
+      time: requirement.updatedAt,
+      statusLabel: '已撤回',
+      statusTone: 'neutral',
+      detail: '系统未单独留存撤回时间，这里按需求最后更新时间展示。'
+    });
+  }
+
+  if (requirement.projectId && requirement.projectCode) {
+    const convertedAt = requirement.projectCreatedAt ?? requirement.updatedAt;
+    journeyEvents.push({
+      key: 'req-convert',
+      category: '转项目',
+      tone: 'info',
+      title: `转项目 · ${requirement.projectCode}`,
+      actor: '未留痕',
+      time: convertedAt,
+      statusLabel: '已转项目',
+      statusTone: 'info',
+      summary: requirement.projectName ? `项目名称：${requirement.projectName}` : undefined,
+      detail: requirement.projectCreatedAt
+        ? undefined
+        : '项目创建时间未留痕，这里按需求最后更新时间排序。',
+      extra: (
+        <div className="journey-links">
+          <Link to={`/projects/${requirement.projectId}`}>
+            <FolderKanban size={11} /> 项目 {requirement.projectCode} ·{' '}
+            {requirement.projectName ?? '未命名'}
+          </Link>
+          {mergedWith.length ? (
+            <span>
+              合并立项：
+              {mergedWith.map((item) => (
+                <Link key={item.id} to={`/requirements/${item.id}`}>
+                  {item.code}
+                </Link>
+              ))}
+            </span>
+          ) : null}
+        </div>
+      ),
+      defaultOpen: true
+    });
+  }
+
+  notes.forEach((note) => {
+    journeyEvents.push({
+      key: `note-${note.id}`,
+      category: '澄清备注',
+      tone: 'neutral',
+      title: `澄清备注 · ${note.author}`,
+      actor: note.author,
+      time: note.createdAt,
+      summary: note.replyCount ? `${note.replyCount} 条回复` : undefined,
+      detail: note.content
+    });
+  });
+
+  // 同类里最新一条带子内容的记录默认展开（创建详情与概览重复，默认折叠）
+  ['需求评审', '需求变更'].forEach((category) => {
+    const latest = journeyEvents
+      .filter((event) => event.category === category)
+      .sort((a, b) => b.time.localeCompare(a.time))[0];
+    if (latest) latest.defaultOpen = true;
+  });
+  const journeySorted = [...journeyEvents].sort(
+    (a, b) => b.time.localeCompare(a.time) || a.key.localeCompare(b.key)
+  );
 
   // ---------- @提及 补全逻辑 ----------
   /** 从 cursor 往前找 @ 位置，返回 { start, query } 或 null */
@@ -689,9 +1027,9 @@ export default function RequirementDetail() {
         items={[
           { key: 'overview', label: '需求概览' },
           {
-            key: 'changes',
-            label: '需求变更',
-            count: changes.length > 0 ? changes.length : undefined,
+            key: 'journey',
+            label: '需求历程',
+            count: journeySorted.length > 0 ? journeySorted.length : undefined,
             badge: changes.some((c) => c.status === 'reviewing') ? <em className="tab-dot" /> : null
           }
         ]}
@@ -967,13 +1305,21 @@ export default function RequirementDetail() {
             </>
           )}
 
-          {/* ===== Tab 2: 需求变更 ===== */}
-          {activeTab === 'changes' && (
-            <RequirementChangeRecords
-              changes={changes}
-              activeChangeId={data.activeChangeId}
-              blockReason={requirement.changeBlockReason || ''}
-            />
+          {/* ===== Tab 2: 需求历程 ===== */}
+          {activeTab === 'journey' && (
+            <section className="panel journey-panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">需求历程</h2>
+                  <p>从创建、评审、变更、状态流转到转项目的全生命周期留痕</p>
+                </div>
+                <Badge tone="neutral">{journeySorted.length} 条</Badge>
+              </div>
+              <JourneyList
+                events={journeySorted}
+                emptyDescription="需求创建、评审、变更与转项目形成留痕后会显示在这里。"
+              />
+            </section>
           )}
         </div>
       </div>

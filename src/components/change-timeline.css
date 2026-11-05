@@ -290,3 +290,167 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* —— 历程（项目历程 / 需求历程共用）—— */
+.journey-panel .panel-header > .badge {
+  flex: 0 0 auto;
+}
+
+.journey-body {
+  padding-bottom: 2px;
+}
+
+.journey-list {
+  padding-top: 12px;
+}
+
+.journey-title {
+  color: var(--ink-800);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* 父记录行：整行可点击展开/收起，箭头跟随状态旋转；仅带子内容的记录使用 */
+.journey-parent {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.journey-parent:hover .journey-title {
+  color: var(--accent-700);
+}
+
+.journey-parent:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.journey-caret {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  transition: transform 0.16s ease;
+}
+
+.journey-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.journey-summary {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+/* 子节点缩进：左侧 1px 引导线 + 内边距，不额外造卡片 */
+.journey-children {
+  margin-top: 2px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.journey-node-list {
+  margin: 2px 0 0;
+  padding-top: 0;
+  padding-left: 6px;
+}
+
+/* 节点过多（>6）时在父记录内部滚动，避免父记录无限拉长 */
+.journey-node-list.is-scroll {
+  max-height: 420px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.journey-more {
+  display: flex;
+  justify-content: center;
+  padding: 0 22px 14px;
+}
+
+/* 创建记录：初始标题、来源、优先级等可折叠信息 */
+.journey-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.journey-facts > div {
+  display: contents;
+}
+
+.journey-facts dt {
+  color: var(--ink-400);
+}
+
+.journey-facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-700);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* 转项目/合并立项：项目与来源需求逐条可导航 */
+.journey-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 8px 0 2px;
+  color: var(--ink-500);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.journey-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--accent-700);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.journey-links a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 760px) {
+  .journey-more {
+    padding: 0 17px 12px;
+  }
+
+  .journey-children {
+    padding-left: 10px;
+  }
+
+  .journey-node-list.is-scroll {
+    max-height: 360px;
+  }
+}
+
+@media (max-width: 480px) {
+  .journey-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

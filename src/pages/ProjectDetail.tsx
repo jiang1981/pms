@@ -11,7 +11,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
   CircleSlash,
   ClipboardCheck,
   Clock3,
@@ -79,6 +78,7 @@ import ProjectDocumentModal from '../components/ProjectDocumentModal';
 import LaunchProjectModal from '../components/LaunchProjectModal';
 import ProjectChangeModal from '../components/ProjectChangeModal';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
+import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -122,104 +122,10 @@ const docIcon = (kind: ProjectDocument['kind']) =>
           ? Layers3
           : FileText;
 
-type FlowNodeMark = 'approved' | 'rejected' | 'notified' | 'skipped' | 'pending';
+type FlowRecordNode = JourneyNode;
 
-interface FlowRecordNode {
-  key: string;
-  title: string;
-  typeLabel?: string;
-  typeTone?: Tone;
-  statusLabel: string;
-  statusTone: Tone;
-  mark: FlowNodeMark;
-  index: number;
-  people: string[];
-  decidedBy?: string | null;
-  decidedAt?: string | null;
-  showDecided: boolean;
-  duty?: string;
-  note?: string;
-  checklist: string[];
-}
-
-interface JourneyEvent {
-  key: string;
-  category: string;
-  tone: Tone;
-  title: string;
-  actor: string;
-  time: string;
-  /** 父记录状态徽标：启动确认轮次、变更、需求评审等带节点的记录使用 */
-  statusLabel?: string;
-  statusTone?: Tone;
-  /** 一行摘要：节点数 / 已决数 / 当前节点或本轮确认分布 */
-  summary?: string;
-  detail?: string;
-  nodes?: FlowRecordNode[];
-  notifiers?: string[];
-  defaultOpen?: boolean;
-}
-
-const JOURNEY_PAGE = 10;
 /** 同一类里最新一条带节点的记录默认展开，其余折叠 */
 const JOURNEY_PARENT_CATEGORIES = ['启动确认', '项目变更', '需求评审'];
-
-/** 流程留痕节点：复用需求详情「需求流转」的 req-node 体系，不另造一套节点样式 */
-function FlowNodeItem({ node }: { node: FlowRecordNode }) {
-  return (
-    <li className={`req-node is-${node.mark}${node.mark === 'pending' ? ' is-active' : ''}`}>
-      <span className="req-node-mark">
-        {node.mark === 'approved' ? (
-          <Check size={12} />
-        ) : node.mark === 'rejected' ? (
-          <X size={12} />
-        ) : node.mark === 'notified' ? (
-          <BellRing size={12} />
-        ) : node.mark === 'skipped' ? (
-          <CircleSlash size={12} />
-        ) : (
-          node.index
-        )}
-      </span>
-      <div className="req-node-body">
-        <div className="req-node-top">
-          <strong>{node.title}</strong>
-          {node.typeLabel ? <Badge tone={node.typeTone ?? 'neutral'}>{node.typeLabel}</Badge> : null}
-          <Badge tone={node.statusTone} dot>
-            {node.statusLabel}
-          </Badge>
-          <span className="req-node-people">
-            {node.people.map((name) => (
-              <span className="req-node-person" key={name}>
-                <Avatar name={name} size={19} />
-                {name}
-              </span>
-            ))}
-          </span>
-        </div>
-        {node.duty ? <p className="req-node-duty">{node.duty}</p> : null}
-        {node.showDecided ? (
-          <div className="req-node-decided">
-            {node.decidedBy ? <Avatar name={node.decidedBy} size={19} /> : null}
-            <strong>{node.decidedBy ?? node.people[0]}</strong>
-            {node.decidedAt ? <em>{formatShortDateTime(node.decidedAt)}</em> : null}
-          </div>
-        ) : null}
-        {node.checklist.length ? (
-          <div className="req-node-checklist">
-            {node.checklist.map((item, index) => (
-              <span key={`${item}-${index}`}>
-                <Check size={11} />
-                {item}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {node.note ? <p className="req-node-note">{node.note}</p> : null}
-      </div>
-    </li>
-  );
-}
 
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
 function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupRecord; index: number; isMine: boolean }) {
@@ -713,8 +619,6 @@ export default function ProjectDetail() {
   const [launchOpen, setLaunchOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
-  const [journeyLimit, setJourneyLimit] = useState(JOURNEY_PAGE);
-  const [expandedJourney, setExpandedJourney] = useState<Record<string, boolean>>({});
   const requirementId = data?.project.requirementId ?? null;
   const { data: linkedRequirement } = useApi(
     () => (tab === 'journey' && requirementId ? api.getRequirement(requirementId) : Promise.resolve(null)),
@@ -2230,123 +2134,10 @@ export default function ProjectDetail() {
             </div>
             <Badge tone="neutral">{journeySorted.length} 条</Badge>
           </div>
-          {journeySorted.length ? (
-            <div className="journey-body">
-              <ul className="change-tl journey-list">
-                {journeySorted.slice(0, journeyLimit).map((event) => {
-                  const isOpen = expandedJourney[event.key] ?? Boolean(event.defaultOpen);
-                  const nodes = event.nodes ?? [];
-                  const hasNodes = nodes.length > 0;
-                  const childrenId = `journey-children-${event.key}`;
-                  const toggleOpen = () =>
-                    setExpandedJourney((prev) => ({ ...prev, [event.key]: !isOpen }));
-                  const head = (
-                    <>
-                      <Badge tone={event.tone}>{event.category}</Badge>
-                      <strong className="journey-title">{event.title}</strong>
-                      {event.statusLabel ? (
-                        <Badge tone={event.statusTone ?? 'neutral'} dot>
-                          {event.statusLabel}
-                        </Badge>
-                      ) : null}
-                      {event.actor && event.actor !== '未留痕' ? (
-                        <span className="change-tl-who">
-                          <Avatar name={event.actor} size={16} /> {event.actor}
-                        </span>
-                      ) : (
-                        <span className="change-tl-who">操作人未留痕</span>
-                      )}
-                      <span className="change-tl-time">
-                        <Clock3 size={10} /> {formatShortDateTime(event.time)}
-                      </span>
-                      {hasNodes ? (
-                        <ChevronDown
-                          size={12}
-                          className={`journey-caret${isOpen ? ' is-open' : ''}`}
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                    </>
-                  );
-                  return (
-                    <li
-                      key={event.key}
-                      className={`change-tl-node${
-                        event.tone === 'danger'
-                          ? ' is-rejected'
-                          : event.tone === 'warning'
-                            ? ' is-active'
-                            : event.tone === 'success'
-                              ? ' is-approved'
-                              : ''
-                      }`}
-                    >
-                      <span className="change-tl-dot" />
-                      <div className="change-tl-body">
-                        {hasNodes ? (
-                          <button
-                            type="button"
-                            className="change-tl-head journey-parent"
-                            aria-expanded={isOpen}
-                            aria-controls={childrenId}
-                            onClick={toggleOpen}
-                          >
-                            {head}
-                          </button>
-                        ) : (
-                          <div className="change-tl-head">{head}</div>
-                        )}
-                        {event.summary ? <p className="journey-summary">{event.summary}</p> : null}
-                        {event.detail ? <p className="change-tl-reason">{event.detail}</p> : null}
-                        {hasNodes ? (
-                          <div id={childrenId} className="journey-children" hidden={!isOpen}>
-                            <ol
-                              className={`req-node-list journey-node-list${
-                                nodes.length > 6 ? ' is-scroll' : ''
-                              }`}
-                            >
-                              {nodes.map((node) => (
-                                <FlowNodeItem node={node} key={node.key} />
-                              ))}
-                            </ol>
-                            {event.notifiers?.length ? (
-                              <p className="req-flow-cc">
-                                结论知会
-                                {event.notifiers.map((name) => (
-                                  <span className="req-flow-cc-person" key={name}>
-                                    <Avatar name={name} size={18} /> {name}
-                                  </span>
-                                ))}
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              {journeySorted.length > journeyLimit ? (
-                <div className="journey-more">
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setJourneyLimit((limit) => limit + JOURNEY_PAGE)}
-                  >
-                    <History size={13} /> 加载更多（剩余 {journeySorted.length - journeyLimit} 条）
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="journey-body">
-              <EmptyState
-                compact
-                icon={History}
-                title="暂无历程记录"
-                description="项目创建、启动确认、项目变更等动作形成留痕后会显示在这里。"
-              />
-            </div>
-          )}
+          <JourneyList
+            events={journeySorted}
+            emptyDescription="项目创建、启动确认、项目变更等动作形成留痕后会显示在这里。"
+          />
         </section>
       )}
 
