@@ -10,12 +10,11 @@ import {
   FileText,
   GitCompareArrows,
   RotateCcw,
-  ShieldCheck,
   X
 } from 'lucide-react';
 import { CHANGE_DECISION_META, CHANGE_STATUS_META, CURRENT_USER } from '../lib/constants';
 import { getIdentity } from '../lib/identity';
-import { formatShortDateTime, timeAgo } from '../lib/format';
+import { formatShortDateTime } from '../lib/format';
 import type { ChangeItem, ChangeNode, ProjectChange } from '../lib/types';
 import { Avatar, Badge, EmptyState } from './ui';
 import './change-timeline.css';
@@ -33,13 +32,6 @@ interface DiffRow {
   label: string;
   from?: string;
   to: string;
-}
-
-function NodeMark({ node }: { node: ChangeNode }) {
-  if (node.decision === 'approved') return <ShieldCheck size={12} />;
-  if (node.decision === 'rejected') return <span>×</span>;
-  if (node.decision === 'notified') return <BellRing size={12} />;
-  return <span>{node.sequence}</span>;
 }
 
 function splitArrow(value: string) {
@@ -109,49 +101,67 @@ function projectItemRows(item: ChangeItem): { context: string; rows: DiffRow[] }
 
 export function ChangeNodeList({ change }: { change: ProjectChange }) {
   return (
-    <div className="change-node-list proj-change-nodes">
+    <div className="proj-change-nodes">
       <p className="proj-change-nodes-title">
         审批链路 · {change.decidedCount}/{change.nodeCount} 节点已完成
       </p>
-      {change.nodes.map((node) => {
-        const isActive = change.activeNode?.id === node.id;
-        const meta = CHANGE_DECISION_META[node.decision];
-        return (
-          <div
-            key={node.id}
-            className={`change-node is-${node.decision} ${isActive ? 'is-active' : ''}`}
-          >
-            <span className="change-node-mark">
-              <NodeMark node={node} />
-            </span>
-            <div className="change-node-body">
-              <div className="change-node-top">
-                <strong>{node.roleLabel}</strong>
-                <Badge tone={node.nodeType === 'notify' ? 'info' : 'neutral'}>
-                  {node.nodeType === 'notify' ? '通知节点' : '审批节点'}
-                </Badge>
-                <Badge tone={meta.tone}>{meta.label}</Badge>
-                <span className="change-node-people">
-                  {node.reviewers.map((name) => (
-                    <span key={name} className="change-node-person">
-                      <Avatar name={name} size={18} />
-                      {name}
-                    </span>
-                  ))}
-                </span>
-                {node.decidedAt && <span className="change-node-decided">{timeAgo(node.decidedAt)}</span>}
+      <ol className="req-node-list">
+        {change.nodes.map((node) => {
+          const isActive = change.activeNode?.id === node.id;
+          const meta = CHANGE_DECISION_META[node.decision];
+          const isNotify = node.nodeType === 'notify';
+          return (
+            <li
+              key={node.id}
+              className={`req-node is-${node.decision}${isActive ? ' is-active' : ''}`}
+            >
+              <span className="req-node-mark">
+                {node.decision === 'approved' ? (
+                  <Check size={12} />
+                ) : node.decision === 'rejected' ? (
+                  <X size={12} />
+                ) : node.decision === 'notified' ? (
+                  <BellRing size={12} />
+                ) : (
+                  node.sequence
+                )}
+              </span>
+              <div className="req-node-body">
+                <div className="req-node-top">
+                  <strong>{node.roleLabel}</strong>
+                  <Badge tone={isNotify ? 'info' : 'neutral'}>
+                    {isNotify ? '通知节点' : '审批节点'}
+                  </Badge>
+                  <Badge tone={meta.tone} dot>
+                    {meta.label}
+                  </Badge>
+                  <span className="req-node-people">
+                    {node.reviewers.map((name) => (
+                      <span key={name} className="req-node-person">
+                        <Avatar name={name} size={19} />
+                        {name}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+                {isNotify || (node.decision !== 'pending' && node.decidedAt) ? (
+                  <div className="req-node-decided">
+                    {!isNotify && node.reviewer ? <Avatar name={node.reviewer} size={19} /> : null}
+                    <strong>{isNotify ? '通知时间' : node.reviewer ?? '—'}</strong>
+                    <em>{formatShortDateTime(node.decidedAt ?? node.createdAt)}</em>
+                  </div>
+                ) : null}
+                {node.decision === 'pending' ? (
+                  <p className="req-node-duty">{node.roleDuty || '—'}</p>
+                ) : null}
+                {node.decision !== 'pending' && node.note ? (
+                  <p className="req-node-note">{node.note}</p>
+                ) : null}
               </div>
-              {node.note ? (
-                <p className="change-node-note">
-                  {node.reviewer}：{node.note}
-                </p>
-              ) : (
-                <p className="change-node-duty">{node.roleDuty || '—'}</p>
-              )}
-            </div>
-          </div>
-        );
-      })}
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

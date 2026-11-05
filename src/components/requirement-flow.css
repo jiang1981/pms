@@ -197,6 +197,28 @@
   list-style: none;
 }
 
+/* 节点较多时限高滚动：项目状态卡与项目历程共用同一份规则 */
+.req-node-list.flow-node-scroll {
+  container-type: inline-size;
+  max-height: 288px;
+  margin-top: 10px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 容器变窄时审批人整体换行，避免挤占节点标题 */
+@container (max-width: 360px) {
+  .flow-node-scroll .req-node-people {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .flow-node-scroll .req-node-top {
+    gap: 5px 7px;
+  }
+}
+
 .req-node {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);

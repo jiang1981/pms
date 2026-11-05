@@ -3176,15 +3176,6 @@
   gap: 8px;
 }
 
-/* 状态卡内的审批节点列表：沿用需求流转 req-node 留痕样式，超过 6 条内部滚动 */
-.project-detail-page .flow-node-scroll {
-  max-height: 288px;
-  margin-top: 10px;
-  padding-right: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
 .project-detail-page .flow-card .empty-state-compact {
   padding: 6px 0 2px;
 }
@@ -3281,19 +3272,10 @@
     padding: 13px 17px 16px;
   }
 
-  /* 状态卡节点列表在窄屏单列堆叠，审批人 chip 换行不挤占标题 */
+  /* 窄屏限高放宽；审批人换行由 requirement-flow.css 的共享容器查询负责 */
   .project-detail-page .flow-node-scroll {
     max-height: 340px;
     padding-right: 0;
-  }
-
-  .project-detail-page .flow-node-scroll .req-node-people {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .project-detail-page .flow-node-scroll .req-node-top {
-    gap: 5px 7px;
   }
 
   .project-detail-page .journey-more {

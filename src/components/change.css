@@ -526,11 +526,6 @@
   letter-spacing: 0.02em;
 }
 
-.change-node-list {
-  display: grid;
-  gap: 4px;
-}
-
 .proj-change-nodes {
   margin-top: 2px;
   padding-top: 8px;
@@ -545,118 +540,6 @@
   letter-spacing: 0.04em;
 }
 
-.change-node {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
-}
-
-.change-node-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--ink-400);
-  font-size: 9.5px;
-  font-weight: 700;
-}
-
-.change-node-body {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.change-node-top {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-
-.change-node-top strong {
-  color: var(--ink-900);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.change-node-people {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.change-node-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-500);
-  font-size: 9.5px;
-}
-
-.change-node-duty {
-  color: var(--ink-400);
-  font-size: 9.5px;
-  line-height: 1.6;
-}
-
-.change-node-note {
-  padding: 6px 9px;
-  border-left: 2px solid var(--line-strong);
-  border-radius: 0 6px 6px 0;
-  background: var(--surface-muted);
-  color: var(--ink-700);
-  font-size: 9.5px;
-  line-height: 1.65;
-}
-
-.change-node-decided {
-  color: var(--ink-400);
-  font-size: 9px;
-}
-
-.change-node.is-approved .change-node-mark {
-  border-color: var(--accent-500);
-  background: var(--accent-50);
-  color: var(--accent-700);
-}
-
-.change-node.is-rejected {
-  background: var(--danger-50);
-}
-
-.change-node.is-rejected .change-node-mark {
-  border-color: var(--danger-500);
-  background: var(--danger-50);
-  color: var(--danger-700);
-}
-
-.change-node.is-rejected .change-node-note {
-  border-left-color: var(--danger-500);
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--danger-700);
-}
-
-.change-node.is-active {
-  background: var(--accent-50);
-  box-shadow: inset 0 0 0 1px var(--accent-200);
-}
-
-.change-node.is-active .change-node-mark {
-  border-color: var(--accent-500);
-  color: var(--accent-700);
-}
-
 @media (max-width: 760px) {
   .change-item-head .segmented {
     margin-left: 0;
@@ -669,11 +552,6 @@
   .change-item-row .icon-button {
     grid-column: 2;
     justify-self: end;
-  }
-
-  .change-node-people {
-    margin-left: 0;
-    flex-basis: 100%;
   }
 
   .change-decision-items p {

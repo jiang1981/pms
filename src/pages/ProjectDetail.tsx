@@ -281,10 +281,8 @@ function ChangeApprovalItem({ node, isActive }: { node: ChangeNode; isActive: bo
       <span className="req-node-mark">{mark}</span>
       <div className="req-node-body">
         <div className="req-node-top">
-          <strong>
-            {node.sequence}. {node.roleLabel}
-          </strong>
-          <span className="req-node-tag">{isNotify ? '通知节点' : '审批节点'}</span>
+          <strong>{node.roleLabel}</strong>
+          <Badge tone={isNotify ? 'info' : 'neutral'}>{isNotify ? '通知节点' : '审批节点'}</Badge>
           <Badge tone={decision.tone} dot>
             {decision.label}
           </Badge>
@@ -299,6 +297,7 @@ function ChangeApprovalItem({ node, isActive }: { node: ChangeNode; isActive: bo
         </div>
         {isNotify || (node.decision !== 'pending' && node.decidedAt) ? (
           <div className="req-node-decided">
+            {!isNotify && node.reviewer ? <Avatar name={node.reviewer} size={19} /> : null}
             <strong>{isNotify ? '通知时间' : node.reviewer ?? '—'}</strong>
             <em>{formatShortDateTime(node.decidedAt ?? node.createdAt)}</em>
           </div>
