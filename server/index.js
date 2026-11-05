@@ -2992,7 +2992,12 @@ function projectChangeRows(req, projectId) {
   const rows = db
     .prepare('SELECT * FROM projectChanges WHERE projectId = ? ORDER BY id DESC')
     .all(projectId)
-    .filter((row) => related.has(row.id));
+    /**
+     * 在途变更决定项目当前状态：凡是能看到该项目的人（负责人、任务责任人、旁观者）
+     * 都要能看到审批链，否则状态显示「变更审批中」却没有节点可看。
+     * 历史变更仍按发起 / 审批关系收敛，不向旁观者暴露他人的历史申请。
+     */
+    .filter((row) => row.status === 'reviewing' || hasGlobalScope(req) || related.has(row.id));
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
   const placeholders = ids.map(() => '?').join(',');

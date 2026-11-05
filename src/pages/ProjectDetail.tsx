@@ -1575,6 +1575,12 @@ export default function ProjectDetail() {
                   </ol>
                 ) : null}
               </>
+            ) : hasReviewingChange ? (
+              /** 兜底：状态判定为变更审批中但没拿到节点时，不能留白，至少说明情况 */
+              <div className="flow-info-line">
+                <span>变更审批中</span>
+                <strong>审批链加载中或暂不可见，请稍后刷新或联系项目负责人</strong>
+              </div>
             ) : project.status === 'completed' || project.status === 'aborted' || project.status === 'on_hold' ? (
               <div className="flow-info-line">
                 <span>状态更新时间</span>
