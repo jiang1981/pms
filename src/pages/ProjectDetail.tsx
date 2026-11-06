@@ -93,7 +93,6 @@ import {
   PageHeader,
   PriorityBadge,
   ProgressBar,
-  ProgressRing,
   ProjectStatusBadge,
   TaskOwnersChip,
   TaskStatusBadge
@@ -1420,12 +1419,6 @@ export default function ProjectDetail() {
             )}
         </div>
         <aside className="detail-hero-rail">
-          <div
-            className="project-hero-ring"
-            aria-label={`整体进度 ${Math.round(project.progress)}%`}
-          >
-            <ProgressRing value={project.progress} size={44} stroke={4} />
-          </div>
           {headerActionButtons.length ? (
             <div className="detail-hero-actions">{headerActionButtons}</div>
           ) : null}
