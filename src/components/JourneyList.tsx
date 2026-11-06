@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { BellRing, Check, ChevronDown, CircleSlash, Clock3, History, X } from 'lucide-react';
+import { BellRing, Check, ChevronDown, CircleSlash, Clock3, History, MessageCircle, X } from 'lucide-react';
 import { Avatar, Badge, EmptyState } from './ui';
 import { formatShortDateTime } from '../lib/format';
 import type { Tone } from '../lib/types';
@@ -14,7 +14,7 @@ export interface JourneyNode {
   typeTone?: Tone;
   statusLabel: string;
   statusTone: Tone;
-  mark: 'approved' | 'rejected' | 'notified' | 'skipped' | 'pending';
+  mark: 'approved' | 'rejected' | 'notified' | 'skipped' | 'pending' | 'reply';
   index: number;
   people: string[];
   decidedBy?: string | null;
@@ -60,6 +60,8 @@ function JourneyNodeItem({ node }: { node: JourneyNode }) {
           <X size={12} />
         ) : node.mark === 'notified' ? (
           <BellRing size={12} />
+        ) : node.mark === 'reply' ? (
+          <MessageCircle size={12} />
         ) : node.mark === 'skipped' ? (
           <CircleSlash size={12} />
         ) : (

@@ -269,6 +269,13 @@
   border-style: dashed;
 }
 
+/* 处理记录回复：中性消息标识，与审批结论区分 */
+.req-node.is-reply .req-node-mark {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-500);
+}
+
 .req-node.is-active .req-node-mark {
   border-color: var(--accent-500);
   color: var(--accent-700);

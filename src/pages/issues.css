@@ -760,6 +760,27 @@
   word-break: break-word;
 }
 
+/* 历程里的关联项目跳转：只作为补充入口，不抢记录主体 */
+.issue-journey-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--accent-700);
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.issue-journey-link:hover {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+}
+
 .issue-resolution-block {
   margin-top: 18px;
   padding-top: 16px;
