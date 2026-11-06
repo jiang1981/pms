@@ -1217,7 +1217,7 @@ export default function ProjectDetail() {
     if (canWithdrawStartup) {
       headerActionButtons.push(
         <button
-          className="btn btn-danger-ghost btn-sm"
+          className="btn btn-secondary btn-sm"
           key="header-withdraw-startup"
           onClick={withdrawStartup}
           disabled={startupBusy === 'withdraw'}
@@ -1232,7 +1232,7 @@ export default function ProjectDetail() {
       if (canWithdrawChange) {
         headerActionButtons.push(
           <button
-            className="btn btn-danger-ghost btn-sm"
+            className="btn btn-secondary btn-sm"
             key="header-withdraw-change"
             onClick={async () => {
               try {
