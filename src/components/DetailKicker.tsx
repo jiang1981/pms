@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
+  BookOpen,
   Bug,
   CalendarCheck,
   FileText,
@@ -41,6 +42,8 @@ const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
   // 资料 / 发布类
   DOCUMENTS: FileText,
   RELEASES: Package,
+  // 简介 / 背景类
+  'PROJECT BRIEF': BookOpen,
   // 风险 / 缺陷类
   ATTENTION: TriangleAlert,
   ISSUES: Bug

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import type { FormEvent, ReactNode } from 'react';
 import {
@@ -690,6 +690,56 @@ function TaskRow({
   );
 }
 
+/**
+ * 项目概述 / 项目目标正文：超过 6 行时折叠为 4 行并提供展开按钮。
+ * 用一个隐藏的同宽文本节点测量完整高度，避免折叠后无法判断是否超过 6 行。
+ */
+function OverviewText({ text }: { text: string }) {
+  const measureRef = useRef<HTMLParagraphElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const textId = useId();
+
+  useLayoutEffect(() => {
+    const element = measureRef.current;
+    if (!element) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 21.6;
+      setOverflow(element.scrollHeight > lineHeight * 6 + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [text]);
+
+  return (
+    <div className="project-overview-copy">
+      <p className="project-overview-text is-measure" ref={measureRef} aria-hidden="true">
+        {text}
+      </p>
+      <p id={textId} className={`project-overview-text${overflow && !expanded ? ' is-clamped' : ''}`}>
+        {text}
+      </p>
+      {overflow ? (
+        <button
+          type="button"
+          className="project-overview-toggle"
+          aria-expanded={expanded}
+          aria-controls={textId}
+          onClick={() => setExpanded((previous) => !previous)}
+        >
+          {expanded ? '收起' : '展开'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export default function ProjectDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
@@ -1333,6 +1383,10 @@ export default function ProjectDetail() {
 
   const dateGroups = createDateGroups(data.checkins);
 
+  /** 概览卡正文：仅展示非空字段，避免渲染空标题 */
+  const briefDescription = (project.description ?? '').trim();
+  const briefGoal = (project.goal ?? '').trim();
+
   return (
     <div className="page project-detail-page">
       <Link to="/projects" className="back-link">
@@ -1433,6 +1487,33 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      <section className="panel project-overview-card">
+        <div className="panel-header detail-section-head">
+          <div>
+            <DetailKicker text="PROJECT BRIEF" />
+            <h2 className="panel-title">项目概述与目标</h2>
+            <p>项目背景与期望达成的结果，作为概览页的起点</p>
+          </div>
+        </div>
+        <div className="project-overview-body">
+          {briefDescription ? (
+            <div className="project-overview-block">
+              <span className="project-overview-label">项目概述</span>
+              <OverviewText text={briefDescription} />
+            </div>
+          ) : null}
+          {briefGoal ? (
+            <div className="project-overview-block">
+              <span className="project-overview-label">项目目标</span>
+              <OverviewText text={briefGoal} />
+            </div>
+          ) : null}
+          {!briefDescription && !briefGoal ? (
+            <p className="project-overview-empty">尚未填写项目概述与目标，可在编辑项目中补充</p>
+          ) : null}
+        </div>
+      </section>
+
       <section className="panel project-command-card">
         <div className="detail-facts project-facts">
           <div className="project-fact">
