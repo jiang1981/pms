@@ -132,6 +132,58 @@ function formatMonthDay(value?: string | null) {
   return value ? `${value.slice(5, 7)}/${value.slice(8, 10)}` : '日期未设';
 }
 
+/** 按最大余数法把任务数换算成整数百分比，合计恒为 100，余数误差优先给数量最大的段 */
+function taskPercents(counts: number[]) {
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (!total) return counts.map(() => 0);
+  const exact = counts.map((count) => (count / total) * 100);
+  const result = exact.map((value) => Math.floor(value));
+  const rest = 100 - result.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, remainder: value - result[index], count: counts[index] }))
+    .sort((a, b) => b.remainder - a.remainder || b.count - a.count);
+  for (let step = 0; step < rest; step += 1) {
+    result[order[step % order.length].index] += 1;
+  }
+  return result;
+}
+
+/** 绘制用百分比：非零小段至少占 2%，不足部分从最大段扣除，避免极小占比看不见 */
+function visiblePercents(percents: number[]) {
+  const draw = percents.slice();
+  for (let index = 0; index < draw.length; index += 1) {
+    if (draw[index] > 0 && draw[index] < 2) draw[index] = 2;
+  }
+  let excess = draw.reduce((sum, value) => sum + value, 0) - 100;
+  if (excess > 0) {
+    let largest = draw.indexOf(Math.max(...draw));
+    while (excess > 0 && draw[largest] > 2) {
+      const take = Math.min(excess, draw[largest] - 2);
+      draw[largest] -= take;
+      excess -= take;
+      largest = draw.indexOf(Math.max(...draw));
+    }
+  }
+  return draw;
+}
+
+/** 由百分比生成甜甜圈渐变；多段之间留出 gap（百分比单位，约 2px），单段保持整环 */
+function donutGradient(percents: number[], colors: string[]) {
+  const active = percents.filter((value) => value > 0).length;
+  const gap = active > 1 ? 1.2 : 0;
+  let cursor = 0;
+  const stops: string[] = [];
+  percents.forEach((value, index) => {
+    if (value <= 0) return;
+    const end = cursor + value;
+    const stopEnd = Math.max(cursor, end - gap);
+    stops.push(`${colors[index]} ${cursor}% ${stopEnd}%`);
+    if (end > stopEnd) stops.push(`var(--surface-soft) ${stopEnd}% ${end}%`);
+    cursor = end;
+  });
+  return `conic-gradient(${stops.join(', ')})`;
+}
+
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
 function StartupConfirmItem({
   record,
@@ -823,6 +875,17 @@ export default function ProjectDetail() {
   const timeSweep = Math.min(100, timeProgress);
   const progressOverLimit = actualProgress > 100 || timeProgress > 100;
   const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
+  /** 任务分布甜甜圈：三段按任务数切分，图例百分比用最大余数法修正到 100 */
+  const distributionSegments = [
+    { key: 'done', label: '已完成', count: taskStats.done, color: 'var(--accent-600)' },
+    { key: 'progress', label: '进行中', count: taskStats.inProgress, color: 'var(--warning-600)' },
+    { key: 'todo', label: '待开始', count: taskStats.todo, color: 'var(--ink-500)' }
+  ];
+  const distributionPercents = taskPercents(distributionSegments.map((segment) => segment.count));
+  const distributionGradient = donutGradient(
+    visiblePercents(distributionPercents),
+    distributionSegments.map((segment) => segment.color)
+  );
   const locked = Boolean(project.isLocked);
   /** 启动确认中仍允许项目负责人调整任务结构，与规划期一致；启动完成后才锁定 */
   const structureLocked = Boolean(project.structureLocked ?? locked);
@@ -1654,46 +1717,33 @@ export default function ProjectDetail() {
             {taskStats.total === 0 ? (
               <p className="status-metric-empty">暂无任务数据</p>
             ) : (
-              <>
+              <div className="status-distribution">
                 <div
-                  className="status-stack"
+                  className="status-donut"
                   role="img"
-                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done}，进行中 ${taskStats.inProgress}，待开始 ${taskStats.todo}`}
+                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中 ${taskStats.inProgress} 项（${distributionPercents[1]}%），待开始 ${taskStats.todo} 项（${distributionPercents[2]}%）`}
                 >
-                  {taskStats.done ? (
-                    <span
-                      className="status-stack-seg is-done"
-                      style={{ width: `${(taskStats.done / taskStats.total) * 100}%` }}
-                    />
-                  ) : null}
-                  {taskStats.inProgress ? (
-                    <span
-                      className="status-stack-seg is-progress"
-                      style={{ width: `${(taskStats.inProgress / taskStats.total) * 100}%` }}
-                    />
-                  ) : null}
-                  {taskStats.todo ? (
-                    <span
-                      className="status-stack-seg is-todo"
-                      style={{ width: `${(taskStats.todo / taskStats.total) * 100}%` }}
-                    />
-                  ) : null}
+                  <span
+                    className="status-donut-ring"
+                    aria-hidden="true"
+                    style={{ background: distributionGradient }}
+                  />
+                  <strong aria-hidden="true">
+                    {taskStats.total}
+                    <em>项</em>
+                  </strong>
                 </div>
-                <div className="status-legend">
-                  <span>
-                    <i className="is-done" />
-                    已完成 {taskStats.done}
-                  </span>
-                  <span>
-                    <i className="is-progress" />
-                    进行中 {taskStats.inProgress}
-                  </span>
-                  <span>
-                    <i className="is-todo" />
-                    待开始 {taskStats.todo}
-                  </span>
+                <div className="status-legend" aria-hidden="true">
+                  {distributionSegments.map((segment, index) => (
+                    <span key={segment.key}>
+                      <i className={`is-${segment.key}`} />
+                      {segment.label}
+                      <b>{segment.count}</b>
+                      <em>{distributionPercents[index]}%</em>
+                    </span>
+                  ))}
                 </div>
-              </>
+              </div>
             )}
           </div>
 

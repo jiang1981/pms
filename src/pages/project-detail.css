@@ -1796,45 +1796,60 @@
   font-size: 9px;
 }
 
-.project-detail-page .status-stack {
+/* 任务分布甜甜圈：与双环同区，尺寸接近；三段之间留约 2px 底色间隙 */
+.project-detail-page .status-distribution {
   display: flex;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--surface-muted);
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
 }
 
-.project-detail-page .status-stack-seg {
-  height: 100%;
+.project-detail-page .status-donut {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
 }
 
-.project-detail-page .status-stack-seg + .status-stack-seg {
-  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.6);
+.project-detail-page .status-donut-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  -webkit-mask: radial-gradient(circle, transparent 0 26px, #000 26px);
+  mask: radial-gradient(circle, transparent 0 26px, #000 26px);
 }
 
-.project-detail-page .status-stack-seg.is-done {
-  background: var(--accent-600);
+.project-detail-page .status-donut > strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.project-detail-page .status-stack-seg.is-progress {
-  background: var(--warning-600);
-}
-
-.project-detail-page .status-stack-seg.is-todo {
-  background: var(--ink-500);
+.project-detail-page .status-donut > strong em {
+  margin-left: 1px;
+  color: var(--ink-500);
+  font-size: 9px;
+  font-style: normal;
 }
 
 .project-detail-page .status-legend {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 9px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
   color: var(--ink-600);
   font-size: 9.5px;
+  line-height: 1.45;
 }
 
 .project-detail-page .status-legend > span {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
 }
@@ -1842,7 +1857,22 @@
 .project-detail-page .status-legend i {
   width: 7px;
   height: 7px;
+  flex: none;
   border-radius: 2px;
+}
+
+.project-detail-page .status-legend b {
+  color: var(--ink-700);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.project-detail-page .status-legend em {
+  margin-left: auto;
+  min-width: 32px;
+  color: var(--ink-400);
+  font-style: normal;
+  text-align: right;
 }
 
 .project-detail-page .status-legend i.is-done {
