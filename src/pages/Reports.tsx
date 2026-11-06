@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   Clock3,
   FileText,
+  Info,
   Pencil,
   Plus,
   Search,
@@ -211,11 +212,7 @@ export default function Reports() {
       <PageHeader
         eyebrow="周报中心"
         title="周报管理"
-        description={
-          data && !data.canViewAll
-            ? '按角色可见范围，这里只列出你本人提交的周报；需要查看团队全部周报，请在系统设置中为角色开通「周报 · 查看全部」。'
-            : '自动汇总项目进度、点检记录与风险，把一周的推进沉淀为可回溯的团队档案。'
-        }
+        description="用数字讲清本周进展，把阻塞与需要的支持写明白，下周计划落到可交付结果。"
         actions={
           <button className="btn btn-primary" onClick={() => navigate('/reports/new')}>
             <Plus size={16} />
@@ -385,6 +382,15 @@ export default function Reports() {
                 </option>
               ))}
             </select>
+            {data && !data.canViewAll && (
+              <span
+                className="report-scope-hint"
+                title="角色未开通「周报 · 查看全部」，当前仅列出你本人提交的周报；可在系统设置中为角色开通。"
+              >
+                <Info size={13} />
+                仅本人周报
+              </span>
+            )}
           </div>
 
           {loading && !data ? (
@@ -603,63 +609,6 @@ export default function Reports() {
             </div>
           )}
         </div>
-
-        <aside className="reports-aside">
-          <section className="panel report-overview">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">汇报概览</h2>
-                <p>周报发布与沉淀情况</p>
-              </div>
-            </div>
-            <div className="report-overview-body">
-              <div className="report-rate">
-                <div className="report-rate-head">
-                  <span>发布完成度</span>
-                  <strong>{publishRate}%</strong>
-                </div>
-                <ProgressBar value={publishRate} height={7} />
-                <p>
-                  {publishedCount} 份已发布 / {totalCount} 份周报
-                </p>
-              </div>
-              <div className="report-overview-rows">
-                <div>
-                  <span className="overview-dot dot-success" />
-                  <span>已发布归档</span>
-                  <strong>{publishedCount}</strong>
-                </div>
-                <div>
-                  <span className="overview-dot dot-warning" />
-                  <span>草稿待完善</span>
-                  <strong>{data?.counts.draft ?? 0}</strong>
-                </div>
-                <div>
-                  <span className="overview-dot dot-neutral" />
-                  <span>覆盖项目</span>
-                  <strong>
-                    {new Set(reports.flatMap((report) => report.projectIds)).size}
-                  </strong>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="report-tips">
-            <span className="report-tips-icon">
-              <BookOpenText size={16} />
-            </span>
-            <h3>写一份有用的周报</h3>
-            <ul>
-              <li>用数字描述进展，例如完成任务数与点检次数。</li>
-              <li>把阻塞写清楚，附上影响范围与需要的支持。</li>
-              <li>下周计划聚焦可交付结果，而不是动作清单。</li>
-            </ul>
-            <button className="btn btn-soft btn-sm btn-block" onClick={() => navigate('/reports/new')}>
-              <Plus size={14} /> 开始撰写
-            </button>
-          </section>
-        </aside>
       </div>
 
       <ConfirmDialog

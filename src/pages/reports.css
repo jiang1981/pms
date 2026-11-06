@@ -5,7 +5,7 @@
 .reports-page,
 .report-detail-page,
 .report-editor-page {
-  padding-bottom: 32px;
+  padding-bottom: 0;
 }
 
 .report-metric-row {
@@ -263,10 +263,10 @@
   color: #f0e7d6;
 }
 
-/* Layout */
+/* Layout：与项目/需求/Issue 列表一致，单列全宽 */
 .reports-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 286px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -280,11 +280,28 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 18px;
-  margin-bottom: 14px;
+  gap: 18px;
+  margin-bottom: 20px;
   padding: 10px 13px;
   border-radius: 12px;
   box-shadow: var(--shadow-sm);
+}
+
+/* 权限说明放筛选区：仅无「查看全部」时出现，不占副标题 */
+.report-scope-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.report-scope-hint svg {
+  flex: 0 0 auto;
+  color: var(--ink-300);
 }
 
 .reports-toolbar .reports-group-select {
@@ -311,8 +328,12 @@
   box-shadow: none;
 }
 
+/* 与项目/需求/Issue 列表同一规律：可伸缩、上限 340px */
 .report-search {
-  width: 238px;
+  flex: 1 1 220px;
+  width: 100%;
+  min-width: 0;
+  max-width: 340px;
 }
 
 .report-search .input {
@@ -557,157 +578,6 @@
   font-size: 10px;
 }
 
-/* Aside */
-.reports-aside {
-  position: sticky;
-  top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.report-overview .panel-header {
-  padding: 18px 19px 15px;
-}
-
-.report-overview-body {
-  padding: 17px 19px 19px;
-}
-
-.report-rate-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-}
-
-.report-rate-head strong {
-  color: var(--accent-700);
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-}
-
-.report-rate p {
-  margin-top: 7px;
-  color: var(--ink-400);
-  font-size: 9.5px;
-}
-
-.report-overview-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 16px;
-  padding-top: 13px;
-  border-top: 1px solid var(--line);
-}
-
-.report-overview-rows > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-}
-
-.report-overview-rows strong {
-  margin-left: auto;
-  color: var(--ink-800);
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.overview-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.dot-success {
-  background: var(--accent-500);
-}
-
-.dot-warning {
-  background: var(--warning-500);
-}
-
-.dot-neutral {
-  background: var(--ink-300);
-}
-
-.report-tips {
-  position: relative;
-  padding: 19px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: linear-gradient(160deg, #fbfaf5, #f5f6ef);
-  overflow: hidden;
-}
-
-.report-tips::after {
-  content: '';
-  position: absolute;
-  top: -30px;
-  right: -30px;
-  width: 98px;
-  height: 98px;
-  border: 1px solid rgba(169, 133, 62, 0.18);
-  border-radius: 50%;
-}
-
-.report-tips-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  margin-bottom: 12px;
-  border-radius: 9px;
-  background: var(--gold-100);
-  color: var(--gold-700);
-}
-
-.report-tips h3 {
-  color: var(--ink-800);
-  font-family: var(--font-display);
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.report-tips ul {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 11px 0 15px;
-  padding: 0;
-  list-style: none;
-}
-
-.report-tips li {
-  position: relative;
-  padding-left: 12px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-  line-height: 1.65;
-}
-
-.report-tips li::before {
-  content: '';
-  position: absolute;
-  top: 7px;
-  left: 0;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--gold-500);
-}
-
 /* =========================================================
    Report detail
    ========================================================= */
@@ -775,8 +645,13 @@
 .report-doc-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 22px;
+  gap: 20px;
   align-items: start;
+}
+
+/* 没有关联项目时正文单列全宽，避免留下空侧栏 */
+.report-doc-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .report-document {
@@ -1283,78 +1158,15 @@
   color: var(--gold-600);
 }
 
-/* Detail sidebar */
+/* Detail sidebar：普通文档流，与正文一起滚动 */
 .report-detail-aside {
-  position: sticky;
-  top: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
 .report-side-card .panel-header {
-  padding: 17px 18px 14px;
-}
-
-.report-side-body {
-  padding: 15px 18px 17px;
-}
-
-.report-side-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 13px;
-  border-bottom: 1px solid var(--line);
-}
-
-.report-side-status > span {
-  color: var(--ink-400);
-  font-size: 9.5px;
-  text-align: right;
-}
-
-.report-side-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin: 13px 0 0;
-}
-
-.report-side-meta > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.report-side-meta dt {
-  color: var(--ink-400);
-  font-size: 9.5px;
-}
-
-.report-side-meta dd {
-  margin: 0;
-  color: var(--ink-700);
-  font-size: 10px;
-  font-weight: 500;
-  text-align: right;
-}
-
-.report-side-author {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.report-side-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  padding: 18px 19px 15px;
 }
 
 .report-side-projects {
@@ -2570,11 +2382,7 @@
    Responsive
    ========================================================= */
 
-@media (max-width: 1220px) {
-  .reports-layout {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
-
+@media (max-width: 1180px) {
   .report-doc-layout {
     grid-template-columns: minmax(0, 1fr) 272px;
   }
@@ -2602,7 +2410,7 @@
   }
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 900px) {
   .report-metric-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2624,13 +2432,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .reports-aside,
   .report-detail-aside,
   .report-editor-aside {
     position: static;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
+  }
+
+  /* 周报详情删卡后侧栏只剩关联项目，单列铺满 */
+  .report-detail-aside {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .snapshot-card {

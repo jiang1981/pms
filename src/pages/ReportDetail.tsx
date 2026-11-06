@@ -297,6 +297,9 @@ export default function ReportDetail() {
               <span className="report-published-note">
                 <CheckCircle2 size={14} /> 已发布归档
               </span>
+              <button className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+                <FileText size={14} /> 打印 / 导出
+              </button>
               <button className="btn btn-secondary btn-sm" onClick={() => setDeleteOpen(true)}>
                 <Trash2 size={14} /> 删除
               </button>
@@ -305,7 +308,7 @@ export default function ReportDetail() {
         </div>
       </div>
 
-      <div className="report-doc-layout">
+      <div className={`report-doc-layout ${sections.length ? '' : 'is-single'}`}>
         <article className="report-document">
           <header className="report-masthead">
             <div className="report-masthead-top">
@@ -331,7 +334,7 @@ export default function ReportDetail() {
               </span>
               <span>
                 <FileText size={13} />
-                更新于 {formatDateTime(report.updatedAt)}
+                创建于 {formatDateTime(report.createdAt)} · 更新于 {formatDateTime(report.updatedAt)}
               </span>
             </div>
           </header>
@@ -457,73 +460,8 @@ export default function ReportDetail() {
           </footer>
         </article>
 
-        <aside className="report-detail-aside">
-          <section className="panel report-side-card">
-            <div className="panel-header">
-              <div>
-                <h2 className="panel-title">周报信息</h2>
-                <p>本份周报的归档状态</p>
-              </div>
-            </div>
-            <div className="report-side-body">
-              <div className="report-side-status">
-                <ReportStatusBadge status={report.status} />
-                <span>{isDraft ? '发布后内容将被锁定' : '已同步给团队成员'}</span>
-              </div>
-              <dl className="report-side-meta">
-                <div>
-                  <dt>统计周期</dt>
-                  <dd>{formatDateRange(report.weekStart, report.weekEnd)}</dd>
-                </div>
-                <div>
-                  <dt>撰写人</dt>
-                  <dd className="report-side-author">
-                    <Avatar name={report.author} size={20} /> {report.author}
-                  </dd>
-                </div>
-                <div>
-                  <dt>关联项目</dt>
-                  <dd>{report.projectIds.length} 个</dd>
-                </div>
-                <div>
-                  <dt>创建时间</dt>
-                  <dd>{formatDateTime(report.createdAt)}</dd>
-                </div>
-                <div>
-                  <dt>最近更新</dt>
-                  <dd>{formatDateTime(report.updatedAt)}</dd>
-                </div>
-              </dl>
-              <div className="report-side-actions">
-                {isDraft ? (
-                  <>
-                    <button
-                      className="btn btn-primary btn-block"
-                      onClick={() => navigate(`/reports/${report.id}/edit`)}
-                    >
-                      <Pencil size={14} /> 继续完善
-                    </button>
-                    <button
-                      className="btn btn-secondary btn-block"
-                      onClick={handlePublish}
-                      disabled={publishing}
-                    >
-                      {publishing ? <SpinnerInline /> : <Send size={14} />} 发布周报
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    className="btn btn-secondary btn-block"
-                    onClick={() => window.print()}
-                  >
-                    <FileText size={14} /> 打印 / 导出
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {sections.length > 0 && (
+        {sections.length > 0 && (
+          <aside className="report-detail-aside">
             <section className="panel report-side-card">
               <div className="panel-header">
                 <div>
@@ -549,8 +487,8 @@ export default function ReportDetail() {
                 ))}
               </div>
             </section>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
 
       <ConfirmDialog
