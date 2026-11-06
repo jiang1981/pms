@@ -10,11 +10,6 @@
   transition: color 0.15s ease;
 }
 
-/* 详情页面包屑：压在页面渐变底上时保持 ≥4.5:1 */
-.requirement-detail-page .back-link {
-  color: var(--ink-600);
-}
-
 .back-link:hover {
   color: var(--accent-700);
 }

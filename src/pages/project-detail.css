@@ -25,11 +25,6 @@
   letter-spacing: 0.02em;
 }
 
-/* 详情页面包屑：压在页面渐变底上时保持 ≥4.5:1 */
-.project-detail-page .back-link {
-  color: var(--ink-600);
-}
-
 /* 正文内容卡：与标题卡同源的淡绿渐变，弱化到接近白，边框/圆角/阴影保持不变 */
 .project-detail-page .panel {
   background: var(--panel-surface);
