@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -128,7 +128,17 @@ type FlowRecordNode = JourneyNode;
 const JOURNEY_PARENT_CATEGORIES = ['启动确认', '项目变更', '需求评审'];
 
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
-function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupRecord; index: number; isMine: boolean }) {
+function StartupConfirmItem({
+  record,
+  index,
+  isMine,
+  actions
+}: {
+  record: ProjectStartupRecord;
+  index: number;
+  isMine: boolean;
+  actions?: ReactNode;
+}) {
   const pending = record.status === 'pending';
   const rejected = record.status === 'rejected';
   const mark = pending ? index : rejected ? <X size={12} /> : <Check size={12} />;
@@ -149,6 +159,7 @@ function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupR
               {record.ownerName}
             </span>
           </span>
+          {actions ? <span className="req-node-actions">{actions}</span> : null}
         </div>
         {pending ? (
           <p className="req-node-duty">
@@ -169,7 +180,7 @@ function StartupConfirmItem({ record, index, isMine }: { record: ProjectStartupR
 }
 
 /** 项目变更审批节点：按顺序展示审批人、结论、时间与意见，当前节点高亮 */
-function ChangeApprovalItem({ node, isActive }: { node: ChangeNode; isActive: boolean }) {
+function ChangeApprovalItem({ node, isActive, action }: { node: ChangeNode; isActive: boolean; action?: ReactNode }) {
   const decision = CHANGE_DECISION_META[node.decision];
   const isNotify = node.nodeType === 'notify';
   const mark =
@@ -208,6 +219,7 @@ function ChangeApprovalItem({ node, isActive }: { node: ChangeNode; isActive: bo
               </span>
             ))}
           </span>
+          {action ? <span className="req-node-actions">{action}</span> : null}
         </div>
         {isNotify || (node.decision !== 'pending' && node.decidedAt) ? (
           <div className="req-node-decided">
@@ -1012,8 +1024,6 @@ export default function ProjectDetail() {
     const timeDiff = b.time.localeCompare(a.time);
     return timeDiff !== 0 ? timeDiff : b.key.localeCompare(a.key);
   });
-  const hasFlowActions = needsStartupConfirm;
-
   const handleTaskSaved = () => {
     reload();
   };
@@ -1114,27 +1124,7 @@ export default function ProjectDetail() {
     }
   };
 
-  /** 页头承载撤回 / 发起 / 去审批；确认启动与拒绝启动统一放在「当前状态」卡底部，同一动作只留一个入口 */
-  const flowActionButtons = needsStartupConfirm ? (
-    <>
-      <button
-        className="btn btn-primary btn-sm"
-        onClick={confirmStartup}
-        disabled={startupBusy === 'confirm'}
-      >
-        <CheckCircle2 size={13} /> {startupBusy === 'confirm' ? '确认中...' : '确认启动'}
-      </button>
-      <button
-        className="btn btn-secondary btn-sm"
-        onClick={() => setRejectOpen(true)}
-        disabled={startupBusy === 'reject'}
-      >
-        <Ban size={13} /> 拒绝（填原因）
-      </button>
-    </>
-  ) : null;
-
-  /** 页头只放当前最该做的一件事：主操作 + 至多一个次操作；破坏性/中断类操作（撤回）一律用描边次按钮，拒绝启动只留在流程卡 */
+  /** 页头只放当前最该做的一件事：主操作 + 至多一个次操作；破坏性/中断类操作（撤回）一律用描边次按钮 */
   const headerActionButtons: JSX.Element[] = [];
   if (isProjectManager && isPlanning && !startupActive) {
     headerActionButtons.push(
@@ -1160,19 +1150,6 @@ export default function ProjectDetail() {
   }
   if (project.status === 'in_progress' && !startupConfirming) {
     if (changeReviewing) {
-      if (canDecideChange && activeChangeNode) {
-        headerActionButtons.push(
-          <button
-            className="btn btn-primary btn-sm"
-            key="header-decide"
-            onClick={() =>
-              setDecisionTarget({ changeId: activeChange!.id, nodeId: activeChangeNode.id })
-            }
-          >
-            <ShieldCheck size={13} /> 去审批
-          </button>
-        );
-      }
       if (canWithdrawChange) {
         headerActionButtons.push(
           <button
@@ -1438,6 +1415,27 @@ export default function ProjectDetail() {
                         record={record}
                         index={index + 1}
                         isMine={record.ownerName === actor?.name && record.status === 'pending'}
+                        actions={
+                          record.ownerName === actor?.name && record.status === 'pending' ? (
+                            <>
+                              <button
+                                className="btn btn-secondary btn-sm req-node-action"
+                                onClick={() => setRejectOpen(true)}
+                                disabled={startupBusy === 'reject'}
+                              >
+                                <Ban size={13} /> 拒绝（填原因）
+                              </button>
+                              <button
+                                className="btn btn-primary btn-sm req-node-action"
+                                onClick={confirmStartup}
+                                disabled={startupBusy === 'confirm'}
+                              >
+                                <CheckCircle2 size={13} />{' '}
+                                {startupBusy === 'confirm' ? '确认中...' : '确认启动'}
+                              </button>
+                            </>
+                          ) : null
+                        }
                       />
                     ))}
                   </ol>
@@ -1468,6 +1466,18 @@ export default function ProjectDetail() {
                         key={node.id}
                         node={node}
                         isActive={node.id === activeChangeNode?.id}
+                        action={
+                          canDecideChange && node.id === activeChangeNode?.id ? (
+                            <button
+                              className="btn btn-primary btn-sm req-node-action"
+                              onClick={() =>
+                                setDecisionTarget({ changeId: activeChange.id, nodeId: node.id })
+                              }
+                            >
+                              <ShieldCheck size={13} /> 去审批
+                            </button>
+                          ) : null
+                        }
                       />
                     ))}
                   </ol>
@@ -1485,8 +1495,6 @@ export default function ProjectDetail() {
                 <strong>{formatShortDateTime(project.updatedAt)}</strong>
               </div>
             ) : null}
-
-            {hasFlowActions ? <div className="flow-actions">{flowActionButtons}</div> : null}
           </div>
         ) : (
           <div className="flow-current">

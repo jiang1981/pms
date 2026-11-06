@@ -321,6 +321,14 @@
   margin-left: 2px;
 }
 
+/* 行内操作组：主次按钮与审批人 chip 同一行右对齐，间距沿用 7px + 2px 外边距 */
+.req-node-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
 .req-node-duty,
 .req-node-skip,
 .req-node-note {
@@ -1120,5 +1128,13 @@
     position: static;
     max-height: none;
     order: -1;
+  }
+}
+
+/* 窄屏：行内操作组独占一行并右对齐，避免挤压节点名或按钮自身换行 */
+@media (max-width: 480px) {
+  .req-node-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
   }
 }

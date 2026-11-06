@@ -2933,24 +2933,6 @@
   -webkit-line-clamp: 2;
 }
 
-.project-detail-page .flow-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--line);
-}
-
-.project-detail-page .flow-actions-inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
 .project-detail-page .flow-card .empty-state-compact {
   padding: 6px 0 2px;
 }
