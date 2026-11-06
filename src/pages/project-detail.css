@@ -286,9 +286,12 @@
   font-weight: 600;
 }
 
+/* 阶段完成态：与步骤条完成态同一套配色（浅绿底 + 绿描边 + 绿勾） */
 .phase-index.done {
-  color: var(--accent-700);
+  border: 1px solid var(--accent-500);
+  color: var(--accent-600);
   background: var(--accent-50);
+  box-shadow: none;
 }
 
 .phase-info {
@@ -1037,10 +1040,11 @@
   background: var(--info-50);
 }
 
+/* 任务完成态：与步骤条完成态同一套（浅绿底 + 绿描边 + 绿勾，无外环） */
 .task-state-icon.done {
-  color: #fff;
+  color: var(--accent-600);
   border-color: var(--accent-500);
-  background: var(--accent-500);
+  background: var(--accent-50);
 }
 
 .task-state-icon.blocked {

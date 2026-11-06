@@ -246,17 +246,20 @@
   font-weight: 600;
 }
 
+/* 完成态：全站步骤条统一为浅绿底 + 绿描边圆 + 绿勾，无外环 */
 .process-step.done .process-dot {
-  border-color: var(--accent-500);
-  background: var(--accent-500);
-  color: #fff;
-}
-
-.process-step.current .process-dot {
   border-color: var(--accent-500);
   background: var(--accent-50);
   color: var(--accent-600);
-  box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
+  box-shadow: none;
+}
+
+/* 进行态：深绿实心 + 白图标 + 浅绿外环，与完成态保持清晰区分 */
+.process-step.current .process-dot {
+  border-color: var(--accent-500);
+  background: var(--accent-700);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--accent-50);
 }
 
 .process-step > div {

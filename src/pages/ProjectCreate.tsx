@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   FileInput,
   GitMerge,
@@ -855,7 +856,7 @@ export default function ProjectCreate() {
           }}
           aria-current={step === 1 ? 'step' : undefined}
         >
-          <span className="wizard-step-index">{step === 2 ? <CheckCircle2 size={13} /> : '1'}</span>
+          <span className="wizard-step-index">{step === 2 ? <Check size={12} /> : '1'}</span>
           <span className="wizard-step-copy">
             <strong>1 项目信息</strong>
             <em>名称、负责人与交付周期</em>

@@ -252,10 +252,11 @@
   font-weight: 700;
 }
 
+/* 节点完成标识：与步骤条完成态同一套（浅绿底 + 绿描边 + 绿勾，无外环） */
 .req-node.is-approved .req-node-mark {
   border-color: var(--accent-500);
   background: var(--accent-50);
-  color: var(--accent-700);
+  color: var(--accent-600);
 }
 
 .req-node.is-rejected .req-node-mark {

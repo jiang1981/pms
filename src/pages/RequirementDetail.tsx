@@ -1127,7 +1127,7 @@ export default function RequirementDetail() {
                 </div>
               </button>
               <div className={`process-connector ${!isDraft ? 'done' : ''}`} />
-              <button {...stepProps('review', isDraft ? '' : isChangeChain || !reviewSettled ? 'current' : 'done')}>
+              <button {...stepProps('review', isDraft ? '' : reviewSettled ? 'done' : 'current')}>
                 <span className="process-dot">
                   {isDraft ? (
                     '2'

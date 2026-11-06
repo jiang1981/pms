@@ -291,14 +291,20 @@
   font-weight: 700;
 }
 
+/* 进行态：深绿实心 + 白图标 + 浅绿外环，与全站步骤条一致 */
 .wizard-step.is-current .wizard-step-index {
+  border: 1px solid var(--accent-500);
   background: var(--accent-700);
   color: #fff;
+  box-shadow: 0 0 0 4px var(--accent-50);
 }
 
+/* 完成态：浅绿底 + 绿描边 + 绿勾，无外环，与全站步骤条一致 */
 .wizard-step.is-done .wizard-step-index {
-  background: var(--accent-100, var(--accent-50));
-  color: var(--accent-700);
+  border: 1px solid var(--accent-500);
+  background: var(--accent-50);
+  color: var(--accent-600);
+  box-shadow: none;
 }
 
 .wizard-step-copy {

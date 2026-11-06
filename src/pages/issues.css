@@ -610,10 +610,12 @@
   font-weight: 700;
 }
 
+/* 完成态：与需求流转步骤条同一套（浅绿底 + 绿描边 + 绿勾，无外环） */
 .issue-process-step.done .issue-process-dot {
-  border-color: var(--accent-100);
+  border-color: var(--accent-500);
   background: var(--accent-50);
   color: var(--accent-600);
+  box-shadow: none;
 }
 
 .issue-process-step.current .issue-process-dot {
