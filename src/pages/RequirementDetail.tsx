@@ -948,27 +948,27 @@ export default function RequirementDetail() {
       </Link>
 
       <section className="detail-hero detail-title-card">
-        <div className="detail-title-top">
-          <div className="detail-hero-main">
-            <DetailKicker text="CURRENT REQUIREMENT" />
-            <h1 className="detail-hero-title">{displayed.title}</h1>
+        <div className="detail-hero-main">
+          <h1 className="detail-hero-title">{displayed.title}</h1>
+          <div className="detail-hero-band">
             <div className="detail-hero-badges">
               <span className="detail-code">{requirement.code}</span>
               <PriorityBadge priority={displayed.priority} />
               <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
               <span className="tag">{displayed.category}</span>
             </div>
+            <span className="detail-hero-band-sep" />
             <div className="detail-hero-meta">
               <span className="owner-chip">
                 <Avatar name={requirement.proposer} size={23} />
                 {requirement.proposer} 提出
               </span>
               <span className="meta-divider" />
-              <span>{requirement.source}</span>
-              <span className="meta-divider" />
               <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
               <span className="meta-divider" />
               <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
+              <span className="meta-divider" />
+              <span>{requirement.source}</span>
               {(requirement.softwareName || requirement.softwareVersion) && (
                 <>
                   <span className="meta-divider" />
@@ -982,16 +982,16 @@ export default function RequirementDetail() {
                 </>
               )}
             </div>
-            {activeChange && (
-              <div className="req-detail-change-preview-hint">
-                <CircleDot size={11} />
-                变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
-              </div>
-            )}
+            <span className="detail-hero-badge is-compact">
+              <ClipboardList size={20} />
+            </span>
           </div>
-          <span className="detail-hero-badge">
-            <ClipboardList size={24} />
-          </span>
+          {activeChange && (
+            <div className="req-detail-change-preview-hint">
+              <CircleDot size={11} />
+              变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
+            </div>
+          )}
         </div>
         {((isDraft && canEditDraft) ||
           canWithdraw ||

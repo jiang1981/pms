@@ -732,17 +732,6 @@ a {
   margin-bottom: 14px;
 }
 
-.detail-title-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
-}
-
-.detail-title-top .detail-hero-main {
-  flex: 1 1 auto;
-}
-
 .detail-hero-title {
   margin-top: 8px;
   color: var(--ink-950);
@@ -752,6 +741,42 @@ a {
   letter-spacing: -0.045em;
   line-height: 1.15;
   overflow-wrap: anywhere;
+}
+
+/* 标题卡内没有 kicker，标题直接作为首行，去掉原本为小标预留的上间距 */
+.detail-title-card .detail-hero-title {
+  margin-top: 0;
+}
+
+/* 信息带：徽标与元信息合并到同一行，用 1px 竖线分组，徽章收在带尾 */
+.detail-hero-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+
+.detail-hero-band .detail-hero-badges,
+.detail-hero-band .detail-hero-meta {
+  margin-top: 0;
+}
+
+.detail-hero-band-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 14px;
+  background: var(--line-strong);
+}
+
+.detail-hero-band .detail-hero-badge {
+  margin-left: auto;
+}
+
+.detail-hero-badge.is-compact {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
 }
 
 .detail-hero-badges {
@@ -883,11 +908,6 @@ a {
 }
 
 @media (max-width: 480px) {
-  .detail-title-top {
-    flex-direction: column;
-    gap: 12px;
-  }
-
   .detail-hero-actions {
     flex-direction: column;
     align-items: stretch;
