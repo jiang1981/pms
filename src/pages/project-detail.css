@@ -9,20 +9,43 @@
   gap: 4px;
 }
 
-/* 项目目标：标题卡内的安静补充，不再单独占一张 hero */
-.project-detail-page .project-title-goal {
-  margin-top: 10px;
-  color: var(--ink-600);
-  font-size: 11px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
+/* 移除「项目目标」行后，用三段纵向留白补回原卡高：徽标→标题、标题→元信息为主，
+   ≤760 时少量分给元信息→操作区；标题上方增量小于下方，保持标题居中节奏；
+  不加大底部内边距、不使用空占位 */
+.project-detail-page .project-title-card .detail-hero-title {
+  margin-top: 20px;
 }
 
-.project-detail-page .project-title-goal > span {
-  margin-right: 7px;
-  color: var(--ink-400);
-  font-size: 9px;
-  letter-spacing: 0.02em;
+.project-detail-page .project-title-card .detail-hero-meta {
+  margin-top: 33px;
+}
+
+@media (max-width: 760px) {
+  .project-detail-page .project-title-card .detail-hero-title {
+    margin-top: 17px;
+  }
+
+  .project-detail-page .project-title-card .detail-hero-meta {
+    margin-top: 26px;
+  }
+
+  .project-detail-page .project-title-card .detail-hero-rail {
+    margin-top: 5px;
+  }
+}
+
+@media (max-width: 480px) {
+  .project-detail-page .project-title-card .detail-hero-title {
+    margin-top: 17px;
+  }
+
+  .project-detail-page .project-title-card .detail-hero-meta {
+    margin-top: 40px;
+  }
+
+  .project-detail-page .project-title-card .detail-hero-rail {
+    margin-top: 9px;
+  }
 }
 
 /* 正文内容卡：与标题卡同源的淡绿渐变，弱化到接近白，边框/圆角/阴影保持不变 */

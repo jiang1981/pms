@@ -1411,12 +1411,6 @@ export default function ProjectDetail() {
                 ))}
               </div>
             )}
-            {(project.goal || project.description) && (
-              <p className="project-title-goal">
-                <span>项目目标</span>
-                {project.goal || project.description}
-              </p>
-            )}
         </div>
         <aside className="detail-hero-rail">
           {headerActionButtons.length ? (
