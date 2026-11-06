@@ -512,6 +512,9 @@
 }
 
 .software-hero-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--accent-600);
   font-family: var(--font-display);
   font-size: 8.5px;
@@ -617,7 +620,7 @@
 .software-panel-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   color: var(--accent-600);
   font-family: var(--font-display);
   font-size: 8.5px;

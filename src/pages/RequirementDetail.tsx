@@ -41,6 +41,7 @@ import RequirementForm, { type RequirementFormSubmitInput } from '../components/
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import DetailKicker from '../components/DetailKicker';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementRemindModal from '../components/RequirementRemindModal';
@@ -1025,7 +1026,7 @@ export default function RequirementDetail() {
       <section className="panel requirement-summary">
         <div className="detail-hero">
           <div className="detail-hero-main">
-            <span className="detail-kicker">CURRENT REQUIREMENT</span>
+            <DetailKicker text="CURRENT REQUIREMENT" />
             <strong className="detail-hero-value">{requirement.code}</strong>
             <p className="detail-hero-meta">
               {statusMeta.label} · {requirement.source || '来源未填'} · 提交于{' '}
@@ -1133,7 +1134,7 @@ export default function RequirementDetail() {
           <section className="req-process panel">
             <div className="req-process-head detail-section-head">
               <div>
-                <span className="detail-kicker">REQUIREMENT FLOW</span>
+                <DetailKicker text="REQUIREMENT FLOW" />
                 <h2>需求流转</h2>
                 <p>从需求提出到项目交付的完整链路</p>
               </div>
@@ -1348,7 +1349,7 @@ export default function RequirementDetail() {
           <section className="panel req-notes is-in-overview">
             <div className="req-notes-head detail-section-head">
               <div>
-                <span className="detail-kicker">REVIEW NOTES</span>
+                <DetailKicker text="REVIEW NOTES" />
                 <h2>需求备注</h2>
               </div>
               <span className="req-notes-count">{notes.length} 条</span>
@@ -1514,7 +1515,7 @@ export default function RequirementDetail() {
             <section className="panel journey-panel">
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">REQUIREMENT JOURNEY</span>
+                  <DetailKicker text="REQUIREMENT JOURNEY" />
                   <h2 className="panel-title">需求历程</h2>
                   <p>从创建、评审、变更、状态流转到转项目的全生命周期留痕</p>
                 </div>

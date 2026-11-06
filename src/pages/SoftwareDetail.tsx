@@ -7,7 +7,6 @@ import {
   Check,
   Clock3,
   Cpu,
-  GitBranch,
   KeyRound,
   MapPin,
   Pencil,
@@ -23,6 +22,7 @@ import { api } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import SoftwareFormModal from '../components/SoftwareFormModal';
+import DetailKicker from '../components/DetailKicker';
 import VersionFormModal from '../components/VersionFormModal';
 import VersionPublishModal from '../components/VersionPublishModal';
 import ReviewFlowModal from '../components/ReviewFlowModal';
@@ -233,7 +233,7 @@ export default function SoftwareDetail() {
           <section className="panel software-overview">
             <div className="software-hero">
               <div>
-                <span className="software-hero-label">CURRENT VERSION</span>
+                <DetailKicker text="CURRENT VERSION" className="software-hero-label" />
                 <strong className="software-hero-version">v{software.currentVersion}</strong>
                 <span className="software-hero-sub">
                   {software.versionCount} 个版本记录
@@ -284,9 +284,7 @@ export default function SoftwareDetail() {
           <section className="panel software-versions">
             <div className="software-panel-head">
               <div>
-                <span className="software-panel-kicker">
-                  <GitBranch size={12} /> ROLE-BASED VERSION REVIEW
-                </span>
+                <DetailKicker text="ROLE-BASED VERSION REVIEW" className="software-panel-kicker" />
                 <h2>版本评审与发布</h2>
                 <p>
                   {inReview.length

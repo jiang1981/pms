@@ -668,7 +668,9 @@ a {
 /* ---------- Detail hierarchy（详情页统一层级语言，对齐工控软件详情） ---------- */
 
 .detail-kicker {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--accent-600);
   font-family: var(--font-display);
   font-size: 8.5px;
@@ -676,6 +678,13 @@ a {
   letter-spacing: 0.13em;
   line-height: 1.5;
   text-transform: uppercase;
+}
+
+/* 章节小标图标：13px，与 btn-sm 图标同刻度，颜色跟随小标文字 */
+.detail-kicker-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
 }
 
 .detail-hero {

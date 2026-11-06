@@ -79,6 +79,7 @@ import LaunchProjectModal from '../components/LaunchProjectModal';
 import ProjectChangeModal from '../components/ProjectChangeModal';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import DetailKicker from '../components/DetailKicker';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -1386,7 +1387,7 @@ export default function ProjectDetail() {
       <section className="panel project-command-card">
         <div className="detail-hero project-hero">
           <div className="project-hero-main">
-            <span className="detail-kicker">CURRENT PROJECT</span>
+            <DetailKicker text="CURRENT PROJECT" />
             <h2 className="project-hero-goal">{project.goal || project.description || '尚未设置项目目标'}</h2>
             {project.requirementId && (
               <div className="command-requirements">
@@ -1490,7 +1491,7 @@ export default function ProjectDetail() {
       <section className="panel flow-card">
         <div className="panel-header detail-section-head">
           <div>
-            <span className="detail-kicker">CURRENT STATUS</span>
+            <DetailKicker text="CURRENT STATUS" />
             <h2 className="panel-title">当前状态</h2>
             <p>项目当前所处阶段与可执行的操作</p>
           </div>
@@ -1699,7 +1700,7 @@ export default function ProjectDetail() {
             <section className="panel phase-panel overview-phases">
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">PHASE PROGRESS</span>
+                  <DetailKicker text="PHASE PROGRESS" />
                   <h2 className="panel-title">阶段进度</h2>
                   <p>按任务分组查看各阶段的推进情况</p>
                 </div>
@@ -1776,7 +1777,7 @@ export default function ProjectDetail() {
             <section className="panel project-docs-panel">
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">DOCUMENTS</span>
+                  <DetailKicker text="DOCUMENTS" />
                   <h2 className="panel-title">项目文档</h2>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
@@ -1857,7 +1858,7 @@ export default function ProjectDetail() {
               <section className="panel project-release-panel">
                 <div className="panel-header detail-section-head">
                   <div>
-                    <span className="detail-kicker">RELEASES</span>
+                    <DetailKicker text="RELEASES" />
                     <h2 className="panel-title">上位机版本</h2>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
@@ -1932,7 +1933,7 @@ export default function ProjectDetail() {
             <section className="panel recent-checkins-panel overview-activity">
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">RECENT CHECK-INS</span>
+                  <DetailKicker text="RECENT CHECK-INS" />
                   <h2 className="panel-title">最近点检</h2>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
@@ -1990,7 +1991,7 @@ export default function ProjectDetail() {
             <section className={`panel risk-panel ${risks.length ? 'has-risk' : ''}`}>
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">ATTENTION</span>
+                  <DetailKicker text="ATTENTION" />
                   <h2 className="panel-title">关注事项</h2>
                   <p>阻塞与临期任务会在这里集中呈现</p>
                 </div>
@@ -2030,7 +2031,7 @@ export default function ProjectDetail() {
             <section className="panel proj-issue-panel">
               <div className="panel-header detail-section-head">
                 <div>
-                  <span className="detail-kicker">ISSUES</span>
+                  <DetailKicker text="ISSUES" />
                   <h2 className="panel-title">项目 Issue</h2>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
@@ -2093,7 +2094,7 @@ export default function ProjectDetail() {
         <section className="panel task-tree-panel">
           <div className="panel-header task-tree-header detail-section-head">
             <div>
-              <span className="detail-kicker">TASKS</span>
+              <DetailKicker text="TASKS" />
               <h2 className="panel-title">任务分解</h2>
               <p>项目进度按叶子任务工时加权计算，父级任务进度自动汇总</p>
             </div>
@@ -2250,7 +2251,7 @@ export default function ProjectDetail() {
           <div className="panel checkin-timeline-panel">
             <div className="panel-header detail-section-head">
               <div>
-                <span className="detail-kicker">CHECK-INS</span>
+                <DetailKicker text="CHECK-INS" />
                 <h2 className="panel-title">进度点检记录</h2>
                 <p>每条记录均保留原始进度、进展说明与阻塞情况</p>
               </div>
@@ -2328,7 +2329,7 @@ export default function ProjectDetail() {
         <section className="panel journey-panel">
           <div className="panel-header detail-section-head">
             <div>
-              <span className="detail-kicker">PROJECT JOURNEY</span>
+              <DetailKicker text="PROJECT JOURNEY" />
               <h2 className="panel-title">项目历程</h2>
               <p>从创建、需求评审、任务结构、启动确认到变更与状态流转的全生命周期留痕</p>
             </div>
