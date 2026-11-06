@@ -1614,7 +1614,7 @@
 }
 
 /* 页头操作已并入标题卡底部 */
-/* 当前状态卡头部保留「变更审批中」附加徽标 */
+/* 当前状态卡头部展示健康度与「变更审批中」附加徽标 */
 .flow-header-badges {
   display: flex;
   flex-wrap: wrap;
@@ -1624,7 +1624,19 @@
   min-width: 0;
 }
 
+/* 健康度徽标与阶段徽标统一到 24px 高、10px 字号、7px 圆角 */
+.flow-header-badges .badge {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
 @media (max-width: 760px) {
+  .project-detail-page .flow-card .detail-section-head {
+    flex-wrap: wrap;
+  }
+
   .flow-header-badges {
     justify-content: flex-start;
   }
@@ -1666,10 +1678,10 @@
   margin-bottom: 18px;
 }
 
-/* 当前状态卡：阶段上方的统计条（进度环 / 任务堆叠条 / 逾期与健康） */
+/* 当前状态卡：阶段上方的统计条（进度环 / 任务堆叠条 / 逾期任务） */
 .project-detail-page .status-metrics {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) 236px;
+  grid-template-columns: 168px minmax(0, 1fr) 168px;
   gap: 26px;
   align-items: center;
   padding: 18px 22px;
@@ -1892,26 +1904,6 @@
 .project-detail-page .status-risk-item.is-danger svg,
 .project-detail-page .status-risk-item.is-danger strong {
   color: var(--danger-700);
-}
-
-.project-detail-page .status-risk-item.is-warning {
-  border-color: var(--warning-100);
-  background: var(--warning-50);
-}
-
-.project-detail-page .status-risk-item.is-warning svg,
-.project-detail-page .status-risk-item.is-warning strong {
-  color: var(--warning-700);
-}
-
-.project-detail-page .status-risk-item.is-accent {
-  border-color: var(--accent-100);
-  background: var(--accent-50);
-}
-
-.project-detail-page .status-risk-item.is-accent svg,
-.project-detail-page .status-risk-item.is-accent strong {
-  color: var(--accent-700);
 }
 
 @media (max-width: 760px) {

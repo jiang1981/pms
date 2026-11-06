@@ -1596,6 +1596,9 @@ export default function ProjectDetail() {
             {startupConfirming && hasReviewingChange ? (
               <Badge tone="warning">变更审批中</Badge>
             ) : null}
+            <Badge tone={project.health.tone} dot className="flow-health-badge">
+              {project.health.label}
+            </Badge>
           </div>
         </div>
 
@@ -1695,7 +1698,7 @@ export default function ProjectDetail() {
           </div>
 
           <div className="status-metric-block status-metrics-risk">
-            <span className="status-metric-label">逾期与风险</span>
+            <span className="status-metric-label">逾期任务</span>
             <div className="status-risk-row">
               <div
                 className="status-risk-item is-danger"
@@ -1704,18 +1707,6 @@ export default function ProjectDetail() {
                 <Clock3 size={14} aria-hidden="true" />
                 <strong>{taskStats.overdue}</strong>
                 <span>逾期任务</span>
-              </div>
-              <div
-                className={`status-risk-item is-${healthTone}`}
-                aria-label={`项目健康度 ${project.health.label}`}
-              >
-                {project.health.tone === 'danger' ? (
-                  <AlertTriangle size={14} aria-hidden="true" />
-                ) : (
-                  <ShieldCheck size={14} aria-hidden="true" />
-                )}
-                <strong>{project.health.label}</strong>
-                <span>健康度</span>
               </div>
             </div>
           </div>
