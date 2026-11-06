@@ -25,6 +25,7 @@ import { MemberPicker } from './MemberPicker';
 import ProjectChangeFlowModal, { type ProjectChangeFlowInput } from './ProjectChangeFlowModal';
 import { FormField, Modal, PrioritySelect } from './ui';
 import DateRangePicker from './DateRangePicker';
+import { Select } from './Select';
 import { useToast } from './Toast';
 import './change.css';
 import './member-picker.css';
@@ -479,18 +480,18 @@ export default function ProjectChangeModal({
           {itemType === 'project_status' && (
             <div className="form-grid">
               <FormField label="变更后状态" required span={2}>
-                <select
-                  className="select"
+                <Select
+                  id={`change-status-${project.id}`}
                   value={statusValue}
-                  onChange={(event) => setStatusValue(event.target.value as ProjectStatus)}
-                >
-                  <option value="">请选择</option>
-                  {statusOptions.map((status) => (
-                    <option key={status} value={status}>
-                      {PROJECT_STATUS_META[status]?.label}
-                    </option>
-                  ))}
-                </select>
+                  options={statusOptions.map((status) => ({
+                    value: status,
+                    label: PROJECT_STATUS_META[status]?.label ?? status,
+                    dotTone: PROJECT_STATUS_META[status]?.tone
+                  }))}
+                  onChange={(value) => setStatusValue(value)}
+                  placeholder="请选择"
+                  ariaLabel="变更后状态"
+                />
               </FormField>
               <p className="change-current-value">
                 {project.status === 'aborted' && selectedStatus === 'planning'

@@ -138,6 +138,19 @@
   cursor: pointer;
 }
 
+/* 无左侧色点的通用下拉：收紧左内距；未选中时用占位弱色 */
+.priority-trigger.is-plain {
+  padding-left: 13px;
+}
+
+.priority-trigger.is-placeholder .priority-trigger-label {
+  color: var(--ink-400);
+}
+
+.priority-dot.priority-success {
+  background: var(--accent-600);
+}
+
 .priority-trigger-label {
   flex: 1 1 auto;
   min-width: 0;

@@ -30,6 +30,7 @@ import {
   roleOf
 } from '../lib/constants';
 import { avatarInitial } from '../lib/format';
+import { Select } from './Select';
 
 /** 头像尺寸档位对应的首字字号，保证各档位比例一致且居中可辨 */
 export function avatarFontSize(size: number) {
@@ -156,12 +157,10 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
   return <span className={`priority-tag priority-${meta.tone}`}>{priority}</span>;
 }
 
+
 /**
- * 优先级下拉：自定义触发器 + portal 浮层。
- * - 收起态与项目输入框同一视觉语言（39px 高、9px 圆角、自定义 chevron）
- * - 展开面板由组件自身绘制，不再依赖浏览器原生 select 弹层
- * - 键盘：↑↓ 移动、Enter/Space 选中、Esc 关闭、Tab 收起；焦点始终留在触发器上
- * - 浮层 portal 到 body + fixed 定位，避免被 Modal 滚动容器裁切
+ * 优先级下拉：薄包装通用 Select，保留原有调用签名（默认 P3），
+ * 触发器、浮层定位与键盘行为全部复用 Select。
  */
 export function PrioritySelect({
   value,
@@ -173,191 +172,29 @@ export function PrioritySelect({
   optionLabel
 }: {
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: Priority) => void;
   disabled?: boolean;
   className?: string;
   id?: string;
   ariaLabel?: string;
-  /** 选项文案扩展，例如严重程度需要「P0 · 紧急」 */
+  /** 选项与触发器的文案改写，例如按语言展示 */
   optionLabel?: (priority: Priority) => string;
 }) {
   const current = (PRIORITIES.includes(value as Priority) ? value : 'P3') as Priority;
-  const meta = PRIORITY_META[current];
-  const labelOf = (priority: Priority) =>
-    optionLabel ? optionLabel(priority) : PRIORITY_META[priority].label;
-
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(() => PRIORITIES.indexOf(current));
-  const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const baseId = useId();
-  const menuId = `${baseId}-menu`;
-
-  const openMenu = () => {
-    if (disabled) return;
-    setActiveIndex(PRIORITIES.indexOf(current));
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      setMenuStyle({ left: rect.left, width: rect.width, top: rect.bottom + 4, visibility: 'hidden' });
-    }
-    setOpen(true);
-  };
-
-  const closeMenu = (focusTrigger = false) => {
-    setOpen(false);
-    setMenuStyle(null);
-    if (focusTrigger) triggerRef.current?.focus({ preventScroll: true });
-  };
-
-  const commit = (priority: Priority) => {
-    onChange(priority);
-    setOpen(false);
-    setMenuStyle(null);
-  };
-
-  // 展开后测量面板实际高度并贴合控件：下方放不下且上方更宽裕时向上翻转
-  useLayoutEffect(() => {
-    if (!open) return;
-    const update = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const height = menuRef.current?.offsetHeight || 146;
-      const gap = 4;
-      const margin = 8;
-      const below = window.innerHeight - rect.bottom - margin;
-      const above = rect.top - margin;
-      const placeUp = below < height && above > below;
-      setMenuStyle({
-        left: rect.left,
-        width: rect.width,
-        top: placeUp ? rect.top - height - gap : rect.bottom + gap,
-        maxHeight: Math.max(0, placeUp ? above : below)
-      });
-    };
-    update();
-    window.addEventListener('resize', update);
-    // capture 捕获 Modal 内部滚动容器的 scroll
-    window.addEventListener('scroll', update, true);
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) {
-        setOpen(false);
-        setMenuStyle(null);
-      }
-    };
-    document.addEventListener('mousedown', handleDown);
-    return () => document.removeEventListener('mousedown', handleDown);
-  }, [open]);
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (disabled) return;
-    if (!open) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openMenu();
-      }
-      return;
-    }
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        setActiveIndex((index) => Math.min(index + 1, PRIORITIES.length - 1));
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        setActiveIndex((index) => Math.max(index - 1, 0));
-        break;
-      case 'Home':
-        event.preventDefault();
-        setActiveIndex(0);
-        break;
-      case 'End':
-        event.preventDefault();
-        setActiveIndex(PRIORITIES.length - 1);
-        break;
-      case 'Enter':
-      case ' ':
-        event.preventDefault();
-        commit(PRIORITIES[activeIndex]);
-        break;
-      case 'Escape':
-        event.preventDefault();
-        closeMenu(true);
-        break;
-      case 'Tab':
-        closeMenu();
-        break;
-      default:
-        break;
-    }
-  };
-
   return (
-    <div className={`priority-select ${className ?? ''}`}>
-      <button
-        ref={triggerRef}
-        id={id}
-        type="button"
-        className="select priority-trigger"
-        disabled={disabled}
-        aria-label={ariaLabel ?? '优先级'}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? closeMenu() : openMenu())}
-        onKeyDown={handleKeyDown}
-      >
-        <span className={`priority-dot priority-${meta.tone}`} aria-hidden="true" />
-        <span className="priority-trigger-label">{labelOf(current)}</span>
-      </button>
-      {open &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={menuId}
-            role="listbox"
-            aria-label={ariaLabel ?? '优先级'}
-            className="priority-menu"
-            style={menuStyle ?? { visibility: 'hidden' }}
-          >
-            {PRIORITIES.map((priority, index) => {
-              const optionMeta = PRIORITY_META[priority];
-              const selected = priority === current;
-              return (
-                <div
-                  key={priority}
-                  role="option"
-                  aria-selected={selected}
-                  className={`priority-option ${index === activeIndex ? 'is-active' : ''} ${
-                    selected ? 'is-selected' : ''
-                  }`}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  // 保持焦点留在触发器上，避免点击选项时先触发 blur 收起
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => commit(priority)}
-                >
-                  <span
-                    className={`priority-dot priority-${optionMeta.tone}`}
-                    aria-hidden="true"
-                  />
-                  <span className="priority-option-label">{labelOf(priority)}</span>
-                  {selected && <Check size={13} className="priority-option-check" />}
-                </div>
-              );
-            })}
-          </div>,
-          document.body
-        )}
-    </div>
+    <Select
+      value={current}
+      options={PRIORITIES.map((priority) => ({
+        value: priority,
+        label: optionLabel ? optionLabel(priority) : PRIORITY_META[priority].label,
+        dotTone: PRIORITY_META[priority].tone
+      }))}
+      onChange={onChange}
+      disabled={disabled}
+      className={className}
+      id={id}
+      ariaLabel={ariaLabel ?? '优先级'}
+    />
   );
 }
 
