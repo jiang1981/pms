@@ -56,20 +56,23 @@ interface DateRangePickerProps {
   startDate: string;
   endDate: string;
   onChange: (startDate: string, endDate: string) => void;
+  /** range：起止区间（默认）；single：单日期，选中即提交，第二个参数恒为空串 */
+  mode?: 'range' | 'single';
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
   placeholder?: string;
-  /** 快捷项口径：项目/任务用 本周·本月·未来 30 天；周报用 上周·本周 */
+  /** 快捷项口径：项目/任务用 本周·本月·未来 30 天；周报用 上周·本周（单日期模式不展示快捷项） */
   shortcuts?: 'project' | 'week';
 }
 
 /**
- * 日期区间选择器：
+ * 日期选择器（区间 / 单日期共用同一套日历面板）：
  * - ≥1024 双月并排，<1024 单月，<480 单月紧凑（不做抽屉，避免与弹窗叠加）
- * - 头部年月可点击：月份 → 12 个月网格，年份 → 25 年一组的年份列表，选完回到日期视图
+ * - 头部年月可点击：月份 → 12 个月网格，年份 → 年份列表，选完回到日期视图
  * - 双月模式下左月为唯一主控，右月固定跟随 +1 月（避免两栏显示同一月份）
- * - 结束日期不早于开始：选择结束阶段实时禁用开始日之前的日期
+ * - 区间：结束日期不早于开始，选择结束阶段实时禁用开始日之前的日期
+ * - 单日期：点选即提交并关闭，可清空，输出 YYYY-MM-DD
  * - portal + fixed 定位，弹窗滚动容器内不被裁切
  * - 键盘：↑↓←→ 移动、Enter 选择、Esc 逐级回退（年份 → 月份 → 日期）或关闭、Tab 在面板内循环
  */
@@ -77,6 +80,7 @@ export default function DateRangePicker({
   startDate,
   endDate,
   onChange,
+  mode = 'range',
   disabled,
   className,
   ariaLabel = '日期区间',
@@ -135,7 +139,7 @@ export default function DateRangePicker({
     const initialStart = parseDateValue(startDate);
     const initialEnd = parseDateValue(endDate);
     setDraftStart(initialStart);
-    setDraftEnd(initialEnd);
+    setDraftEnd(mode === 'range' ? initialEnd : null);
     setHover(null);
     const anchor = initialStart ?? new Date();
     setFocused(anchor);
@@ -283,6 +287,11 @@ export default function DateRangePicker({
 
   const handlePick = (day: Date) => {
     if (disabled) return;
+    // 单日期模式：点选即提交并关闭
+    if (mode === 'single') {
+      commit(day, null);
+      return;
+    }
     if (!draftStart || draftEnd) {
       setDraftStart(day);
       setDraftEnd(null);
@@ -322,6 +331,8 @@ export default function DateRangePicker({
   const handlePanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      // 面板在弹窗内时，Esc 只处理面板本身，不能冒泡到弹窗的关闭监听
+      event.stopPropagation();
       // 年份 → 月份 → 日期逐级回退，回到日期视图后再按一次才关闭
       if (section === 'years') {
         setMonthYear(yearFocus);
@@ -417,20 +428,22 @@ export default function DateRangePicker({
     setYearFocus(Math.min(MAX_YEAR, Math.max(MIN_YEAR, next)));
   };
 
-  const triggerText = startDate && endDate
-    ? `${startDate} 至 ${endDate}`
-    : startDate
-      ? `${startDate} 至 选择结束日期`
-      : placeholder;
+  const triggerText = mode === 'single'
+    ? startDate || placeholder
+    : startDate && endDate
+      ? `${startDate} 至 ${endDate}`
+      : startDate
+        ? `${startDate} 至 选择结束日期`
+        : placeholder;
 
   const months = dual ? [viewMonth, addMonths(viewMonth, 1)] : [viewMonth];
   const rightMonth = addMonths(viewMonth, 1);
   const yearWindow = Array.from({ length: MAX_YEAR - MIN_YEAR + 1 }, (_, index) => MIN_YEAR + index);
-  const selectingEnd = Boolean(draftStart && !draftEnd);
+  const selectingEnd = mode === 'range' && Boolean(draftStart && !draftEnd);
   const previewEnd = draftEnd ?? (selectingEnd ? hover : null);
   const rangeStart = draftStart;
   const rangeEnd = previewEnd && draftStart && previewEnd >= draftStart ? previewEnd : draftEnd;
-  const canConfirm = Boolean(draftStart && draftEnd);
+  const canConfirm = mode === 'single' ? Boolean(draftStart) : Boolean(draftStart && draftEnd);
 
   const panel = open
     ? createPortal(
@@ -442,18 +455,20 @@ export default function DateRangePicker({
           aria-label={ariaLabel}
           onKeyDown={handlePanelKeyDown}
         >
-          <div className="drp-shortcuts">
-            {shortcutItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className="drp-shortcut"
-                onClick={() => applyShortcut(item)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          {mode === 'range' && (
+            <div className="drp-shortcuts">
+              {shortcutItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="drp-shortcut"
+                  onClick={() => applyShortcut(item)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="drp-head">
             {section === 'days' && (
@@ -660,11 +675,15 @@ export default function DateRangePicker({
 
           <div className="drp-footer">
             <span className="drp-footer-text">
-              {draftStart && draftEnd
-                ? `${dateToValue(draftStart)} 至 ${dateToValue(draftEnd)}`
-                : selectingEnd
-                  ? '请选择结束日期'
-                  : '未选择日期'}
+              {mode === 'single'
+                ? draftStart
+                  ? dateToValue(draftStart)
+                  : '未选择日期'
+                : draftStart && draftEnd
+                  ? `${dateToValue(draftStart)} 至 ${dateToValue(draftEnd)}`
+                  : selectingEnd
+                    ? '请选择结束日期'
+                    : '未选择日期'}
             </span>
             <span className="drp-footer-actions">
               <button type="button" className="drp-clear" onClick={() => commit(null, null)}>
@@ -674,7 +693,10 @@ export default function DateRangePicker({
                 type="button"
                 className="drp-confirm"
                 disabled={!canConfirm}
-                onClick={() => draftStart && draftEnd && commit(draftStart, draftEnd)}
+                onClick={() => {
+                  if (!draftStart) return;
+                  commit(draftStart, mode === 'single' ? null : draftEnd);
+                }}
               >
                 确定
               </button>

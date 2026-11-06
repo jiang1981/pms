@@ -14,6 +14,7 @@ import {
 import type { ControlSoftware, SoftwareStatus } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
@@ -242,20 +243,20 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
             label="授权到期日"
             hint={form.licenseType === '永久授权' ? '永久授权可以留空。' : '到期前 45 天会进入临期提醒。'}
           >
-            <input
-              className="input"
-              type="date"
+            <DatePicker
               value={form.licenseExpiry}
-              onChange={(event) => update('licenseExpiry', event.target.value)}
+              onChange={(value) => update('licenseExpiry', value)}
+              ariaLabel="授权到期日"
+              placeholder="选择授权到期日"
             />
           </FormField>
           {!isEdit && (
             <FormField label="首次发布日期">
-              <input
-                className="input"
-                type="date"
+              <DatePicker
                 value={form.releaseDate}
-                onChange={(event) => update('releaseDate', event.target.value)}
+                onChange={(value) => update('releaseDate', value)}
+                ariaLabel="首次发布日期"
+                placeholder="选择首次发布日期"
               />
             </FormField>
           )}

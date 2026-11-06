@@ -7,6 +7,7 @@ import type { Priority, Requirement } from '../lib/types';
 import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
+import DatePicker from './DatePicker';
 import { useToast } from './Toast';
 import './change-timeline.css';
 
@@ -513,12 +514,11 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
             <input className="input" value={form.source} onChange={(event) => update('source', event.target.value)} />
           </FormField>
           <FormField label="期望完成时间" required hint="按业务节奏给出希望交付的日期。">
-            <input
-              className="input"
-              type="date"
-              min={toDateInput(new Date())}
+            <DatePicker
               value={form.expectedDate}
-              onChange={(event) => update('expectedDate', event.target.value)}
+              onChange={(value) => update('expectedDate', value)}
+              ariaLabel="期望完成时间"
+              placeholder="选择期望完成时间"
             />
           </FormField>
         </div>
@@ -688,11 +688,11 @@ function ChangeLayout({
                         </select>
                       )
                     ) : field.key === 'expectedDate' ? (
-                      <input
-                        className="input"
-                        type="date"
+                      <DatePicker
                         value={form.expectedDate}
-                        onChange={(event) => update('expectedDate', event.target.value)}
+                        onChange={(value) => update('expectedDate', value)}
+                        ariaLabel="期望完成时间"
+                        placeholder="选择期望完成时间"
                       />
                     ) : field.key === 'title' ? (
                       <input

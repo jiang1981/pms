@@ -13,6 +13,7 @@ import type { Issue, IssueType, Project } from '../lib/types';
 import { useSession } from '../lib/session';
 import { MemberPicker } from './MemberPicker';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
+import DatePicker from './DatePicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -236,11 +237,11 @@ export default function IssueFormModal({
             </FormField>
           )}
           <FormField label="目标解决日期">
-            <input
-              className="input"
-              type="date"
+            <DatePicker
               value={form.dueDate}
-              onChange={(event) => update('dueDate', event.target.value)}
+              onChange={(value) => update('dueDate', value)}
+              ariaLabel="目标解决日期"
+              placeholder="选择目标解决日期"
             />
           </FormField>
         </div>

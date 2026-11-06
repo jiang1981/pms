@@ -12,6 +12,7 @@ import {
 import type { ControlSoftware, SoftwareStatus, SoftwareVersion } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
@@ -127,11 +128,11 @@ export default function VersionPublishModal({
 
         <div className="form-grid">
           <FormField label="实际发布日期">
-            <input
-              className="input"
-              type="date"
+            <DatePicker
               value={form.releaseDate}
-              onChange={(event) => update('releaseDate', event.target.value)}
+              onChange={(value) => update('releaseDate', value)}
+              ariaLabel="实际发布日期"
+              placeholder="选择实际发布日期"
             />
           </FormField>
           <FormField label="发布后软件状态">

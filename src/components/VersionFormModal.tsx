@@ -6,6 +6,7 @@ import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
 import type { ControlSoftware } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
+import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
@@ -123,11 +124,11 @@ export default function VersionFormModal({
             />
           </FormField>
           <FormField label="计划发布日期">
-            <input
-              className="input"
-              type="date"
+            <DatePicker
               value={form.releaseDate}
-              onChange={(event) => update('releaseDate', event.target.value)}
+              onChange={(value) => update('releaseDate', value)}
+              ariaLabel="计划发布日期"
+              placeholder="选择计划发布日期"
             />
           </FormField>
           <FormField label="申请人">
