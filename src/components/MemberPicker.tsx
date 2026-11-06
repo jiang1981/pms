@@ -166,9 +166,34 @@ export function MemberPicker({
         setQuery('');
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    // capture 阶段监听：Modal 面板对 mousedown 做了 stopPropagation，
+    // 冒泡监听收不到「点弹窗内其它字段/标题/空白」的事件
+    document.addEventListener('mousedown', handleClickOutside, true);
+    return () => document.removeEventListener('mousedown', handleClickOutside, true);
   }, []);
+
+  // Esc 与窗口失焦时收起：Esc 在 capture 阶段处理并阻止冒泡，避免顺带关掉外层弹窗
+  useEffect(() => {
+    if (!open) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      setQuery('');
+      controlRef.current?.focus();
+    };
+    const handleWindowBlur = () => {
+      setOpen(false);
+      setQuery('');
+    };
+    document.addEventListener('keydown', handleEscape, true);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      document.removeEventListener('keydown', handleEscape, true);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [open]);
 
   // 搜索词变化时重置 activeIndex
   useEffect(() => {
