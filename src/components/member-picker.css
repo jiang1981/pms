@@ -131,14 +131,14 @@
 }
 
 .mp-chip-remove:hover {
-  background: var(--accent-200, #bde0d3);
-  color: var(--ink-900, #19261f);
+  background: var(--danger-50, #fcf3f1);
+  color: var(--danger-700, #a73f3a);
 }
 
 .mp-chip-remove:focus-visible {
-  outline: 2px solid var(--accent-500, #3a8f74);
+  outline: 2px solid var(--danger-700, #a73f3a);
   outline-offset: 1px;
-  background: var(--accent-100, #d8eee4);
+  background: var(--danger-50, #fcf3f1);
 }
 
 .mp-chip-remove:disabled {
