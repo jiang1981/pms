@@ -193,6 +193,11 @@ export function MemberPicker({
 
   const openPicker = () => {
     if (disabled || isFull) return;
+    // 单选已选值时把高亮落到当前选中项，展开即可看到它处于选中态，不用再翻列表
+    if (!isMulti && typeof value === 'string' && value) {
+      const idx = matches.findIndex((member) => member.name === value);
+      setActiveIndex(idx >= 0 ? idx : 0);
+    }
     // 先给出贴近控件的初始坐标，避免首帧 visibility:hidden 影响聚焦；展开后 layout effect 会再精确校正
     const rect = controlRef.current?.getBoundingClientRect();
     if (rect) {
@@ -368,17 +373,8 @@ export function MemberPicker({
           return (
             <span
               key={member.name}
-              className={`mp-chip ${isPrimary ? 'is-primary' : ''} ${
-                !isMulti && !disabled ? 'is-clickable' : ''
-              }`}
+              className={`mp-chip ${isPrimary ? 'is-primary' : ''}`}
               title={chipTitle}
-              onClick={() => {
-                if (disabled || isMulti) return;
-                // 单选：再次点击 chip 清除当前选择，点击控件继续可搜索替换
-                onChange('');
-                setOpen(false);
-                setQuery('');
-              }}
             >
               <Avatar name={member.name} size={18} />
               <span>{member.name}</span>

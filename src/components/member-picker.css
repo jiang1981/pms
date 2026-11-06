@@ -68,10 +68,6 @@
   white-space: nowrap;
 }
 
-.mp-chip.is-clickable {
-  cursor: pointer;
-}
-
 /* 已选 chip */
 .mp-chip {
   display: inline-flex;

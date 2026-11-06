@@ -515,7 +515,16 @@ export function FormField({
   span?: number;
 }) {
   return (
-    <label className={`form-field ${span > 1 ? 'form-field-span' : ''}`} style={{ gridColumn: `span ${span}` }}>
+    <label
+      className={`form-field ${span > 1 ? 'form-field-span' : ''}`}
+      style={{ gridColumn: `span ${span}` }}
+      onClick={(event) => {
+        // 人员选择器没有可直接关联的输入框（搜索框挂在 portal 上），
+        // 整块 label 会把首个可聚焦的 chip 移除按钮当成标注控件，
+        // 点击选择器任意位置都会隐式触发移除。这里取消该默认激活，保留选择器自身的点击逻辑。
+        if ((event.target as HTMLElement).closest('.mp-picker')) event.preventDefault();
+      }}
+    >
       <span className="field-label">
         {label}
         {required && <em>*</em>}
