@@ -784,7 +784,7 @@
 
 .task-tree-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 105px 148px 82px 126px;
+  grid-template-columns: minmax(0, 1fr) 110px 96px 126px;
   gap: 15px;
   align-items: center;
   padding: 10px 22px;
@@ -969,6 +969,7 @@
   font-size: 9.5px;
 }
 
+/* 立项页草稿任务仍按五列渲染进度（ProjectCreate 复用这套基础样式），详情页另行覆盖为四列 */
 .task-progress-cell {
   min-width: 0;
 }
@@ -989,6 +990,42 @@
 }
 
 .task-progress-number .badge {
+  height: 17px;
+  padding: 0 4px;
+  font-size: 7.5px;
+}
+
+/* 一级任务分组行：进度与状态徽标集中在标题行右侧，表格不再单列进度 */
+.task-group-meter {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.task-group-meter-value {
+  color: var(--ink-800);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-group-meter-value em {
+  color: var(--ink-400);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.task-group-meter-bar {
+  width: 64px;
+  flex: 0 0 auto;
+}
+
+.task-group-meter .badge {
   height: 17px;
   padding: 0 4px;
   font-size: 7.5px;
@@ -2408,15 +2445,15 @@
 /* 任务表：列宽重新分配，窄屏用行内补充信息而不是直接丢弃 */
 .project-detail-page .task-tree-head,
 .project-detail-page .task-row {
-  grid-template-columns: minmax(0, 1fr) 112px 152px 84px 148px;
+  grid-template-columns: minmax(0, 1fr) 120px 104px 148px;
   gap: 14px;
 }
 
-/* 1024 档保留责任人列：五列压缩到 100/104/78/148，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
+/* 1024 档保留责任人列：四列压缩到 100/104/148，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
 @media (max-width: 1250px) {
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 100px 104px 78px 148px;
+    grid-template-columns: minmax(0, 1fr) 100px 104px 148px;
   }
 
   .project-detail-page .task-tree-head span:nth-child(2) {
@@ -2562,10 +2599,6 @@
   font-size: 10px;
 }
 
-.project-detail-page .task-progress-number > span {
-  font-size: 10.5px;
-}
-
 .project-detail-page .task-due-cell {
   font-size: 9.5px;
 }
@@ -2663,7 +2696,7 @@
 
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 152px 84px 148px;
+    grid-template-columns: minmax(0, 1fr) 96px 130px;
   }
 
   .project-detail-page .task-tree-head span:nth-child(2) {
@@ -2753,26 +2786,15 @@
     grid-column: 1 / -1;
   }
 
-  .project-detail-page .task-progress-cell {
-    display: flex;
-    grid-column: 1;
-    align-items: center;
-    gap: 10px;
+  /* 窄屏把分组进度移到标题下方单独一行，标题不再被进度挤成极短省略 */
+  .project-detail-page .task-title-line {
+    flex-wrap: wrap;
   }
 
-  .project-detail-page .task-progress-number {
-    width: auto;
-    flex: 0 0 auto;
-    margin: 0;
-  }
-
-  .project-detail-page .task-progress-number .badge {
-    display: none;
-  }
-
-  .project-detail-page .task-progress-cell .progress-track {
-    flex: 1;
-    min-width: 56px;
+  .project-detail-page .task-group-meter {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
   }
 
   .project-detail-page .task-due-cell {

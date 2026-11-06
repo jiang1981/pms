@@ -648,6 +648,22 @@ function TaskRow({
             {task.isOverdue && !task.blocked && (
               <Badge tone="warning">已逾期</Badge>
             )}
+            {!isChild && (
+              <span className="task-group-meter">
+                <span className="task-group-meter-value">
+                  {task.progress}
+                  <em>%</em>
+                </span>
+                <span className="task-group-meter-bar">
+                  <ProgressBar
+                    value={task.progress}
+                    height={5}
+                    tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
+                  />
+                </span>
+                <TaskStatusBadge status={aggregateTaskStatus(task)} />
+              </span>
+            )}
           </div>
           <div className="task-subline">
             {task.description ? (
@@ -680,17 +696,6 @@ function TaskRow({
       </div>
       <div className="task-owner-cell">
         <TaskOwnersChip task={task} />
-      </div>
-      <div className="task-progress-cell">
-        <div className="task-progress-number">
-          <span>{task.progress}%</span>
-          <TaskStatusBadge status={isLeaf ? task.status : aggregateTaskStatus(task)} />
-        </div>
-        <ProgressBar
-          value={task.progress}
-          height={5}
-          tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
-        />
       </div>
       <div className={`task-due-cell ${task.isOverdue ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
@@ -2505,7 +2510,6 @@ export default function ProjectDetail() {
               <div className="task-tree-head">
                 <span>任务</span>
                 <span>责任人</span>
-                <span>进度</span>
                 <span>截止日期</span>
                 <span>操作</span>
               </div>
