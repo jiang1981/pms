@@ -20,10 +20,8 @@ import {
  * 新增章节时只允许在这里补充映射，不在页面内单独挑图标。
  */
 const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
-  // 标签类：版本 / 摘要 / 当前对象
+  // 标签类：版本 / 当前对象
   'CURRENT VERSION': Tag,
-  'CURRENT REQUIREMENT': Tag,
-  'CURRENT PROJECT': Tag,
   // 活动 / 进度类
   'CURRENT STATUS': Activity,
   'PHASE PROGRESS': Gauge,
