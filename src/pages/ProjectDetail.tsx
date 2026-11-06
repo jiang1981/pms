@@ -916,8 +916,8 @@ export default function ProjectDetail() {
   /** 任务分布甜甜圈：四段按任务数切分，图例百分比用最大余数法修正到 100 */
   const distributionSegments = [
     { key: 'done', label: '已完成', count: taskStats.done, color: 'var(--accent-600)' },
-    { key: 'progress', label: '进行中·正常', count: inProgressNormal, color: 'var(--warning-600)' },
-    { key: 'overdue', label: '进行中·逾期', count: inProgressOverdue, color: 'var(--danger-600)' },
+    { key: 'progress', label: '进行中正常', count: inProgressNormal, color: 'var(--warning-600)' },
+    { key: 'overdue', label: '进行中逾期', count: inProgressOverdue, color: 'var(--danger-600)' },
     { key: 'todo', label: '待开始', count: taskStats.todo, color: 'var(--ink-500)' }
   ];
   const distributionPercents = taskPercents(distributionSegments.map((segment) => segment.count));
@@ -1869,11 +1869,11 @@ export default function ProjectDetail() {
                 <div className="status-progress-meta" aria-hidden="true">
                   <span>
                     <i className="is-plan" />
-                    时间 {timeProgress}%
+                    时间 <b>{timeProgress}%</b>
                   </span>
                   <span>
                     <i className="is-actual" style={{ background: actualRingColor }} />
-                    实际 {actualProgress}%
+                    实际 <b>{actualProgress}%</b>
                   </span>
                   <span className="status-progress-extra">剩余 {daysLeftText} 天</span>
                   {progressOverLimit ? (
