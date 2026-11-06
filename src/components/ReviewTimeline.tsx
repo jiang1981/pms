@@ -4,6 +4,7 @@ import { formatShortDateTime } from '../lib/format';
 import { REVIEW_NODE_META, TRIAL_FIELD_LABELS } from '../lib/constants';
 import type { ReviewNode, SoftwareReview, SoftwareVersion } from '../lib/types';
 import { Avatar, Badge } from './ui';
+import './requirement-flow.css';
 
 function formatSize(bytes: number | null) {
   if (!bytes) return '';
@@ -92,10 +93,10 @@ export default function ReviewTimeline({
                   <Badge tone={meta.tone} dot>
                     {meta.label}
                   </Badge>
-                  {node.nodeType !== 'notify' && node.evidence.attachmentRequired && node.decision === 'pending' && (
+                  {!node.skipped && node.nodeType !== 'notify' && node.evidence.attachmentRequired && (
                     <span className="review-node-tag">需上传{node.evidence.attachmentRequired}</span>
                   )}
-                  {node.nodeType !== 'notify' && node.evidence.trial === 'required' && node.decision === 'pending' && (
+                  {!node.skipped && node.nodeType !== 'notify' && node.evidence.trial === 'required' && (
                     <span className="review-node-tag">需提交试流结论</span>
                   )}
                   <span className="review-node-people">
@@ -127,6 +128,17 @@ export default function ReviewTimeline({
                 {!node.skipped && node.nodeType !== 'notify' && node.decision === 'pending' && node.roleFocus && (
                   <p className="review-node-duty">{node.roleFocus}</p>
                 )}
+
+                {!node.skipped && node.nodeType !== 'notify' && node.roleChecklist?.length ? (
+                  <div className="req-node-checklist">
+                    {node.roleChecklist.map((item, index) => (
+                      <span key={`${node.id}-${index}`}>
+                        <Check size={11} />
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
 
                 {node.skipped && (
                   <p className="review-node-skip">

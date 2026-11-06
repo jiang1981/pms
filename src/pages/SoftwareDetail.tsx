@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
-import { reviewEvidenceText } from '../lib/constants';
 import { useApi } from '../hooks/useApi';
 import SoftwareFormModal from '../components/SoftwareFormModal';
 import VersionFormModal from '../components/VersionFormModal';
@@ -527,26 +526,6 @@ export default function SoftwareDetail() {
               </p>
             </div>
           </section>
-
-          {reviewConfig && (
-            <section className="panel software-roles-card">
-              <h2>评审角色与需确认内容</h2>
-              <ol className="software-role-list">
-                {reviewConfig.roles.map((role) => (
-                  <li key={role.key}>
-                    <span className="software-role-seq">{role.sequence}</span>
-                    <div>
-                      <strong>{role.label}</strong>
-                      <p>{role.checklist.join('；')}</p>
-                      {reviewEvidenceText(role.evidence) && (
-                        <em className="software-role-evidence">{reviewEvidenceText(role.evidence)}</em>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
         </aside>
       </div>
 
