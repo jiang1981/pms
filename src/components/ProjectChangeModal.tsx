@@ -7,7 +7,6 @@ import {
   CHANGE_ITEM_TYPE_META,
   CURRENT_USER,
   MEMBERS,
-  PRIORITIES,
   PROJECT_STATUS_META,
   assigneeNames,
   roleOf
@@ -24,7 +23,7 @@ import type {
 import { AssigneePicker } from './AssigneePicker';
 import { MemberPicker } from './MemberPicker';
 import ProjectChangeFlowModal, { type ProjectChangeFlowInput } from './ProjectChangeFlowModal';
-import { FormField, Modal } from './ui';
+import { FormField, Modal, PrioritySelect } from './ui';
 import { useToast } from './Toast';
 import './change.css';
 import './member-picker.css';
@@ -552,15 +551,10 @@ export default function ProjectChangeModal({
                 onChange={(names) => setAddForm((prev) => ({ ...prev, assignees: names }))}
               />
               <FormField label="优先级">
-                <select
-                  className="select"
+                <PrioritySelect
                   value={addForm.priority}
-                  onChange={(event) => setAddForm((prev) => ({ ...prev, priority: event.target.value }))}
-                >
-                  {PRIORITIES.map((priority) => (
-                    <option key={priority}>{priority}</option>
-                  ))}
-                </select>
+                  onChange={(value) => setAddForm((prev) => ({ ...prev, priority: value }))}
+                />
               </FormField>
               <FormField label="预估工时（人天）">
                 <input
@@ -634,15 +628,10 @@ export default function ProjectChangeModal({
                     onChange={(names) => setUpdateForm((prev) => ({ ...prev, assignees: names }))}
                   />
                   <FormField label="优先级">
-                    <select
-                      className="select"
+                    <PrioritySelect
                       value={updateForm.priority}
-                      onChange={(event) => setUpdateForm((prev) => ({ ...prev, priority: event.target.value }))}
-                    >
-                      {PRIORITIES.map((priority) => (
-                        <option key={priority}>{priority}</option>
-                      ))}
-                    </select>
+                      onChange={(value) => setUpdateForm((prev) => ({ ...prev, priority: value }))}
+                    />
                   </FormField>
                   <FormField label="预估工时（人天）">
                     <input

@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, ArrowRight, FileInput } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, PRIORITIES, roleOf } from '../lib/constants';
+import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
 import { toDateInput, addDays } from '../lib/format';
 import type { Project, Requirement } from '../lib/types';
-import { FormField, Modal, Spinner } from './ui';
+import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
@@ -173,17 +173,7 @@ export default function ProjectFormModal({ open, onClose, initialRequirement, on
             />
           </FormField>
           <FormField label="优先级">
-            <select
-              className="select"
-              value={form.priority}
-              onChange={(event) => update('priority', event.target.value)}
-            >
-              {PRIORITIES.map((priority) => (
-                <option key={priority} value={priority}>
-                  {priority}
-                </option>
-              ))}
-            </select>
+            <PrioritySelect value={form.priority} onChange={(value) => update('priority', value)} />
           </FormField>
           <FormField label="开始日期">
             <input

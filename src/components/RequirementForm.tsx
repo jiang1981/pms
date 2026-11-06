@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, FileUp, GitCompareArrows, Save, Send, Trash2 } from 'lucide-react';
-import { CATEGORIES, PRIORITIES } from '../lib/constants';
+import { CATEGORIES } from '../lib/constants';
 import { toDateInput } from '../lib/format';
 import type { Priority, Requirement } from '../lib/types';
 import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
-import { FormField, Modal, Spinner } from './ui';
+import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import { useToast } from './Toast';
 import './change-timeline.css';
 
@@ -507,11 +507,7 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
             </select>
           </FormField>
           <FormField label="优先级">
-            <select className="select" value={form.priority} onChange={(event) => update('priority', event.target.value)}>
-              {PRIORITIES.map((priority) => (
-                <option key={priority} value={priority}>{priority}</option>
-              ))}
-            </select>
+            <PrioritySelect value={form.priority} onChange={(value) => update('priority', value)} />
           </FormField>
           <FormField label="需求来源">
             <input className="input" value={form.source} onChange={(event) => update('source', event.target.value)} />
@@ -677,15 +673,20 @@ function ChangeLayout({
                 {on && (
                   <div className="req-change-edit">
                     {field.key === 'category' || field.key === 'priority' ? (
-                      <select
-                        className="select"
-                        value={form[field.key]}
-                        onChange={(event) => update(field.key, event.target.value)}
-                      >
-                        {field.key === 'category'
-                          ? CATEGORIES.map((item) => <option key={item}>{item}</option>)
-                          : PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-                      </select>
+                      field.key === 'priority' ? (
+                        <PrioritySelect
+                          value={form.priority}
+                          onChange={(value) => update('priority', value)}
+                        />
+                      ) : (
+                        <select
+                          className="select"
+                          value={form.category}
+                          onChange={(event) => update('category', event.target.value)}
+                        >
+                          {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+                        </select>
+                      )
                     ) : field.key === 'expectedDate' ? (
                       <input
                         className="input"

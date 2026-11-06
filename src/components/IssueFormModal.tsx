@@ -7,13 +7,12 @@ import {
   ISSUE_TYPE_META,
   ISSUE_TYPES,
   MEMBERS,
-  PRIORITIES,
   roleOf
 } from '../lib/constants';
 import type { Issue, IssueType, Project } from '../lib/types';
 import { useSession } from '../lib/session';
 import { MemberPicker } from './MemberPicker';
-import { FormField, Modal, Spinner } from './ui';
+import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import { useToast } from './Toast';
 
 interface Props {
@@ -194,18 +193,13 @@ export default function IssueFormModal({
             </select>
           </FormField>
           <FormField label="严重程度">
-            <select
-              className="select"
+            <PrioritySelect
               value={form.severity}
-              onChange={(event) => update('severity', event.target.value)}
-            >
-              {PRIORITIES.map((priority) => (
-                <option key={priority} value={priority}>
-                  {priority}
-                  {priority === 'P0' ? ' · 紧急' : priority === 'P1' ? ' · 高' : priority === 'P2' ? ' · 中' : ' · 低'}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => update('severity', value)}
+              optionLabel={(priority) =>
+                `${priority} · ${priority === 'P0' ? '紧急' : priority === 'P1' ? '高' : priority === 'P2' ? '中' : '低'}`
+              }
+            />
           </FormField>
           <FormField
             label="负责人"

@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, CornerDownRight, Save } from 'lucide-react';
 import { api } from '../lib/api';
-import { PRIORITIES, assigneeNames } from '../lib/constants';
+import { assigneeNames } from '../lib/constants';
 import { addDays, toDateInput } from '../lib/format';
 import type { Project, Task } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
-import { FormField, Modal, Spinner } from './ui';
+import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import { useToast } from './Toast';
 import { useSession } from '../lib/session';
 
@@ -174,15 +174,7 @@ export default function TaskFormModal({
             <AssigneePicker value={assignees} onChange={setAssignees} />
           )}
           <FormField label="优先级">
-            <select
-              className="select"
-              value={form.priority}
-              onChange={(event) => update('priority', event.target.value)}
-            >
-              {PRIORITIES.map((priority) => (
-                <option key={priority}>{priority}</option>
-              ))}
-            </select>
+            <PrioritySelect value={form.priority} onChange={(value) => update('priority', value)} />
           </FormField>
           <FormField label="预估工时（人天）">
             <input

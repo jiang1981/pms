@@ -28,6 +28,7 @@ import {
   Modal,
   PageHeader,
   PriorityBadge,
+  PrioritySelect,
   ProgressBar,
   Spinner,
   TaskOwnersChip,
@@ -203,17 +204,10 @@ function DraftTaskModal({
             {errors.assignee && <span className="field-error">{errors.assignee}</span>}
           </FormField>
           <FormField label="优先级">
-            <select
-              className="select"
+            <PrioritySelect
               value={form.priority}
-              onChange={(event) => updateField('priority', event.target.value)}
-            >
-              {PRIORITIES.map((priority) => (
-                <option key={priority} value={priority}>
-                  {priority}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => updateField('priority', value)}
+            />
           </FormField>
           <FormField label="预估工时（人天）">
             <input
@@ -965,17 +959,10 @@ export default function ProjectCreate() {
                 {errors.owner && <span className="field-error">{errors.owner}</span>}
               </FormField>
               <FormField label="优先级">
-                <select
-                  className="select"
+                <PrioritySelect
                   value={form.priority}
-                  onChange={(event) => update('priority', event.target.value)}
-                >
-                  {PRIORITIES.map((priority) => (
-                    <option key={priority} value={priority}>
-                      {priority}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => update('priority', value)}
+                />
               </FormField>
               <FormField label="开始日期" required>
                 <input
