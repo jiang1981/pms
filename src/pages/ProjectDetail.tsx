@@ -815,6 +815,14 @@ export default function ProjectDetail() {
   }
 
   const { taskStats } = project;
+  /** 双环进度：缺失值按 0 处理；超过 100% 仅截断绘制，数字仍照实展示 */
+  const actualProgress = Number.isFinite(project.progress) ? Math.max(0, project.progress) : 0;
+  const timeProgress = Number.isFinite(project.expectedProgress) ? Math.max(0, project.expectedProgress) : 0;
+  const hasProgressData = actualProgress > 0 || timeProgress > 0;
+  const actualSweep = Math.min(100, actualProgress);
+  const timeSweep = Math.min(100, timeProgress);
+  const progressOverLimit = actualProgress > 100 || timeProgress > 100;
+  const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
   const locked = Boolean(project.isLocked);
   /** 启动确认中仍允许项目负责人调整任务结构，与规划期一致；启动完成后才锁定 */
   const structureLocked = Boolean(project.structureLocked ?? locked);
@@ -1594,29 +1602,45 @@ export default function ProjectDetail() {
         <div className="status-metrics">
           <div className="status-metric-block">
             <span className="status-metric-label">整体进度</span>
-            {taskStats.total === 0 ? (
-              <p className="status-metric-empty">暂无任务数据</p>
+            {!hasProgressData ? (
+              <p className="status-metric-empty">暂无进度数据</p>
             ) : (
               <div
                 className="status-progress"
                 role="img"
-                aria-label={`整体进度 ${project.progress}%，计划进度 ${project.expectedProgress}%，剩余 ${project.daysLeft} 天`}
+                aria-label={`实际进度 ${actualProgress}%，时间进度 ${timeProgress}%，剩余 ${daysLeftText} 天`}
               >
                 <div className="status-progress-dial" aria-hidden="true">
                   <span
-                    className="status-progress-ring"
+                    className="status-progress-ring is-actual"
                     style={{
-                      background: `conic-gradient(var(--accent-600) ${project.progress}%, var(--line-strong) 0)`
+                      background: `conic-gradient(var(--accent-600) ${actualSweep}%, var(--line) 0)`
+                    }}
+                  />
+                  <span
+                    className="status-progress-ring is-plan"
+                    style={{
+                      background: `conic-gradient(var(--info-600) ${timeSweep}%, var(--line) 0)`
                     }}
                   />
                   <strong>
-                    {project.progress}
+                    {actualProgress}
                     <em>%</em>
                   </strong>
                 </div>
                 <div className="status-progress-meta" aria-hidden="true">
-                  <span>计划 {project.expectedProgress}%</span>
-                  <span>剩余 {project.daysLeft} 天</span>
+                  <span>
+                    <i className="is-actual" />
+                    实际 {actualProgress}%
+                  </span>
+                  <span>
+                    <i className="is-plan" />
+                    时间 {timeProgress}%
+                  </span>
+                  <span className="status-progress-extra">剩余 {daysLeftText} 天</span>
+                  {progressOverLimit ? (
+                    <span className="status-progress-over">超 100%，满环绘制</span>
+                  ) : null}
                 </div>
               </div>
             )}
