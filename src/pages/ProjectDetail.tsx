@@ -1715,13 +1715,19 @@ export default function ProjectDetail() {
         <div className="project-overview-body">
           {briefDescription ? (
             <div className="project-overview-block">
-              <span className="project-overview-label">项目概述</span>
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>项目概述
+              </span>
               <OverviewText text={briefDescription} />
             </div>
           ) : null}
           {briefGoal ? (
             <div className="project-overview-block">
-              <span className="project-overview-label">项目目标</span>
+              <span className="paper-kicker">
+                <b>02</b>
+                <i>/</i>项目目标
+              </span>
               <OverviewText text={briefGoal} />
             </div>
           ) : null}

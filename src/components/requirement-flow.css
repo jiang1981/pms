@@ -1231,3 +1231,26 @@
     justify-content: flex-end;
   }
 }
+
+/* 编号小标（如「01 / 需求背景」）：需求详情与项目概览共用同一刻度，避免各页各写一套 */
+.paper-kicker {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--accent-600);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.paper-kicker b {
+  font-weight: 700;
+}
+
+.paper-kicker i {
+  margin: 0 0.35em;
+  color: var(--accent-500);
+  font-style: normal;
+  font-weight: 600;
+}
