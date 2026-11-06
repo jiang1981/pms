@@ -994,9 +994,6 @@ export default function RequirementDetail() {
           )}
         </div>
         <aside className="detail-hero-rail">
-          <span className="detail-hero-badge">
-            <ClipboardList size={20} />
-          </span>
           {((isDraft && canEditDraft) ||
             canWithdraw ||
             requirement.canChange ||

@@ -993,6 +993,11 @@
   max-width: 1640px;
 }
 
+/* 需求/项目详情：铺设计稿的页面底色，卡片渐变再叠在其上 */
+.main-content.detail-surface {
+  background: var(--page-surface);
+}
+
 .mobile-topbar {
   display: none;
 }
