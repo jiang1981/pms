@@ -1746,7 +1746,7 @@ export default function ProjectDetail() {
                   />
                   <strong aria-hidden="true">
                     {taskStats.total}
-                    <em>项</em>
+                    <em>任务总数</em>
                   </strong>
                 </div>
                 <div className="status-legend" aria-hidden="true">
