@@ -50,6 +50,11 @@
   --shadow-card: 0 8px 24px rgba(26, 43, 34, 0.045);
   --shadow-lift: 0 16px 40px rgba(20, 42, 31, 0.09);
   --radius-card: 16px;
+  /* 详情标题卡渐变：取自设计稿 B1 / 现有工控软件详情同款淡绿卡底 */
+  --hero-grad-start: #f7faf6;
+  --hero-grad-end: #eef5ee;
+  --hero-glow: rgba(210, 224, 214, 0.5);
+  --hero-shadow: 0 10px 28px rgba(26, 43, 34, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 * {
@@ -694,10 +699,11 @@ a {
   gap: 18px;
   padding: 20px 22px;
   border: 1px solid var(--accent-100);
-  border-radius: 13px;
+  border-radius: 14px;
   background:
-    radial-gradient(circle at 92% 6%, rgba(210, 224, 214, 0.42), transparent 34%),
-    var(--accent-50);
+    radial-gradient(circle at 94% 2%, var(--hero-glow), transparent 36%),
+    linear-gradient(135deg, var(--hero-grad-start) 0%, var(--hero-grad-end) 100%);
+  box-shadow: var(--hero-shadow);
 }
 
 .detail-hero-main {
@@ -727,18 +733,18 @@ a {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 9px;
+  gap: 5px 9px;
   margin-top: 11px;
   color: var(--ink-500);
   font-size: 10px;
   line-height: 1.7;
 }
 
-/* B1 标题卡：左侧内容独占，右侧固定 160px 操作栏；水印作为卡片背景层 */
+/* B1 标题卡：左侧内容独占，右侧固定 120px 操作栏；水印作为卡片背景层 */
 .detail-title-card {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 160px;
+  grid-template-columns: minmax(0, 1fr) 120px;
   align-items: start;
   column-gap: 20px;
   overflow: hidden;
@@ -751,8 +757,8 @@ a {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 12px;
-  width: 160px;
+  gap: 10px;
+  width: 120px;
 }
 
 .detail-hero-title {
@@ -779,9 +785,32 @@ a {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px 10px;
+  gap: 8px 10px;
   min-height: 24px;
   margin-top: 0;
+}
+
+/* 徽标行按设计稿统一到 24px 高、10px 字号、7px 圆角，形成与标题的层级差 */
+.detail-hero-badges .badge {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+.detail-hero-badges .priority-tag {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.detail-hero-badges .tag {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 10px;
 }
 
 /* 操作栏：按钮竖排在右栏，逻辑与权限不变，只改容器 */
@@ -792,11 +821,16 @@ a {
   border-top: 0;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 10px;
 }
 
 .detail-hero-rail .detail-hero-actions .btn {
   width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 11px;
   justify-content: center;
 }
 
@@ -805,7 +839,7 @@ a {
   position: absolute;
   z-index: 0;
   top: 6px;
-  right: 16px;
+  right: -13px;
   pointer-events: none;
   color: var(--wm-color);
   opacity: 0.07;
@@ -844,20 +878,17 @@ a {
   --wm-stroke: var(--danger-500);
 }
 
-/* 编号徽标：与优先级/状态徽标同一行，只出现这一次 */
+/* 编号：设计稿里是安静的等宽文本，不做成胶囊，避免抢徽标层级 */
 .detail-code {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
-  border: 1px solid var(--accent-100);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent-700);
+  color: var(--ink-400);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   line-height: 1.5;
+  white-space: nowrap;
 }
 
 /* 页头操作统一落在标题卡底部，与元信息用一条细分隔线分开 */
@@ -954,7 +985,7 @@ a {
 
 @media (max-width: 760px) {
   .detail-hero {
-    padding: 17px 18px;
+    padding: 18px;
   }
 
   .detail-title-card {
@@ -962,11 +993,19 @@ a {
     row-gap: 16px;
   }
 
+  .detail-title-card .detail-hero-title {
+    margin-top: 9px;
+  }
+
+  .detail-title-card .detail-hero-meta {
+    margin-top: 10px;
+  }
+
   .detail-hero-rail {
     flex-direction: row;
     align-items: flex-start;
     width: 100%;
-    gap: 12px;
+    gap: 10px;
   }
 
   .detail-hero-rail .detail-hero-actions {
@@ -987,8 +1026,8 @@ a {
   }
 
   .title-watermark {
-    top: 100px;
-    right: 6px;
+    top: 69px;
+    right: -13px;
     bottom: auto;
     font-size: 60px;
   }
