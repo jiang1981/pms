@@ -1808,7 +1808,7 @@
   gap: 12px;
 }
 
-/* 同心双环：外环实际进度（accent）、内环时间进度（info），各 5px 线宽、环间 4px */
+/* 同心双环：外环时间进度（固定 info 基线）、内环实际进度（随健康度取色），各 5px 线宽、环间 4px */
 .project-detail-page .status-progress-dial {
   position: relative;
   flex: none;
@@ -1821,13 +1821,13 @@
   border-radius: 50%;
 }
 
-.project-detail-page .status-progress-ring.is-actual {
+.project-detail-page .status-progress-ring.is-plan {
   inset: 0;
   -webkit-mask: radial-gradient(circle, transparent 0 29px, #000 29px);
   mask: radial-gradient(circle, transparent 0 29px, #000 29px);
 }
 
-.project-detail-page .status-progress-ring.is-plan {
+.project-detail-page .status-progress-ring.is-actual {
   inset: 9px;
   -webkit-mask: radial-gradient(circle, transparent 0 20px, #000 20px);
   mask: radial-gradient(circle, transparent 0 20px, #000 20px);

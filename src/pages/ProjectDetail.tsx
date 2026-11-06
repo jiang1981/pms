@@ -890,6 +890,16 @@ export default function ProjectDetail() {
   const timeSweep = Math.min(100, timeProgress);
   const progressOverLimit = actualProgress > 100 || timeProgress > 100;
   const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
+  /** 内环实际进度按健康度取色；暂停/中止/完成优先按状态，避免健康度 neutral 与告警语义冲突 */
+  const actualRingColor = (() => {
+    if (project.status === 'completed') return 'var(--accent-600)';
+    if (project.status === 'aborted') return 'var(--danger-600)';
+    if (project.status === 'on_hold') return 'var(--warning-600)';
+    if (project.health.tone === 'danger') return 'var(--danger-600)';
+    if (project.health.tone === 'warning') return 'var(--warning-600)';
+    if (project.health.tone === 'neutral') return 'var(--ink-500)';
+    return 'var(--accent-600)';
+  })();
   /** 进行中再分正常/逾期：任务树已带 isOverdue，直接用现有字段派生，不新增接口 */
   const inProgressOverdue = (() => {
     const leaves: Task[] = [];
@@ -1836,19 +1846,19 @@ export default function ProjectDetail() {
               <div
                 className="status-progress"
                 role="img"
-                aria-label={`实际进度 ${actualProgress}%，时间进度 ${timeProgress}%，剩余 ${daysLeftText} 天`}
+                aria-label={`实际进度 ${actualProgress}%，时间进度 ${timeProgress}%，实际进度环颜色随健康度变化（当前为${project.health.label}），剩余 ${daysLeftText} 天`}
               >
                 <div className="status-progress-dial" aria-hidden="true">
-                  <span
-                    className="status-progress-ring is-actual"
-                    style={{
-                      background: `conic-gradient(var(--accent-600) ${actualSweep}%, var(--line) 0)`
-                    }}
-                  />
                   <span
                     className="status-progress-ring is-plan"
                     style={{
                       background: `conic-gradient(var(--info-600) ${timeSweep}%, var(--line) 0)`
+                    }}
+                  />
+                  <span
+                    className="status-progress-ring is-actual"
+                    style={{
+                      background: `conic-gradient(${actualRingColor} ${actualSweep}%, var(--line) 0)`
                     }}
                   />
                   <strong>
@@ -1858,12 +1868,12 @@ export default function ProjectDetail() {
                 </div>
                 <div className="status-progress-meta" aria-hidden="true">
                   <span>
-                    <i className="is-actual" />
-                    实际 {actualProgress}%
-                  </span>
-                  <span>
                     <i className="is-plan" />
                     时间 {timeProgress}%
+                  </span>
+                  <span>
+                    <i className="is-actual" style={{ background: actualRingColor }} />
+                    实际 {actualProgress}%
                   </span>
                   <span className="status-progress-extra">剩余 {daysLeftText} 天</span>
                   {progressOverLimit ? (
