@@ -210,14 +210,6 @@ export default function Projects() {
         }
       />
 
-      {data && !data.canViewAll && (
-        <p className="scope-note">
-          <CircleAlert size={13} />
-          按角色可见范围，这里只列出你负责、承担任务或参与评审的项目（{data.projects.length} 个）。
-          需要看到全部项目，只能使用内置「团队管理」角色；全局可见权限由系统内置，不支持在角色设置中勾选。
-        </p>
-      )}
-
       <div className="metric-row">
         <button
           className={`metric ${activeTab === 'all' ? 'is-active' : ''}`}
