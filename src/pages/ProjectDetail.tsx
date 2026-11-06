@@ -19,7 +19,6 @@ import {
   ExternalLink,
   FileInput,
   FileText,
-  Flag,
   GitCompareArrows,
   History,
   Layers3,
@@ -1384,14 +1383,11 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      <section className="project-command-card">
-        <div className="command-summary">
-          <ProgressRing value={project.progress} size={118} stroke={9} label="整体进度" />
-          <div className="command-goal">
-            <span className="command-kicker">
-              <Flag size={12} /> 项目目标
-            </span>
-            <h2>{project.goal || project.description || '尚未设置项目目标'}</h2>
+      <section className="panel project-command-card">
+        <div className="detail-hero project-hero">
+          <div className="project-hero-main">
+            <span className="detail-kicker">CURRENT PROJECT</span>
+            <h2 className="project-hero-goal">{project.goal || project.description || '尚未设置项目目标'}</h2>
             {project.requirementId && (
               <div className="command-requirements">
                 <Link
@@ -1424,6 +1420,47 @@ export default function ProjectDetail() {
               </div>
             )}
           </div>
+          <div className="project-hero-ring">
+            <ProgressRing value={project.progress} size={62} stroke={5} />
+            <span>整体进度</span>
+          </div>
+        </div>
+        <div className="detail-facts project-facts">
+          <div className="project-fact">
+            <span>任务完成</span>
+            <div className="project-fact-row">
+              <strong>
+                {taskStats.done}
+                <em className="project-fact-total">/ {taskStats.total}</em>
+              </strong>
+            </div>
+          </div>
+          <div className="project-fact">
+            <span>推进中</span>
+            <div className="project-fact-row">
+              <strong>{taskStats.inProgress}</strong>
+              <em>{taskStats.todo} 项尚未开始</em>
+            </div>
+          </div>
+          <div className={`project-fact${risks.length ? ' is-risk' : ''}`}>
+            <span>需要关注</span>
+            <div className="project-fact-row">
+              <strong>{risks.length}</strong>
+              <em>{risks.length ? '阻塞或已逾期任务' : '当前风险可控'}</em>
+            </div>
+          </div>
+          <div className="project-fact">
+            <span>计划进度</span>
+            <div className="project-fact-row">
+              <strong>
+                {project.expectedProgress}
+                <em className="project-fact-total">%</em>
+              </strong>
+              <em className={project.progress < project.expectedProgress ? 'text-danger' : 'text-accent'}>
+                {project.progress >= project.expectedProgress ? '符合时间节奏' : '低于时间进度'}
+              </em>
+            </div>
+          </div>
         </div>
         <div className="command-benchmark">
           <div className="benchmark-track">
@@ -1448,42 +1485,12 @@ export default function ProjectDetail() {
                 : project.health.label}
           </p>
         </div>
-        <div className="command-metrics">
-          <div className="command-metrics-facts">
-            <div className="command-metric">
-              <span>任务完成</span>
-              <strong>
-                {taskStats.done}
-                <em>/ {taskStats.total}</em>
-              </strong>
-            </div>
-            <div className="command-metric">
-              <span>推进中</span>
-              <strong>{taskStats.inProgress}</strong>
-              <em>{taskStats.todo} 项尚未开始</em>
-            </div>
-            <div className={`command-metric ${risks.length ? 'command-metric-risk' : ''}`}>
-              <span>需要关注</span>
-              <strong>{risks.length}</strong>
-              <em>{risks.length ? '阻塞或已逾期任务' : '当前风险可控'}</em>
-            </div>
-            <div className="command-metric">
-              <span>计划进度</span>
-              <strong>
-                {project.expectedProgress}
-                <em>%</em>
-              </strong>
-              <em className={project.progress < project.expectedProgress ? 'text-danger' : 'text-accent'}>
-                {project.progress >= project.expectedProgress ? '符合时间节奏' : '低于时间进度'}
-              </em>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section className="panel flow-card">
-        <div className="panel-header">
+        <div className="panel-header detail-section-head">
           <div>
+            <span className="detail-kicker">CURRENT STATUS</span>
             <h2 className="panel-title">当前状态</h2>
             <p>项目当前所处阶段与可执行的操作</p>
           </div>
@@ -1690,8 +1697,9 @@ export default function ProjectDetail() {
       {tab === 'overview' && (
         <div className="project-overview-grid">
             <section className="panel phase-panel overview-phases">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">PHASE PROGRESS</span>
                   <h2 className="panel-title">阶段进度</h2>
                   <p>按任务分组查看各阶段的推进情况</p>
                 </div>
@@ -1766,8 +1774,9 @@ export default function ProjectDetail() {
 
             <div className="overview-resources">
             <section className="panel project-docs-panel">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">DOCUMENTS</span>
                   <h2 className="panel-title">项目文档</h2>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
@@ -1846,8 +1855,9 @@ export default function ProjectDetail() {
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
               <section className="panel project-release-panel">
-                <div className="panel-header">
+                <div className="panel-header detail-section-head">
                   <div>
+                    <span className="detail-kicker">RELEASES</span>
                     <h2 className="panel-title">上位机版本</h2>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
@@ -1920,8 +1930,9 @@ export default function ProjectDetail() {
             </div>
 
             <section className="panel recent-checkins-panel overview-activity">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">RECENT CHECK-INS</span>
                   <h2 className="panel-title">最近点检</h2>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
@@ -1977,8 +1988,9 @@ export default function ProjectDetail() {
 
           <aside className="overview-attention">
             <section className={`panel risk-panel ${risks.length ? 'has-risk' : ''}`}>
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">ATTENTION</span>
                   <h2 className="panel-title">关注事项</h2>
                   <p>阻塞与临期任务会在这里集中呈现</p>
                 </div>
@@ -2016,8 +2028,9 @@ export default function ProjectDetail() {
             </section>
 
             <section className="panel proj-issue-panel">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">ISSUES</span>
                   <h2 className="panel-title">项目 Issue</h2>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
@@ -2078,8 +2091,9 @@ export default function ProjectDetail() {
 
       {tab === 'tasks' && (
         <section className="panel task-tree-panel">
-          <div className="panel-header task-tree-header">
+          <div className="panel-header task-tree-header detail-section-head">
             <div>
+              <span className="detail-kicker">TASKS</span>
               <h2 className="panel-title">任务分解</h2>
               <p>项目进度按叶子任务工时加权计算，父级任务进度自动汇总</p>
             </div>
@@ -2234,8 +2248,9 @@ export default function ProjectDetail() {
           </div>
 
           <div className="panel checkin-timeline-panel">
-            <div className="panel-header">
+            <div className="panel-header detail-section-head">
               <div>
+                <span className="detail-kicker">CHECK-INS</span>
                 <h2 className="panel-title">进度点检记录</h2>
                 <p>每条记录均保留原始进度、进展说明与阻塞情况</p>
               </div>
@@ -2311,8 +2326,9 @@ export default function ProjectDetail() {
 
       {tab === 'journey' && (
         <section className="panel journey-panel">
-          <div className="panel-header">
+          <div className="panel-header detail-section-head">
             <div>
+              <span className="detail-kicker">PROJECT JOURNEY</span>
               <h2 className="panel-title">项目历程</h2>
               <p>从创建、需求评审、任务结构、启动确认到变更与状态流转的全生命周期留痕</p>
             </div>
