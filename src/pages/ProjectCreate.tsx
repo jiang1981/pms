@@ -6,10 +6,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
   FileInput,
   GitMerge,
-  ListChecks,
   ListTree,
   Plus,
   ShieldOff,
@@ -40,11 +38,6 @@ import './projects.css';
 
 const DEFAULT_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-const steps = [
-  { icon: FileInput, title: '项目信息', text: '填写名称、负责人与交付周期，关联需求会自动回填。' },
-  { icon: ListChecks, title: '任务分解', text: '确认任务层级、责任人与计划时间，提交后一次性创建。' }
-];
 
 /** 第二步的任务草稿：auto* 标记表示该字段仍跟随第一步的默认值；parentKey 为 null 表示一级任务 */
 interface DraftTask {
@@ -877,7 +870,7 @@ export default function ProjectCreate() {
         </button>
       </nav>
 
-      <div className={`project-create-layout ${step === 2 ? 'is-task-step' : ''}`}>
+      <div className="project-create-layout">
         <form
           id="project-create-form"
           className={`project-create-form ${step === 1 ? 'panel' : 'is-plain'}`}
@@ -1080,45 +1073,6 @@ export default function ProjectCreate() {
             </>
           )}
         </form>
-
-        <aside className="project-create-aside">
-          <section className="panel project-create-steps">
-            <h3>
-              <CheckCircle2 size={15} />
-              立项两步
-            </h3>
-            <ol>
-              {steps.map((item, index) => (
-                <li key={item.title} className={step === index + 1 ? 'is-active' : ''}>
-                  <span className="project-create-step-icon">
-                    <item.icon size={14} />
-                  </span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <p>{item.text}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section className="panel project-create-note">
-            <strong>提交后会发生什么</strong>
-            <p>
-              点击「创建项目」后，项目与第二步确认的任务会在同一事务内一次性写入，任一任务校验失败都会整体回滚。
-            </p>
-            <p>
-              项目状态为「规划中」，周期由任务日期派生（最早开始 / 最晚截止）；点击「发起启动确认」会再次校验周期与任务日期，全部责任人确认后才锁定基线并进入「进行中」。
-            </p>
-            {mainRequirement && (
-              <p>
-                {isMerge
-                  ? `${requirements.length} 条需求状态将同步为「已立项」，并在项目详情保留各自的需求评审留痕。`
-                  : `需求 <strong>{mainRequirement.code}</strong> 状态将同步为「已立项」，并在项目详情保留需求评审留痕。`}
-              </p>
-            )}
-          </section>
-        </aside>
       </div>
 
       <DraftTaskModal

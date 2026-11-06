@@ -56,7 +56,7 @@
 
 .project-create-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -137,104 +137,6 @@
   font-style: normal;
   font-weight: 600;
   white-space: nowrap;
-}
-
-.project-create-aside {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  position: sticky;
-  top: 18px;
-}
-
-.project-create-steps,
-.project-create-note {
-  padding: 16px 17px;
-}
-
-.project-create-steps h3 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 12px;
-  color: var(--ink-900);
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.project-create-steps h3 svg {
-  color: var(--accent-600);
-}
-
-.project-create-steps ol {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.project-create-steps li {
-  display: flex;
-  gap: 10px;
-}
-
-.project-create-step-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  color: var(--accent-700);
-  background: var(--accent-50);
-}
-
-.project-create-steps strong {
-  display: block;
-  color: var(--ink-800);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.project-create-steps p {
-  margin: 2px 0 0;
-  color: var(--ink-500);
-  font-size: 10.5px;
-  line-height: 1.65;
-}
-
-.project-create-note strong {
-  display: block;
-  margin-bottom: 7px;
-  color: var(--ink-900);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.project-create-note p {
-  margin: 0;
-  color: var(--ink-500);
-  font-size: 10.5px;
-  line-height: 1.7;
-}
-
-.project-create-note p + p {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--line);
-}
-
-.project-create-steps li.is-active .project-create-step-icon {
-  color: #fff;
-  background: var(--accent-700);
-}
-
-.project-create-steps li.is-active strong {
-  color: var(--accent-800);
 }
 
 /* ---------- 创建项目两步向导 ---------- */
@@ -377,41 +279,13 @@
   border-color: var(--danger-500) !important;
 }
 
-/* 第二步任务面板需要详情页同宽的容器，侧栏改为下方横排，避免五列表格把任务列压到 0 */
-.project-create-layout.is-task-step {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.project-create-layout.is-task-step .project-create-aside {
-  position: static;
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-
-/* 第二步直接复用详情页任务面板的类名，这里只处理草稿态差异 */
+/* 第二步任务面板需要详情页同宽的容器，避免五列表格把任务列压到 0 */
 .project-create-form.is-plain {
   padding: 0;
 }
 
 .task-tree-draft .task-row.is-draft-error {
   box-shadow: inset 0 0 0 1px var(--danger-500);
-}
-
-@media (max-width: 1080px) {
-  .project-create-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .project-create-aside {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .project-create-steps,
-  .project-create-note {
-    flex: 1 1 280px;
-  }
 }
 
 /* 项目管理列表：与需求管理列表共用同一套「面板 + 表头 + 行 + 内嵌 footer」结构 */
