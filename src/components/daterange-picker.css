@@ -138,22 +138,136 @@
   border-color: var(--accent-500);
 }
 
-.drp-month-labels {
+/* 到达可选年月边界：保留可聚焦但视觉降级，点按与键盘都不再生效 */
+.drp-nav[aria-disabled='true'] {
+  color: var(--ink-300);
+  cursor: not-allowed;
+}
+
+.drp-nav[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--ink-300);
+}
+
+.drp-head-groups {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-around;
-  gap: 16px;
+  gap: 12px;
+}
+
+.drp-head-group {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drp-head-btn {
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.drp-head-btn:hover {
+  background: var(--surface-muted);
+  color: var(--accent-700);
+}
+
+.drp-head-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-200);
+}
+
+.drp-head-btn.is-title {
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.drp-head-static {
+  padding: 0 5px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-400);
+  white-space: nowrap;
+}
+
+.drp-head-range {
+  flex: 1 1 auto;
+  text-align: center;
   font-family: var(--font-display);
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
 }
 
-.drp-month-label {
-  flex: 1 1 0;
-  text-align: center;
-  white-space: nowrap;
+/* 月份/年份网格：与日期格同一语言，34px 高、9px 圆角、浅底 hover */
+.drp-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 100%;
+  /* 双月面板较宽，网格居中收窄，避免单元格被拉得过散 */
+  max-width: 420px;
+  margin: 2px auto 0;
+}
+
+.drp-picker-years {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.drp-panel.is-dual .drp-picker-months {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.drp-panel.is-dual .drp-picker-years {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.drp-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-700);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.drp-cell:hover {
+  background: var(--surface-muted);
+}
+
+.drp-cell:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent-500);
+}
+
+.drp-cell.is-active {
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent-200);
 }
 
 .drp-months {
@@ -325,6 +439,18 @@
   font-size: 12px;
 }
 
-.drp-panel.is-compact .drp-month-labels {
+.drp-panel.is-compact .drp-picker {
+  gap: 3px;
+}
+
+.drp-panel.is-compact .drp-picker-years {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.drp-panel.is-compact .drp-cell {
+  font-size: 12px;
+}
+
+.drp-panel.is-compact .drp-head-btn {
   font-size: 11.5px;
 }
