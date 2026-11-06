@@ -902,6 +902,40 @@ export default function ProjectDetail() {
     visiblePercents(distributionPercents),
     distributionSegments.map((segment) => segment.color)
   );
+  /** 风险条目全部由现有字段派生：taskStats 逾期、任务树 blocked、Issue 列表、任务截止日期，不新增接口 */
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const nearDueCount = leaves.filter((task) => {
+    if (task.progress >= 100 || task.isOverdue || !task.dueDate) return false;
+    const due = new Date(`${task.dueDate}T00:00:00`);
+    const diff = (due.getTime() - todayStart.getTime()) / 86400000;
+    return diff >= 0 && diff <= 7;
+  }).length;
+  const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
+  const riskItems = [
+    { key: 'overdue', label: '逾期任务', count: taskStats.overdue, icon: Clock3 },
+    { key: 'blocked', label: '阻塞任务', count: blockedCount, icon: Ban },
+    { key: 'issue', label: '未关闭 Issue', count: openIssues.length, icon: AlertTriangle },
+    { key: 'nearDue', label: '临近截止', count: nearDueCount, icon: Timer }
+  ].filter((item) => item.count > 0);
+  /** 右侧只放 3 条，其余合并为「另 N 项」，避免页头被风险列表撑高 */
+  const visibleRiskItems = riskItems.slice(0, 3);
+  const riskOverflow = riskItems.length - visibleRiskItems.length;
+  /** 逾期/阻塞/临近截止跳到进度点检；Issue 回概览并滚动到 Issue 区块 */
+  const jumpFromRisk = (key: string) => {
+    if (key !== 'issue') {
+      setTab('checkins');
+      return;
+    }
+    const scrollToIssues = () =>
+      document.querySelector('.proj-issue-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (tab === 'overview') {
+      scrollToIssues();
+      return;
+    }
+    setTab('overview');
+    requestAnimationFrame(() => requestAnimationFrame(scrollToIssues));
+  };
   const locked = Boolean(project.isLocked);
   /** 启动确认中仍允许项目负责人调整任务结构，与规划期一致；启动完成后才锁定 */
   const structureLocked = Boolean(project.structureLocked ?? locked);
@@ -1680,12 +1714,29 @@ export default function ProjectDetail() {
                 {project.health.label}
               </Badge>
             </div>
-            {risks.length > 0 ? (
-              <span className="flow-risk-chip" aria-label={`项目风险 ${risks.length} 项`}>
-                <AlertTriangle size={12} aria-hidden="true" />
-                <strong>{risks.length}</strong>
-                <span>风险</span>
-              </span>
+            {visibleRiskItems.length > 0 ? (
+              <ul className="flow-risk-list" aria-label="项目风险条目">
+                {visibleRiskItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <li key={item.key}>
+                      <button
+                        type="button"
+                        className="flow-risk-item"
+                        title={`${item.label} ${item.count} 项，点击查看`}
+                        onClick={() => jumpFromRisk(item.key)}
+                      >
+                        <Icon size={12} aria-hidden="true" />
+                        <span>{item.label}</span>
+                        <strong>{item.count}</strong>
+                      </button>
+                    </li>
+                  );
+                })}
+                {riskOverflow > 0 ? (
+                  <li className="flow-risk-more">另 {riskOverflow} 项</li>
+                ) : null}
+              </ul>
             ) : null}
           </div>
         </div>

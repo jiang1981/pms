@@ -1640,37 +1640,103 @@
   font-size: 10px;
 }
 
-/* 健康度与风险块同宽，保证两行右对齐 */
-.flow-health-badge,
-.flow-risk-chip {
+/* 健康度徽标保持固定最小宽度，右侧风险条目按 180px 列宽右对齐 */
+.flow-health-badge {
   min-width: 78px;
   justify-content: center;
 }
 
-.flow-risk-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--danger-100);
-  border-radius: 7px;
-  background: var(--danger-50);
-  color: var(--danger-700);
-  font-size: 10px;
-  line-height: 1;
+/* 风险条目：每条「图标 + 名称 + 数量」，单行省略，点击跳转对应区域 */
+.flow-risk-list {
+  display: flex;
+  width: 180px;
+  max-width: 200px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.flow-risk-chip strong {
+.flow-risk-list > li {
+  min-width: 0;
+}
+
+.flow-risk-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--danger-100);
+  border-radius: 6px;
+  background: var(--danger-50);
+  color: var(--danger-700);
+  font-size: 9.5px;
+  line-height: 1;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.flow-risk-item:hover {
+  border-color: var(--danger-500);
+  background: var(--danger-100);
+}
+
+.flow-risk-item:focus-visible {
+  outline: 2px solid var(--danger-500);
+  outline-offset: 1px;
+}
+
+.flow-risk-item > svg {
+  flex: 0 0 auto;
+}
+
+.flow-risk-item > span {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-risk-item > strong {
+  margin-left: auto;
+  flex: 0 0 auto;
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+
+.flow-risk-more {
+  padding-left: 2px;
+  color: var(--ink-400);
+  font-size: 9px;
+  line-height: 1.4;
 }
 
 @media (max-width: 760px) {
   .project-detail-page .flow-card .detail-section-head {
     flex-wrap: wrap;
+  }
+
+  /* 窄屏仅在有风险条目时拆开右侧列：健康度留在标题行右侧，风险条目整行落到下一行 */
+  .project-detail-page .flow-card .detail-section-head:has(.flow-risk-list) .flow-header-badges {
+    display: contents;
+  }
+
+  .project-detail-page .flow-card .detail-section-head:has(.flow-risk-list) .flow-header-badge-row {
+    margin-left: auto;
+  }
+
+  .project-detail-page .flow-risk-list {
+    width: 100%;
+    max-width: none;
+    flex-basis: 100%;
   }
 }
 
