@@ -1591,6 +1591,112 @@ export default function ProjectDetail() {
           </div>
         </div>
 
+        <div className="status-metrics">
+          <div className="status-metric-block">
+            <span className="status-metric-label">整体进度</span>
+            {taskStats.total === 0 ? (
+              <p className="status-metric-empty">暂无任务数据</p>
+            ) : (
+              <div
+                className="status-progress"
+                role="img"
+                aria-label={`整体进度 ${project.progress}%，计划进度 ${project.expectedProgress}%，剩余 ${project.daysLeft} 天`}
+              >
+                <div className="status-progress-dial" aria-hidden="true">
+                  <span
+                    className="status-progress-ring"
+                    style={{
+                      background: `conic-gradient(var(--accent-600) ${project.progress}%, var(--line-strong) 0)`
+                    }}
+                  />
+                  <strong>
+                    {project.progress}
+                    <em>%</em>
+                  </strong>
+                </div>
+                <div className="status-progress-meta" aria-hidden="true">
+                  <span>计划 {project.expectedProgress}%</span>
+                  <span>剩余 {project.daysLeft} 天</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="status-metric-block">
+            <span className="status-metric-label">任务分布</span>
+            {taskStats.total === 0 ? (
+              <p className="status-metric-empty">暂无任务数据</p>
+            ) : (
+              <>
+                <div
+                  className="status-stack"
+                  role="img"
+                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done}，进行中 ${taskStats.inProgress}，待开始 ${taskStats.todo}`}
+                >
+                  {taskStats.done ? (
+                    <span
+                      className="status-stack-seg is-done"
+                      style={{ width: `${(taskStats.done / taskStats.total) * 100}%` }}
+                    />
+                  ) : null}
+                  {taskStats.inProgress ? (
+                    <span
+                      className="status-stack-seg is-progress"
+                      style={{ width: `${(taskStats.inProgress / taskStats.total) * 100}%` }}
+                    />
+                  ) : null}
+                  {taskStats.todo ? (
+                    <span
+                      className="status-stack-seg is-todo"
+                      style={{ width: `${(taskStats.todo / taskStats.total) * 100}%` }}
+                    />
+                  ) : null}
+                </div>
+                <div className="status-legend">
+                  <span>
+                    <i className="is-done" />
+                    已完成 {taskStats.done}
+                  </span>
+                  <span>
+                    <i className="is-progress" />
+                    进行中 {taskStats.inProgress}
+                  </span>
+                  <span>
+                    <i className="is-todo" />
+                    待开始 {taskStats.todo}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="status-metric-block status-metrics-risk">
+            <span className="status-metric-label">逾期与风险</span>
+            <div className="status-risk-row">
+              <div
+                className="status-risk-item is-danger"
+                aria-label={`逾期任务 ${taskStats.overdue} 项`}
+              >
+                <Clock3 size={14} aria-hidden="true" />
+                <strong>{taskStats.overdue}</strong>
+                <span>逾期任务</span>
+              </div>
+              <div
+                className={`status-risk-item is-${healthTone}`}
+                aria-label={`项目健康度 ${project.health.label}`}
+              >
+                {project.health.tone === 'danger' ? (
+                  <AlertTriangle size={14} aria-hidden="true" />
+                ) : (
+                  <ShieldCheck size={14} aria-hidden="true" />
+                )}
+                <strong>{project.health.label}</strong>
+                <span>健康度</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
           <div className="flow-current">
             <div className="flow-stage">
