@@ -1320,6 +1320,15 @@ export default function ProjectDetail() {
     );
   }
 
+  /** 当前登录人在这个项目里的角色，与「负责人」区分，避免元信息行重复 */
+  const viewerRoleLabel = actor?.dataScope === 'all'
+    ? (project.owner === actor?.name ? '项目负责人' : '管理员')
+    : project.owner === actor?.name
+      ? '项目负责人'
+      : isProjectManager
+        ? '项目经理'
+        : '项目成员';
+
   const dateGroups = createDateGroups(data.checkins);
 
   return (
@@ -1328,67 +1337,46 @@ export default function ProjectDetail() {
         <ArrowLeft size={14} /> 返回项目列表
       </Link>
 
-      <header className="project-detail-header">
-        <div className="project-detail-heading">
-          <div className="project-detail-tags">
-            <span className="project-code-large">{project.code}</span>
-            <ProjectStatusBadge
-              status={project.status}
-              label={project.subStateLabel}
-              tone={project.subStateTone}
-            />
-            <PriorityBadge priority={project.priority} />
-            <HealthBadge health={project.health} />
-          </div>
-          <h1>{project.name}</h1>
-          <div className="project-detail-meta">
-            <span className="owner-chip">
-              <Avatar name={project.owner} size={25} />
-              {project.owner} · 项目负责人
-            </span>
-            <span className="meta-divider" />
-            <span>
-              <CalendarDays size={12} /> {formatDateRange(project.startDate, project.endDate)}
-            </span>
-            <span className="meta-divider" />
-            <span
-              className={
-                project.status !== 'completed' && project.daysLeft !== null && project.daysLeft < 0
-                  ? 'text-danger'
-                  : ''
-              }
-            >
-              <Timer size={12} />{' '}
-              {project.status === 'completed'
-                ? '已完成'
-                : remainingLabel(project.daysLeft, project.endDate)}
-            </span>
-          </div>
-        </div>
-        {headerActionButtons.length ? (
-          <div className="project-detail-actions">{headerActionButtons}</div>
-        ) : null}
-      </header>
-
-      <Tabs
-        ariaLabel="项目详情视图"
-        items={[
-          { key: 'overview', label: '项目概览' },
-          { key: 'tasks', label: '任务分解', count: taskStats.total },
-          { key: 'checkins', label: '进度点检', count: data.checkins.length },
-          { key: 'journey', label: '项目历程', count: journeySorted.length }
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-
-      {tab === 'overview' && (
-        <>
-      <section className="panel project-command-card">
-        <div className="detail-hero project-hero">
-          <div className="project-hero-main">
+      <section className="detail-hero detail-title-card project-title-card">
+        <div className="detail-title-top">
+          <div className="detail-hero-main">
             <DetailKicker text="CURRENT PROJECT" />
-            <h2 className="project-hero-goal">{project.goal || project.description || '尚未设置项目目标'}</h2>
+            <h1 className="detail-hero-title">{project.name}</h1>
+            <div className="detail-hero-badges">
+              <span className="detail-code">{project.code}</span>
+              <ProjectStatusBadge
+                status={project.status}
+                label={project.subStateLabel}
+                tone={project.subStateTone}
+              />
+              <PriorityBadge priority={project.priority} />
+              <HealthBadge health={project.health} />
+            </div>
+            <div className="detail-hero-meta">
+              <span className="owner-chip">
+                <Avatar name={project.owner} size={23} />
+                {project.owner} · 负责人
+              </span>
+              <span className="meta-divider" />
+              <span>我的角色：{viewerRoleLabel}</span>
+              <span className="meta-divider" />
+              <span>
+                <CalendarDays size={12} /> {formatDateRange(project.startDate, project.endDate)}
+              </span>
+              <span className="meta-divider" />
+              <span
+                className={
+                  project.status !== 'completed' && project.daysLeft !== null && project.daysLeft < 0
+                    ? 'text-danger'
+                    : ''
+                }
+              >
+                <Timer size={12} />{' '}
+                {project.status === 'completed'
+                  ? '已完成'
+                  : remainingLabel(project.daysLeft, project.endDate)}
+              </span>
+            </div>
             {project.requirementId && (
               <div className="command-requirements">
                 <Link
@@ -1420,12 +1408,38 @@ export default function ProjectDetail() {
                 ))}
               </div>
             )}
+            {(project.goal || project.description) && (
+              <p className="project-title-goal">
+                <span>项目目标</span>
+                {project.goal || project.description}
+              </p>
+            )}
           </div>
           <div className="project-hero-ring">
             <ProgressRing value={project.progress} size={62} stroke={5} />
             <span>整体进度</span>
           </div>
         </div>
+        {headerActionButtons.length ? (
+          <div className="detail-hero-actions">{headerActionButtons}</div>
+        ) : null}
+      </section>
+
+      <Tabs
+        ariaLabel="项目详情视图"
+        items={[
+          { key: 'overview', label: '项目概览' },
+          { key: 'tasks', label: '任务分解', count: taskStats.total },
+          { key: 'checkins', label: '进度点检', count: data.checkins.length },
+          { key: 'journey', label: '项目历程', count: journeySorted.length }
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {tab === 'overview' && (
+        <>
+      <section className="panel project-command-card">
         <div className="detail-facts project-facts">
           <div className="project-fact">
             <span>任务完成</span>
@@ -1496,9 +1510,6 @@ export default function ProjectDetail() {
             <p>项目当前所处阶段与可执行的操作</p>
           </div>
           <div className="flow-header-badges">
-            <Badge tone={stageMeta.tone} dot>
-              {stageMeta.label}
-            </Badge>
             {startupConfirming && hasReviewingChange ? (
               <Badge tone="warning">变更审批中</Badge>
             ) : null}

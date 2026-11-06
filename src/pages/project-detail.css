@@ -1,60 +1,28 @@
-.project-detail-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px 25px;
-  margin-bottom: 23px;
+/* 项目详情：标题卡沿用需求详情同一套 detail-hero 刻度，页头信息并入其中 */
+.project-detail-page .project-title-card {
+  margin-bottom: 18px;
 }
 
-.project-detail-heading {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-
-.project-detail-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 9px;
-}
-
-.project-code-large {
-  color: var(--ink-400);
-  font-family: var(--font-display);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-}
-
-.project-detail-heading h1 {
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: clamp(25px, 2.6vw, 34px);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  line-height: 1.22;
-}
-
-.project-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-  margin-top: 11px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-}
-
-.project-detail-meta > span {
+.project-detail-page .project-title-card .detail-hero-meta > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.project-detail-meta .owner-chip {
-  font-size: 10.5px;
+/* 项目目标：标题卡内的安静补充，不再单独占一张 hero */
+.project-detail-page .project-title-goal {
+  margin-top: 10px;
+  color: var(--ink-600);
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.project-detail-page .project-title-goal > span {
+  margin-right: 7px;
+  color: var(--ink-400);
+  font-size: 9px;
+  letter-spacing: 0.02em;
 }
 
 /* Command card：白卡承载「项目焦点」内衬块 + 元信息小卡 + 进度对比 */
@@ -1395,12 +1363,6 @@
 }
 
 @media (max-width: 900px) {
-  .project-detail-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 17px;
-  }
-
   .project-command-card {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1433,14 +1395,6 @@
 }
 
 @media (max-width: 760px) {
-  .project-detail-meta {
-    gap: 7px;
-  }
-
-  .project-detail-meta .meta-divider {
-    display: none;
-  }
-
   .command-summary {
     align-items: flex-start;
     padding: 20px 18px;
@@ -1631,25 +1585,8 @@
   cursor: not-allowed;
 }
 
-/* 页头主操作：按状态出现，最多一个主按钮 + 一个次按钮；无操作时不渲染容器 */
-.project-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  align-self: flex-end;
-  gap: 8px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.project-detail-actions .btn {
-  min-width: 104px;
-  white-space: nowrap;
-  justify-content: center;
-}
-
-/* 当前状态卡头部可同时出现阶段徽标与「变更审批中」附加徽标 */
+/* 页头操作已并入标题卡底部 */
+/* 当前状态卡头部保留「变更审批中」附加徽标 */
 .flow-header-badges {
   display: flex;
   flex-wrap: wrap;
@@ -1659,32 +1596,7 @@
   min-width: 0;
 }
 
-@media (max-width: 900px) {
-  .project-detail-actions {
-    width: 100%;
-    justify-content: flex-start;
-    margin-left: 0;
-  }
-}
-
 @media (max-width: 760px) {
-  /* 窄屏页头纵向排列：标题在上，主操作在下方独立成行，宽度不被标题挤压 */
-  .project-detail-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .project-detail-actions {
-    width: 100%;
-    justify-content: flex-start;
-    gap: 7px;
-  }
-
-  .project-detail-actions .btn {
-    flex: 0 1 auto;
-    min-width: 104px;
-  }
-
   .flow-header-badges {
     justify-content: flex-start;
   }
@@ -1721,56 +1633,9 @@
 
 /* ================= 项目详情页布局重构（仅本页覆盖） ================= */
 
-/* 页头：身份信息与操作区更紧凑，窄屏不再保留固定 320px 的空白占位 */
-.project-detail-page .project-detail-header {
-  align-items: flex-start;
-  gap: 18px 24px;
-  margin-bottom: 20px;
-}
-
-.project-detail-page .project-detail-heading {
-  flex: 1 1 380px;
-}
-
-.project-detail-page .project-code-large {
-  font-size: 10.5px;
-}
-
-.project-detail-page .project-detail-meta {
-  gap: 10px;
-  margin-top: 10px;
-  font-size: 11.5px;
-}
-
-.project-detail-page .project-detail-meta .owner-chip {
-  font-size: 11.5px;
-}
-
-/* 项目脉搏卡：对齐软件详情页的 hero + 元信息小卡语言 */
+/* 项目脉搏卡：标题卡只保留身份信息，统计小卡与进度对比留在概览区 */
 .project-detail-page .project-command-card {
   margin-bottom: 18px;
-}
-
-.project-detail-page .project-hero {
-  padding: 20px 22px;
-}
-
-.project-detail-page .project-hero-main {
-  display: flex;
-  max-width: 660px;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.project-detail-page .project-hero-goal {
-  margin-top: 5px;
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
 .project-detail-page .command-requirement-link {
@@ -1806,7 +1671,6 @@
 .project-detail-page .project-facts {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 18px;
 }
 
 .project-detail-page .project-fact {
@@ -2453,20 +2317,9 @@
   }
 }
 
-/* 900：页头改为纵向排布，但不再固定高度 */
+/* 900：任务表与统计卡收敛为单列 */
 @media (max-width: 900px) {
-  .project-detail-page .project-detail-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 15px;
-  }
-
-  .project-detail-page .project-detail-heading {
-    flex: 0 0 auto;
-    width: 100%;
-  }
-
-  .project-detail-page .project-command-card {
+  .project-command-card {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2494,11 +2347,6 @@
 
 /* 760：移动端 */
 @media (max-width: 760px) {
-  .project-detail-page .project-detail-meta {
-    gap: 8px;
-    font-size: 11px;
-  }
-
   .project-detail-page .command-summary {
     align-items: flex-start;
     gap: 16px;
@@ -2623,17 +2471,8 @@
   }
 }
 
-/* 480 及以下：保持目标与圆环同排，避免首屏被卡片占满 */
+/* 480 及以下：标题卡纵向排列，环形进度与操作按钮不再挤压标题 */
 @media (max-width: 480px) {
-  .project-detail-page .project-detail-tags {
-    gap: 6px;
-    margin-bottom: 8px;
-  }
-
-  .project-detail-page .project-detail-heading h1 {
-    font-size: 24px;
-  }
-
   .project-detail-page .command-summary {
     flex-direction: row;
     align-items: flex-start;
@@ -2721,12 +2560,6 @@
 
   .project-detail-page .project-doc-row {
     flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 390px) {
-  .project-detail-page .project-detail-heading h1 {
-    font-size: 22px;
   }
 }
 
@@ -2895,8 +2728,23 @@
     padding-left: 20px;
   }
 
-  .project-detail-page .project-hero {
-    padding: 17px 18px;
+  /* 窄屏环形进度按 44px 徽章刻度收敛，隐藏文字说明避免挤压 */
+  .project-detail-page .project-title-card .project-hero-ring > span {
+    display: none;
+  }
+
+  .project-detail-page .project-title-card .progress-ring {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .project-detail-page .project-title-card .progress-ring svg {
+    width: 44px;
+    height: 44px;
+  }
+
+  .project-detail-page .project-title-card .progress-ring-center strong {
+    font-size: 11px;
   }
 }
 
@@ -2907,10 +2755,6 @@
 
   .project-detail-page .project-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .project-detail-page .project-hero-goal {
-    font-size: 17px;
   }
 
   .project-detail-page .panel-header.detail-section-head,
