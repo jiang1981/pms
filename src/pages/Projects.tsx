@@ -63,16 +63,18 @@ function ProjectRow({ project }: { project: Project }) {
   const { taskStats } = project;
   const progressTone =
     project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
+  // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
+  const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
 
   return (
-    <Link to={`/projects/${project.id}`} className="project-row">
+    <Link to={`/projects/${project.id}`} className={`project-row bar-${barTone}`}>
       <div className="project-main-cell">
         <div className="project-tags">
           <span className="project-code">{project.code}</span>
           <PriorityBadge priority={project.priority} />
           {project.myRole && (
             <span className="project-mine-flag" title={`你与该项目：${project.myRole}`}>
-              {project.myRole}
+              <span className="project-flag-text">{project.myRole}</span>
             </span>
           )}
           {project.activeChange && (
@@ -82,7 +84,8 @@ function ProjectRow({ project }: { project: Project }) {
           )}
           {(project.mergedCount ?? 0) > 0 && (
             <span className="project-merge-flag" title={`由 ${project.mergedCount! + 1} 条需求合并立项`}>
-              <GitMerge size={11} /> 合并 {project.mergedCount! + 1} 条需求
+              <GitMerge size={11} />
+              <span className="project-flag-text">合并 {project.mergedCount! + 1} 条需求</span>
             </span>
           )}
         </div>

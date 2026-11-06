@@ -92,7 +92,7 @@ export function deriveProjectSubState(project) {
     return {
       subState: 'running',
       subStateLabel: '已暂停 · 正常推进',
-      subStateTone: 'neutral',
+      subStateTone: 'warning',
       changeReviewing: false
     };
   }

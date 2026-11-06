@@ -456,6 +456,31 @@
   background: #fafbf8;
 }
 
+/* 行首状态色条：与 Issue 列表同几何（inset 2px、无偏移、随整行拉伸） */
+.project-row.bar-neutral {
+  box-shadow: inset 2px 0 var(--line-strong);
+}
+
+.project-row.bar-info {
+  box-shadow: inset 2px 0 var(--info-500);
+}
+
+.project-row.bar-success {
+  box-shadow: inset 2px 0 var(--accent-500);
+}
+
+.project-row.bar-success-weak {
+  box-shadow: inset 2px 0 var(--accent-200);
+}
+
+.project-row.bar-warning {
+  box-shadow: inset 2px 0 var(--warning-500);
+}
+
+.project-row.bar-danger {
+  box-shadow: inset 2px 0 var(--danger-500);
+}
+
 .project-row:focus-visible {
   box-shadow: inset 3px 0 var(--accent-500);
 }
@@ -464,20 +489,32 @@
   min-width: 0;
 }
 
+/* 元信息固定单行：变更中等标识始终跟在编号/优先级/角色之后，不换行到标题上方 */
 .project-tags {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   margin-bottom: 6px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .project-code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--ink-400);
   font-family: var(--font-display);
   font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-tags .priority-tag {
+  flex: 0 0 auto;
 }
 
 .project-main-cell h3 {
@@ -652,6 +689,11 @@
   .project-task-cell {
     display: none;
   }
+
+  /* 首列在 1024 附近仅 208px，收 1px 间距让「编号 + 优先级 + 角色 + 变更中」仍能单行放下 */
+  .project-tags {
+    gap: 5px;
+  }
 }
 
 @media (max-width: 900px) {
@@ -723,6 +765,25 @@
   border-radius: 4px;
   font-size: 8.5px;
   font-weight: 500;
+}
+
+/* 变更中必须完整可见；角色/合并标记在极窄时让位，文字省略，不挤到第二行 */
+.project-mine-flag,
+.project-merge-flag {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.project-change-flag,
+.project-merge-flag > svg {
+  flex: 0 0 auto;
+}
+
+.project-flag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-mine-flag {
