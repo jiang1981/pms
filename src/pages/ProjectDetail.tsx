@@ -838,6 +838,9 @@ export default function ProjectDetail() {
       (project.subStateTone as Tone | undefined) ||
       (startupConfirming || changeReviewing ? 'warning' : PROJECT_STATUS_META[project.status]?.tone || 'neutral')
   };
+  /** 水印只取主状态短词，子状态留在徽标；色调跟随徽标 tone */
+  const watermarkLabel = PROJECT_STATUS_META[project.status]?.label || project.status;
+  const watermarkTone = stageMeta.tone;
   /** 启动确认文案按身份分句：待确认人 / 项目负责人 / 其他成员各一句，避免同一句话对谁都适用 */
   const startupIdentityNote = !startupConfirming
     ? ''
@@ -1339,50 +1342,44 @@ export default function ProjectDetail() {
 
       <section className="detail-hero detail-title-card project-title-card">
         <div className="detail-hero-main">
+          <span className={`title-watermark tone-${watermarkTone}`} aria-hidden="true">
+            {watermarkLabel}
+          </span>
+          <div className="detail-hero-badges">
+            <span className="detail-code">{project.code}</span>
+            <ProjectStatusBadge
+              status={project.status}
+              label={project.subStateLabel}
+              tone={project.subStateTone}
+            />
+            <PriorityBadge priority={project.priority} />
+            <HealthBadge health={project.health} />
+          </div>
           <h1 className="detail-hero-title">{project.name}</h1>
-          <div className="detail-hero-band">
-            <div className="detail-hero-badges">
-              <span className="detail-code">{project.code}</span>
-              <ProjectStatusBadge
-                status={project.status}
-                label={project.subStateLabel}
-                tone={project.subStateTone}
-              />
-              <PriorityBadge priority={project.priority} />
-              <HealthBadge health={project.health} />
-            </div>
-            <span className="detail-hero-band-sep" />
-            <div className="detail-hero-meta">
-              <span className="owner-chip">
-                <Avatar name={project.owner} size={23} />
-                {project.owner} · 负责人
-              </span>
-              <span className="meta-divider" />
-              <span>
-                <CalendarDays size={12} /> {formatDateRange(project.startDate, project.endDate)}
-              </span>
-              <span className="meta-divider" />
-              <span
-                className={
-                  project.status !== 'completed' && project.daysLeft !== null && project.daysLeft < 0
-                    ? 'text-danger'
-                    : ''
-                }
-              >
-                <Timer size={12} />{' '}
-                {project.status === 'completed'
-                  ? '已完成'
-                  : remainingLabel(project.daysLeft, project.endDate)}
-              </span>
-              <span className="meta-divider" />
-              <span>我的角色：{viewerRoleLabel}</span>
-            </div>
-            <div
-              className="project-hero-ring"
-              aria-label={`整体进度 ${Math.round(project.progress)}%`}
+          <div className="detail-hero-meta">
+            <span className="owner-chip">
+              <Avatar name={project.owner} size={23} />
+              {project.owner} · 负责人
+            </span>
+            <span className="meta-divider" />
+            <span>
+              <CalendarDays size={12} /> {formatDateRange(project.startDate, project.endDate)}
+            </span>
+            <span className="meta-divider" />
+            <span
+              className={
+                project.status !== 'completed' && project.daysLeft !== null && project.daysLeft < 0
+                  ? 'text-danger'
+                  : ''
+              }
             >
-              <ProgressRing value={project.progress} size={44} stroke={4} />
-            </div>
+              <Timer size={12} />{' '}
+              {project.status === 'completed'
+                ? '已完成'
+                : remainingLabel(project.daysLeft, project.endDate)}
+            </span>
+            <span className="meta-divider" />
+            <span>我的角色：{viewerRoleLabel}</span>
           </div>
           {project.requirementId && (
               <div className="command-requirements">
@@ -1422,9 +1419,17 @@ export default function ProjectDetail() {
               </p>
             )}
         </div>
-        {headerActionButtons.length ? (
-          <div className="detail-hero-actions">{headerActionButtons}</div>
-        ) : null}
+        <aside className="detail-hero-rail">
+          <div
+            className="project-hero-ring"
+            aria-label={`整体进度 ${Math.round(project.progress)}%`}
+          >
+            <ProgressRing value={project.progress} size={44} stroke={4} />
+          </div>
+          {headerActionButtons.length ? (
+            <div className="detail-hero-actions">{headerActionButtons}</div>
+          ) : null}
+        </aside>
       </section>
 
       <Tabs

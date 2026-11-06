@@ -1643,15 +1643,11 @@
   font-size: 10.5px;
 }
 
-/* 进度环：收进标题卡信息带末端，按 44px 徽章刻度显示 */
+/* 进度环：收进标题卡右侧栏，按 44px 徽章刻度显示 */
 .project-detail-page .project-hero-ring {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-}
-
-.project-detail-page .detail-hero-band .project-hero-ring {
-  margin-left: auto;
 }
 
 .project-detail-page .project-hero-ring .progress-ring-center strong {
