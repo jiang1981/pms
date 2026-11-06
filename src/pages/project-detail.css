@@ -1617,11 +1617,19 @@
 /* 当前状态卡头部展示健康度与「变更审批中」附加徽标 */
 .flow-header-badges {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.flow-header-badge-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  min-width: 0;
 }
 
 /* 健康度徽标与阶段徽标统一到 24px 高、10px 字号、7px 圆角 */
@@ -1632,13 +1640,37 @@
   font-size: 10px;
 }
 
+/* 健康度与风险块同宽，保证两行右对齐 */
+.flow-health-badge,
+.flow-risk-chip {
+  min-width: 78px;
+  justify-content: center;
+}
+
+.flow-risk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--danger-100);
+  border-radius: 7px;
+  background: var(--danger-50);
+  color: var(--danger-700);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.flow-risk-chip strong {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 760px) {
   .project-detail-page .flow-card .detail-section-head {
     flex-wrap: wrap;
-  }
-
-  .flow-header-badges {
-    justify-content: flex-start;
   }
 }
 

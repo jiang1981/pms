@@ -1672,12 +1672,21 @@ export default function ProjectDetail() {
             <p>项目当前所处阶段与可执行的操作</p>
           </div>
           <div className="flow-header-badges">
-            {startupConfirming && hasReviewingChange ? (
-              <Badge tone="warning">变更审批中</Badge>
+            <div className="flow-header-badge-row">
+              {startupConfirming && hasReviewingChange ? (
+                <Badge tone="warning">变更审批中</Badge>
+              ) : null}
+              <Badge tone={project.health.tone} dot className="flow-health-badge">
+                {project.health.label}
+              </Badge>
+            </div>
+            {risks.length > 0 ? (
+              <span className="flow-risk-chip" aria-label={`项目风险 ${risks.length} 项`}>
+                <AlertTriangle size={12} aria-hidden="true" />
+                <strong>{risks.length}</strong>
+                <span>风险</span>
+              </span>
             ) : null}
-            <Badge tone={project.health.tone} dot className="flow-health-badge">
-              {project.health.label}
-            </Badge>
           </div>
         </div>
 
