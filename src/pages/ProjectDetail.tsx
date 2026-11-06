@@ -1338,10 +1338,9 @@ export default function ProjectDetail() {
       </Link>
 
       <section className="detail-hero detail-title-card project-title-card">
-        <div className="detail-title-top">
-          <div className="detail-hero-main">
-            <DetailKicker text="CURRENT PROJECT" />
-            <h1 className="detail-hero-title">{project.name}</h1>
+        <div className="detail-hero-main">
+          <h1 className="detail-hero-title">{project.name}</h1>
+          <div className="detail-hero-band">
             <div className="detail-hero-badges">
               <span className="detail-code">{project.code}</span>
               <ProjectStatusBadge
@@ -1352,13 +1351,12 @@ export default function ProjectDetail() {
               <PriorityBadge priority={project.priority} />
               <HealthBadge health={project.health} />
             </div>
+            <span className="detail-hero-band-sep" />
             <div className="detail-hero-meta">
               <span className="owner-chip">
                 <Avatar name={project.owner} size={23} />
                 {project.owner} · 负责人
               </span>
-              <span className="meta-divider" />
-              <span>我的角色：{viewerRoleLabel}</span>
               <span className="meta-divider" />
               <span>
                 <CalendarDays size={12} /> {formatDateRange(project.startDate, project.endDate)}
@@ -1376,8 +1374,17 @@ export default function ProjectDetail() {
                   ? '已完成'
                   : remainingLabel(project.daysLeft, project.endDate)}
               </span>
+              <span className="meta-divider" />
+              <span>我的角色：{viewerRoleLabel}</span>
             </div>
-            {project.requirementId && (
+            <div
+              className="project-hero-ring"
+              aria-label={`整体进度 ${Math.round(project.progress)}%`}
+            >
+              <ProgressRing value={project.progress} size={44} stroke={4} />
+            </div>
+          </div>
+          {project.requirementId && (
               <div className="command-requirements">
                 <Link
                   to={`/requirements/${project.requirementId}`}
@@ -1414,11 +1421,6 @@ export default function ProjectDetail() {
                 {project.goal || project.description}
               </p>
             )}
-          </div>
-          <div className="project-hero-ring">
-            <ProgressRing value={project.progress} size={62} stroke={5} />
-            <span>整体进度</span>
-          </div>
         </div>
         {headerActionButtons.length ? (
           <div className="detail-hero-actions">{headerActionButtons}</div>

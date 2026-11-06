@@ -1643,24 +1643,20 @@
   font-size: 10.5px;
 }
 
-/* 进度环：尺寸与线宽按参考页 62px 徽章的视觉权重收敛（62 / 5px 线宽，与 118 / 9 的比例接近） */
+/* 进度环：收进标题卡信息带末端，按 44px 徽章刻度显示 */
 .project-detail-page .project-hero-ring {
   display: flex;
   flex: 0 0 auto;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
 }
 
-.project-detail-page .project-hero-ring > span {
-  color: var(--ink-500);
-  font-size: 11px;
-  line-height: 1.4;
+.project-detail-page .detail-hero-band .project-hero-ring {
+  margin-left: auto;
 }
 
 .project-detail-page .project-hero-ring .progress-ring-center strong {
-  font-size: 16px;
-  letter-spacing: -0.03em;
+  font-size: 11px;
+  letter-spacing: -0.02em;
   line-height: 1;
 }
 
@@ -2726,25 +2722,6 @@
   .project-detail-page .recent-checkin-row {
     padding-right: 20px;
     padding-left: 20px;
-  }
-
-  /* 窄屏环形进度按 44px 徽章刻度收敛，隐藏文字说明避免挤压 */
-  .project-detail-page .project-title-card .project-hero-ring > span {
-    display: none;
-  }
-
-  .project-detail-page .project-title-card .progress-ring {
-    width: 44px !important;
-    height: 44px !important;
-  }
-
-  .project-detail-page .project-title-card .progress-ring svg {
-    width: 44px;
-    height: 44px;
-  }
-
-  .project-detail-page .project-title-card .progress-ring-center strong {
-    font-size: 11px;
   }
 }
 
