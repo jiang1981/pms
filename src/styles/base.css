@@ -333,6 +333,28 @@ a {
   border-color: var(--danger-100);
 }
 
+/* 危险语义的描边次按钮：红字 + 红描边，悬停/按下浅红底，用于节点行内的拒绝、撤回等破坏性操作 */
+.btn-danger-ghost {
+  color: var(--danger-700);
+  background: var(--surface);
+  border-color: var(--danger-500);
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  color: var(--danger-700);
+  background: var(--danger-50);
+  border-color: var(--danger-700);
+}
+
+.btn-danger-ghost:active:not(:disabled) {
+  background: var(--danger-100);
+}
+
+.btn-danger-ghost:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(212, 98, 89, 0.22);
+}
+
 .btn-dark {
   color: #edf3ef;
   background: #172b23;

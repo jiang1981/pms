@@ -996,7 +996,7 @@ export default function RequirementDetail() {
             </>
           )}
           {canWithdraw && (
-            <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
+            <button className="btn btn-danger-ghost" onClick={() => setWithdrawOpen(true)}>
               <Undo2 size={15} />
               撤回需求
             </button>

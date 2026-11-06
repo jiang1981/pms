@@ -1217,7 +1217,7 @@ export default function ProjectDetail() {
     if (canWithdrawStartup) {
       headerActionButtons.push(
         <button
-          className="btn btn-secondary btn-sm"
+          className="btn btn-danger-ghost btn-sm"
           key="header-withdraw-startup"
           onClick={withdrawStartup}
           disabled={startupBusy === 'withdraw'}
@@ -1232,7 +1232,7 @@ export default function ProjectDetail() {
       if (canWithdrawChange) {
         headerActionButtons.push(
           <button
-            className="btn btn-secondary btn-sm"
+            className="btn btn-danger-ghost btn-sm"
             key="header-withdraw-change"
             onClick={async () => {
               try {
@@ -1519,19 +1519,23 @@ export default function ProjectDetail() {
                           record.ownerName === actor?.name && record.status === 'pending' ? (
                             <>
                               <button
-                                className="btn btn-secondary btn-sm req-node-action"
+                                className="btn btn-danger-ghost btn-sm req-node-action"
                                 onClick={() => setRejectOpen(true)}
                                 disabled={startupBusy === 'reject'}
+                                aria-label="拒绝启动确认"
+                                title="拒绝启动确认，需要填写原因"
                               >
-                                <Ban size={13} /> 拒绝（填原因）
+                                <Ban size={13} /> 拒绝
                               </button>
                               <button
                                 className="btn btn-primary btn-sm req-node-action"
                                 onClick={confirmStartup}
                                 disabled={startupBusy === 'confirm'}
+                                aria-label="确认启动"
+                                title="确认启动"
                               >
                                 <CheckCircle2 size={13} />{' '}
-                                {startupBusy === 'confirm' ? '确认中...' : '确认启动'}
+                                {startupBusy === 'confirm' ? '确认中...' : '确认'}
                               </button>
                             </>
                           ) : null
@@ -2346,7 +2350,7 @@ export default function ProjectDetail() {
           setRejectReason('');
         }}
         title="拒绝启动确认"
-        subtitle="拒绝后本轮启动确认立即终止，项目保持在「规划中」，请把需要调整的问题说明清楚。"
+        subtitle="拒绝后本轮启动确认立即终止，项目保持在「规划中」；拒绝原因必填，请写明需要调整的问题。"
         footer={
           <>
             <button
@@ -2371,7 +2375,7 @@ export default function ProjectDetail() {
         }
       >
         <label className="form-field">
-          <span className="field-label">拒绝原因</span>
+          <span className="field-label required">拒绝原因</span>
           <textarea
             className="textarea"
             rows={4}

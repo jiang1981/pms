@@ -407,7 +407,7 @@ export default function SoftwareDetail() {
                               )}
                             {version.status === 'pending' && !isRetired && (
                               <button
-                                className="btn btn-ghost btn-sm"
+                                className="btn btn-danger-ghost btn-sm"
                                 onClick={() => setWithdrawTarget(version)}
                               >
                                 <Undo2 size={13} /> 撤回
@@ -423,7 +423,7 @@ export default function SoftwareDetail() {
                             )}
                             {version.status === 'rejected' && !isRetired && (
                               <button
-                                className="btn btn-ghost btn-sm"
+                                className="btn btn-danger-ghost btn-sm"
                                 onClick={() => setWithdrawTarget(version)}
                               >
                                 <Undo2 size={13} /> 删除记录
