@@ -794,6 +794,11 @@
   padding: 14px 18px 16px;
 }
 
+/* 收进需求概览后由 .req-detail-main 的 flex gap 负责间距，避免双重外边距 */
+.req-notes.is-in-overview {
+  margin-top: 0;
+}
+
 .req-notes-head {
   align-items: center;
   display: flex;

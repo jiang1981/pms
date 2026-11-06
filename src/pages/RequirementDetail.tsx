@@ -1302,31 +1302,9 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
-            </>
-          )}
 
-          {/* ===== Tab 2: 需求历程 ===== */}
-          {activeTab === 'journey' && (
-            <section className="panel journey-panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">需求历程</h2>
-                  <p>从创建、评审、变更、状态流转到转项目的全生命周期留痕</p>
-                </div>
-                <Badge tone="neutral">{journeySorted.length} 条</Badge>
-              </div>
-              <JourneyList
-                events={journeySorted}
-                emptyDescription="需求创建、评审、变更与转项目形成留痕后会显示在这里。"
-              />
-            </section>
-          )}
-        </div>
-      </div>
-
-      {/* 备注区独立放在 tab 容器之后，始终可见 */}
-      {/* ===== 需求备注 ===== */}
-      <section className="panel req-notes">
+          {/* ===== 需求备注：概览内的协作输入区；时间轴留痕见「需求历程」 ===== */}
+          <section className="panel req-notes is-in-overview">
             <div className="req-notes-head">
               <h3>需求备注</h3>
               <span className="req-notes-count">{notes.length} 条</span>
@@ -1484,6 +1462,27 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
+            </>
+          )}
+
+          {/* ===== Tab 2: 需求历程 ===== */}
+          {activeTab === 'journey' && (
+            <section className="panel journey-panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">需求历程</h2>
+                  <p>从创建、评审、变更、状态流转到转项目的全生命周期留痕</p>
+                </div>
+                <Badge tone="neutral">{journeySorted.length} 条</Badge>
+              </div>
+              <JourneyList
+                events={journeySorted}
+                emptyDescription="需求创建、评审、变更与转项目形成留痕后会显示在这里。"
+              />
+            </section>
+          )}
+        </div>
+      </div>
 
       <RequirementForm
         open={formOpen}
