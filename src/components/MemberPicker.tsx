@@ -333,7 +333,11 @@ export function MemberPicker({
                   <Avatar name={member.name} size={20} />
                   <span className="mp-option-text">
                     <span className="mp-option-name">{member.name}</span>
-                    {secondary && <span className="mp-option-meta">{secondary}</span>}
+                    {secondary && (
+                      <span className="mp-option-meta" title={secondary}>
+                        {secondary}
+                      </span>
+                    )}
                   </span>
                   {isSelected && <Check size={13} className="mp-option-check" />}
                 </button>
