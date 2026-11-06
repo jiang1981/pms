@@ -128,23 +128,44 @@ type FlowRecordNode = JourneyNode;
 /** 同一类里最新一条带节点的记录默认展开，其余折叠 */
 const JOURNEY_PARENT_CATEGORIES = ['启动确认', '项目变更', '需求评审'];
 
+/** 任务清单使用 11/05 这类紧凑日期，缺省时如实标注 */
+function formatMonthDay(value?: string | null) {
+  return value ? `${value.slice(5, 7)}/${value.slice(8, 10)}` : '日期未设';
+}
+
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
 function StartupConfirmItem({
   record,
   index,
   isMine,
   actions,
-  wait
+  wait,
+  tasks,
+  onAdjust
 }: {
   record: ProjectStartupRecord;
   index: number;
   isMine: boolean;
   actions?: ReactNode;
   wait?: ReactNode;
+  /** 项目任务树，用于列出该责任人本轮需要确认的任务 */
+  tasks?: Task[];
+  /** 当前用户就是待确认人时，提供跳转任务分解的入口 */
+  onAdjust?: () => void;
 }) {
   const pending = record.status === 'pending';
   const rejected = record.status === 'rejected';
   const mark = pending ? index : rejected ? <X size={12} /> : <Check size={12} />;
+  // 任务树逐条按责任人命中，父任务额外标注子任务数量，条数与任务树一致
+  const confirmTasks = (tasks ?? []).flatMap((root) => {
+    const childCount = root.children?.length ?? 0;
+    return [root, ...(root.children ?? [])]
+      .filter((task) => assigneeNames(task).includes(record.ownerName))
+      .map((task) => ({
+        task,
+        childCount: task.id === root.id ? childCount : 0
+      }));
+  });
   return (
     <li className={`req-node is-${pending ? 'pending' : rejected ? 'rejected' : 'approved'}${isMine && pending ? ' is-active' : ''}`}>
       <span className="req-node-mark">{mark}</span>
@@ -165,9 +186,34 @@ function StartupConfirmItem({
           {actions ? <span className="req-node-actions">{actions}</span> : null}
         </div>
         {pending ? (
-          <p className="req-node-duty">
-            {record.taskTitle ? `任务：${record.taskTitle}` : '确认任务内容与日期后完成启动确认'}
-          </p>
+          confirmTasks.length ? (
+            <div className="req-node-confirm">
+              <div className="req-node-confirm-head">
+                <span>本轮待确认任务 · {confirmTasks.length} 项</span>
+                {onAdjust ? (
+                  <button type="button" className="req-node-adjust" onClick={onAdjust}>
+                    去调整
+                  </button>
+                ) : null}
+              </div>
+              <ul className={`req-node-confirm-list${confirmTasks.length > 4 ? ' is-scroll' : ''}`}>
+                {confirmTasks.map(({ task, childCount }) => (
+                  <li key={task.id} className="req-node-confirm-item">
+                    <span className="req-node-confirm-name">
+                      {task.title}
+                      {childCount ? <em>含 {childCount} 个子任务</em> : null}
+                    </span>
+                    <span className="req-node-confirm-meta">
+                      {formatMonthDay(task.startDate)} – {formatMonthDay(task.dueDate)} ·{' '}
+                      {task.estimateDays ? `${task.estimateDays} 天` : '估时未设'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="req-node-duty">本轮无待确认任务</p>
+          )
         ) : null}
         {!pending && record.decidedAt ? (
           <div className="req-node-decided">
@@ -1494,6 +1540,10 @@ export default function ProjectDetail() {
                         record={record}
                         index={index + 1}
                         isMine={record.ownerName === actor?.name && record.status === 'pending'}
+                        tasks={project.tasks ?? []}
+                        onAdjust={
+                          record.ownerName === actor?.name ? () => setTab('tasks') : undefined
+                        }
                         wait={
                           record.status === 'pending' && startup?.active ? (
                             <>
