@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -534,6 +534,17 @@ function collectRisks(tasks: Task[] = []) {
   return flattenLeaves(tasks).filter((task) => task.progress < 100 && (task.blocked || task.isOverdue));
 }
 
+/** 阶段分组内包含的任务状态，供饼图图例点击后滚动到第一个命中的分组 */
+function taskGroupStates(task: Task) {
+  const leaves = task.children?.length ? flattenLeaves(task.children) : [task];
+  const states: string[] = [];
+  if (leaves.some((leaf) => leaf.progress >= 100)) states.push('done');
+  if (leaves.some((leaf) => leaf.progress > 0 && leaf.progress < 100 && leaf.isOverdue)) states.push('overdue');
+  if (leaves.some((leaf) => leaf.progress > 0 && leaf.progress < 100 && !leaf.isOverdue)) states.push('progress');
+  if (leaves.some((leaf) => leaf.progress <= 0)) states.push('todo');
+  return states.join(' ');
+}
+
 function createDateGroups(checkins: Checkin[]) {
   const groups = new Map<string, Checkin[]>();
   checkins.forEach((checkin) => {
@@ -830,6 +841,10 @@ export default function ProjectDetail() {
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
+  /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区降透明与图例高亮 */
+  const [activeSlice, setActiveSlice] = useState<string | null>(null);
+  const [sliceTip, setSliceTip] = useState<{ x: number; y: number } | null>(null);
+  const distributionRef = useRef<HTMLDivElement>(null);
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
@@ -898,10 +913,83 @@ export default function ProjectDetail() {
     { key: 'todo', label: '待开始', count: taskStats.todo, color: 'var(--ink-500)' }
   ];
   const distributionPercents = taskPercents(distributionSegments.map((segment) => segment.count));
-  const distributionGradient = donutGradient(
-    visiblePercents(distributionPercents),
-    distributionSegments.map((segment) => segment.color)
+  const visibleDistributionPercents = visiblePercents(distributionPercents);
+  const activeDistributionIndex = activeSlice
+    ? distributionSegments.findIndex((segment) => segment.key === activeSlice)
+    : -1;
+  const activeDistributionSegment =
+    activeDistributionIndex >= 0 ? distributionSegments[activeDistributionIndex] : null;
+  /** 悬停某段时其余段降到 45% 混色，只改渐变背景，不触发布局重排 */
+  const hasActiveSector = Boolean(activeDistributionSegment && activeDistributionSegment.count > 0);
+  const displayColors = distributionSegments.map((segment, index) =>
+    hasActiveSector && index !== activeDistributionIndex
+      ? `color-mix(in srgb, ${segment.color} 45%, var(--surface-soft))`
+      : segment.color
   );
+  const distributionGradient = donutGradient(visibleDistributionPercents, displayColors);
+  /** 浮层用容器内绝对坐标跟随鼠标，避免 fixed 受页面 transform 影响 */
+  const showSlice = (key: string, clientX: number, clientY: number) => {
+    const rect = distributionRef.current?.getBoundingClientRect();
+    setActiveSlice(key);
+    setSliceTip(
+      rect
+        ? {
+            x: Math.max(
+              0,
+              Math.min(clientX - rect.left + 14, window.innerWidth - rect.left - 190)
+            ),
+            y: clientY - rect.top + 16
+          }
+        : { x: 0, y: 0 }
+    );
+  };
+  const clearSlice = () => {
+    setActiveSlice(null);
+    setSliceTip(null);
+  };
+  /** 扇区没有独立 DOM，用圆心角度命中可见百分比区间，反向高亮对应图例行 */
+  const handleDonutMove = (event: MouseEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    if (Math.hypot(dx, dy) > rect.width / 2) {
+      clearSlice();
+      return;
+    }
+    const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+    let cursor = 0;
+    let index = -1;
+    for (let step = 0; step < visibleDistributionPercents.length; step += 1) {
+      const value = visibleDistributionPercents[step];
+      if (value <= 0) continue;
+      if (deg >= cursor * 3.6 && deg < (cursor + value) * 3.6) {
+        index = step;
+        break;
+      }
+      cursor += value;
+    }
+    const segment = index >= 0 ? distributionSegments[index] : null;
+    if (!segment || segment.count <= 0) {
+      clearSlice();
+      return;
+    }
+    showSlice(segment.key, event.clientX + 14, event.clientY + 16);
+  };
+  /** 任务页按阶段分组、没有状态筛选，因此改为滚动到第一个包含该状态的阶段分组 */
+  const jumpToTaskGroup = (key: string) => {
+    const mapped = key === 'done' ? 'done' : key === 'overdue' ? 'overdue' : key === 'todo' ? 'todo' : 'progress';
+    clearSlice();
+    setTab('tasks');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const group = document.querySelector(`.task-group[data-task-states~="${mapped}"]`);
+        (group ?? document.querySelector('.task-tree-panel'))?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center'
+        });
+      })
+    );
+  };
   /** 风险条目全部由现有字段派生：taskStats 逾期、任务树 blocked、Issue 列表、任务截止日期，不新增接口 */
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -1793,11 +1881,28 @@ export default function ProjectDetail() {
             {taskStats.total === 0 ? (
               <p className="status-metric-empty">暂无任务数据</p>
             ) : (
-              <div className="status-distribution">
+              <div className="status-distribution" ref={distributionRef}>
+                {sliceTip && activeDistributionSegment ? (
+                  <span
+                    className="status-donut-tip"
+                    role="tooltip"
+                    style={{ left: `${sliceTip.x}px`, top: `${sliceTip.y}px` }}
+                  >
+                    <i className={`is-${activeDistributionSegment.key}`} />
+                    <span>{activeDistributionSegment.label}</span>
+                    <b>
+                      {activeDistributionSegment.count} / {taskStats.total}（
+                      {distributionPercents[activeDistributionIndex]}%）
+                    </b>
+                  </span>
+                ) : null}
                 <div
                   className="status-donut"
                   role="img"
                   aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
+                  onMouseMove={handleDonutMove}
+                  onMouseLeave={clearSlice}
+                  onClick={handleDonutMove}
                 >
                   <span
                     className="status-donut-ring"
@@ -1809,14 +1914,29 @@ export default function ProjectDetail() {
                     <em>任务总数</em>
                   </strong>
                 </div>
-                <div className="status-legend" aria-hidden="true">
+                <div className="status-legend">
                   {distributionSegments.map((segment, index) => (
-                    <span key={segment.key}>
+                    <button
+                      key={segment.key}
+                      type="button"
+                      className={`status-legend-row is-${segment.key}${activeSlice === segment.key ? ' is-active' : ''}`}
+                      aria-label={`${segment.label} ${segment.count} 项，占 ${distributionPercents[index]}%，点击在任务分解中定位`}
+                      onMouseEnter={(event) =>
+                        showSlice(segment.key, event.clientX + 12, event.clientY + 14)
+                      }
+                      onMouseLeave={clearSlice}
+                      onFocus={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        showSlice(segment.key, rect.right - 20, rect.bottom + 6);
+                      }}
+                      onBlur={clearSlice}
+                      onClick={() => jumpToTaskGroup(segment.key)}
+                    >
                       <i className={`is-${segment.key}`} />
-                      {segment.label}
+                      <span>{segment.label}</span>
                       <b>{segment.count}</b>
                       <em>{distributionPercents[index]}%</em>
-                    </span>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -2455,7 +2575,11 @@ export default function ProjectDetail() {
               </div>
               <div className="task-tree-body">
                 {project.tasks.map((rootTask) => (
-                  <div className="task-group" key={rootTask.id}>
+                  <div
+                    className="task-group"
+                    key={rootTask.id}
+                    data-task-states={taskGroupStates(rootTask)}
+                  >
                     <TaskRow
                       task={rootTask}
                       locked={structureLocked}
