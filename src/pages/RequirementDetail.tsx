@@ -493,6 +493,9 @@ export default function RequirementDetail() {
     return item.full ? item.full.from : item.from;
   };
   const statusMeta = REQUIREMENT_STATUS_META[requirement.status];
+  /** 水印与页头徽章同源：有进行中变更时按派生展示状态取文案与 tone */
+  const watermarkMeta =
+    REQUIREMENT_STATUS_META[requirement.displayStatus ?? requirement.status] ?? statusMeta;
 
   journeyEvents.push({
     key: 'req-create',
@@ -949,42 +952,39 @@ export default function RequirementDetail() {
 
       <section className="detail-hero detail-title-card">
         <div className="detail-hero-main">
+          <span className={`title-watermark tone-${watermarkMeta.tone}`} aria-hidden="true">
+            {watermarkMeta.label}
+          </span>
+          <div className="detail-hero-badges">
+            <span className="detail-code">{requirement.code}</span>
+            <PriorityBadge priority={displayed.priority} />
+            <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
+            <span className="tag">{displayed.category}</span>
+          </div>
           <h1 className="detail-hero-title">{displayed.title}</h1>
-          <div className="detail-hero-band">
-            <div className="detail-hero-badges">
-              <span className="detail-code">{requirement.code}</span>
-              <PriorityBadge priority={displayed.priority} />
-              <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
-              <span className="tag">{displayed.category}</span>
-            </div>
-            <span className="detail-hero-band-sep" />
-            <div className="detail-hero-meta">
-              <span className="owner-chip">
-                <Avatar name={requirement.proposer} size={23} />
-                {requirement.proposer} 提出
-              </span>
-              <span className="meta-divider" />
-              <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
-              <span className="meta-divider" />
-              <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
-              <span className="meta-divider" />
-              <span>{requirement.source}</span>
-              {(requirement.softwareName || requirement.softwareVersion) && (
-                <>
-                  <span className="meta-divider" />
-                  <span>
-                    参考软件：
-                    {requirement.softwareName
-                      ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
-                      : '未指定'}
-                    {requirement.softwareVersion && <> · v{requirement.softwareVersion}</>}
-                  </span>
-                </>
-              )}
-            </div>
-            <span className="detail-hero-badge is-compact">
-              <ClipboardList size={20} />
+          <div className="detail-hero-meta">
+            <span className="owner-chip">
+              <Avatar name={requirement.proposer} size={23} />
+              {requirement.proposer} 提出
             </span>
+            <span className="meta-divider" />
+            <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
+            <span className="meta-divider" />
+            <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
+            <span className="meta-divider" />
+            <span>{requirement.source}</span>
+            {(requirement.softwareName || requirement.softwareVersion) && (
+              <>
+                <span className="meta-divider" />
+                <span>
+                  参考软件：
+                  {requirement.softwareName
+                    ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
+                    : '未指定'}
+                  {requirement.softwareVersion && <> · v{requirement.softwareVersion}</>}
+                </span>
+              </>
+            )}
           </div>
           {activeChange && (
             <div className="req-detail-change-preview-hint">
@@ -993,44 +993,49 @@ export default function RequirementDetail() {
             </div>
           )}
         </div>
-        {((isDraft && canEditDraft) ||
-          canWithdraw ||
-          requirement.canChange ||
-          Boolean(requirement.projectId) ||
-          requirement.canConvert) && (
-          <div className="detail-hero-actions">
-            {isDraft && canEditDraft && (
-              <button className="btn btn-primary" onClick={() => openForm('draft')}>
-                <Send size={15} />
-                编辑并提交评审
-              </button>
-            )}
-            {canWithdraw && (
-              <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
-                <Undo2 size={15} />
-                撤回需求
-              </button>
-            )}
-            {requirement.canChange && (
-              <button className="btn btn-secondary" onClick={requestChange}>
-                <GitCompareArrows size={15} />
-                发起需求变更
-              </button>
-            )}
-            {requirement.projectId && (
-              <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
-                <FolderKanban size={15} />
-                查看关联项目
-              </button>
-            )}
-            {requirement.canConvert && (
-              <button className="btn btn-primary" onClick={goCreateProject}>
-                <CornerDownRight size={15} />
-                转项目
-              </button>
-            )}
-          </div>
-        )}
+        <aside className="detail-hero-rail">
+          <span className="detail-hero-badge">
+            <ClipboardList size={20} />
+          </span>
+          {((isDraft && canEditDraft) ||
+            canWithdraw ||
+            requirement.canChange ||
+            Boolean(requirement.projectId) ||
+            requirement.canConvert) && (
+            <div className="detail-hero-actions">
+              {isDraft && canEditDraft && (
+                <button className="btn btn-primary" onClick={() => openForm('draft')}>
+                  <Send size={15} />
+                  编辑并提交评审
+                </button>
+              )}
+              {canWithdraw && (
+                <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
+                  <Undo2 size={15} />
+                  撤回需求
+                </button>
+              )}
+              {requirement.canChange && (
+                <button className="btn btn-secondary" onClick={requestChange}>
+                  <GitCompareArrows size={15} />
+                  发起需求变更
+                </button>
+              )}
+              {requirement.projectId && (
+                <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
+                  <FolderKanban size={15} />
+                  查看关联项目
+                </button>
+              )}
+              {requirement.canConvert && (
+                <button className="btn btn-primary" onClick={goCreateProject}>
+                  <CornerDownRight size={15} />
+                  转项目
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
       </section>
 
       <Tabs

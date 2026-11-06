@@ -701,7 +701,15 @@ a {
 }
 
 .detail-hero-main {
+  position: relative;
+  z-index: 1;
   min-width: 0;
+}
+
+/* 内容整体压在状态水印上方，水印只作为背景层 */
+.detail-hero-main > :not(.title-watermark) {
+  position: relative;
+  z-index: 1;
 }
 
 .detail-hero-value {
@@ -726,65 +734,114 @@ a {
   line-height: 1.7;
 }
 
-/* 标题卡：hero 本身就是标题区，原页头并入其中，避免编号/状态重复展示 */
+/* B1 标题卡：左侧内容独占，右侧固定 160px 操作栏；水印作为卡片背景层 */
 .detail-title-card {
-  display: block;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  align-items: start;
+  column-gap: 20px;
+  overflow: hidden;
   margin-bottom: 14px;
+}
+
+.detail-hero-rail {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  width: 160px;
 }
 
 .detail-hero-title {
   margin-top: 8px;
   color: var(--ink-950);
   font-family: var(--font-display);
-  font-size: clamp(24px, 4vw, 34px);
+  font-size: clamp(26px, 4vw, 34px);
   font-weight: 650;
   letter-spacing: -0.045em;
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
-/* 标题卡内没有 kicker，标题直接作为首行，去掉原本为小标预留的上间距 */
+/* 徽标行上置：状态/优先级/类型只出现一次，标题独占一行 */
 .detail-title-card .detail-hero-title {
-  margin-top: 0;
-}
-
-/* 信息带：徽标与元信息合并到同一行，用 1px 竖线分组，徽章收在带尾 */
-.detail-hero-band {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
   margin-top: 12px;
 }
 
-.detail-hero-band .detail-hero-badges,
-.detail-hero-band .detail-hero-meta {
-  margin-top: 0;
-}
-
-.detail-hero-band-sep {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 14px;
-  background: var(--line-strong);
-}
-
-.detail-hero-band .detail-hero-badge {
-  margin-left: auto;
-}
-
-.detail-hero-badge.is-compact {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
+.detail-title-card .detail-hero-meta {
+  margin-top: 12px;
 }
 
 .detail-hero-badges {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 11px;
+  gap: 7px 10px;
+  min-height: 24px;
+  margin-top: 0;
+}
+
+/* 操作栏：按钮竖排在右栏，逻辑与权限不变，只改容器 */
+.detail-hero-rail .detail-hero-actions {
+  width: 100%;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.detail-hero-rail .detail-hero-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* 状态水印：文案取状态短词，颜色只用现有 badge tone token */
+.title-watermark {
+  position: absolute;
+  z-index: 0;
+  top: 6px;
+  right: 16px;
+  pointer-events: none;
+  color: var(--wm-color);
+  opacity: 0.07;
+  font-family: var(--font-display);
+  font-size: clamp(52px, 15.4vw, 104px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  transform: rotate(-7deg);
+  -webkit-text-stroke: 1px var(--wm-stroke);
+}
+
+.title-watermark.tone-neutral {
+  --wm-color: var(--ink-600);
+  --wm-stroke: var(--ink-400);
+}
+
+.title-watermark.tone-info {
+  --wm-color: var(--info-700);
+  --wm-stroke: var(--info-500);
+}
+
+.title-watermark.tone-success {
+  --wm-color: var(--accent-700);
+  --wm-stroke: var(--accent-500);
+}
+
+.title-watermark.tone-warning {
+  --wm-color: var(--warning-700);
+  --wm-stroke: var(--warning-500);
+}
+
+.title-watermark.tone-danger {
+  --wm-color: var(--danger-700);
+  --wm-stroke: var(--danger-500);
 }
 
 /* 编号徽标：与优先级/状态徽标同一行，只出现这一次 */
@@ -900,10 +957,40 @@ a {
     padding: 17px 18px;
   }
 
+  .detail-title-card {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .detail-hero-rail {
+    flex-direction: row;
+    align-items: flex-start;
+    width: 100%;
+    gap: 12px;
+  }
+
+  .detail-hero-rail .detail-hero-actions {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .detail-hero-badge {
+    flex: 0 0 auto;
     width: 44px;
     height: 44px;
     border-radius: 14px;
+  }
+
+  .detail-hero-badge svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .title-watermark {
+    top: 100px;
+    right: 6px;
+    bottom: auto;
+    font-size: 60px;
   }
 }
 
