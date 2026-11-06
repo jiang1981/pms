@@ -53,16 +53,6 @@
   background: var(--panel-surface);
 }
 
-/* Command card：白卡承载「项目焦点」内衬块 + 元信息小卡 + 进度对比 */
-.project-command-card {
-  margin-bottom: 14px;
-  padding: 24px 26px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-}
-
 .command-requirement-link {
   display: inline-flex;
   align-items: center;
@@ -787,43 +777,6 @@
   line-height: 1.55;
 }
 
-.command-benchmark {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 11px 26px;
-  padding: 12px 26px 13px;
-  border-top: 1px solid var(--line);
-  background: rgba(250, 251, 247, 0.48);
-}
-
-.benchmark-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  color: var(--ink-500);
-  font-size: 9.5px;
-}
-
-.benchmark-row strong {
-  color: var(--ink-800);
-  font-family: var(--font-display);
-  font-size: 11px;
-}
-
-.benchmark-plan {
-  color: var(--ink-400);
-}
-
-.command-benchmark > p {
-  grid-column: span 2;
-  margin: 0;
-  color: var(--ink-400);
-  font-size: 9px;
-  line-height: 1.6;
-}
-
 /* Task tree */
 .task-tree-panel {
   overflow: hidden;
@@ -1350,10 +1303,6 @@
 }
 
 @media (max-width: 1250px) {
-  .project-command-card {
-    grid-template-columns: minmax(0, 1fr) minmax(310px, 0.9fr);
-  }
-
   .command-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 0;
@@ -1391,10 +1340,6 @@
 }
 
 @media (max-width: 900px) {
-  .project-command-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .command-summary {
     padding-bottom: 19px;
   }
@@ -1453,16 +1398,6 @@
 
   .project-overview-side {
     display: flex;
-  }
-
-  .command-benchmark {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 11px 18px 12px;
-  }
-
-  .command-benchmark > p {
-    grid-column: auto;
   }
 
   .phase-row {
@@ -1770,11 +1705,6 @@
 }
 
 /* ================= 项目详情页布局重构（仅本页覆盖） ================= */
-
-/* 项目脉搏卡：标题卡只保留身份信息，统计小卡与进度对比留在概览区 */
-.project-detail-page .project-command-card {
-  margin-bottom: 18px;
-}
 
 /* 当前状态卡：阶段上方的统计条（进度双环 / 任务分布饼图），两组等分避免右侧留超宽空白 */
 .project-detail-page .status-metrics {
@@ -2190,102 +2120,6 @@
 .project-detail-page .command-requirement-link {
   margin-top: 10px;
   font-size: 10.5px;
-}
-
-.project-detail-page .project-facts {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.project-detail-page .project-fact {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 13px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-soft);
-}
-
-.project-detail-page .project-fact > span {
-  overflow: hidden;
-  color: var(--ink-400);
-  font-size: 9px;
-  line-height: 1.5;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.project-detail-page .project-fact-row {
-  display: flex;
-  height: 17px;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.project-detail-page .project-fact-row strong {
-  flex: 0 0 auto;
-  color: var(--ink-800);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.project-detail-page .project-fact-row strong em {
-  color: var(--ink-400);
-  font-size: 9px;
-  font-style: normal;
-  font-weight: 500;
-}
-
-.project-detail-page .project-fact-row > em {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--ink-400);
-  font-size: 9px;
-  font-style: normal;
-  line-height: 1.5;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.project-detail-page .project-fact.is-risk strong {
-  color: var(--danger-600);
-}
-
-/* 进度对比：位于小卡下方，用虚线分隔作为安静补充 */
-.project-detail-page .project-command-card .command-benchmark {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 26px;
-  margin-top: 18px;
-  padding: 18px 0 0;
-  border-top: 1px dashed var(--line);
-  background: transparent;
-}
-
-.project-detail-page .benchmark-track {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.project-detail-page .benchmark-row {
-  margin-bottom: 0;
-  font-size: 10.5px;
-}
-
-.project-detail-page .benchmark-row strong {
-  font-size: 12.5px;
-}
-
-.project-detail-page .project-command-card .command-benchmark > p {
-  grid-column: 1 / -1;
-  font-size: 10px;
-  line-height: 1.6;
 }
 
 /* 章节头：kicker + 17px 标题 + 副标题 + 右侧操作，与软件详情页保持一致 */
@@ -2819,34 +2653,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
   }
-
-  .project-detail-page .project-command-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .project-detail-page .command-summary {
-    padding-bottom: 18px;
-  }
-
-  .project-detail-page .command-benchmark {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    border-left: none;
-    border-top: 1px solid var(--line);
-  }
-
-  .project-detail-page .command-metrics {
-    grid-column: 1 / -1;
-    grid-row: auto;
-  }
 }
 
 /* 900：任务表与统计卡收敛为单列 */
 @media (max-width: 900px) {
-  .project-command-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .project-detail-page .command-summary {
     padding-bottom: 18px;
   }
@@ -2893,16 +2703,6 @@
 
   .project-detail-page .command-goal h2 {
     font-size: 14px;
-  }
-
-  .project-detail-page .command-benchmark {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 18px;
-  }
-
-  .project-detail-page .command-benchmark > p {
-    grid-column: auto;
   }
 
   .project-detail-page .overview-attention {
@@ -3254,14 +3054,6 @@
 }
 
 @media (max-width: 560px) {
-  .project-detail-page .project-command-card {
-    padding: 18px;
-  }
-
-  .project-detail-page .project-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .project-detail-page .panel-header.detail-section-head,
   .project-detail-page .task-tree-header.detail-section-head {
     padding: 18px 16px 14px;

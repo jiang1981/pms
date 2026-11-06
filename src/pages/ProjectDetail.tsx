@@ -1038,8 +1038,6 @@ export default function ProjectDetail() {
   const changes = data.changes;
   const targetChange = changes.find((change) => change.id === decisionTarget?.changeId) ?? null;
   const targetNode = targetChange?.nodes.find((node) => node.id === decisionTarget?.nodeId) ?? null;
-  const healthTone =
-    project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
   const isPlanning = project.status === 'planning';
   const isClosed = project.status === 'completed' || project.status === 'aborted';
   /** 项目启动前（规划中 / 启动确认中）不允许点检；进行中若启动确认未完成或变更审批中也暂不允许 */
@@ -1734,69 +1732,6 @@ export default function ProjectDetail() {
           {!briefDescription && !briefGoal ? (
             <p className="project-overview-empty">尚未填写项目概述与目标，可在编辑项目中补充</p>
           ) : null}
-        </div>
-      </section>
-
-      <section className="panel project-command-card">
-        <div className="detail-facts project-facts">
-          <div className="project-fact">
-            <span>任务完成</span>
-            <div className="project-fact-row">
-              <strong>
-                {taskStats.done}
-                <em className="project-fact-total">/ {taskStats.total}</em>
-              </strong>
-            </div>
-          </div>
-          <div className="project-fact">
-            <span>推进中</span>
-            <div className="project-fact-row">
-              <strong>{taskStats.inProgress}</strong>
-              <em>{taskStats.todo} 项尚未开始</em>
-            </div>
-          </div>
-          <div className={`project-fact${risks.length ? ' is-risk' : ''}`}>
-            <span>需要关注</span>
-            <div className="project-fact-row">
-              <strong>{risks.length}</strong>
-              <em>{risks.length ? '阻塞或已逾期任务' : '当前风险可控'}</em>
-            </div>
-          </div>
-          <div className="project-fact">
-            <span>计划进度</span>
-            <div className="project-fact-row">
-              <strong>
-                {project.expectedProgress}
-                <em className="project-fact-total">%</em>
-              </strong>
-              <em className={project.progress < project.expectedProgress ? 'text-danger' : 'text-accent'}>
-                {project.progress >= project.expectedProgress ? '符合时间节奏' : '低于时间进度'}
-              </em>
-            </div>
-          </div>
-        </div>
-        <div className="command-benchmark">
-          <div className="benchmark-track">
-            <div className="benchmark-row">
-              <span>实际进度</span>
-              <strong>{project.progress}%</strong>
-            </div>
-            <ProgressBar value={project.progress} height={6} tone={healthTone} />
-          </div>
-          <div className="benchmark-track">
-            <div className="benchmark-row benchmark-plan">
-              <span>时间进度</span>
-              <strong>{project.expectedProgress}%</strong>
-            </div>
-            <ProgressBar value={project.expectedProgress} height={4} tone="info" />
-          </div>
-          <p>
-            {project.health.label === '进展正常'
-              ? '实际进度与时间进度匹配，项目处于健康区间。'
-              : project.health.label === '进度滞后'
-                ? '实际进度落后于时间进度，建议关注关键路径任务。'
-                : project.health.label}
-          </p>
         </div>
       </section>
 
