@@ -1,4 +1,4 @@
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { employeeIdOf } from '../lib/constants';
@@ -36,15 +36,15 @@ interface MemberPickerProps {
 }
 
 /**
- * 统一人员选择器：输入过滤 + 下拉候选列表 + 已选 chip 可移除。
+ * 统一人员选择器：已选 chip + 点击展开的下拉（顶部固定搜索行 + 两行式候选）。
  * - 支持单选（点击即选中并收起）和多选
  * - 多选可选"首位为主责"语义
- * - 键盘可用：↑↓ 移动候选、Enter 选中、Esc 关闭
+ * - 键盘可用：↑↓ 移动候选、Enter 选中、Esc 关闭、Backspace 删除末项
  * - 点击外部收起弹层
  * - 下拉通过 portal + fixed 定位，避免在 Modal 的滚动容器内被裁切
  */
 export function MemberPicker({
-  members,
+  members: rawMembers,
   value,
   onChange,
   mode = 'multi',
@@ -57,6 +57,10 @@ export function MemberPicker({
   label
 }: MemberPickerProps) {
   const isMulti = mode === 'multi';
+  // 同一人可能同时出现在多个来源列表里，按姓名去重，避免 chip 与候选行重复
+  const members = rawMembers.filter(
+    (member, idx) => rawMembers.findIndex((item) => item.name === member.name) === idx
+  );
   const selected = isMulti
     ? members.filter((m) => (value as string[]).includes(m.name))
     : members.filter((m) => m.name === value);
@@ -68,24 +72,25 @@ export function MemberPicker({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const controlRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const typed = query.trim();
   const tokens = typed.toLowerCase().split(/\s+/).filter(Boolean);
   const accountOf = (member: Member) => member.employeeId ?? employeeIdOf(member.name);
+  const secondaryOf = (member: Member) => member.role || accountOf(member) || '';
   const selectedNames = isMulti ? (value as string[]) : [value as string].filter(Boolean);
   const isFull = Boolean(max && isMulti && selectedNames.length >= max);
 
   // 过滤候选：姓名、账号（工号）、角色均可匹配；空格分隔的多个词需全部命中
   const filtered = tokens.length
     ? members.filter((m) => {
-        if (selectedNames.includes(m.name)) return false;
         const fields = [m.name, accountOf(m), m.role ?? '']
           .filter(Boolean)
           .map((field) => field!.toLowerCase());
         return tokens.every((token) => fields.some((field) => field.includes(token)));
       })
-    : [];
+    : members;
   const matches = filtered.slice(0, 20); // 限制下拉数量，防止过长
 
   /**
@@ -119,7 +124,7 @@ export function MemberPicker({
 
   // 展开后（before paint）定位；滚动 / 缩放 / 容器换行增高时重新跟随
   useLayoutEffect(() => {
-    if (!open || !typed) {
+    if (!open) {
       setMenuStyle(null);
       return;
     }
@@ -140,7 +145,14 @@ export function MemberPicker({
       window.removeEventListener('scroll', handle, true);
       observer?.disconnect();
     };
-  }, [open, typed, matches.length, value, updatePosition]);
+  }, [open, matches.length, value, updatePosition]);
+
+  // 定位完成、弹层可见后把焦点交给下拉内的搜索行
+  useEffect(() => {
+    if (!open || !menuStyle || disabled) return;
+    if (document.activeElement === inputRef.current) return;
+    inputRef.current?.focus({ preventScroll: true });
+  }, [open, menuStyle, disabled]);
 
   // 点击外部关闭（弹层已 portal 到 body，需要同时排除弹层本身）
   useEffect(() => {
@@ -163,20 +175,36 @@ export function MemberPicker({
     setActiveIndex(0);
   }, [query]);
 
-  // 键盘 ↑↓ 移动高亮时，保证高亮项始终在弹层可视区内
+  // 键盘 ↑↓ 移动高亮时，保证高亮项始终在弹层可视区内（顶部固定搜索行会遮挡首行）
   useLayoutEffect(() => {
     if (!open) return;
     const list = listRef.current;
-    const option = list?.children[activeIndex] as HTMLElement | undefined;
+    const option = list?.querySelectorAll<HTMLElement>('.mp-option')[activeIndex];
     if (!list || !option) return;
+    const sticky = searchRef.current?.offsetHeight ?? 0;
     const top = option.offsetTop;
     const bottom = top + option.offsetHeight;
-    if (top < list.scrollTop) {
-      list.scrollTop = top;
+    if (top - sticky < list.scrollTop) {
+      list.scrollTop = Math.max(0, top - sticky);
     } else if (bottom > list.scrollTop + list.clientHeight) {
       list.scrollTop = bottom - list.clientHeight;
     }
   }, [activeIndex, open]);
+
+  const openPicker = () => {
+    if (disabled || isFull) return;
+    // 先给出贴近控件的初始坐标，避免首帧 visibility:hidden 影响聚焦；展开后 layout effect 会再精确校正
+    const rect = controlRef.current?.getBoundingClientRect();
+    if (rect) {
+      setMenuStyle({
+        left: rect.left,
+        width: rect.width,
+        top: rect.bottom + 4,
+        maxHeight: Math.min(240, window.innerHeight - rect.bottom - 8)
+      });
+    }
+    setOpen(true);
+  };
 
   const toggle = (name: string) => {
     if (disabled) return;
@@ -195,127 +223,143 @@ export function MemberPicker({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') {
+  const removeLast = () => {
+    const last = selected[selected.length - 1];
+    onChange((value as string[]).filter((name) => name !== last.name));
+  };
+
+  // 收起下拉：Esc 时把焦点还给控件，方便继续用键盘操作
+  const closePicker = (focusControl = false) => {
+    setOpen(false);
+    setQuery('');
+    if (focusControl) controlRef.current?.focus();
+  };
+
+  const handleControlKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return;
+    if (e.key === 'ArrowDown' || e.key === 'Enter') {
       e.preventDefault();
-      if (!open) {
-        setOpen(true);
-      } else if (matches.length) {
-        setActiveIndex((i) => Math.min(i + 1, matches.length - 1));
-      }
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (open && matches.length) {
-        setActiveIndex((i) => Math.max(i - 1, 0));
-      }
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (open && matches[activeIndex]) {
-        toggle(matches[activeIndex].name);
-        if (isMulti) {
-          setQuery('');
-          setOpen(false);
-        }
-      }
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      setOpen(false);
-      setQuery('');
-      inputRef.current?.blur();
-    } else if (e.key === 'Tab') {
-      // Tab 切换焦点时立即收起下拉；不清空输入，避免清空按钮随输入一起卸载打断焦点链
-      setOpen(false);
-    } else if (e.key === 'Backspace' && isMulti && !query && selected.length > 0 && !disabled) {
+      openPicker();
+    } else if (e.key === 'Backspace' && isMulti && selected.length > 0) {
       // 多选时空输入框按 Backspace 删除最后一个 chip
       e.preventDefault();
-      const last = selected[selected.length - 1];
-      onChange((value as string[]).filter((name) => name !== last.name));
+      removeLast();
     }
   };
 
-  const handleInputFocus = () => {
-    if (typed) setOpen(true);
-  };
-
-  const handleInputBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-    const next = e.relatedTarget as Node | null;
-    if (next && listRef.current?.contains(next)) return;
-    setOpen(false);
-    setQuery('');
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (matches.length) setActiveIndex((i) => Math.min(i + 1, matches.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (matches.length) setActiveIndex((i) => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (matches[activeIndex]) toggle(matches[activeIndex].name);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closePicker(true);
+    } else if (e.key === 'Tab') {
+      // Tab 切换焦点时立即收起下拉
+      closePicker();
+    } else if (e.key === 'Backspace' && isMulti && !query && selected.length > 0) {
+      // 搜索行为空时按 Backspace 删除最后一个 chip
+      e.preventDefault();
+      removeLast();
+    }
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
-    setOpen(Boolean(e.target.value.trim()));
   };
 
-  const dropdown =
-    open && typed
-      ? createPortal(
-          <div ref={listRef} className="mp-dropdown" style={menuStyle ?? { visibility: 'hidden' }}>
-            {matches.length === 0 ? (
-              <div className="mp-empty">{emptyHint}</div>
-            ) : (
-              matches.map((member, idx) => {
-                const isSelected = selectedNames.includes(member.name);
-                const account = accountOf(member);
-                return (
-                  <button
-                    key={member.name}
-                    type="button"
-                    className={`mp-option ${idx === activeIndex ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      toggle(member.name);
-                      if (isMulti) {
-                        setQuery('');
-                        setOpen(false);
-                      }
-                    }}
-                  >
-                    <Avatar name={member.name} size={20} />
-                    <span className="mp-option-name">{member.name}</span>
-                    {(account || member.role) && (
-                      <span className="mp-option-meta">
-                        {account && <span className="mp-option-account">{account}</span>}
-                        {member.role && <em className="mp-option-role">{member.role}</em>}
-                      </span>
-                    )}
-                    {isMulti && selectedNames.includes(member.name) ? (
-                      <Check size={12} />
-                    ) : (
-                      <Plus size={12} />
-                    )}
-                  </button>
-                );
-              })
+  const dropdown = open
+    ? createPortal(
+        <div
+          ref={listRef}
+          className="mp-dropdown"
+          style={menuStyle ?? { visibility: 'hidden' }}
+        >
+          {/* 顶部固定搜索行：列表滚动时不滚走 */}
+          <div ref={searchRef} className="mp-search">
+            <Search size={13} className="mp-search-icon" />
+            <input
+              ref={inputRef}
+              className="mp-search-input"
+              placeholder="搜索"
+              value={query}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              autoComplete="off"
+            />
+            {query && (
+              <button
+                type="button"
+                className="mp-clear"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                aria-label="清空搜索"
+              >
+                <X size={12} />
+              </button>
             )}
-          </div>,
-          document.body
-        )
-      : null;
+          </div>
+          {matches.length === 0 ? (
+            <div className="mp-empty">{typed ? emptyHint : '没有更多可选人员'}</div>
+          ) : (
+            matches.map((member, idx) => {
+              const isSelected = selectedNames.includes(member.name);
+              const secondary = secondaryOf(member);
+              return (
+                <button
+                  key={member.name}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`mp-option ${idx === activeIndex ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => toggle(member.name)}
+                >
+                  <Avatar name={member.name} size={20} />
+                  <span className="mp-option-text">
+                    <span className="mp-option-name">{member.name}</span>
+                    {secondary && <span className="mp-option-meta">{secondary}</span>}
+                  </span>
+                  {isSelected && <Check size={13} className="mp-option-check" />}
+                </button>
+              );
+            })
+          )}
+        </div>,
+        document.body
+      )
+    : null;
 
-  const inputPlaceholder = selected.length
-    ? ''
-    : disabled
-      ? disabledHint
-      : placeholder || (isMulti ? '输入姓名、账号或角色搜索…' : '输入姓名或账号搜索…');
+  const controlPlaceholder = disabled
+    ? disabledHint
+    : placeholder || (isMulti ? '输入姓名、账号或角色搜索…' : '输入姓名或账号搜索…');
 
   return (
     <div className="mp-picker" ref={wrapperRef}>
       {label && <span className="mp-label">{label}</span>}
 
-      {/* 单一输入容器：已选 chip 内嵌，搜索输入紧随其后 */}
+      {/* 输入容器：只放已选 chip；点击展开下拉，搜索行在下拉顶部 */}
       <div
         ref={controlRef}
-        className={`mp-control ${disabled ? 'is-disabled' : ''} ${isFull ? 'is-full' : ''}`}
+        className={`mp-control ${disabled ? 'is-disabled' : ''} ${isFull ? 'is-full' : ''} ${open ? 'is-open' : ''}`}
+        tabIndex={disabled ? -1 : 0}
         onClick={(event) => {
           if (disabled) return;
           const target = event.target as HTMLElement;
-          if (target.closest('.mp-chip-remove') || target.closest('.mp-clear')) return;
-          inputRef.current?.focus();
+          if (target.closest('.mp-chip-remove')) return;
+          openPicker();
         }}
+        onKeyDown={handleControlKeyDown}
       >
         {selected.map((member, idx) => {
           const isPrimary = primary && idx === 0;
@@ -330,11 +374,10 @@ export function MemberPicker({
               title={chipTitle}
               onClick={() => {
                 if (disabled || isMulti) return;
-                // 单选：再次点击 chip 清除当前选择，输入框继续可搜索替换
+                // 单选：再次点击 chip 清除当前选择，点击控件继续可搜索替换
                 onChange('');
-                setQuery('');
                 setOpen(false);
-                inputRef.current?.focus();
+                setQuery('');
               }}
             >
               <Avatar name={member.name} size={18} />
@@ -350,8 +393,8 @@ export function MemberPicker({
                       toggle(member.name);
                     } else {
                       onChange('');
-                      setQuery('');
                       setOpen(false);
+                      setQuery('');
                     }
                   }}
                   aria-label={`移除 ${member.name}`}
@@ -363,34 +406,8 @@ export function MemberPicker({
           );
         })}
 
-        <input
-          ref={inputRef}
-          className="mp-input"
-          placeholder={inputPlaceholder}
-          value={query}
-          disabled={disabled || isFull}
-          onChange={handleInputChange}
-          onFocus={handleInputFocus}
-          onKeyDown={handleKeyDown}
-          onBlur={handleInputBlur}
-          autoComplete="off"
-        />
+        {selected.length === 0 && <span className="mp-placeholder">{controlPlaceholder}</span>}
         {isFull && !disabled && <span className="mp-inline-hint">已选满 {max} 位</span>}
-        {query && !disabled && (
-          <button
-            type="button"
-            className="mp-clear"
-            onClick={(event) => {
-              event.stopPropagation();
-              setQuery('');
-              setOpen(false);
-              inputRef.current?.focus();
-            }}
-            aria-label="清空搜索"
-          >
-            <X size={12} />
-          </button>
-        )}
       </div>
 
       {dropdown}

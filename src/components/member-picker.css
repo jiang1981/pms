@@ -24,6 +24,7 @@
   border-radius: 9px;
   background: var(--surface);
   cursor: text;
+  outline: none;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
@@ -31,7 +32,8 @@
   border-color: #c2cbc1;
 }
 
-.mp-control:focus-within {
+.mp-control:focus-within,
+.mp-control.is-open {
   border-color: var(--accent-500);
   box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
 }
@@ -47,25 +49,16 @@
   box-shadow: none;
 }
 
-.mp-input {
+/* 空态占位：提示可点击展开搜索 */
+.mp-placeholder {
   flex: 1 1 80px;
   min-width: 56px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--ink-900);
+  overflow: hidden;
+  color: var(--ink-300);
   font-size: 12.5px;
   line-height: 22px;
-}
-
-.mp-input::placeholder {
-  color: var(--ink-300);
-}
-
-.mp-input:disabled {
-  cursor: default;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-inline-hint {
@@ -169,6 +162,41 @@
   scrollbar-width: thin;
 }
 
+/* 下拉顶部固定搜索行：列表滚动时保持可见 */
+.mp-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.mp-search-icon {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+}
+
+.mp-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink-900);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.mp-search-input::placeholder {
+  color: var(--ink-300);
+}
+
 .mp-option {
   display: flex;
   align-items: center;
@@ -180,8 +208,6 @@
   background: transparent;
   cursor: pointer;
   text-align: left;
-  font-size: 12px;
-  color: var(--ink-700);
   transition: background 0.12s ease;
 }
 
@@ -195,35 +221,40 @@
 }
 
 .mp-option.is-selected {
-  color: var(--accent-700, #2d6a55);
   background: var(--accent-50, #eef7f2);
 }
 
+/* 两行式：姓名 + 次要说明（角色 / 账号），行高与改造前一致 */
+.mp-option-text {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+}
+
 .mp-option-name {
-  font-weight: 550;
-  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-option-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-end;
-}
-
-.mp-option-account {
+  overflow: hidden;
   color: var(--ink-400);
-  font-size: 10px;
+  font-size: 9.5px;
+  line-height: 9px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mp-option-role {
-  font-style: normal;
-  color: var(--ink-400);
-  font-size: 10px;
-  white-space: nowrap;
+.mp-option-check {
+  flex: 0 0 auto;
+  color: var(--accent-600, #2f7a64);
 }
 
 .mp-empty {
