@@ -45,6 +45,7 @@ import {
   Spinner
 } from '../components/ui';
 import ReportCheckinPanel from '../components/ReportCheckinPanel';
+import DateRangePicker from '../components/DateRangePicker';
 import { MemberPicker } from '../components/MemberPicker';
 import { useToast } from '../components/Toast';
 import './reports.css';
@@ -424,20 +425,18 @@ export default function ReportEditor() {
               </div>
 
               <div className="form-grid week-date-grid">
-                <FormField label="周开始日期" required>
-                  <input
-                    className="input"
-                    type="date"
-                    value={form.weekStart}
-                    onChange={(event) => updateScope({ weekStart: event.target.value })}
-                  />
-                </FormField>
-                <FormField label="周结束日期" required hint="通常为周一至周日，可按实际汇报周期调整。">
-                  <input
-                    className="input"
-                    type="date"
-                    value={form.weekEnd}
-                    onChange={(event) => updateScope({ weekEnd: event.target.value })}
+                <FormField
+                  label="统计周期"
+                  required
+                  span={2}
+                  hint="通常为周一至周日，可按实际汇报周期调整。"
+                >
+                  <DateRangePicker
+                    startDate={form.weekStart}
+                    endDate={form.weekEnd}
+                    shortcuts="week"
+                    onChange={(weekStart, weekEnd) => updateScope({ weekStart, weekEnd })}
+                    ariaLabel="周报统计周期"
                   />
                 </FormField>
               </div>
