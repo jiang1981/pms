@@ -2148,9 +2148,9 @@ export default function ProjectDetail() {
             <section className="panel phase-panel overview-phases">
               <div className="panel-header detail-section-head">
                 <div>
-                  <DetailKicker text="PHASE PROGRESS" />
-                  <h2 className="panel-title">阶段进度</h2>
-                  <p>按任务分组查看各阶段的推进情况</p>
+                  <DetailKicker text="TASK PROGRESS" />
+                  <h2 className="panel-title">任务进度</h2>
+                  <p>按任务分组查看各组的推进情况</p>
                 </div>
                 {structureLocked && isProjectOwner ? (
                   <button className="btn btn-secondary btn-sm" onClick={requestChange}>

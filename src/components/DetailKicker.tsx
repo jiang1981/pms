@@ -25,7 +25,7 @@ const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
   'CURRENT VERSION': Tag,
   // 活动 / 进度类
   'CURRENT STATUS': Activity,
-  'PHASE PROGRESS': Gauge,
+  'TASK PROGRESS': Gauge,
   // 清单 / 任务类
   TASKS: ListChecks,
   // 打卡 / 点检类
