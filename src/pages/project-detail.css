@@ -1776,10 +1776,10 @@
   margin-bottom: 18px;
 }
 
-/* 当前状态卡：阶段上方的统计条（进度环 / 任务堆叠条 / 逾期任务） */
+/* 当前状态卡：阶段上方的统计条（进度双环 / 任务分布饼图），两组等分避免右侧留超宽空白 */
 .project-detail-page .status-metrics {
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) 168px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 26px;
   align-items: center;
   padding: 18px 22px;
@@ -2076,74 +2076,11 @@
   text-align: right;
 }
 
-.project-detail-page .status-risk-row {
-  display: flex;
-  gap: 8px;
-}
-
-.project-detail-page .status-risk-item {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 7px;
-  row-gap: 1px;
-  align-items: center;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface-soft);
-}
-
-.project-detail-page .status-risk-item svg {
-  grid-row: 1 / span 2;
-}
-
-.project-detail-page .status-risk-item strong {
-  overflow: hidden;
-  color: var(--ink-900);
-  font-size: 15px;
-  line-height: 1.15;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.project-detail-page .status-risk-item > span {
-  color: var(--ink-500);
-  font-size: 9.5px;
-  line-height: 1.2;
-}
-
-.project-detail-page .status-risk-item.is-danger {
-  border-color: var(--danger-100);
-  background: var(--danger-50);
-}
-
-.project-detail-page .status-risk-item.is-danger svg,
-.project-detail-page .status-risk-item.is-danger strong {
-  color: var(--danger-700);
-}
-
 @media (max-width: 760px) {
   .project-detail-page .status-metrics {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px 18px;
-    padding: 15px 17px;
-  }
-
-  .project-detail-page .status-metrics-risk {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 480px) {
-  .project-detail-page .status-metrics {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .project-detail-page .status-metrics-risk {
-    grid-column: auto;
+    gap: 16px;
+    padding: 15px 17px;
   }
 }
 

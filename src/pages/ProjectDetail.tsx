@@ -903,8 +903,6 @@ export default function ProjectDetail() {
     return leaves.filter((task) => task.progress > 0 && task.progress < 100 && task.isOverdue).length;
   })();
   const inProgressNormal = Math.max(0, taskStats.inProgress - inProgressOverdue);
-  /** 全量未完成逾期减去进行中逾期，剩余即待开始逾期，用于和统计条口径对齐 */
-  const todoOverdue = Math.max(0, taskStats.overdue - inProgressOverdue);
   /** 任务分布甜甜圈：四段按任务数切分，图例百分比用最大余数法修正到 100 */
   const distributionSegments = [
     { key: 'done', label: '已完成', count: taskStats.done, color: 'var(--accent-600)' },
@@ -1943,19 +1941,6 @@ export default function ProjectDetail() {
             )}
           </div>
 
-          <div className="status-metric-block status-metrics-risk">
-            <span className="status-metric-label">逾期任务</span>
-            <div className="status-risk-row">
-              <div
-                className="status-risk-item is-danger"
-                aria-label={`未完成逾期任务 ${taskStats.overdue} 项，其中进行中逾期 ${inProgressOverdue} 项、待开始逾期 ${todoOverdue} 项`}
-              >
-                <Clock3 size={14} aria-hidden="true" />
-                <strong>{taskStats.overdue}</strong>
-                <span>未完成逾期</span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
