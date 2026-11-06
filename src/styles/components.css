@@ -123,14 +123,102 @@
   background: var(--surface-muted);
 }
 
-/* 优先级下拉：原生 select 保持键盘与表单语义，左侧叠加当前值色点 */
+/* 优先级下拉：自定义触发器 + portal 浮层，展开面板不再走浏览器原生 select */
 .priority-select {
   position: relative;
 }
 
-.priority-select .select,
-.priority-select select {
+.priority-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   padding-left: 27px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.priority-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 鼠标点击不显示聚焦环，键盘聚焦与展开态才高亮，和原生下拉的观感一致 */
+.priority-select .priority-trigger:focus {
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+
+.priority-select .priority-trigger:focus-visible,
+.priority-select .priority-trigger[aria-expanded='true'] {
+  border-color: var(--accent-500);
+  box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
+}
+
+.priority-select .priority-trigger:disabled {
+  background-color: var(--surface-muted);
+  color: var(--ink-400);
+  cursor: not-allowed;
+}
+
+.priority-select .priority-trigger:disabled .priority-dot {
+  opacity: 0.45;
+}
+
+.priority-menu {
+  position: fixed;
+  z-index: 400;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 20px 44px -22px rgba(9, 22, 16, 0.4), 0 8px 18px -12px rgba(9, 22, 16, 0.28);
+}
+
+.priority-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--ink-800);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.priority-option.is-active {
+  background: var(--surface-muted);
+}
+
+.priority-option.is-selected {
+  color: var(--ink-950);
+  font-weight: 600;
+}
+
+.priority-option .priority-dot {
+  position: static;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.priority-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.priority-option-check {
+  flex: 0 0 auto;
+  color: var(--accent-600);
 }
 
 .priority-dot {
