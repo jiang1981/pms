@@ -140,7 +140,7 @@ export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; tone: T
 export const PROJECT_SUB_STATE_META: Record<ProjectSubState, { label: string; tone: Tone }> = {
   startup_confirming: { label: '启动确认中', tone: 'warning' },
   change_reviewing: { label: '变更审批中', tone: 'warning' },
-  running: { label: '正常推进', tone: 'success' }
+  running: { label: '进行中', tone: 'neutral' }
 };
 
 export const TASK_STATUS_META: Record<TaskStatus, { label: string; tone: Tone }> = {

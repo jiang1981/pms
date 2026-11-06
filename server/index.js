@@ -57,6 +57,7 @@ import {
   activeStartupRound,
   confirmProjectStartup,
   deriveProjectSubState,
+  healthAlignedState,
   initiateProjectStartup,
   isStartupTaskEditor,
   launchCheck,
@@ -489,7 +490,7 @@ function projectWithContext(project, tasks = allTasks()) {
     tasks.filter((task) => task.projectId === project.id)
   );
   const locked = isProjectLocked(project);
-  const state = deriveProjectSubState(project);
+  const state = healthAlignedState(deriveProjectSubState(project), viewed.health);
   const mergedIds = safeJson(project.mergedRequirementIds, [])
     .map((id) => Number(id))
     .filter((id) => Number.isInteger(id) && id > 0);
@@ -3178,12 +3179,13 @@ function projectPayload(req, projectId) {
   const changes = projectChangeRows(req, project.id);
   const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
   const locked = isProjectLocked(project);
-  const state = deriveProjectSubState(project);
+  const viewed = viewProject(project, tasks, { withTree: true });
+  const state = healthAlignedState(deriveProjectSubState(project), viewed.health);
   const mergedRequirements = mergedRequirementRows(project);
   const docs = projectDocumentsView(project, mergedRequirements);
   return {
     project: {
-      ...viewProject(project, tasks, { withTree: true }),
+      ...viewed,
       ...state,
       mergedRequirementIds: mergedRequirements.map((row) => row.id),
       mergedCount: mergedRequirements.length,
@@ -3833,7 +3835,7 @@ app.post(
         req.actor,
         'startup_completed',
         project.code,
-        `第 ${result.startup.round} 轮全部任务的负责人均为项目负责人，发起后直接完成启动，项目保持「进行中」并转为正常推进`
+        `第 ${result.startup.round} 轮全部任务的负责人均为项目负责人，发起后直接完成启动，项目保持「进行中」`
       );
     }
     res.json({
@@ -3861,7 +3863,7 @@ app.post(
       'confirm_project_startup',
       project.code,
       result.launched
-        ? `第 ${result.startup.round} 轮确认启动 · 全部任务责任人已确认，启动完成，项目保持「进行中」并转为正常推进`
+        ? `第 ${result.startup.round} 轮确认启动 · 全部任务责任人已确认，启动完成，项目保持「进行中」`
         : `第 ${result.startup.round} 轮确认启动 · 仍有 ${result.startup.pending} 位任务责任人待确认`
     );
     if (result.launched) {

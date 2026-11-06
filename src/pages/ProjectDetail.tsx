@@ -502,7 +502,7 @@ function startupJourneyNodes(
 const LIFECYCLE_NOTES: Partial<Record<ProjectStatus, { title: string; body: string }>> = {
   planning: {
     title: '项目处于规划中',
-    body: '完成任务分解并指定责任人后点击「启动项目」，日期检测通过后通知全部任务责任人确认；发起后项目立即进入「进行中 · 启动确认中」，全部确认后转为正常推进。'
+    body: '完成任务分解并指定责任人后点击「启动项目」，日期检测通过后通知全部任务责任人确认；发起后项目立即进入「进行中 · 启动确认中」，全部确认后转入「进行中」。'
   },
   on_hold: {
     title: '项目已暂停',
@@ -1093,6 +1093,15 @@ export default function ProjectDetail() {
   );
   const changeReviewing = subState === 'change_reviewing';
   const hasReviewingChange = Boolean(project.changeReviewing) || Boolean(activeChange);
+  /** 进行中的「运行」子状态跟随健康度措辞，避免与右侧健康度徽标自相矛盾 */
+  const stageHealthSuffix =
+    project.health.key === 'healthy'
+      ? '正常推进'
+      : project.health.key === 'wrapup'
+        ? '待结项'
+        : project.health.tone === 'warning'
+          ? '需要关注'
+          : '存在风险';
   const stageMeta: { label: string; tone: Tone } = {
     label:
       project.subStateLabel ||
@@ -1101,11 +1110,15 @@ export default function ProjectDetail() {
         : changeReviewing
           ? '进行中 · 变更审批中'
           : project.status === 'in_progress'
-            ? '进行中 · 正常推进'
+            ? `进行中 · ${stageHealthSuffix}`
             : PROJECT_STATUS_META[project.status]?.label || project.status),
     tone:
       (project.subStateTone as Tone | undefined) ||
-      (startupConfirming || changeReviewing ? 'warning' : PROJECT_STATUS_META[project.status]?.tone || 'neutral')
+      (startupConfirming || changeReviewing
+        ? 'warning'
+        : project.status === 'in_progress'
+          ? project.health.tone
+          : PROJECT_STATUS_META[project.status]?.tone || 'neutral')
   };
   /** 水印只取主状态短词，子状态留在徽标；色调跟随徽标 tone */
   const watermarkLabel = PROJECT_STATUS_META[project.status]?.label || project.status;
@@ -1123,7 +1136,7 @@ export default function ProjectDetail() {
             ? '你是项目负责人，本轮由各任务责任人确认启动；确认情况见下方列表。'
             : '本轮由各任务责任人确认启动，你可以在下方查看确认进度。';
   const stageNote = startupConfirming
-    ? '本轮由任务责任人核对任务内容与日期，全部确认后转入「进行中 · 正常推进」。'
+    ? '本轮由任务责任人核对任务内容与日期，全部确认后转入「进行中」。'
     : changeReviewing
       ? '项目已启动，当前有项目变更在审批中；审批链全部通过后变更才会生效。'
       : LIFECYCLE_NOTES[project.status]?.body ??
@@ -1291,7 +1304,7 @@ export default function ProjectDetail() {
       : withdrawn
         ? `由 ${withdrawAudit?.actor ?? '发起人'} 撤回，${cancelledRecords.length} 位待确认责任人已终止，项目状态回退为「规划中」`
         : launched
-          ? '全部责任人已确认，启动完成，项目保持「进行中」并转为「正常推进」，锁定周期'
+          ? '全部责任人已确认，启动完成，项目保持「进行中」，锁定周期'
           : pendingRecords.length
             ? `项目已进入「进行中 · 启动确认中」，等待 ${pendingRecords.map((record) => record.ownerName).join('、')} 确认`
             : '本轮全部责任人已确认';
@@ -1448,7 +1461,7 @@ export default function ProjectDetail() {
       const result = await api.confirmProjectStartup(project.id);
       toast(
         result.launched
-          ? '全部任务责任人已确认，启动完成，项目转为「进行中 · 正常推进」'
+          ? '全部任务责任人已确认，启动完成，项目转为「进行中」'
           : `已确认启动，仍有 ${result.startup.pending} 位责任人待确认`
       );
       reload();

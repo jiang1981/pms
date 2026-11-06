@@ -19,12 +19,12 @@ export const PROJECT_TRANSITIONS = {
   aborted: []
 };
 
-export const PROJECT_LAUNCH_HINT = '请先在项目详情点击「发起启动确认」，发起后项目立即进入「进行中 · 启动确认中」，全部任务责任人确认后转为「进行中 · 正常推进」';
+export const PROJECT_LAUNCH_HINT = '请先在项目详情点击「发起启动确认」，发起后项目立即进入「进行中 · 启动确认中」，全部任务责任人确认后转为「进行中」';
 
 export const PROJECT_SUB_STATE = {
   startup_confirming: { label: '启动确认中', tone: 'warning' },
   change_reviewing: { label: '变更审批中', tone: 'warning' },
-  running: { label: '正常推进', tone: 'success' }
+  running: { label: '进行中', tone: 'neutral' }
 };
 
 function hasReviewingProjectChange(projectId) {
@@ -75,7 +75,7 @@ export function deriveProjectSubState(project) {
     }
     return {
       subState: 'running',
-      subStateLabel: '进行中 · 正常推进',
+      subStateLabel: '进行中',
       subStateTone: 'success',
       changeReviewing: false
     };
@@ -91,7 +91,7 @@ export function deriveProjectSubState(project) {
     }
     return {
       subState: 'running',
-      subStateLabel: '已暂停 · 正常推进',
+      subStateLabel: '已暂停',
       subStateTone: 'warning',
       changeReviewing: false
     };
@@ -106,6 +106,27 @@ export function deriveProjectSubState(project) {
 
 function statusLabel(status) {
   return PROJECT_STATUS[status]?.label || status;
+}
+
+/**
+ * 「运行中」子状态的文案与配色跟随项目健康度（projectHealth），
+ * 避免健康度显示「有风险」时阶段行仍写「正常推进」。
+ * 启动确认中 / 变更审批中属于事件性子状态，保持自身文案。
+ */
+export function healthAlignedState(state, health) {
+  if (!state || !health || state.subState !== 'running') return state;
+  if (state.subStateLabel.startsWith('已暂停')) {
+    return { ...state, subStateLabel: '已暂停', subStateTone: health.tone };
+  }
+  const label =
+    health.key === 'healthy'
+      ? '正常推进'
+      : health.key === 'wrapup'
+        ? '待结项'
+        : health.tone === 'warning'
+          ? '需要关注'
+          : '存在风险';
+  return { ...state, subStateLabel: `进行中 · ${label}`, subStateTone: health.tone };
 }
 
 function transitionHint(from) {
@@ -398,7 +419,7 @@ export function performProjectLaunch(project, actorName, tasks, check) {
     notify({
       kind: 'project_started',
       title: `项目启动完成：${project.name}`,
-      body: `全部任务责任人已确认启动，项目保持「进行中」，子状态转为「正常推进」。周期 ${dateRangeLabel(
+      body: `全部任务责任人已确认启动，项目保持「进行中」。周期 ${dateRangeLabel(
         project.startDate,
         project.endDate
       )}，共 ${leafTasks(tasks).length} 项任务进入执行阶段。启动后项目周期与任务分解需通过「项目变更」调整。`,
