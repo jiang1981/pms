@@ -875,10 +875,26 @@ export default function ProjectDetail() {
   const timeSweep = Math.min(100, timeProgress);
   const progressOverLimit = actualProgress > 100 || timeProgress > 100;
   const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
-  /** 任务分布甜甜圈：三段按任务数切分，图例百分比用最大余数法修正到 100 */
+  /** 进行中再分正常/逾期：任务树已带 isOverdue，直接用现有字段派生，不新增接口 */
+  const inProgressOverdue = (() => {
+    const leaves: Task[] = [];
+    const walk = (nodes?: Task[]) => {
+      (nodes ?? []).forEach((task) => {
+        if (task.children?.length) walk(task.children);
+        else leaves.push(task);
+      });
+    };
+    walk(project.tasks);
+    return leaves.filter((task) => task.progress > 0 && task.progress < 100 && task.isOverdue).length;
+  })();
+  const inProgressNormal = Math.max(0, taskStats.inProgress - inProgressOverdue);
+  /** 全量未完成逾期减去进行中逾期，剩余即待开始逾期，用于和统计条口径对齐 */
+  const todoOverdue = Math.max(0, taskStats.overdue - inProgressOverdue);
+  /** 任务分布甜甜圈：四段按任务数切分，图例百分比用最大余数法修正到 100 */
   const distributionSegments = [
     { key: 'done', label: '已完成', count: taskStats.done, color: 'var(--accent-600)' },
-    { key: 'progress', label: '进行中', count: taskStats.inProgress, color: 'var(--warning-600)' },
+    { key: 'progress', label: '进行中·正常', count: inProgressNormal, color: 'var(--warning-600)' },
+    { key: 'overdue', label: '进行中·逾期', count: inProgressOverdue, color: 'var(--danger-600)' },
     { key: 'todo', label: '待开始', count: taskStats.todo, color: 'var(--ink-500)' }
   ];
   const distributionPercents = taskPercents(distributionSegments.map((segment) => segment.count));
@@ -1721,7 +1737,7 @@ export default function ProjectDetail() {
                 <div
                   className="status-donut"
                   role="img"
-                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中 ${taskStats.inProgress} 项（${distributionPercents[1]}%），待开始 ${taskStats.todo} 项（${distributionPercents[2]}%）`}
+                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
                 >
                   <span
                     className="status-donut-ring"
@@ -1752,11 +1768,11 @@ export default function ProjectDetail() {
             <div className="status-risk-row">
               <div
                 className="status-risk-item is-danger"
-                aria-label={`逾期任务 ${taskStats.overdue} 项`}
+                aria-label={`未完成逾期任务 ${taskStats.overdue} 项，其中进行中逾期 ${inProgressOverdue} 项、待开始逾期 ${todoOverdue} 项`}
               >
                 <Clock3 size={14} aria-hidden="true" />
                 <strong>{taskStats.overdue}</strong>
-                <span>逾期任务</span>
+                <span>未完成逾期</span>
               </div>
             </div>
           </div>

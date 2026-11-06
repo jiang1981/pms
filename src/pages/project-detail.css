@@ -1883,6 +1883,10 @@
   background: var(--warning-600);
 }
 
+.project-detail-page .status-legend i.is-overdue {
+  background: var(--danger-600);
+}
+
 .project-detail-page .status-legend i.is-todo {
   background: var(--ink-500);
 }
