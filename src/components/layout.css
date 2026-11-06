@@ -1,5 +1,6 @@
 .app-shell {
   min-height: 100vh;
+  background: var(--page-surface);
 }
 
 .sidebar {
@@ -993,9 +994,9 @@
   max-width: 1640px;
 }
 
-/* 需求/项目详情：铺设计稿的页面底色，卡片渐变再叠在其上 */
-.main-content.detail-surface {
-  background: var(--page-surface);
+/* 面包屑统一压深一档：页面底不再是纯白，保证 ≥4.5:1 */
+.app-shell .back-link {
+  color: var(--ink-600);
 }
 
 .mobile-topbar {

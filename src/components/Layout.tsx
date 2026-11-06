@@ -437,8 +437,6 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  /** 需求详情 / 项目详情：页面级底色与设计稿一致，其余页面维持原背景 */
-  const isDetailSurface = /^\/(projects|requirements)\/(?!new\/?$)[^/]+$/.test(location.pathname);
   const { can, identity } = useSession();
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
@@ -539,7 +537,7 @@ export default function Layout() {
         </button>
       </div>
 
-      <main className={`main-content${isDetailSurface ? ' detail-surface' : ''}`}>
+      <main className="main-content">
         <Outlet key={identity || 'default'} />
       </main>
     </div>
