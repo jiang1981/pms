@@ -437,6 +437,10 @@ export interface ProjectStartupState {
   records: ProjectStartupRecord[];
   rounds: ProjectStartupRound[];
   events: ProjectStartupEvent[];
+  /** 本轮发起人（审计留痕），用于「提醒审批人」权限判定 */
+  initiator?: string | null;
+  waitingSince?: string | null;
+  waitingDays?: number;
   myInvite: ProjectStartupRecord | null;
 }
 
@@ -1207,6 +1211,11 @@ export interface ProjectChange {
   activeNode: ChangeNode | null;
   decidedCount: number;
   nodeCount: number;
+  /** 当前待审节点已等待时长，口径与需求评审一致：上一节点决策时间，否则首节点创建时间 */
+  waitingSince?: string | null;
+  waitingDays?: number;
+  /** 本变更的提醒留痕，按项目编号 + 变更编号从审计表回读 */
+  reminders?: { id: number; actor: string; detail: string; createdAt: string }[];
   statusMeta: { label: string; tone: Tone };
   /** 由哪次需求变更触发，项目变更与需求变更双向可追 */
   requirementChangeId?: number | null;

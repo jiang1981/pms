@@ -511,6 +511,16 @@ export const api = {
       `/api/projects/${id}/startup/withdraw`,
       json('POST', {})
     ),
+  remindProjectStartup: (id: number | string, ownerName: string) =>
+    request<{ message: string; ownerName: string; notified: number }>(
+      `/api/projects/${id}/startup/remind`,
+      json('POST', { ownerName })
+    ),
+  remindProjectChange: (changeId: number) =>
+    request<{ message: string; reviewers: string[]; notified: number }>(
+      `/api/projects/changes/${changeId}/remind`,
+      json('POST', {})
+    ),
   getChangeConfig: () =>
     request<{
       roles: { key: string; label: string; sequence: number; duty: string }[];

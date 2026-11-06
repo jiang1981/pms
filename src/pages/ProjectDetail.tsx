@@ -51,6 +51,7 @@ import {
 import {
   formatDate,
   formatDateRange,
+  formatDateTime,
   formatShortDateTime,
   remainingLabel,
   timeAgo,
@@ -132,12 +133,14 @@ function StartupConfirmItem({
   record,
   index,
   isMine,
-  actions
+  actions,
+  wait
 }: {
   record: ProjectStartupRecord;
   index: number;
   isMine: boolean;
   actions?: ReactNode;
+  wait?: ReactNode;
 }) {
   const pending = record.status === 'pending';
   const rejected = record.status === 'rejected';
@@ -173,6 +176,7 @@ function StartupConfirmItem({
             <em>{formatShortDateTime(record.decidedAt)}</em>
           </div>
         ) : null}
+        {wait ? <div className="req-node-wait">{wait}</div> : null}
         {!pending && record.comment ? <p className="req-node-note">{record.comment}</p> : null}
       </div>
     </li>
@@ -180,7 +184,17 @@ function StartupConfirmItem({
 }
 
 /** 项目变更审批节点：按顺序展示审批人、结论、时间与意见，当前节点高亮 */
-function ChangeApprovalItem({ node, isActive, action }: { node: ChangeNode; isActive: boolean; action?: ReactNode }) {
+function ChangeApprovalItem({
+  node,
+  isActive,
+  action,
+  wait
+}: {
+  node: ChangeNode;
+  isActive: boolean;
+  action?: ReactNode;
+  wait?: ReactNode;
+}) {
   const decision = CHANGE_DECISION_META[node.decision];
   const isNotify = node.nodeType === 'notify';
   const mark =
@@ -229,6 +243,7 @@ function ChangeApprovalItem({ node, isActive, action }: { node: ChangeNode; isAc
           </div>
         ) : null}
         {node.decision !== 'pending' && node.note ? <p className="req-node-note">{node.note}</p> : null}
+        {wait ? <div className="req-node-wait">{wait}</div> : null}
       </div>
     </li>
   );
@@ -302,6 +317,30 @@ function reviewJourneyNodes(nodes: RequirementReviewNode[]): FlowRecordNode[] {
       checklist: node.decision === 'approved' ? node.checklist : []
     };
   });
+}
+
+/** 提醒留痕：审计事件按同一套 req-node 子节点呈现在父记录内，避免只在 detail 里埋一句 */
+function reminderJourneyNodes(
+  items: { id: number; actor: string; detail: string; createdAt: string }[],
+  keyPrefix: string,
+  offset: number
+): FlowRecordNode[] {
+  return items.map((item, index) => ({
+    key: `${keyPrefix}-${item.id}`,
+    title: '提醒审批人',
+    typeLabel: '催办记录',
+    typeTone: 'info' as Tone,
+    statusLabel: '已提醒',
+    statusTone: 'info' as Tone,
+    mark: 'notified' as const,
+    index: offset + index + 1,
+    people: [],
+    decidedBy: item.actor,
+    decidedAt: item.createdAt,
+    showDecided: true,
+    note: item.detail,
+    checklist: []
+  }));
 }
 
 /** 启动确认节点：每个任务责任人一条，自动确认、拒绝原因与终止状态都在节点上呈现 */
@@ -637,6 +676,7 @@ export default function ProjectDetail() {
     [requirementId, tab]
   );
   const [startupBusy, setStartupBusy] = useState<'' | 'confirm' | 'reject' | 'withdraw'>('');
+  const [reminding, setReminding] = useState<string | null>(null);
   const [issueModalOpen, setIssueModalOpen] = useState(false);
   const [changeModalOpen, setChangeModalOpen] = useState(false);
   const [presetChangeStatus, setPresetChangeStatus] = useState<ProjectStatus | undefined>(undefined);
@@ -953,7 +993,14 @@ export default function ProjectDetail() {
       statusTone: status.tone,
       summary,
       detail: conclusion,
-      nodes: startupJourneyNodes(records, startupTaskCounts)
+      nodes: [
+        ...startupJourneyNodes(records, startupTaskCounts),
+        ...reminderJourneyNodes(
+          audits.filter((event) => event.action === 'remind_project_startup'),
+          `startup-${round}-reminder`,
+          records.length
+        )
+      ]
     });
   });
 
@@ -1007,7 +1054,10 @@ export default function ProjectDetail() {
           ? `；撤回于 ${formatShortDateTime(change.finishedAt)}`
           : ''
       }`,
-      nodes: changeJourneyNodes(change),
+      nodes: [
+        ...changeJourneyNodes(change),
+        ...reminderJourneyNodes(change.reminders ?? [], `change-${change.id}-reminder`, change.nodes.length)
+      ],
       notifiers: change.notifierMembers.map((member) => member.name)
     });
   });
@@ -1121,6 +1171,35 @@ export default function ProjectDetail() {
       toast((requestError as Error).message, 'error');
     } finally {
       setStartupBusy('');
+    }
+  };
+
+  /** 发起启动确认的人提醒某位待确认的任务责任人 */
+  const remindStartupOwner = async (record: ProjectStartupRecord) => {
+    setReminding(`startup-${record.id}`);
+    try {
+      const result = await api.remindProjectStartup(project.id, record.ownerName);
+      toast(result.message);
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setReminding(null);
+    }
+  };
+
+  /** 项目变更申请人提醒当前节点审批人 */
+  const remindChangeApprovers = async () => {
+    if (!activeChange) return;
+    setReminding('change');
+    try {
+      const result = await api.remindProjectChange(activeChange.id);
+      toast(result.message);
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setReminding(null);
     }
   };
 
@@ -1415,6 +1494,27 @@ export default function ProjectDetail() {
                         record={record}
                         index={index + 1}
                         isMine={record.ownerName === actor?.name && record.status === 'pending'}
+                        wait={
+                          record.status === 'pending' && startup?.active ? (
+                            <>
+                              <span>
+                                <Clock3 size={12} /> 已等待 {startup.waitingDays ?? 0} 天 · 自{' '}
+                                {formatDateTime(startup.waitingSince ?? record.createdAt)}
+                              </span>
+                              {startup.initiator === actor?.name && actor?.name !== record.ownerName ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => remindStartupOwner(record)}
+                                  disabled={reminding === `startup-${record.id}`}
+                                >
+                                  <BellRing size={13} />{' '}
+                                  {reminding === `startup-${record.id}` ? '提醒中...' : '提醒审批人'}
+                                </button>
+                              ) : null}
+                            </>
+                          ) : null
+                        }
                         actions={
                           record.ownerName === actor?.name && record.status === 'pending' ? (
                             <>
@@ -1466,6 +1566,28 @@ export default function ProjectDetail() {
                         key={node.id}
                         node={node}
                         isActive={node.id === activeChangeNode?.id}
+                        wait={
+                          node.decision === 'pending' && node.id === activeChangeNode?.id ? (
+                            <>
+                              <span>
+                                <Clock3 size={12} /> 已等待 {activeChange.waitingDays ?? 0} 天 · 自{' '}
+                                {formatDateTime(activeChange.waitingSince ?? activeChange.createdAt)}
+                              </span>
+                              {activeChange.applicant === actor?.name &&
+                              !node.reviewers.includes(actor?.name ?? '') ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={remindChangeApprovers}
+                                  disabled={reminding === 'change'}
+                                >
+                                  <BellRing size={13} />{' '}
+                                  {reminding === 'change' ? '提醒中...' : '提醒审批人'}
+                                </button>
+                              ) : null}
+                            </>
+                          ) : null
+                        }
                         action={
                           canDecideChange && node.id === activeChangeNode?.id ? (
                             <button

@@ -54,6 +54,7 @@ import {
   PROJECT_LAUNCH_HINT,
   PROJECT_SUB_STATE,
   PROJECT_TRANSITIONS,
+  activeStartupRound,
   confirmProjectStartup,
   deriveProjectSubState,
   initiateProjectStartup,
@@ -413,6 +414,25 @@ function notifyTeam(recipients, input) {
     if (recipient === sender) continue;
     notify({ ...input, recipient, sender });
   }
+}
+
+/** 提醒频控：同一流程节点 30 分钟内只允许发起一次提醒 */
+const REMIND_WINDOW_MS = 30 * 60 * 1000;
+
+function assertRemindAllowed(scopeKey, targetLabel) {
+  const row = db.prepare('SELECT createdAt FROM reminderThrottle WHERE scopeKey = ?').get(scopeKey);
+  if (!row) return;
+  const elapsed = Date.now() - new Date(row.createdAt).getTime();
+  if (elapsed >= REMIND_WINDOW_MS) return;
+  const minutes = Math.max(1, Math.ceil((REMIND_WINDOW_MS - elapsed) / 60000));
+  throw httpError(429, `提醒太频繁：${targetLabel} 已在 30 分钟内被提醒过，请 ${minutes} 分钟后再试`);
+}
+
+function markReminded(scopeKey, now) {
+  db.prepare(
+    `INSERT INTO reminderThrottle (scopeKey, createdAt) VALUES (?, ?)
+     ON CONFLICT(scopeKey) DO UPDATE SET createdAt = excluded.createdAt`
+  ).run(scopeKey, now);
 }
 
 function taskAssignees(body, current) {
@@ -2973,6 +2993,20 @@ function changeView(change, nodes, items) {
         )
         .get(change.requirementChangeId)
     : null;
+  const decidedNodes = ordered.filter((node) => node.decision !== 'pending' && node.decidedAt);
+  const waitingSince = decidedNodes.length
+    ? decidedNodes[decidedNodes.length - 1].decidedAt
+    : ordered[0]?.createdAt || change.createdAt;
+  const projectCode = db.prepare('SELECT code FROM projects WHERE id = ?').get(change.projectId)?.code ?? '';
+  const reminders = projectCode
+    ? db
+        .prepare(
+          `SELECT id, actor, detail, createdAt FROM systemAuditLogs
+           WHERE action = 'remind_project_change' AND target = ? AND detail LIKE ?
+           ORDER BY id ASC`
+        )
+        .all(projectCode, `%${change.code}%`)
+    : [];
   return {
     ...change,
     statusMeta: CHANGE_STATUS[change.status] || CHANGE_STATUS.reviewing,
@@ -2982,6 +3016,9 @@ function changeView(change, nodes, items) {
     nodes: ordered.map(changeNodeView),
     items: items.map(changeItemView),
     activeNode: active ? changeNodeView(active) : null,
+    waitingSince,
+    waitingDays: Math.max(0, daysBetween(toDateStr(new Date(waitingSince)), toDateStr())),
+    reminders,
     decidedCount: ordered.filter((node) => node.decision !== 'pending').length,
     nodeCount: ordered.length,
     requirementChange: trigger ? { ...trigger } : null
@@ -3555,6 +3592,60 @@ app.post(
   })
 );
 
+app.post(
+  '/api/projects/changes/:changeId/remind',
+  route((req, res) => {
+    const change = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(req.params.changeId);
+    if (!change) throw httpError(404, '变更申请不存在');
+    assertChangeVisible(req, change.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(change.projectId);
+    if (!project) throw httpError(404, '项目不存在');
+    if (change.status !== 'reviewing') {
+      const label = CHANGE_STATUS[change.status]?.label || change.status;
+      throw httpError(400, `该变更申请已「${label}」，当前没有待审批节点`);
+    }
+    const active = nextPendingNode(orderedNodes(changeNodeRows(change.id)).map(changeNodeView));
+    if (!active || !active.reviewers.length) throw httpError(400, '当前没有待审批节点，无法提醒');
+    if (req.actorName !== change.applicant) {
+      throw httpError(403, `只有变更申请人「${change.applicant}」可以提醒审批人`);
+    }
+    if (active.reviewers.includes(req.actorName)) {
+      throw httpError(400, '你本人就是当前节点审批人，请直接提交审批结论');
+    }
+
+    const scopeKey = `change:${change.id}:${active.id}`;
+    assertRemindAllowed(scopeKey, `「${active.roleLabel}」节点`);
+    const now = new Date().toISOString();
+    const results = dispatchNotification({
+      recipients: active.reviewers,
+      channels: req.body?.channels,
+      kind: 'project_change_remind',
+      title: `变更审批提醒：${project.name} ${change.code}`,
+      body: `${req.actorName} 提醒你提交项目变更「${active.roleLabel}」节点的审批结论，请在项目详情「当前状态」中处理。`,
+      sender: req.actorName,
+      link: `/projects/${project.id}`,
+      createdAt: now
+    });
+    const summary = channelSummary(results);
+    markReminded(scopeKey, now);
+    audit(
+      req.actor,
+      'remind_project_change',
+      project.code,
+      `提醒 ${active.reviewers.join('、')} 完成项目变更 ${change.code}「${active.roleLabel}」节点审批 · 站内 ${summary.delivered} 人${
+        summary.note ? ` · ${summary.note}` : ''
+      }`
+    );
+    res.json({
+      reviewers: active.reviewers,
+      notified: summary.delivered,
+      channels: results,
+      pendingChannels: summary.pendingChannels,
+      message: `已提醒 ${active.reviewers.join('、')}`
+    });
+  })
+);
+
 app.get(
   '/api/projects/:id',
   route((req, res) => {
@@ -3815,6 +3906,58 @@ app.post(
         db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id),
         allTasks().filter((task) => task.projectId === project.id)
       )
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/startup/remind',
+  route((req, res) => {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, project.id);
+    const startup = startupState(project.id, req.actorName);
+    if (!startup.active) throw httpError(400, '当前没有待确认的启动确认节点，无法提醒');
+    if (!startup.initiator) throw httpError(403, '本轮启动确认未留下发起人留痕，无法确认提醒权限');
+    if (startup.initiator !== req.actorName) {
+      throw httpError(403, `只有本轮启动确认发起人「${startup.initiator}」可以提醒待确认人`);
+    }
+    const owner = text(req.body?.ownerName);
+    const pending = startup.records.find((record) => record.ownerName === owner && record.status === 'pending');
+    if (!pending) throw httpError(400, `「${owner}」不在本轮待确认名单中`);
+    if (owner === req.actorName) throw httpError(400, '不能提醒自己，请直接确认启动');
+
+    const scopeKey = `startup:${project.id}:${startup.round}:${owner}`;
+    assertRemindAllowed(scopeKey, `「${owner}」`);
+    const now = new Date().toISOString();
+    const results = dispatchNotification({
+      recipients: [owner],
+      channels: req.body?.channels,
+      kind: 'project_startup_remind',
+      title: `启动确认提醒：${project.name} ${project.code}`,
+      body: `${req.actorName} 提醒你完成第 ${startup.round} 轮启动确认${
+        pending.taskTitle ? `（任务：${pending.taskTitle}）` : ''
+      }，请在项目详情「当前状态」中确认。`,
+      sender: req.actorName,
+      link: `/projects/${project.id}`,
+      createdAt: now
+    });
+    const summary = channelSummary(results);
+    markReminded(scopeKey, now);
+    audit(
+      req.actor,
+      'remind_project_startup',
+      project.code,
+      `第 ${startup.round} 轮提醒 ${owner} 完成启动确认 · 站内 ${summary.delivered} 人${
+        summary.note ? ` · ${summary.note}` : ''
+      }`
+    );
+    res.json({
+      ownerName: owner,
+      notified: summary.delivered,
+      channels: results,
+      pendingChannels: summary.pendingChannels,
+      message: `已提醒 ${owner}`
     });
   })
 );

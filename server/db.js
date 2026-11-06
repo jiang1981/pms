@@ -494,6 +494,12 @@ db.exec(`
     createdAt TEXT NOT NULL
   );
 
+  /* 提醒频控：同一流程节点 30 分钟内只允许发起一次提醒 */
+  CREATE TABLE IF NOT EXISTS reminderThrottle (
+    scopeKey TEXT PRIMARY KEY,
+    createdAt TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_requirements_status ON requirements(status);
   CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId);

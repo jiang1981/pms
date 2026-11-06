@@ -252,6 +252,7 @@ export const STARTUP_STATUS = {
 
 export const STARTUP_ACTION_META = {
   initiate_project_startup: { label: '发起启动确认', tone: 'info' },
+  remind_project_startup: { label: '提醒审批人', tone: 'info' },
   auto_confirm_project_startup: { label: '项目负责人任务自动确认', tone: 'success' },
   confirm_project_startup: { label: '确认启动', tone: 'success' },
   reject_project_startup: { label: '拒绝启动', tone: 'danger' },
@@ -353,6 +354,19 @@ export function startupState(projectId, actorName) {
     records,
     rounds,
     events,
+    /** 本轮发起人（审计留痕）+ 等待口径，与需求评审同一格式 */
+    initiator:
+      [...events]
+        .reverse()
+        .find(
+          (event) =>
+            event.action === 'initiate_project_startup' &&
+            (!round || new RegExp(`第\\s*${round}\\s*轮`).test(event.detail))
+        )?.actor ?? null,
+    waitingSince: rows[0]?.createdAt ?? null,
+    waitingDays: rows[0]?.createdAt
+      ? Math.max(0, daysBetween(toDateStr(new Date(rows[0].createdAt)), toDateStr()))
+      : 0,
     myInvite: records.find((row) => row.ownerName === actorName) ?? null
   };
 }
