@@ -1022,6 +1022,44 @@ export default function RequirementDetail() {
         </div>
       </header>
 
+      <section className="panel requirement-summary">
+        <div className="detail-hero">
+          <div className="detail-hero-main">
+            <span className="detail-kicker">CURRENT REQUIREMENT</span>
+            <strong className="detail-hero-value">{requirement.code}</strong>
+            <p className="detail-hero-meta">
+              {statusMeta.label} · {requirement.source || '来源未填'} · 提交于{' '}
+              {formatDate(requirement.createdAt.slice(0, 10), true)}
+            </p>
+          </div>
+          <span className="detail-hero-badge">
+            <ClipboardList size={24} />
+          </span>
+        </div>
+        <div className="detail-facts">
+          <div>
+            <span>提出人</span>
+            <strong>{requirement.proposer}</strong>
+          </div>
+          <div>
+            <span>期望完成</span>
+            <strong>{displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</strong>
+          </div>
+          <div>
+            <span>所属软件</span>
+            <strong>
+              {requirement.softwareName
+                ? `${requirement.softwareName}${requirement.softwareVersion ? ` · v${requirement.softwareVersion}` : ''}`
+                : '未指定'}
+            </strong>
+          </div>
+          <div>
+            <span>评审进度</span>
+            <strong>{nodes.length ? `${decidedCount}/${nodes.length} 节点` : '未发起'}</strong>
+          </div>
+        </div>
+      </section>
+
       <Tabs
         ariaLabel="需求详情视图"
         items={[
@@ -1093,26 +1131,29 @@ export default function RequirementDetail() {
           </section>
 
           <section className="req-process panel">
-            <div className="req-process-head">
+            <div className="req-process-head detail-section-head">
               <div>
+                <span className="detail-kicker">REQUIREMENT FLOW</span>
                 <h2>需求流转</h2>
                 <p>从需求提出到项目交付的完整链路</p>
               </div>
-              {isConverted && (
-                <Badge tone="success">
-                  <Check size={11} /> 已完成立项
-                </Badge>
-              )}
-              {isCompleted && (
-                <Badge tone="success">
-                  <BadgeCheck size={11} /> 需求已完成
-                </Badge>
-              )}
-              {isWithdrawn && (
-                <Badge tone="neutral">
-                  <Undo2 size={11} /> 已撤回
-                </Badge>
-              )}
+              <div className="detail-section-badges">
+                {isConverted && (
+                  <Badge tone="success">
+                    <Check size={11} /> 已完成立项
+                  </Badge>
+                )}
+                {isCompleted && (
+                  <Badge tone="success">
+                    <BadgeCheck size={11} /> 需求已完成
+                  </Badge>
+                )}
+                {isWithdrawn && (
+                  <Badge tone="neutral">
+                    <Undo2 size={11} /> 已撤回
+                  </Badge>
+                )}
+              </div>
             </div>
             <div className="req-process-steps">
               <button {...stepProps('propose', isDraft ? 'current' : 'done')}>
@@ -1305,8 +1346,11 @@ export default function RequirementDetail() {
 
           {/* ===== 需求备注：概览内的协作输入区；时间轴留痕见「需求历程」 ===== */}
           <section className="panel req-notes is-in-overview">
-            <div className="req-notes-head">
-              <h3>需求备注</h3>
+            <div className="req-notes-head detail-section-head">
+              <div>
+                <span className="detail-kicker">REVIEW NOTES</span>
+                <h2>需求备注</h2>
+              </div>
               <span className="req-notes-count">{notes.length} 条</span>
             </div>
 
@@ -1468,8 +1512,9 @@ export default function RequirementDetail() {
           {/* ===== Tab 2: 需求历程 ===== */}
           {activeTab === 'journey' && (
             <section className="panel journey-panel">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <span className="detail-kicker">REQUIREMENT JOURNEY</span>
                   <h2 className="panel-title">需求历程</h2>
                   <p>从创建、评审、变更、状态流转到转项目的全生命周期留痕</p>
                 </div>

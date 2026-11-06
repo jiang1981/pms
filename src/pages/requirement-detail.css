@@ -127,8 +127,8 @@
   color: var(--accent-600);
   font-family: var(--font-display);
   font-size: 8.5px;
-  font-weight: 650;
-  letter-spacing: 0.11em;
+  font-weight: 700;
+  letter-spacing: 0.13em;
   text-transform: uppercase;
 }
 
@@ -136,15 +136,15 @@
   margin-bottom: 12px;
   color: var(--ink-900);
   font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .detail-text {
   color: var(--ink-600);
   font-size: 12px;
-  line-height: 1.9;
+  line-height: 1.8;
   white-space: pre-line;
 }
 
@@ -187,34 +187,45 @@
 
 .criteria-list li p {
   color: var(--ink-600);
-  font-size: 11.5px;
-  line-height: 1.75;
+  font-size: 12px;
+  line-height: 1.8;
 }
 
 /* Process */
 .req-process {
-  padding: 22px 24px;
+  padding: 24px 26px;
   container-type: inline-size;
 }
 
 .req-process-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 15px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .req-process-head h2 {
   color: var(--ink-900);
-  font-size: 14px;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .req-process-head p {
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--ink-400);
-  font-size: 10.5px;
+  font-size: 10px;
+}
+
+.detail-section-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* 需求摘要：顶部信息卡 + 元信息小卡行 */
+.requirement-summary {
+  padding: 24px 26px;
 }
 
 .req-process-steps {
@@ -672,6 +683,10 @@
     padding: 21px 19px;
   }
 
+  .requirement-summary {
+    padding: 18px 19px;
+  }
+
   .req-process {
     padding: 18px;
   }
@@ -794,7 +809,7 @@
 /* --- 需求备注 --- */
 .req-notes {
   margin-top: 16px;
-  padding: 14px 18px 16px;
+  padding: 24px 26px;
 }
 
 /* 收进需求概览后由 .req-detail-main 的 flex gap 负责间距，避免双重外边距 */
@@ -803,23 +818,17 @@
 }
 
 .req-notes-head {
-  align-items: center;
   display: flex;
+  align-items: flex-start;
   gap: 8px;
-  margin-bottom: 12px;
-}
-
-.req-notes-head h3 {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-700);
-  letter-spacing: 0.02em;
+  margin-bottom: 16px;
 }
 
 .req-notes-count {
+  flex: 0 0 auto;
+  margin-top: 3px;
   color: var(--ink-400);
-  font-size: 11px;
+  font-size: 10px;
 }
 
 /* ========== 录入区（内嵌在 panel 顶部，用底部分隔线和列表隔开） ========== */
@@ -929,13 +938,21 @@
   color: var(--danger);
 }
 
+/* 备注卡基础规则声明在 760 覆盖之后，这里再声明一次保证窄屏内边距生效 */
+@media (max-width: 760px) {
+  .req-notes {
+    padding: 18px 19px;
+  }
+}
+
 /* 窄屏：录入脚允许换行，卡片内附件缩略图允许换行 */
 @media (max-width: 560px) {
   .req-note-input-foot {
     flex-wrap: wrap;
   }
+  .requirement-summary,
   .req-notes {
-    padding: 12px 14px 14px;
+    padding: 16px;
   }
   .req-note-item {
     padding: 10px 12px;
@@ -1288,3 +1305,57 @@
 /* ============================================================
    需求详情页 Tabs 用共享组件（src/components/Tabs.tsx）
    ============================================================ */
+
+
+/* 需求历程：时间轴刻度对齐详情页统一语言（rail 22 / 圆点 20 / 竖线 1px / 条目卡 12-14） */
+.journey-panel .change-tl {
+  padding: 18px 22px 8px;
+}
+
+.journey-panel .change-tl::before {
+  left: 32px;
+  top: 18px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--line);
+  border-radius: 1px;
+}
+
+.journey-panel .change-tl-node {
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 13px;
+  padding-bottom: 14px;
+}
+
+.journey-panel .change-tl-dot {
+  width: 20px;
+  height: 20px;
+  margin: 2px auto 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-node.is-active .change-tl-dot {
+  border-color: var(--warning-500);
+  background: var(--warning-500);
+  box-shadow: 0 0 0 4px var(--warning-50);
+  animation: none;
+}
+
+.journey-panel .change-tl-node.is-approved .change-tl-dot {
+  border-color: var(--accent-500);
+  background: var(--accent-500);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-node.is-rejected .change-tl-dot {
+  border-color: var(--danger-500);
+  background: var(--danger-500);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-body {
+  padding: 12px 14px 13px;
+  border-radius: 10px;
+}
