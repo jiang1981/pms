@@ -106,22 +106,45 @@
 }
 
 .mp-chip-remove {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 14px;
   height: 14px;
+  padding: 0;
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--accent-600, #2f7a64);
+  color: var(--ink-700, #415148);
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+/* 透明热区：点击区扩到 24×24，但不参与布局，chip 尺寸与间距不变 */
+.mp-chip-remove::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
 }
 
 .mp-chip-remove:hover {
-  background: var(--accent-300, #94cfb9);
-  color: #fff;
+  background: var(--accent-200, #bde0d3);
+  color: var(--ink-900, #19261f);
+}
+
+.mp-chip-remove:focus-visible {
+  outline: 2px solid var(--accent-500, #3a8f74);
+  outline-offset: 1px;
+  background: var(--accent-100, #d8eee4);
+}
+
+.mp-chip-remove:disabled {
+  color: var(--ink-500, #75837c);
+  background: transparent;
+  cursor: default;
 }
 
 /* 搜索框内的清除按钮 */

@@ -383,25 +383,25 @@ export function MemberPicker({
               <Avatar name={member.name} size={18} />
               <span>{member.name}</span>
               {isPrimary && <b className="mp-primary-badge">主责</b>}
-              {!disabled && (
-                <button
-                  type="button"
-                  className="mp-chip-remove"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (isMulti) {
-                      toggle(member.name);
-                    } else {
-                      onChange('');
-                      setOpen(false);
-                      setQuery('');
-                    }
-                  }}
-                  aria-label={`移除 ${member.name}`}
-                >
-                  <X size={11} />
-                </button>
-              )}
+              <button
+                type="button"
+                className="mp-chip-remove"
+                disabled={disabled}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (disabled) return;
+                  if (isMulti) {
+                    toggle(member.name);
+                  } else {
+                    onChange('');
+                    setOpen(false);
+                    setQuery('');
+                  }
+                }}
+                aria-label={`移除 ${member.name}`}
+              >
+                <X size={12} strokeWidth={2.4} />
+              </button>
             </span>
           );
         })}
