@@ -25,6 +25,11 @@
   letter-spacing: 0.02em;
 }
 
+/* 正文内容卡：与标题卡同源的淡绿渐变，弱化到接近白，边框/圆角/阴影保持不变 */
+.project-detail-page .panel {
+  background: var(--panel-surface);
+}
+
 /* Command card：白卡承载「项目焦点」内衬块 + 元信息小卡 + 进度对比 */
 .project-command-card {
   margin-bottom: 14px;
