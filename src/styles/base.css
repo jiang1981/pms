@@ -55,6 +55,13 @@
   --hero-grad-end: #eef5ee;
   --hero-glow: rgba(210, 224, 214, 0.5);
   --hero-shadow: 0 10px 28px rgba(26, 43, 34, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  /* 正文内容卡渐变：同色系再弱一层，起始色接近白，只保留可辨识的层次 */
+  --panel-grad-start: #fcfdfa;
+  --panel-grad-end: #f6faf5;
+  --panel-glow: rgba(210, 224, 214, 0.18);
+  --panel-surface:
+    radial-gradient(circle at 94% 0%, var(--panel-glow), transparent 42%),
+    linear-gradient(135deg, var(--panel-grad-start) 0%, var(--panel-grad-end) 100%);
 }
 
 * {

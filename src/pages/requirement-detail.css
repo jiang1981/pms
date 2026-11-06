@@ -39,6 +39,11 @@
   background: var(--line-strong);
 }
 
+/* 正文内容卡：与标题卡同源的淡绿渐变，弱化到接近白，边框/圆角/阴影保持不变 */
+.requirement-detail-page .panel {
+  background: var(--panel-surface);
+}
+
 .req-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
