@@ -981,8 +981,6 @@ export default function RequirementDetail() {
                   </span>
                 </>
               )}
-              <span className="meta-divider" />
-              <span>评审 {nodes.length ? `${decidedCount}/${nodes.length} 节点` : '未发起'}</span>
             </div>
             {activeChange && (
               <div className="req-detail-change-preview-hint">
