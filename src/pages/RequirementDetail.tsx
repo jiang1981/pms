@@ -947,118 +947,92 @@ export default function RequirementDetail() {
         <ArrowLeft size={14} /> 返回需求池
       </Link>
 
-      <header className="req-detail-header">
-        <div className="req-detail-heading">
-          <div className="req-detail-tags">
-            <span className="requirement-code">{requirement.code}</span>
-            <PriorityBadge priority={displayed.priority} />
-            <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
-            <span className="tag">{displayed.category}</span>
-          </div>
-          <h1>{displayed.title}</h1>
-          {activeChange && (
-            <div className="req-detail-change-preview-hint">
-              <CircleDot size={11} />
-              变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
-            </div>
-          )}
-          <div className="req-detail-meta">
-            <span className="owner-chip">
-              <Avatar name={requirement.proposer} size={23} />
-              {requirement.proposer} 提出
-            </span>
-            <span className="meta-divider" />
-            <span>{requirement.source}</span>
-            <span className="meta-divider" />
-            <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
-            <span className="meta-divider" />
-            <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
-            {(requirement.softwareName || requirement.softwareVersion) && (
-              <>
-                <span className="meta-divider" />
-                <span>
-                  参考软件：
-                  {requirement.softwareName
-                    ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
-                    : '未指定'}
-                  {requirement.softwareVersion && <> · v{requirement.softwareVersion}</>}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="req-detail-actions">
-          {isDraft && canEditDraft && (
-            <>
-              <button className="btn btn-primary" onClick={() => openForm('draft')}>
-                <Send size={15} />
-                编辑并提交评审
-              </button>
-            </>
-          )}
-          {canWithdraw && (
-            <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
-              <Undo2 size={15} />
-              撤回需求
-            </button>
-          )}
-          {requirement.canChange && (
-            <button className="btn btn-secondary" onClick={requestChange}>
-              <GitCompareArrows size={15} />
-              发起需求变更
-            </button>
-          )}
-          {requirement.projectId && (
-            <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
-              <FolderKanban size={15} />
-              查看关联项目
-            </button>
-          )}
-          {requirement.canConvert && (
-            <button className="btn btn-primary" onClick={goCreateProject}>
-              <CornerDownRight size={15} />
-              转项目
-            </button>
-          )}
-        </div>
-      </header>
-
-      <section className="panel requirement-summary">
-        <div className="detail-hero">
+      <section className="detail-hero detail-title-card">
+        <div className="detail-title-top">
           <div className="detail-hero-main">
             <DetailKicker text="CURRENT REQUIREMENT" />
-            <strong className="detail-hero-value">{requirement.code}</strong>
-            <p className="detail-hero-meta">
-              {statusMeta.label} · {requirement.source || '来源未填'} · 提交于{' '}
-              {formatDate(requirement.createdAt.slice(0, 10), true)}
-            </p>
+            <h1 className="detail-hero-title">{displayed.title}</h1>
+            <div className="detail-hero-badges">
+              <span className="detail-code">{requirement.code}</span>
+              <PriorityBadge priority={displayed.priority} />
+              <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
+              <span className="tag">{displayed.category}</span>
+            </div>
+            <div className="detail-hero-meta">
+              <span className="owner-chip">
+                <Avatar name={requirement.proposer} size={23} />
+                {requirement.proposer} 提出
+              </span>
+              <span className="meta-divider" />
+              <span>{requirement.source}</span>
+              <span className="meta-divider" />
+              <span>提交于 {formatDate(requirement.createdAt.slice(0, 10), true)}</span>
+              <span className="meta-divider" />
+              <span>期望 {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</span>
+              {(requirement.softwareName || requirement.softwareVersion) && (
+                <>
+                  <span className="meta-divider" />
+                  <span>
+                    参考软件：
+                    {requirement.softwareName
+                      ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
+                      : '未指定'}
+                    {requirement.softwareVersion && <> · v{requirement.softwareVersion}</>}
+                  </span>
+                </>
+              )}
+              <span className="meta-divider" />
+              <span>评审 {nodes.length ? `${decidedCount}/${nodes.length} 节点` : '未发起'}</span>
+            </div>
+            {activeChange && (
+              <div className="req-detail-change-preview-hint">
+                <CircleDot size={11} />
+                变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
+              </div>
+            )}
           </div>
           <span className="detail-hero-badge">
             <ClipboardList size={24} />
           </span>
         </div>
-        <div className="detail-facts">
-          <div>
-            <span>提出人</span>
-            <strong>{requirement.proposer}</strong>
+        {((isDraft && canEditDraft) ||
+          canWithdraw ||
+          requirement.canChange ||
+          Boolean(requirement.projectId) ||
+          requirement.canConvert) && (
+          <div className="detail-hero-actions">
+            {isDraft && canEditDraft && (
+              <button className="btn btn-primary" onClick={() => openForm('draft')}>
+                <Send size={15} />
+                编辑并提交评审
+              </button>
+            )}
+            {canWithdraw && (
+              <button className="btn btn-ghost" onClick={() => setWithdrawOpen(true)}>
+                <Undo2 size={15} />
+                撤回需求
+              </button>
+            )}
+            {requirement.canChange && (
+              <button className="btn btn-secondary" onClick={requestChange}>
+                <GitCompareArrows size={15} />
+                发起需求变更
+              </button>
+            )}
+            {requirement.projectId && (
+              <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
+                <FolderKanban size={15} />
+                查看关联项目
+              </button>
+            )}
+            {requirement.canConvert && (
+              <button className="btn btn-primary" onClick={goCreateProject}>
+                <CornerDownRight size={15} />
+                转项目
+              </button>
+            )}
           </div>
-          <div>
-            <span>期望完成</span>
-            <strong>{displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}</strong>
-          </div>
-          <div>
-            <span>所属软件</span>
-            <strong>
-              {requirement.softwareName
-                ? `${requirement.softwareName}${requirement.softwareVersion ? ` · v${requirement.softwareVersion}` : ''}`
-                : '未指定'}
-            </strong>
-          </div>
-          <div>
-            <span>评审进度</span>
-            <strong>{nodes.length ? `${decidedCount}/${nodes.length} 节点` : '未发起'}</strong>
-          </div>
-        </div>
+        )}
       </section>
 
       <Tabs

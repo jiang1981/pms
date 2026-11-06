@@ -14,38 +14,6 @@
   color: var(--accent-700);
 }
 
-.req-detail-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 26px;
-  margin-bottom: 26px;
-  padding-bottom: 23px;
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.req-detail-heading {
-  min-width: 0;
-}
-
-.req-detail-tags {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 10px;
-}
-
-.req-detail-heading h1 {
-  max-width: 810px;
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: clamp(24px, 2.5vw, 33px);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  line-height: 1.25;
-}
-
 .req-detail-change-preview-hint {
   display: inline-flex;
   align-items: center;
@@ -65,27 +33,10 @@
   flex-shrink: 0;
 }
 
-.req-detail-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  margin-top: 12px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-}
-
 .meta-divider {
   width: 1px;
   height: 11px;
   background: var(--line-strong);
-}
-
-.req-detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: 0 0 auto;
 }
 
 .req-detail-grid {
@@ -223,10 +174,7 @@
   flex: 0 0 auto;
 }
 
-/* 需求摘要：顶部信息卡 + 元信息小卡行 */
-.requirement-summary {
-  padding: 24px 26px;
-}
+/* 需求流转步骤 */
 
 .req-process-steps {
   display: flex;
@@ -665,26 +613,8 @@
 }
 
 @media (max-width: 760px) {
-  .req-detail-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .req-detail-actions {
-    width: 100%;
-  }
-
-  .req-detail-actions .btn {
-    flex: 1;
-  }
-
   .paper-section {
     padding: 21px 19px;
-  }
-
-  .requirement-summary {
-    padding: 18px 19px;
   }
 
   .req-process {
@@ -950,7 +880,6 @@
   .req-note-input-foot {
     flex-wrap: wrap;
   }
-  .requirement-summary,
   .req-notes {
     padding: 16px;
   }

@@ -716,10 +716,77 @@ a {
 }
 
 .detail-hero-meta {
-  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 11px;
   color: var(--ink-500);
   font-size: 10px;
   line-height: 1.7;
+}
+
+/* 标题卡：hero 本身就是标题区，原页头并入其中，避免编号/状态重复展示 */
+.detail-title-card {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.detail-title-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.detail-title-top .detail-hero-main {
+  flex: 1 1 auto;
+}
+
+.detail-hero-title {
+  margin-top: 8px;
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.detail-hero-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+/* 编号徽标：与优先级/状态徽标同一行，只出现这一次 */
+.detail-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--accent-100);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent-700);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+/* 页头操作统一落在标题卡底部，与元信息用一条细分隔线分开 */
+.detail-hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--accent-100);
 }
 
 .detail-hero-badge {
@@ -809,9 +876,26 @@ a {
   }
 
   .detail-hero-badge {
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     border-radius: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .detail-title-top {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .detail-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .detail-hero-actions .btn {
+    width: 100%;
+    justify-content: center;
   }
 }
 
