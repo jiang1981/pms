@@ -24,6 +24,7 @@ import { AssigneePicker } from './AssigneePicker';
 import { MemberPicker } from './MemberPicker';
 import ProjectChangeFlowModal, { type ProjectChangeFlowInput } from './ProjectChangeFlowModal';
 import { FormField, Modal, PrioritySelect } from './ui';
+import DateRangePicker from './DateRangePicker';
 import { useToast } from './Toast';
 import './change.css';
 import './member-picker.css';
@@ -465,26 +466,14 @@ export default function ProjectChangeModal({
           <p className="field-hint">{CHANGE_ITEM_TYPE_META[itemType].hint}</p>
 
           {itemType === 'project_period' && (
-            <div className="form-grid">
-              <label className="form-field">
-                <span className="field-label">调整后开始日期</span>
-                <input
-                  className="input"
-                  type="date"
-                  value={period.startDate}
-                  onChange={(event) => setPeriod((prev) => ({ ...prev, startDate: event.target.value }))}
-                />
-              </label>
-              <label className="form-field">
-                <span className="field-label">调整后完成日期</span>
-                <input
-                  className="input"
-                  type="date"
-                  value={period.endDate}
-                  onChange={(event) => setPeriod((prev) => ({ ...prev, endDate: event.target.value }))}
-                />
-              </label>
-            </div>
+            <FormField label="调整后项目周期" required span={2}>
+              <DateRangePicker
+                startDate={period.startDate}
+                endDate={period.endDate}
+                onChange={(startDate, endDate) => setPeriod((prev) => ({ ...prev, startDate, endDate }))}
+                ariaLabel="调整后的项目周期"
+              />
+            </FormField>
           )}
 
           {itemType === 'project_status' && (
@@ -584,23 +573,16 @@ export default function ProjectChangeModal({
                     ))}
                 </select>
               </FormField>
-              <div className="form-field">
+              <div className="form-field form-field-span">
                 <span className="field-label">计划时间</span>
-                <div className="date-pair">
-                  <input
-                    className="input"
-                    type="date"
-                    value={addForm.startDate}
-                    onChange={(event) => setAddForm((prev) => ({ ...prev, startDate: event.target.value }))}
-                  />
-                  <span>至</span>
-                  <input
-                    className="input"
-                    type="date"
-                    value={addForm.dueDate}
-                    onChange={(event) => setAddForm((prev) => ({ ...prev, dueDate: event.target.value }))}
-                  />
-                </div>
+                <DateRangePicker
+                  startDate={addForm.startDate}
+                  endDate={addForm.dueDate}
+                  onChange={(startDate, dueDate) =>
+                    setAddForm((prev) => ({ ...prev, startDate, dueDate }))
+                  }
+                  ariaLabel="新增任务计划时间"
+                />
               </div>
             </div>
           )}
@@ -645,25 +627,16 @@ export default function ProjectChangeModal({
                       }
                     />
                   </FormField>
-                  <div className="form-field">
+                  <div className="form-field form-field-span">
                     <span className="field-label">计划时间</span>
-                    <div className="date-pair">
-                      <input
-                        className="input"
-                        type="date"
-                        value={updateForm.startDate}
-                        onChange={(event) =>
-                          setUpdateForm((prev) => ({ ...prev, startDate: event.target.value }))
-                        }
-                      />
-                      <span>至</span>
-                      <input
-                        className="input"
-                        type="date"
-                        value={updateForm.dueDate}
-                        onChange={(event) => setUpdateForm((prev) => ({ ...prev, dueDate: event.target.value }))}
-                      />
-                    </div>
+                    <DateRangePicker
+                      startDate={updateForm.startDate}
+                      endDate={updateForm.dueDate}
+                      onChange={(startDate, dueDate) =>
+                        setUpdateForm((prev) => ({ ...prev, startDate, dueDate }))
+                      }
+                      ariaLabel="调整任务计划时间"
+                    />
                   </div>
                   <p className="change-current-value">
                     当前：{assigneeNames(selectedUpdateTask).join('、') || '未分配'} ·{' '}

@@ -7,6 +7,7 @@ import { addDays, toDateInput } from '../lib/format';
 import type { Project, Task } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
+import DateRangePicker from './DateRangePicker';
 import { useToast } from './Toast';
 import { useSession } from '../lib/session';
 
@@ -188,25 +189,16 @@ export default function TaskFormModal({
           </FormField>
           <div className="form-field">
             <span className="field-label">计划时间</span>
-            <div className="date-pair">
-              <input
-                className="input"
-                type="date"
-                value={form.startDate}
-                onChange={(event) => update('startDate', event.target.value)}
-                disabled={isParentWithChildren}
-                title={isParentWithChildren ? '父任务日期由子任务自动计算' : undefined}
-              />
-              <span>至</span>
-              <input
-                className="input"
-                type="date"
-                value={form.dueDate}
-                onChange={(event) => update('dueDate', event.target.value)}
-                disabled={isParentWithChildren}
-                title={isParentWithChildren ? '父任务日期由子任务自动计算' : undefined}
-              />
-            </div>
+            <DateRangePicker
+              startDate={form.startDate}
+              endDate={form.dueDate}
+              onChange={(startDate, dueDate) => {
+                update('startDate', startDate);
+                update('dueDate', dueDate);
+              }}
+              disabled={isParentWithChildren}
+              ariaLabel="任务计划时间"
+            />
             {isParentWithChildren && (
               <div className="form-hint" style={{ color: 'var(--color-text-muted)', fontSize: 12, marginTop: 4 }}>
                 该任务有 {task!.children!.length} 个子任务，日期由子任务自动决定

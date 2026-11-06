@@ -35,6 +35,7 @@ import {
   TaskStatusBadge
 } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
+import DateRangePicker from '../components/DateRangePicker';
 import './projects.css';
 
 const DEFAULT_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
@@ -222,25 +223,15 @@ function DraftTaskModal({
             {errors.estimateDays && <span className="field-error">{errors.estimateDays}</span>}
           </FormField>
           <FormField label="计划时间" required>
-            <div className="date-pair">
-              <input
-                className={`input ${errors.startDate ? 'input-error' : ''}`}
-                type="date"
-                value={form.startDate}
-                onChange={(event) => updateField('startDate', event.target.value)}
-                aria-label="任务开始日期"
-                aria-invalid={Boolean(errors.startDate)}
-              />
-              <span>至</span>
-              <input
-                className={`input ${errors.dueDate ? 'input-error' : ''}`}
-                type="date"
-                value={form.dueDate}
-                onChange={(event) => updateField('dueDate', event.target.value)}
-                aria-label="任务截止日期"
-                aria-invalid={Boolean(errors.dueDate)}
-              />
-            </div>
+            <DateRangePicker
+              startDate={form.startDate}
+              endDate={form.dueDate}
+              onChange={(startDate, dueDate) => {
+                updateField('startDate', startDate);
+                updateField('dueDate', dueDate);
+              }}
+              ariaLabel="任务计划时间"
+            />
             {(errors.startDate || errors.dueDate) && (
               <span className="field-error">{errors.startDate || errors.dueDate}</span>
             )}
@@ -964,25 +955,24 @@ export default function ProjectCreate() {
                   onChange={(value) => update('priority', value)}
                 />
               </FormField>
-              <FormField label="开始日期" required>
-                <input
-                  className={`input ${errors.startDate ? 'input-error' : ''}`}
-                  type="date"
-                  value={form.startDate}
-                  onChange={(event) => update('startDate', event.target.value)}
-                  aria-invalid={Boolean(errors.startDate)}
+              <FormField
+                label="交付周期"
+                required
+                span={2}
+                hint={days ? `周期共 ${days} 天` : '请先选择起止日期'}
+              >
+                <DateRangePicker
+                  startDate={form.startDate}
+                  endDate={form.endDate}
+                  onChange={(startDate, endDate) => {
+                    update('startDate', startDate);
+                    update('endDate', endDate);
+                  }}
+                  ariaLabel="项目交付周期"
                 />
-                {errors.startDate && <span className="field-error">{errors.startDate}</span>}
-              </FormField>
-              <FormField label="目标完成日期" required hint={days ? `周期共 ${days} 天` : '请先选择起止日期'}>
-                <input
-                  className={`input ${errors.endDate ? 'input-error' : ''}`}
-                  type="date"
-                  value={form.endDate}
-                  onChange={(event) => update('endDate', event.target.value)}
-                  aria-invalid={Boolean(errors.endDate)}
-                />
-                {errors.endDate && <span className="field-error">{errors.endDate}</span>}
+                {(errors.startDate || errors.endDate) && (
+                  <span className="field-error">{errors.startDate || errors.endDate}</span>
+                )}
               </FormField>
             </div>
           ) : (
