@@ -123,6 +123,44 @@
   background: var(--surface-muted);
 }
 
+/* 优先级下拉：原生 select 保持键盘与表单语义，左侧叠加当前值色点 */
+.priority-select {
+  position: relative;
+}
+
+.priority-select .select,
+.priority-select select {
+  padding-left: 27px;
+}
+
+.priority-dot {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--ink-300);
+  pointer-events: none;
+}
+
+.priority-dot.priority-danger {
+  background: var(--danger-600);
+}
+
+.priority-dot.priority-warning {
+  background: var(--warning-600);
+}
+
+.priority-dot.priority-info {
+  background: var(--info-600);
+}
+
+.priority-dot.priority-neutral {
+  background: var(--ink-500);
+}
+
 .tag {
   display: inline-flex;
   align-items: center;

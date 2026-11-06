@@ -71,6 +71,11 @@
   font-size: 11.5px;
 }
 
+/* 日期输入的右侧留白要给日历图标让位，覆盖上面的紧凑内边距 */
+.date-pair input[type='date'] {
+  padding-right: 28px;
+}
+
 .date-pair > span {
   flex: 0 0 auto;
   color: var(--ink-400);

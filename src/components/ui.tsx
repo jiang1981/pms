@@ -18,6 +18,7 @@ import type {
 import {
   ISSUE_STATUS_META,
   ISSUE_TYPE_META,
+  PRIORITIES,
   PRIORITY_META,
   PROJECT_STATUS_META,
   REQUIREMENT_STATUS_META,
@@ -153,6 +154,47 @@ export function Badge({
 export function PriorityBadge({ priority }: { priority: Priority }) {
   const meta = PRIORITY_META[priority] || PRIORITY_META.P3;
   return <span className={`priority-tag priority-${meta.tone}`}>{priority}</span>;
+}
+
+/** 优先级下拉：原生 select 保留键盘与表单语义，外层叠加当前值色点 */
+export function PrioritySelect({
+  value,
+  onChange,
+  disabled,
+  className,
+  id,
+  ariaLabel,
+  optionLabel
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  className?: string;
+  id?: string;
+  ariaLabel?: string;
+  /** 选项文案扩展，例如严重程度需要「P0 · 紧急」 */
+  optionLabel?: (priority: Priority) => string;
+}) {
+  const meta = PRIORITY_META[value as Priority] || PRIORITY_META.P3;
+  return (
+    <div className={`priority-select ${className ?? ''}`}>
+      <span className={`priority-dot priority-${meta.tone}`} aria-hidden="true" />
+      <select
+        id={id}
+        className="select"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        aria-label={ariaLabel}
+      >
+        {PRIORITIES.map((priority) => (
+          <option key={priority} value={priority}>
+            {optionLabel ? optionLabel(priority) : priority}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 }
 
 export function RequirementStatusBadge({ status }: { status: RequirementStatus }) {
