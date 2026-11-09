@@ -130,16 +130,168 @@
   padding: 2px 0;
 }
 
+/* 任务进度按一级任务分组：组头保留原 phase-row 排版，组内挂折叠的子任务明细 */
+.phase-group {
+  border-bottom: 1px solid var(--line);
+}
+
+.phase-group:last-child {
+  border-bottom: none;
+}
+
 .phase-row {
   display: flex;
   align-items: flex-start;
   gap: 13px;
   padding: 15px 22px;
-  border-bottom: 1px solid var(--line);
 }
 
-.phase-row:last-child {
-  border-bottom: none;
+.phase-row.is-toggle {
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.phase-row.is-toggle:hover {
+  background: var(--surface-soft);
+}
+
+.phase-row.is-toggle:focus-visible {
+  outline: 2px solid var(--info-600);
+  outline-offset: -2px;
+}
+
+/* 折叠开关；无子任务的分组用同宽空位占位，保证组头左侧对齐 */
+.phase-lead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.phase-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--ink-400);
+}
+
+.phase-lead .phase-index {
+  margin-top: 0;
+}
+
+.phase-tasks {
+  border-top: 1px solid var(--line);
+  padding: 4px 0 6px;
+  background: color-mix(in srgb, var(--surface-soft) 55%, transparent);
+}
+
+/* 子任务总数超过 8 条时整块限高滚动，避免概览卡片无限增高 */
+.phase-list.is-scroll {
+  max-height: 420px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.phase-task-empty {
+  margin: 0;
+  padding: 7px 22px 9px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+/* 单条子任务：名称/标识在左，责任人+日期随行，进度与状态在右 */
+.phase-subtask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 7px 22px;
+}
+
+.phase-subtask-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.phase-subtask-wbs {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-family: var(--font-display);
+  font-size: 9px;
+}
+
+.phase-subtask-title {
+  min-width: 0;
+  color: var(--ink-800);
+  font-size: 10.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.phase-subtask-owner {
+  flex: 0 0 auto;
+}
+
+.phase-subtask-owner .owner-chip {
+  font-size: 9px;
+}
+
+.phase-subtask-date {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
+.phase-subtask-date.is-overdue {
+  color: var(--danger-600);
+}
+
+.phase-subtask-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.phase-subtask-percent {
+  min-width: 34px;
+  color: var(--ink-800);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 650;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.phase-subtask-bar {
+  display: block;
+  width: 54px;
+}
+
+@media (max-width: 760px) {
+  /* 窄屏子任务改单列：名称一行，责任人/日期/进度/状态依次换行，不横向溢出 */
+  .phase-subtask {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .phase-subtask-main,
+  .phase-subtask-side {
+    width: 100%;
+  }
+
+  .phase-list.is-scroll {
+    max-height: 540px;
+  }
 }
 
 .phase-index {
@@ -2340,10 +2492,10 @@
   font-size: 11px;
 }
 
-/* 阶段行：固定进度列，跨行对齐，便于快速扫读 */
+/* 阶段行：固定进度列，跨行对齐，便于快速扫读；首列含折叠开关与序号 */
 .project-detail-page .phase-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 168px;
+  grid-template-columns: 46px minmax(0, 1fr) 168px;
   align-items: center;
   gap: 14px;
   min-height: 68px;
@@ -2824,7 +2976,7 @@
   }
 
   .project-detail-page .phase-row {
-    grid-template-columns: 26px minmax(0, 1fr);
+    grid-template-columns: 46px minmax(0, 1fr);
     align-items: start;
     row-gap: 9px;
     padding: 13px 16px;

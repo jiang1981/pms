@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import type { FormEvent, MouseEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -11,6 +11,8 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CircleSlash,
   ClipboardCheck,
   Clock3,
@@ -583,6 +585,66 @@ function aggregateTaskStatus(task: Task): TaskStatus {
   return 'in_progress';
 }
 
+/** 统计任务树下全部子任务条数，用于决定分组内是否限高滚动 */
+function countTaskDescendants(task: Task): number {
+  return (task.children ?? []).reduce((sum, child) => sum + 1 + countTaskDescendants(child), 0);
+}
+
+/** 任务进度卡中的子任务行：名称、责任人、进度、状态、截止日期一次给全，二三级按深度缩进 */
+function TaskProgressSubtask({
+  task,
+  depth,
+  actorName
+}: {
+  task: Task;
+  depth: number;
+  actorName?: string;
+}) {
+  const mine = Boolean(actorName && assigneeNames(task).includes(actorName));
+  return (
+    <>
+      <div className={`phase-subtask depth-${depth}`} style={{ paddingLeft: `${22 + (depth - 1) * 14}px` }}>
+        <div className="phase-subtask-main">
+          <span className="phase-subtask-wbs">{task.wbs}</span>
+          {mine ? (
+            <span className="task-mine-tag" title="我承担的任务" aria-label="我承担的任务">
+              <Star size={11} strokeWidth={1.25} fill="currentColor" aria-hidden="true" />
+            </span>
+          ) : null}
+          <strong className="phase-subtask-title">{task.title}</strong>
+          <PriorityBadge priority={task.priority} />
+          {task.blocked && task.progress < 100 ? (
+            <Badge tone="danger">
+              <AlertTriangle size={10} /> 阻塞
+            </Badge>
+          ) : null}
+          {task.isOverdue && !task.blocked ? <Badge tone="warning">已逾期</Badge> : null}
+          <span className="phase-subtask-owner">
+            <TaskOwnersChip task={task} size={18} />
+          </span>
+          <span className={`phase-subtask-date${task.isOverdue ? ' is-overdue' : ''}`}>
+            {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
+          </span>
+        </div>
+        <div className="phase-subtask-side">
+          <span className="phase-subtask-percent">{task.progress}%</span>
+          <span className="phase-subtask-bar">
+            <ProgressBar
+              value={task.progress}
+              height={4}
+              tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
+            />
+          </span>
+          <TaskStatusBadge status={task.status} />
+        </div>
+      </div>
+      {(task.children ?? []).map((child) => (
+        <TaskProgressSubtask key={child.id} task={child} depth={depth + 1} actorName={actorName} />
+      ))}
+    </>
+  );
+}
+
 function TaskRow({
   task,
   isChild,
@@ -855,10 +917,21 @@ export default function ProjectDetail() {
   const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
   const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  /** 任务进度卡分组折叠：仅记录收起的分组，默认全部展开，重渲染/切 Tab 不回弹 */
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<number>>(() => new Set());
+
+  useEffect(() => {
+    setCollapsedGroups(new Set());
+  }, [id]);
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
   const risks = useMemo(() => collectRisks(project?.tasks), [project]);
+  /** 任务进度卡全部子任务条数，超过 8 条时限高滚动，避免概览卡片无限增高 */
+  const totalSubtaskCount = useMemo(
+    () => (project?.tasks ?? []).reduce((sum, phase) => sum + countTaskDescendants(phase), 0),
+    [project]
+  );
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   const documents = data?.documents ?? [];
@@ -2218,40 +2291,99 @@ export default function ProjectDetail() {
                 ) : null}
               </div>
               {project.tasks?.length ? (
-                <div className="phase-list">
-                  {project.tasks.map((phase) => (
-                    <div className="phase-row" key={phase.id}>
-                      <span className={`phase-index ${phase.progress >= 100 ? 'done' : ''}`}>
-                        {phase.progress >= 100 ? <Check size={12} /> : phase.wbs}
-                      </span>
-                      <div className="phase-info">
-                        <div className="phase-title-line">
-                          <strong>{phase.title}</strong>
-                          {phase.blocked && <Badge tone="danger">有阻塞</Badge>}
-                        </div>
-                        <div className="phase-meta">
-                          <TaskOwnersChip task={phase} size={19} />
-                          <span>
-                            {phase.children?.length
-                              ? `${phase.doneSubtasks}/${phase.totalSubtasks} 项子任务完成`
-                              : `${phase.estimateDays} 人天 · ${formatDate(phase.dueDate)} 截止`}
+                <div className={`phase-list${totalSubtaskCount > 8 ? ' is-scroll' : ''}`}>
+                  {project.tasks.map((phase) => {
+                    const children = phase.children ?? [];
+                    const expanded = !collapsedGroups.has(phase.id);
+                    const bodyId = `task-group-${phase.id}`;
+                    const toggle = () => {
+                      setCollapsedGroups((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(phase.id)) next.delete(phase.id);
+                        else next.add(phase.id);
+                        return next;
+                      });
+                    };
+                    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return;
+                      event.preventDefault();
+                      toggle();
+                    };
+                    return (
+                      <div
+                        className={`phase-group${expanded ? ' is-expanded' : ' is-collapsed'}`}
+                        key={phase.id}
+                      >
+                        <div
+                          className={`phase-row${children.length ? ' is-toggle' : ''}`}
+                          role={children.length ? 'button' : undefined}
+                          tabIndex={children.length ? 0 : undefined}
+                          aria-expanded={children.length ? expanded : undefined}
+                          aria-controls={children.length ? bodyId : undefined}
+                          onClick={children.length ? toggle : undefined}
+                          onKeyDown={children.length ? handleKeyDown : undefined}
+                        >
+                          <span className="phase-lead">
+                            <span className="phase-toggle" aria-hidden="true">
+                              {children.length ? (
+                                expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />
+                              ) : null}
+                            </span>
+                            <span className={`phase-index ${phase.progress >= 100 ? 'done' : ''}`}>
+                              {phase.progress >= 100 ? <Check size={12} /> : phase.wbs}
+                            </span>
                           </span>
+                          <div className="phase-info">
+                            <div className="phase-title-line">
+                              <strong>{phase.title}</strong>
+                              {phase.blocked && <Badge tone="danger">有阻塞</Badge>}
+                              <TaskStatusBadge status={aggregateTaskStatus(phase)} />
+                            </div>
+                            <div className="phase-meta">
+                              <TaskOwnersChip task={phase} size={19} />
+                              <span>
+                                {children.length
+                                  ? `${phase.doneSubtasks}/${phase.totalSubtasks} 项子任务完成`
+                                  : `${phase.estimateDays} 人天 · ${formatDate(phase.dueDate)} 截止`}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="phase-progress">
+                            <div className="phase-progress-top">
+                              <strong>{phase.progress}%</strong>
+                              <span>{children.length ? '汇总进度' : '任务进度'}</span>
+                            </div>
+                            <ProgressBar
+                              value={phase.progress}
+                              height={5}
+                              tone={phase.blocked ? 'danger' : phase.progress >= 100 ? 'accent' : 'info'}
+                              className="phase-progress-bar"
+                            />
+                          </div>
+                        </div>
+                        <div
+                          className="phase-tasks"
+                          id={children.length ? bodyId : undefined}
+                          role="group"
+                          aria-label={`${phase.title}的子任务`}
+                          hidden={Boolean(children.length) && !expanded}
+                        >
+                          {children.length ? (
+                            children.map((child) => (
+                              <TaskProgressSubtask
+                                key={child.id}
+                                task={child}
+                                depth={1}
+                                actorName={actor?.name}
+                              />
+                            ))
+                          ) : (
+                            <p className="phase-task-empty">该分组暂无子任务</p>
+                          )}
                         </div>
                       </div>
-                      <div className="phase-progress">
-                        <div className="phase-progress-top">
-                          <strong>{phase.progress}%</strong>
-                          <span>{phase.children?.length ? '汇总进度' : '任务进度'}</span>
-                        </div>
-                        <ProgressBar
-                          value={phase.progress}
-                          height={5}
-                          tone={phase.blocked ? 'danger' : phase.progress >= 100 ? 'accent' : 'info'}
-                          className="phase-progress-bar"
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <EmptyState
