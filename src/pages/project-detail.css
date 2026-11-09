@@ -1759,21 +1759,6 @@
   gap: 14px;
 }
 
-/* 图例悬停/聚焦时：高亮对应环，另一环降到 0.45 透明度，只改颜色与透明度不触发重排 */
-.project-detail-page .status-progress-ring {
-  transition: opacity 0.15s ease, filter 0.15s ease;
-}
-
-.project-detail-page .status-progress.is-plan-active .status-progress-ring.is-actual,
-.project-detail-page .status-progress.is-actual-active .status-progress-ring.is-plan {
-  opacity: 0.45;
-}
-
-.project-detail-page .status-progress.is-plan-active .status-progress-ring.is-plan,
-.project-detail-page .status-progress.is-actual-active .status-progress-ring.is-actual {
-  filter: saturate(1.5) brightness(1.05);
-}
-
 /* 同心双环：外环时间进度（固定 info 基线）、内环实际进度（随健康度取色），各 5px 线宽、环间 4px */
 .project-detail-page .status-progress-dial {
   position: relative;
@@ -1782,27 +1767,18 @@
   height: 68px;
 }
 
-.project-detail-page .status-progress-ring {
+/* ECharts 画布铺满画盘；环宽与环距由 pie radius 折算（68px 画盘上 5px 环宽、4px 环间） */
+.project-detail-page .status-progress-chart,
+.project-detail-page .status-donut-chart {
   position: absolute;
-  border-radius: 50%;
-}
-
-.project-detail-page .status-progress-ring.is-plan {
   inset: 0;
-  -webkit-mask: radial-gradient(circle, transparent 0 29px, #000 29px);
-  mask: radial-gradient(circle, transparent 0 29px, #000 29px);
-}
-
-.project-detail-page .status-progress-ring.is-actual {
-  inset: 9px;
-  -webkit-mask: radial-gradient(circle, transparent 0 20px, #000 20px);
-  mask: radial-gradient(circle, transparent 0 20px, #000 20px);
 }
 
 .project-detail-page .status-progress-dial > strong {
   position: absolute;
   inset: 0;
   display: grid;
+  pointer-events: none;
   place-items: center;
   color: var(--ink-900);
   font-family: var(--font-display);
@@ -1936,53 +1912,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.project-detail-page .status-donut-tip {
-  position: absolute;
-  z-index: 20;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--surface);
-  box-shadow: var(--shadow-lift);
-  color: var(--ink-700);
-  font-size: 9.5px;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.project-detail-page .status-donut-tip i {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 2px;
-}
-
-.project-detail-page .status-donut-tip i.is-done {
-  background: var(--accent-600);
-}
-
-.project-detail-page .status-donut-tip i.is-progress {
-  background: var(--warning-600);
-}
-
-.project-detail-page .status-donut-tip i.is-overdue {
-  background: var(--danger-600);
-}
-
-.project-detail-page .status-donut-tip i.is-todo {
-  background: var(--ink-500);
-}
-
-.project-detail-page .status-donut-tip b {
-  color: var(--ink-900);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .project-detail-page .status-donut {
   position: relative;
   flex: none;
@@ -1990,16 +1919,11 @@
   height: 64px;
 }
 
-.project-detail-page .status-donut-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-}
-
 .project-detail-page .status-donut > strong {
   position: absolute;
   inset: 0;
   display: flex;
+  pointer-events: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import type { FormEvent, MouseEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import type { ECharts, EChartsCoreOption } from 'echarts/core';
 import {
   Activity,
   AlertTriangle,
@@ -57,6 +58,7 @@ import {
   toDateInput
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
+import { useChartTokens, type ChartTokens } from '../lib/chartTokens';
 import { useSession } from '../lib/session';
 import type {
   ChangeNode,
@@ -80,6 +82,7 @@ import ProjectChangeModal from '../components/ProjectChangeModal';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import DetailKicker from '../components/DetailKicker';
+import EChart from '../components/EChart';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -148,40 +151,107 @@ function taskPercents(counts: number[]) {
   return result;
 }
 
-/** 绘制用百分比：非零小段至少占 2%，不足部分从最大段扣除，避免极小占比看不见 */
-function visiblePercents(percents: number[]) {
-  const draw = percents.slice();
-  for (let index = 0; index < draw.length; index += 1) {
-    if (draw[index] > 0 && draw[index] < 2) draw[index] = 2;
-  }
-  let excess = draw.reduce((sum, value) => sum + value, 0) - 100;
-  if (excess > 0) {
-    let largest = draw.indexOf(Math.max(...draw));
-    while (excess > 0 && draw[largest] > 2) {
-      const take = Math.min(excess, draw[largest] - 2);
-      draw[largest] -= take;
-      excess -= take;
-      largest = draw.indexOf(Math.max(...draw));
-    }
-  }
-  return draw;
+type DistributionColorKey = 'accent' | 'warning' | 'danger' | 'ink';
+
+/** 图例色点与 aria 文案用 CSS 变量，画布取实际色值，二者共用同一组 token key */
+const CHART_COLOR_VARS: Record<DistributionColorKey, string> = {
+  accent: 'var(--accent-600)',
+  warning: 'var(--warning-600)',
+  danger: 'var(--danger-600)',
+  ink: 'var(--ink-500)'
+};
+
+interface DistributionSegment {
+  key: string;
+  label: string;
+  count: number;
+  colorKey: DistributionColorKey;
+  color: string;
 }
 
-/** 由百分比生成甜甜圈渐变；多段之间留出 gap（百分比单位，约 2px），单段保持整环 */
-function donutGradient(percents: number[], colors: string[]) {
-  const active = percents.filter((value) => value > 0).length;
-  const gap = active > 1 ? 1.2 : 0;
-  let cursor = 0;
-  const stops: string[] = [];
-  percents.forEach((value, index) => {
-    if (value <= 0) return;
-    const end = cursor + value;
-    const stopEnd = Math.max(cursor, end - gap);
-    stops.push(`${colors[index]} ${cursor}% ${stopEnd}%`);
-    if (end > stopEnd) stops.push(`var(--surface-soft) ${stopEnd}% ${end}%`);
-    cursor = end;
-  });
-  return `conic-gradient(${stops.join(', ')})`;
+/** 双环图：外环时间、内环实际；半径按 68px 画布的 5px 环宽折算，环间 4px 与现有视觉一致 */
+function buildRingOption(
+  timeSweep: number,
+  actualSweep: number,
+  actualColor: string,
+  active: 'plan' | 'actual' | null,
+  tokens: ChartTokens
+): EChartsCoreOption {
+  const ring = (radius: [string, string], key: 'plan' | 'actual', filled: number, color: string) => {
+    const opacity = active && active !== key ? 0.45 : 1;
+    return {
+      type: 'pie' as const,
+      radius,
+      center: ['50%', '50%'],
+      startAngle: 90,
+      // 双环不响应画布 hover，联动完全由 DOM 图例驱动，键盘与鼠标行为一致
+      silent: true,
+      label: { show: false },
+      data: [
+        { value: filled, itemStyle: { color, opacity } },
+        { value: Math.max(0, 100 - filled), itemStyle: { color: tokens.line, opacity } }
+      ]
+    };
+  };
+  return {
+    animation: false,
+    tooltip: { show: false },
+    series: [
+      ring(['85.3%', '100%'], 'plan', timeSweep, tokens.info),
+      ring(['58.8%', '73.5%'], 'actual', actualSweep, actualColor)
+    ]
+  };
+}
+
+/** 任务分布饼图：四段用 2px 底色描边形成缝隙，tooltip 显示数量与整表百分比 */
+function buildDistributionOption(
+  rows: { segment: DistributionSegment; percent: number }[],
+  total: number,
+  tokens: ChartTokens
+): EChartsCoreOption {
+  const data = rows.map(({ segment, percent }) => ({
+    name: segment.label,
+    value: segment.count,
+    percent,
+    color: segment.color,
+    itemStyle: { color: tokens[segment.colorKey] }
+  }));
+  return {
+    animation: false,
+    tooltip: {
+      trigger: 'item',
+      appendToBody: true,
+      backgroundColor: tokens.surface,
+      borderColor: tokens.lineStrong,
+      borderWidth: 1,
+      padding: [5, 9],
+      textStyle: { color: tokens.ink700, fontSize: 10, lineHeight: 15 },
+      extraCssText: 'border-radius:7px;box-shadow:0 14px 34px rgba(20,42,31,0.12);',
+      formatter: (params: any) => {
+        const item = Array.isArray(params) ? params[0] : params;
+        return (
+          '<div style="display:flex;align-items:center;gap:6px;white-space:nowrap">' +
+          `<i style="width:7px;height:7px;border-radius:2px;background:${item.data.color}"></i>` +
+          `<span>${item.name}</span>` +
+          `<b style="color:${tokens.ink700};font-weight:600">${item.value} / ${total}（${item.data.percent}%）</b>` +
+          '</div>'
+        );
+      }
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: '100%',
+        center: ['50%', '50%'],
+        startAngle: 90,
+        label: { show: false },
+        itemStyle: { borderColor: tokens.surfaceSoft, borderWidth: 2 },
+        emphasis: { scale: false, focus: 'self' as const },
+        blur: { itemStyle: { opacity: 0.4 } },
+        data
+      }
+    ]
+  };
 }
 
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
@@ -879,15 +949,19 @@ export default function ProjectDetail() {
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
-  /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区降透明与图例高亮 */
+  /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区高亮与图例高亮 */
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
-  const [sliceTip, setSliceTip] = useState<{ x: number; y: number } | null>(null);
-  const distributionRef = useRef<HTMLDivElement>(null);
+  /** ECharts 实例：图例联动派发 highlight / showTip */
+  const pieChartRef = useRef<ECharts | null>(null);
+  /** 扇区事件只注册一次，跳转函数与扇区 key 通过 ref 取最新值 */
+  const jumpRef = useRef<(key: string) => void>(() => {});
+  const sliceKeysRef = useRef<string[]>([]);
   /** 双环图例联动：hover 与 focus 共同决定高亮的外环/内环 */
   const [ringHover, setRingHover] = useState<'plan' | 'actual' | null>(null);
   const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
   const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const chartTokens = useChartTokens();
 
 
 
@@ -980,17 +1054,26 @@ export default function ProjectDetail() {
   const progressOverLimit = actualProgress > 100 || timeProgress > 100;
   const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
   /** 内环实际进度按健康度取色；暂停/中止/完成优先按状态，避免健康度 neutral 与告警语义冲突 */
-  const actualRingColor = (() => {
-    if (project.status === 'completed') return 'var(--accent-600)';
-    if (project.status === 'aborted') return 'var(--danger-600)';
-    if (project.status === 'on_hold') return 'var(--warning-600)';
-    if (project.health.tone === 'danger') return 'var(--danger-600)';
-    if (project.health.tone === 'warning') return 'var(--warning-600)';
-    if (project.health.tone === 'neutral') return 'var(--ink-500)';
-    return 'var(--accent-600)';
-  })();
+  const actualRingTone: DistributionColorKey =
+    project.status === 'completed'
+      ? 'accent'
+      : project.status === 'aborted'
+        ? 'danger'
+        : project.status === 'on_hold'
+          ? 'warning'
+          : project.health.tone === 'danger'
+            ? 'danger'
+            : project.health.tone === 'warning'
+              ? 'warning'
+              : project.health.tone === 'neutral'
+                ? 'ink'
+                : 'accent';
+  /** 图例色点仍用 CSS 变量，画布取实际色值 */
+  const actualRingColor = CHART_COLOR_VARS[actualRingTone];
   /** 双环图例：浮层锚定图例行（不跟随鼠标），避免遮挡双环本身 */
   const ringActive = ringHover ?? ringFocus;
+  /** 图例悬停优先，其次键盘聚焦；改透明度会重建配置，双环画布无动画，重绘无感 */
+  const ringOption = buildRingOption(timeSweep, actualSweep, chartTokens[actualRingTone], ringActive, chartTokens);
   const ringDiff = actualProgress - timeProgress;
   const showRingTip = (rowEl: HTMLElement) => {
     const box = progressRef.current?.getBoundingClientRect();
@@ -1023,75 +1106,32 @@ export default function ProjectDetail() {
     return leaves.filter((task) => task.progress > 0 && task.progress < 100 && task.isOverdue).length;
   })();
   const inProgressNormal = Math.max(0, taskStats.inProgress - inProgressOverdue);
-  /** 任务分布甜甜圈：四段按任务数切分，图例百分比用最大余数法修正到 100 */
-  const distributionSegments = [
-    { key: 'done', label: '已完成', count: taskStats.done, color: 'var(--accent-600)' },
-    { key: 'progress', label: '进行中正常', count: inProgressNormal, color: 'var(--warning-600)' },
-    { key: 'overdue', label: '进行中逾期', count: inProgressOverdue, color: 'var(--danger-600)' },
-    { key: 'todo', label: '待开始', count: taskStats.todo, color: 'var(--ink-500)' }
+  /** 任务分布饼图：四段按任务数切分，图例百分比用最大余数法修正到 100 */
+  const distributionSegments: DistributionSegment[] = [
+    { key: 'done', label: '已完成', count: taskStats.done, colorKey: 'accent', color: CHART_COLOR_VARS.accent },
+    { key: 'progress', label: '进行中正常', count: inProgressNormal, colorKey: 'warning', color: CHART_COLOR_VARS.warning },
+    { key: 'overdue', label: '进行中逾期', count: inProgressOverdue, colorKey: 'danger', color: CHART_COLOR_VARS.danger },
+    { key: 'todo', label: '待开始', count: taskStats.todo, colorKey: 'ink', color: CHART_COLOR_VARS.ink }
   ];
   const distributionPercents = taskPercents(distributionSegments.map((segment) => segment.count));
-  const visibleDistributionPercents = visiblePercents(distributionPercents);
-  const activeDistributionIndex = activeSlice
-    ? distributionSegments.findIndex((segment) => segment.key === activeSlice)
-    : -1;
-  const activeDistributionSegment =
-    activeDistributionIndex >= 0 ? distributionSegments[activeDistributionIndex] : null;
-  /** 悬停某段时其余段降到 45% 混色，只改渐变背景，不触发布局重排 */
-  const hasActiveSector = Boolean(activeDistributionSegment && activeDistributionSegment.count > 0);
-  const displayColors = distributionSegments.map((segment, index) =>
-    hasActiveSector && index !== activeDistributionIndex
-      ? `color-mix(in srgb, ${segment.color} 45%, var(--surface-soft))`
-      : segment.color
-  );
-  const distributionGradient = donutGradient(visibleDistributionPercents, displayColors);
-  /** 浮层用容器内绝对坐标跟随鼠标，避免 fixed 受页面 transform 影响 */
-  const showSlice = (key: string, clientX: number, clientY: number) => {
-    const rect = distributionRef.current?.getBoundingClientRect();
-    setActiveSlice(key);
-    setSliceTip(
-      rect
-        ? {
-            x: Math.max(
-              0,
-              Math.min(clientX - rect.left + 14, window.innerWidth - rect.left - 190)
-            ),
-            y: clientY - rect.top + 16
-          }
-        : { x: 0, y: 0 }
-    );
+  /** 零数量段不进画布，图例仍保留四行；percent 沿用全量下标，保证与图例一致 */
+  const distributionSlices = distributionSegments
+    .map((segment, index) => ({ segment, percent: distributionPercents[index] }))
+    .filter(({ segment }) => segment.count > 0);
+  const distributionOption = buildDistributionOption(distributionSlices, taskStats.total, chartTokens);
+  sliceKeysRef.current = distributionSlices.map(({ segment }) => segment.key);
+  /** 图例悬停/聚焦：派发 ECharts 高亮与 tooltip，点击沿用原有跳转 */
+  const highlightSlice = (segment: DistributionSegment) => {
+    const dataIndex = distributionSlices.findIndex(({ segment: slice }) => slice.key === segment.key);
+    if (dataIndex < 0) return;
+    setActiveSlice(segment.key);
+    pieChartRef.current?.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex });
+    pieChartRef.current?.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex });
   };
   const clearSlice = () => {
     setActiveSlice(null);
-    setSliceTip(null);
-  };
-  /** 扇区没有独立 DOM，用圆心角度命中可见百分比区间，反向高亮对应图例行 */
-  const handleDonutMove = (event: MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const dx = event.clientX - (rect.left + rect.width / 2);
-    const dy = event.clientY - (rect.top + rect.height / 2);
-    if (Math.hypot(dx, dy) > rect.width / 2) {
-      clearSlice();
-      return;
-    }
-    const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
-    let cursor = 0;
-    let index = -1;
-    for (let step = 0; step < visibleDistributionPercents.length; step += 1) {
-      const value = visibleDistributionPercents[step];
-      if (value <= 0) continue;
-      if (deg >= cursor * 3.6 && deg < (cursor + value) * 3.6) {
-        index = step;
-        break;
-      }
-      cursor += value;
-    }
-    const segment = index >= 0 ? distributionSegments[index] : null;
-    if (!segment || segment.count <= 0) {
-      clearSlice();
-      return;
-    }
-    showSlice(segment.key, event.clientX + 14, event.clientY + 16);
+    pieChartRef.current?.dispatchAction({ type: 'downplay', seriesIndex: 0 });
+    pieChartRef.current?.dispatchAction({ type: 'hideTip' });
   };
   /** 任务页按阶段分组、没有状态筛选，因此改为滚动到第一个包含该状态的阶段分组 */
   const jumpToTaskGroup = (key: string) => {
@@ -1108,6 +1148,8 @@ export default function ProjectDetail() {
       })
     );
   };
+  /** 扇区点击注册在图表初始化时，这里同步最新跳转函数 */
+  jumpRef.current = jumpToTaskGroup;
   /** 风险条目全部由现有字段派生：taskStats 逾期、任务树 blocked、Issue 列表、任务截止日期，不新增接口 */
   const nearDueCount = nearDueTasks.length;
   const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
@@ -1922,18 +1964,7 @@ export default function ProjectDetail() {
                   role="img"
                   aria-label={`双环图：外环时间进度 ${timeProgress}%，内环实际进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
                 >
-                  <span
-                    className="status-progress-ring is-plan"
-                    style={{
-                      background: `conic-gradient(var(--info-600) ${timeSweep}%, var(--line) 0)`
-                    }}
-                  />
-                  <span
-                    className="status-progress-ring is-actual"
-                    style={{
-                      background: `conic-gradient(${actualRingColor} ${actualSweep}%, var(--line) 0)`
-                    }}
-                  />
+                  <EChart className="status-progress-chart" option={ringOption} />
                   <strong>
                     {actualProgress}
                     <em>%</em>
@@ -2024,33 +2055,27 @@ export default function ProjectDetail() {
             {taskStats.total === 0 ? (
               <p className="status-metric-empty">暂无任务数据</p>
             ) : (
-              <div className="status-distribution" ref={distributionRef}>
-                {sliceTip && activeDistributionSegment ? (
-                  <span
-                    className="status-donut-tip"
-                    role="tooltip"
-                    style={{ left: `${sliceTip.x}px`, top: `${sliceTip.y}px` }}
-                  >
-                    <i className={`is-${activeDistributionSegment.key}`} />
-                    <span>{activeDistributionSegment.label}</span>
-                    <b>
-                      {activeDistributionSegment.count} / {taskStats.total}（
-                      {distributionPercents[activeDistributionIndex]}%）
-                    </b>
-                  </span>
-                ) : null}
+              <div className="status-distribution">
                 <div
                   className="status-donut"
                   role="img"
                   aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
-                  onMouseMove={handleDonutMove}
-                  onMouseLeave={clearSlice}
-                  onClick={handleDonutMove}
                 >
-                  <span
-                    className="status-donut-ring"
-                    aria-hidden="true"
-                    style={{ background: distributionGradient }}
+                  <EChart
+                    className="status-donut-chart"
+                    option={distributionOption}
+                    onReady={(chart) => {
+                      pieChartRef.current = chart;
+                      chart.on('mouseover', (params) => {
+                        const key = sliceKeysRef.current[params.dataIndex];
+                        if (key) setActiveSlice(key);
+                      });
+                      chart.on('globalout', () => setActiveSlice(null));
+                      chart.on('click', (params) => {
+                        const key = sliceKeysRef.current[params.dataIndex];
+                        if (key) jumpRef.current(key);
+                      });
+                    }}
                   />
                   <strong aria-hidden="true">
                     {taskStats.total}
@@ -2064,14 +2089,9 @@ export default function ProjectDetail() {
                       type="button"
                       className={`status-legend-row is-${segment.key}${activeSlice === segment.key ? ' is-active' : ''}`}
                       aria-label={`${segment.label} ${segment.count} 项，占 ${distributionPercents[index]}%，点击在任务分解中定位`}
-                      onMouseEnter={(event) =>
-                        showSlice(segment.key, event.clientX + 12, event.clientY + 14)
-                      }
+                      onMouseEnter={() => highlightSlice(segment)}
                       onMouseLeave={clearSlice}
-                      onFocus={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        showSlice(segment.key, rect.right - 20, rect.bottom + 6);
-                      }}
+                      onFocus={() => highlightSlice(segment)}
                       onBlur={clearSlice}
                       onClick={() => jumpToTaskGroup(segment.key)}
                     >
