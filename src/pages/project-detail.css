@@ -2944,12 +2944,28 @@
   letter-spacing: -0.02em;
 }
 
+/* 当前阶段状态行上移到标题区：紧跟副标题，右下徽标不动 */
+.project-detail-page .flow-header-stage {
+  margin-top: 8px;
+}
+
 .project-detail-page .flow-stage > p {
   max-width: 780px;
   margin-top: 6px;
   color: var(--ink-500);
   font-size: 10px;
   line-height: 1.65;
+}
+
+/* 状态行移走后说明段落成为首行，去掉原先为衔接状态行预留的上间距 */
+.project-detail-page .flow-stage > p:first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  .project-detail-page .flow-header-stage {
+    margin-top: 6px;
+  }
 }
 
 /* 关键信息行：合并原独立横幅里的轮次/确认人数、当前节点与待办人 */

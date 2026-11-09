@@ -1759,6 +1759,11 @@ export default function ProjectDetail() {
             <DetailKicker text="CURRENT STATUS" />
             <h2 className="panel-title">当前状态</h2>
             <p>项目当前所处阶段与可执行的操作</p>
+            <div className="flow-stage-main flow-header-stage">
+              <span className="flow-stage-kicker">当前阶段</span>
+              <strong>{stageMeta.label}</strong>
+              {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
+            </div>
           </div>
           <div className="flow-header-badges">
             <div className="flow-header-badge-row">
@@ -1915,11 +1920,6 @@ export default function ProjectDetail() {
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
           <div className="flow-current">
             <div className="flow-stage">
-              <div className="flow-stage-main">
-                <span className="flow-stage-kicker">当前阶段</span>
-                <strong>{stageMeta.label}</strong>
-                {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
-              </div>
               <p>
                 {stageNote}
                 {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
