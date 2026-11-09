@@ -1386,6 +1386,22 @@ export default function ProjectDetail() {
       })
     );
   };
+  /** 概览最近点检的落点：切到点检记录 tab，滚到该条记录并短暂高亮 */
+  const locateCheckinRecord = (checkinId: number) => {
+    setTab('checkins');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const item = document.querySelector<HTMLElement>(`[data-checkin-id="${checkinId}"]`);
+        if (!item) {
+          document.querySelector('.checkin-timeline-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        item.classList.add('timeline-item-located');
+        window.setTimeout(() => item.classList.remove('timeline-item-located'), 1600);
+      })
+    );
+  };
   /** 风险条目全部由 deadlineStates 派生：逾期/临近截止与任务表标记同源，阻塞与 Issue 复用现有字段 */
   const nearDueCount = nearDueTasks.length;
   const overdueCount = leaves.filter((task) => deadlineStates.get(task.id) === 'overdue').length;
@@ -2804,26 +2820,35 @@ export default function ProjectDetail() {
               ) : (
                 <div className="recent-checkin-list">
                   {data.checkins.slice(0, OVERVIEW_LIST_LIMIT).map((checkin) => (
-                    <div className="recent-checkin-row" key={checkin.id}>
-                      <Avatar name={checkin.author} size={28} />
+                    <button
+                      type="button"
+                      className="recent-checkin-row"
+                      key={checkin.id}
+                      aria-label={`查看点检记录：${checkin.taskTitle}`}
+                      title={`查看点检记录：${checkin.taskTitle}`}
+                      onClick={() => locateCheckinRecord(checkin.id)}
+                    >
                       <div className="recent-checkin-main">
-                        <div className="recent-checkin-title">
-                          <strong>{checkin.taskTitle}</strong>
-                          <span className="progress-delta">+{checkin.progress - checkin.previousProgress}%</span>
-                          <span className="recent-checkin-time">{timeAgo(checkin.createdAt)}</span>
-                        </div>
-                        <p>{checkin.note}</p>
-                        {checkin.blocker && (
-                          <span className="recent-checkin-blocker">
-                            <AlertTriangle size={11} /> {checkin.blocker}
-                          </span>
-                        )}
+                        <strong>{checkin.taskTitle}</strong>
+                        <p>
+                          <span className="recent-checkin-note">{checkin.note}</span>
+                          {checkin.blocker ? (
+                            <span className="recent-checkin-blocker">
+                              <AlertTriangle size={11} /> {checkin.blocker}
+                            </span>
+                          ) : null}
+                        </p>
+                        <span className="recent-checkin-meta">
+                          <TaskOwnersChip task={{ assignee: checkin.author }} />
+                          <span>· {timeAgo(checkin.createdAt)}</span>
+                          <span>· 当前 {checkin.progress}%</span>
+                          <em className="recent-checkin-delta">
+                            +{checkin.progress - checkin.previousProgress}%
+                          </em>
+                        </span>
                       </div>
-                      <div className="recent-checkin-progress">
-                        <strong>{checkin.progress}%</strong>
-                        <ProgressBar value={checkin.progress} height={5} />
-                      </div>
-                    </div>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </button>
                   ))}
                 </div>
               )}
@@ -3156,7 +3181,7 @@ export default function ProjectDetail() {
                     </div>
                     <div className="checkin-timeline">
                       {items.map((checkin) => (
-                        <div className="timeline-item" key={checkin.id}>
+                        <div className="timeline-item" key={checkin.id} data-checkin-id={checkin.id}>
                           <div className="timeline-rail">
                             <Avatar name={checkin.author} size={30} />
                             <span />

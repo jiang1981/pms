@@ -122,16 +122,21 @@
   padding: 2px 0;
 }
 
+/* 概览最近点检行：整行可点击，进入点检记录 tab 并定位该条记录；
+   行盒（88 高 / 11-9 内边距 / 圆角 8）由概览统一块给出，这里只做 button 归零 */
 .recent-checkin-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  width: 100%;
   padding: 13px 22px;
-  border-bottom: 1px solid var(--line);
-}
-
-.recent-checkin-row:last-child {
-  border-bottom: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .recent-checkin-main {
@@ -139,77 +144,81 @@
   flex: 1;
 }
 
-.recent-checkin-title {
+.recent-checkin-main > strong {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 进展说明与阻塞说明同处一行：说明吃掉剩余宽度，阻塞最多占 45%，都单行省略 */
+.recent-checkin-main > p {
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: var(--ink-400);
-  font-size: 9.5px;
-}
-
-.recent-checkin-title strong {
-  color: var(--ink-800);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.progress-delta {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--accent-50);
-  color: var(--accent-700);
-  font-family: var(--font-display);
-  font-size: 8px;
-  font-weight: 600;
-}
-
-.recent-checkin-time {
-  margin-left: auto;
-  flex: 0 0 auto;
-  color: var(--ink-400);
-  font-size: 8.5px;
-}
-
-.recent-checkin-main > p {
-  display: -webkit-box;
-  overflow: hidden;
-  margin-top: 3px;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 4px;
   color: var(--ink-500);
-  font-size: 9.5px;
-  line-height: 1.6;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.recent-checkin-note {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .recent-checkin-blocker {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
-  margin-top: 5px;
-  color: var(--danger-600);
-  font-size: 8.5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
   overflow: hidden;
+  color: var(--danger-600);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.recent-checkin-progress {
-  width: 54px;
-  flex: 0 0 auto;
-  padding-top: 1px;
-  text-align: right;
-}
-
-.recent-checkin-progress strong {
-  color: var(--ink-700);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.recent-checkin-progress .progress-track {
+.recent-checkin-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   margin-top: 4px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.recent-checkin-meta > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.recent-checkin-meta > .owner-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.recent-checkin-delta {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
 }
 
 /* Side */
@@ -497,7 +506,8 @@
    绝对定位脱离 flex 行盒，行高仍由内容决定；右侧预留「箭头 + 原 gap」，内容宽度不变 */
 .risk-row > svg,
 .status-current-row > svg,
-.proj-issue-row > svg {
+.proj-issue-row > svg,
+.recent-checkin-row > svg {
   position: absolute;
   top: 50%;
   right: var(--list-row-inset, 9px);
@@ -1181,10 +1191,6 @@
     padding: 17px 18px;
   }
 
-  .recent-checkin-progress {
-    display: none;
-  }
-
   .task-tree-head {
     display: none;
   }
@@ -1272,10 +1278,6 @@
 
   .command-metric {
     padding: 4px 11px;
-  }
-
-  .recent-checkin-row > .avatar {
-    display: none;
   }
 
   .timeline-item {
@@ -1598,14 +1600,14 @@
 }
 
 /* 项目 Issue 行同样为行尾居中箭头预留右侧空间 */
-.project-detail-page .project-overview-grid .proj-issue-row {
+.project-detail-page .project-overview-grid .proj-issue-row,
+.project-detail-page .project-overview-grid .recent-checkin-row {
   position: relative;
   padding-right: calc(var(--list-row-inset) + 22px);
 }
 
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .project-doc-row,
-.project-detail-page .project-overview-grid .recent-checkin-row,
 .project-detail-page .project-overview-grid .project-release-row {
   align-items: center;
 }
@@ -1754,6 +1756,7 @@
 .project-detail-page .risk-row,
 .project-detail-page .status-current-row,
 .project-detail-page .proj-issue-row,
+.project-detail-page .recent-checkin-row,
 .project-detail-page .project-release-row,
 .project-detail-page .project-doc-row {
   transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
@@ -1765,6 +1768,8 @@
 .project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:hover,
 .project-detail-page .proj-issue-row:focus-visible,
+.project-detail-page .recent-checkin-row:hover,
+.project-detail-page .recent-checkin-row:focus-visible,
 .project-detail-page .project-release-row:hover,
 .project-detail-page .project-release-row:focus-visible,
 .project-detail-page .project-doc-row:hover,
@@ -1804,10 +1809,11 @@
   flex: 0 0 auto;
 }
 
-/* 责任人展示统一：任务表、当前任务、关注事项共用 TaskOwnersChip 与同字号 */
+/* 责任人展示统一：任务表、当前任务、关注事项、最近点检共用 TaskOwnersChip 与同字号 */
 .project-detail-page .task-owner-cell .owner-chip,
 .project-detail-page .status-current-owner .owner-chip,
 .project-detail-page .risk-owner .owner-chip,
+.project-detail-page .recent-checkin-meta .owner-chip,
 .project-detail-page .proj-issue-meta .owner-chip {
   font-size: 10px;
 }
@@ -2466,33 +2472,15 @@
 }
 
 /* 最近点检 */
-.project-detail-page .recent-checkin-title {
-  font-size: 10px;
-}
-
-.project-detail-page .recent-checkin-title strong {
-  font-size: 11.5px;
-}
-
-.project-detail-page .recent-checkin-main > p {
-  font-size: 10px;
-  -webkit-line-clamp: 2;
-}
-
-.project-detail-page .recent-checkin-time {
-  font-size: 9.5px;
-}
-
-.project-detail-page .recent-checkin-progress {
-  width: 84px;
-}
-
-.project-detail-page .recent-checkin-progress strong {
-  font-size: 11.5px;
-}
-
 .project-detail-page .recent-checkin-blocker {
   font-size: 9.5px;
+}
+
+/* 概览点检行跳转后的定位高亮：点检记录 tab 内对应条目短暂强调 */
+.project-detail-page .timeline-item.timeline-item-located .timeline-card {
+  border-color: var(--accent-300);
+  background: var(--accent-50);
+  box-shadow: inset 3px 0 0 var(--accent-500);
 }
 
 /* 资料区：卡片内部文字与行布局 */
@@ -2794,6 +2782,7 @@
 .project-detail-page .risk-row:focus-visible,
 .project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:focus-visible,
+.project-detail-page .recent-checkin-row:focus-visible,
 .project-detail-page .project-release-row:focus-visible,
 .project-detail-page .project-doc-row:focus-within {
   outline: 2px solid var(--accent-500);
@@ -2892,10 +2881,6 @@
 
   .project-detail-page .overview-resources {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .project-detail-page .recent-checkin-progress {
-    display: none;
   }
 
   .project-detail-page .task-tree-head {
@@ -3026,10 +3011,6 @@
 
   .project-detail-page .overview-attention {
     gap: 14px;
-  }
-
-  .project-detail-page .recent-checkin-row > .avatar {
-    display: none;
   }
 
   .project-detail-page .checkin-summary-strip {
