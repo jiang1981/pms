@@ -604,10 +604,6 @@ function flattenLeaves(tasks: Task[] = []) {
   return result;
 }
 
-function collectRisks(tasks: Task[] = []) {
-  return flattenLeaves(tasks).filter((task) => task.progress < 100 && (task.blocked || task.isOverdue));
-}
-
 /** 阶段分组内包含的任务状态，供饼图图例点击后滚动到第一个命中的分组 */
 function taskGroupStates(task: Task) {
   const leaves = task.children?.length ? flattenLeaves(task.children) : [task];
@@ -692,6 +688,27 @@ function TaskDeadlineBadge({ state }: { state?: DeadlineState }) {
     );
   }
   return null;
+}
+
+type AttentionReason = 'overdue' | 'blocked' | 'near';
+
+/** 关注事项按严重度排序：逾期优先，其次阻塞，最后临近截止 */
+const ATTENTION_REASON_ORDER: Record<AttentionReason, number> = { overdue: 0, blocked: 1, near: 2 };
+
+/** 关注事项原因标签：时限复用任务表同一徽标，阻塞沿用同一套 danger 图标与 tone */
+function AttentionReasonBadge({ reason }: { reason: AttentionReason }) {
+  if (reason !== 'blocked') return <TaskDeadlineBadge state={reason} />;
+  return (
+    <Badge tone="danger" className="task-deadline-badge">
+      <Ban size={10} /> 阻塞
+    </Badge>
+  );
+}
+
+interface AttentionItem {
+  task: Task;
+  reason: AttentionReason;
+  index: number;
 }
 
 function TaskRow({
@@ -989,7 +1006,6 @@ export default function ProjectDetail() {
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
-  const risks = useMemo(() => collectRisks(project?.tasks), [project]);
   const todayStart = useMemo(() => {
     const date = new Date();
     date.setHours(0, 0, 0, 0);
@@ -1009,6 +1025,26 @@ export default function ProjectDetail() {
   /** 风险条目与「当前任务」区块都只看叶子任务，阈值与判定完全复用 deadlineStates */
   const nearDueTasks = useMemo(
     () => leaves.filter((task) => deadlineStates.get(task.id) === 'near'),
+    [leaves, deadlineStates]
+  );
+  /**
+   * 关注事项：与任务表时限标记共用 deadlineStates，覆盖阻塞、临近截止（7 天）与已逾期；
+   * 每个任务只取最严重的一个原因，逾期优先于阻塞、阻塞优先于临近截止。
+   */
+  const attentionItems = useMemo<AttentionItem[]>(
+    () =>
+      leaves
+        .map((task, index): AttentionItem | null => {
+          const state = deadlineStates.get(task.id) ?? null;
+          const blocked = Boolean(task.blocked) && task.progress < 100;
+          if (!blocked && !state) return null;
+          const reason: AttentionReason = state === 'overdue' ? 'overdue' : blocked ? 'blocked' : 'near';
+          return { task, reason, index };
+        })
+        .filter((item): item is AttentionItem => item !== null)
+        .sort(
+          (a, b) => ATTENTION_REASON_ORDER[a.reason] - ATTENTION_REASON_ORDER[b.reason] || a.index - b.index
+        ),
     [leaves, deadlineStates]
   );
   /**
@@ -1213,11 +1249,12 @@ export default function ProjectDetail() {
   };
   /** 扇区点击注册在图表初始化时，这里同步最新跳转函数 */
   jumpRef.current = jumpToTaskGroup;
-  /** 风险条目全部由现有字段派生：taskStats 逾期、任务树 blocked、Issue 列表、任务截止日期，不新增接口 */
+  /** 风险条目全部由 deadlineStates 派生：逾期/临近截止与任务表标记同源，阻塞与 Issue 复用现有字段 */
   const nearDueCount = nearDueTasks.length;
+  const overdueCount = leaves.filter((task) => deadlineStates.get(task.id) === 'overdue').length;
   const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
   const riskItems = [
-    { key: 'overdue', label: '逾期任务', count: taskStats.overdue, icon: Clock3 },
+    { key: 'overdue', label: '逾期任务', count: overdueCount, icon: Clock3 },
     { key: 'blocked', label: '阻塞任务', count: blockedCount, icon: Ban },
     { key: 'issue', label: '未关闭 Issue', count: openIssues.length, icon: AlertTriangle },
     { key: 'nearDue', label: '临近截止', count: nearDueCount, icon: Timer }
@@ -2658,25 +2695,28 @@ export default function ProjectDetail() {
             </section>
 
           <aside className="overview-attention">
-            <section className={`panel risk-panel ${risks.length ? 'has-risk' : ''}`}>
+            <section className={`panel risk-panel ${attentionItems.length ? 'has-risk' : ''}`}>
               <div className="panel-header detail-section-head">
                 <div>
                   <DetailKicker text="ATTENTION" />
                   <h2 className="panel-title">关注事项</h2>
-                  <p>阻塞与临期任务会在这里集中呈现</p>
+                  <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
                 </div>
-                {risks.length > 0 && <span className="risk-count">{risks.length}</span>}
+                {attentionItems.length > 0 && <span className="risk-count">{attentionItems.length}</span>}
               </div>
-              {risks.length ? (
-                <div className="risk-list">
-                  {risks.map((task) => (
+              {attentionItems.length ? (
+                <div className={`risk-list${attentionItems.length > 4 ? ' is-scroll' : ''}`}>
+                  {attentionItems.map(({ task, reason }) => (
                     <button key={task.id} className="risk-row" onClick={() => setCheckinTask(task)}>
-                      <span className="risk-icon">
-                        <AlertTriangle size={13} />
+                      <span className={`risk-icon is-${reason}`}>
+                        {reason === 'near' ? <Timer size={13} /> : <AlertTriangle size={13} />}
                       </span>
                       <div>
                         <strong>{task.title}</strong>
-                        <p>{task.blocker || (task.isOverdue ? '任务已超过计划截止时间' : '任务存在异常')}</p>
+                        <p className="risk-reason">
+                          <AttentionReasonBadge reason={reason} />
+                          {task.blocker ? <span className="risk-blocker">{task.blocker}</span> : null}
+                        </p>
                         <span>
                           {assigneeSummary(task)} · {task.progress}% 完成
                         </span>
@@ -2692,7 +2732,7 @@ export default function ProjectDetail() {
                   </span>
                   <div>
                     <strong>当前风险可控</strong>
-                    <p>没有记录阻塞或逾期任务，继续保持当前节奏。</p>
+                    <p>没有阻塞、临期或已逾期任务，继续保持当前节奏。</p>
                   </div>
                 </div>
               )}

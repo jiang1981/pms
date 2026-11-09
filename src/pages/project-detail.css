@@ -228,7 +228,7 @@
 }
 
 .risk-list {
-  padding: 0 15px 15px;
+  padding: 6px 15px 15px;
 }
 
 .project-docs-panel {
@@ -2050,10 +2050,6 @@
   margin-bottom: 18px;
 }
 
-.project-detail-page .project-overview-card .detail-section-head {
-  padding: 20px 22px 17px;
-}
-
 .project-detail-page .project-overview-body {
   display: flex;
   flex-direction: column;
@@ -2125,10 +2121,6 @@
 }
 
 @media (max-width: 760px) {
-  .project-detail-page .project-overview-card .detail-section-head {
-    padding: 17px 17px 15px;
-  }
-
   .project-detail-page .project-overview-body {
     padding: 15px 17px 17px;
   }
@@ -2145,13 +2137,40 @@
 
 /* 章节头：kicker + 17px 标题 + 副标题 + 右侧操作，与软件详情页保持一致 */
 .project-detail-page .panel-header.detail-section-head {
+  --section-head-inset: 26px;
   padding: 24px 26px 17px;
   align-items: flex-start;
 }
 
 /* 任务表头与表格列保持同一左侧基线 */
 .project-detail-page .task-tree-header.detail-section-head {
+  --section-head-inset: 20px;
   padding: 22px 20px 17px;
+}
+
+/* 章节头分割线按内边距左右内缩，与内容文字左边缘对齐；保留透明 border 占位，卡高不变 */
+.project-detail-page .panel-header.detail-section-head,
+.project-detail-page .task-tree-header.detail-section-head {
+  position: relative;
+  border-bottom-color: transparent;
+}
+
+.project-detail-page .panel-header.detail-section-head::after,
+.project-detail-page .task-tree-header.detail-section-head::after {
+  content: '';
+  position: absolute;
+  right: var(--section-head-inset, 26px);
+  bottom: 0;
+  left: var(--section-head-inset, 26px);
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+/* 概览卡头部内边距略小，分割线内缩跟随自身内边距（放在通用规则之后，同权重时后者生效） */
+.project-detail-page .project-overview-card .detail-section-head {
+  --section-head-inset: 22px;
+  padding: 20px 22px 17px;
 }
 
 .project-detail-page .flow-current {
@@ -2258,6 +2277,34 @@
 .project-detail-page .risk-row p {
   font-size: 10px;
   line-height: 1.55;
+}
+
+/* 关注事项原因标签：沿用任务表徽标，阻塞说明紧随其后并单行省略 */
+.project-detail-page .risk-reason {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.project-detail-page .risk-blocker {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-detail-page .risk-icon.is-near {
+  color: var(--warning-700);
+  background: var(--warning-50);
+}
+
+.project-detail-page .risk-list.is-scroll {
+  max-height: 248px;
+  padding-right: 11px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .project-detail-page .risk-row div > span {
@@ -3045,6 +3092,7 @@
 @media (max-width: 760px) {
   .project-detail-page .panel-header.detail-section-head,
   .project-detail-page .task-tree-header.detail-section-head {
+    --section-head-inset: 20px;
     padding: 20px 20px 15px;
   }
 
@@ -3056,11 +3104,17 @@
     padding-right: 20px;
     padding-left: 20px;
   }
+
+  .project-detail-page .project-overview-card .detail-section-head {
+    --section-head-inset: 17px;
+    padding: 17px 17px 15px;
+  }
 }
 
 @media (max-width: 560px) {
   .project-detail-page .panel-header.detail-section-head,
   .project-detail-page .task-tree-header.detail-section-head {
+    --section-head-inset: 16px;
     padding: 18px 16px 14px;
   }
 }
