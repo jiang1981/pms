@@ -1712,14 +1712,14 @@
   width: 100%;
   min-height: 79px;
   padding: 11px var(--list-row-inset);
-  border: 0;
-  border-bottom: 1px solid transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.16s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .project-detail-page .status-current-row::after {
@@ -1730,14 +1730,6 @@
   left: var(--list-row-inset);
   border-top: 1px dashed color-mix(in srgb, var(--line) 70%, transparent);
   pointer-events: none;
-}
-
-.project-detail-page .status-current-row:hover {
-  background: var(--surface-soft);
-}
-
-.project-detail-page .status-current-item:last-child .status-current-row {
-  border-bottom: none;
 }
 
 .project-detail-page .status-current-item:last-child .status-current-row::after {
