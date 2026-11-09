@@ -462,6 +462,7 @@
 }
 
 .risk-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 9px;
@@ -517,14 +518,16 @@
   font-size: 8.5px;
 }
 
+/* 行尾箭头：两处统一为独立右列，垂直居中于整行；不随内容折行或行高变化偏移。
+   绝对定位脱离 flex 行盒，行高仍由内容决定；右侧预留「箭头 + 原 gap」，内容宽度不变 */
 .risk-row > svg,
 .status-current-row > svg {
+  position: absolute;
+  top: 50%;
+  right: var(--list-row-inset, 9px);
+  transform: translateY(-50%);
   flex: 0 0 auto;
   color: var(--ink-300);
-}
-
-.risk-row > svg {
-  margin-top: 6px;
 }
 
 .risk-clear {
@@ -1712,6 +1715,8 @@
   width: 100%;
   min-height: 79px;
   padding: 11px var(--list-row-inset);
+  /* 右侧为绝对定位的箭头预留：9 内缩 + 12 gap + 13 箭头 */
+  padding-right: calc(var(--list-row-inset) + 25px);
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -1842,6 +1847,8 @@
     flex-wrap: wrap;
     gap: 6px;
     padding: 11px var(--list-row-inset);
+    /* 窄屏 gap 6：为绝对定位箭头预留 9 内缩 + 6 gap + 13 箭头 */
+    padding-right: calc(var(--list-row-inset) + 19px);
   }
 
   .project-detail-page .status-current-main {
@@ -2391,6 +2398,8 @@
 /* 关注侧栏：标题与摘要文字放大，Issue 标题正确截断 */
 .project-detail-page .risk-row {
   padding: 11px 9px;
+  /* 右侧为绝对定位的箭头预留：9 内缩 + 9 gap + 13 箭头，内容可用宽度与箭头在流内时一致 */
+  padding-right: calc(var(--list-row-inset) + 22px);
   cursor: pointer;
 }
 
