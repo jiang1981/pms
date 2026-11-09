@@ -1558,24 +1558,37 @@
   margin-bottom: 7px;
 }
 
-/* 概览列表统一计数 + 查看全部入口：当前任务 / 关注事项 / 最近点检 / 项目文档 / 上位机版本共用 */
-.project-detail-page .overview-list-meta {
-  display: inline-flex;
+/* 概览列表 footer：左侧真实总数与截断提示，右侧查看全部；0 条时整行不渲染。
+   footer 与最后一行保持一段留白；分割线用伪元素按 footer 文字内缩绘制，不与卡片外缘齐平 */
+.project-detail-page .overview-list-footer {
+  position: relative;
+  --overview-list-inset: 22px;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  flex: 0 0 auto;
-  margin-left: auto;
+  margin-top: 4px;
+  padding: 12px var(--overview-list-inset) 16px;
+  color: var(--ink-400);
+  font-size: 9.5px;
+  line-height: 1.5;
 }
 
-/* 计数拆成两行（总数 / 截断提示），把入口组压窄，才能和登记按钮同处卡片首行右侧 */
+.project-detail-page .overview-list-footer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: var(--overview-list-inset);
+  left: var(--overview-list-inset);
+  border-top: 1px solid var(--line);
+  pointer-events: none;
+}
+
 .project-detail-page .overview-list-count {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  color: var(--ink-400);
-  font-size: 9px;
-  line-height: 1.35;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -1583,9 +1596,16 @@
   opacity: 0.82;
 }
 
-.project-detail-page .overview-list-meta > .section-link {
+.project-detail-page .overview-list-footer > .section-link {
   height: 24px;
   flex: 0 0 auto;
+}
+
+/* 当前任务位于状态卡内部，没有独立卡片底边：共用同一条分隔线，左右内边距交给父容器 */
+.project-detail-page .status-current-tasks .overview-list-footer {
+  --overview-list-inset: 0;
+  margin-top: 8px;
+  padding: 10px 0 0;
 }
 
 /* 全页卡片标题区统一：首行 = kicker 在左、计数入口与操作按钮在右，标题与说明固定落到第二行。
@@ -1637,10 +1657,6 @@
 
 .project-detail-page .detail-card-head-body > .flow-risk-list {
   flex: 0 0 180px;
-}
-
-.project-detail-page .detail-card-head-actions .overview-list-meta {
-  margin-left: 0;
 }
 
 .project-detail-page .detail-card-head-actions > .btn,
@@ -1730,6 +1746,22 @@
 .project-detail-page .risk-row.is-static:hover {
   background: transparent;
   border-color: transparent;
+}
+
+/* 可点击列表行统一悬停 / 键盘聚焦：背景取 --surface-hover、边框取 --line，过渡 0.16s 与全站一致。
+   .is-static 行不参与，保持无 hover 与默认指针；最近点检为只读列表，不加行级 hover */
+.project-detail-page .risk-row:not(.is-static):hover,
+.project-detail-page .risk-row:not(.is-static):focus-visible,
+.project-detail-page .status-current-row:not(.is-static):hover,
+.project-detail-page .status-current-row:not(.is-static):focus-visible,
+.project-detail-page .proj-issue-row:hover,
+.project-detail-page .proj-issue-row:focus-visible,
+.project-detail-page .project-release-row:hover,
+.project-detail-page .project-release-row:focus-visible,
+.project-detail-page .project-doc-row:hover,
+.project-detail-page .project-doc-row:focus-within {
+  background: var(--surface-hover);
+  border-color: var(--line);
 }
 
 .project-detail-page .status-current-main {
@@ -2743,7 +2775,9 @@
 .project-detail-page .task-actions-cell .icon-button:focus-visible,
 .project-detail-page .risk-row:focus-visible,
 .project-detail-page .status-current-row:focus-visible,
-.project-detail-page .proj-issue-row:focus-visible {
+.project-detail-page .proj-issue-row:focus-visible,
+.project-detail-page .project-release-row:focus-visible,
+.project-detail-page .project-doc-row:focus-within {
   outline: 2px solid var(--accent-500);
   outline-offset: 2px;
 }
@@ -3065,23 +3099,6 @@
   }
 }
 
-/* 关键信息行：合并原独立横幅里的轮次/确认人数、当前节点与待办人 */
-.project-detail-page .flow-stage-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin-top: 8px;
-  color: var(--ink-500);
-  font-size: 9.5px;
-  line-height: 1.6;
-}
-
-.project-detail-page .flow-stage-facts > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .project-detail-page .flow-progress-line {
   display: flex;
   align-items: baseline;
@@ -3186,6 +3203,11 @@
     padding-right: 20px;
     padding-left: 20px;
   }
+
+  .project-detail-page .overview-list-footer {
+    --overview-list-inset: 20px;
+    padding: 10px var(--overview-list-inset) 14px;
+  }
 }
 
 @media (max-width: 560px) {
@@ -3193,6 +3215,12 @@
   .project-detail-page .task-tree-header.detail-section-head {
     --section-head-inset: 16px;
     padding: 18px 16px 14px;
+  }
+
+  .project-detail-page .overview-list-footer {
+    --overview-list-inset: 16px;
+    padding: 9px var(--overview-list-inset) 13px;
+    font-size: 9px;
   }
 }
 

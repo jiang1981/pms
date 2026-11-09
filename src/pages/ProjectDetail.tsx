@@ -30,7 +30,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Send,
   ShieldCheck,
   SquarePen,
   Star,
@@ -120,9 +119,10 @@ const OVERVIEW_LIST_LIMIT = 5;
 
 /**
  * 当前任务、关注事项、最近点检、项目文档与上位机版本共用：
- * 真实总数 + 截断提示 + 跳到对应列表。计数始终按原始条数计算，不出现截断后的「共 5 项」。
+ * 列表下方 footer 一行展示真实总数 + 截断提示 + 查看全部。
+ * 计数始终按原始条数计算，不出现截断后的「共 5 项」；无条目时整行不渲染。
  */
-function OverviewListMore({
+function OverviewListFooter({
   total,
   onClick,
   unit = '项',
@@ -139,11 +139,11 @@ function OverviewListMore({
   if (!total) return null;
   const truncated = !expanded && total > OVERVIEW_LIST_LIMIT;
   return (
-    <span className="overview-list-meta">
+    <div className="overview-list-footer">
       <span className="overview-list-count">
-        <span>共 {total} {unit}</span>
+        共 {total} {unit}
         {truncated ? (
-          <span className="overview-list-count-hint">显示前 {OVERVIEW_LIST_LIMIT} 条</span>
+          <span className="overview-list-count-hint"> · 显示前 {OVERVIEW_LIST_LIMIT} 条</span>
         ) : null}
       </span>
       {total > OVERVIEW_LIST_LIMIT ? (
@@ -157,7 +157,7 @@ function OverviewListMore({
           )}
         </button>
       ) : null}
-    </span>
+    </div>
   );
 }
 
@@ -1391,9 +1391,6 @@ export default function ProjectDetail() {
       ? [{ round: startup.round, records: startup.records }]
       : [];
   const startupPercent = startupTotal ? Math.round((startupConfirmed / startupTotal) * 100) : 0;
-  const startupAutoCount = (startup?.records ?? []).filter((record) =>
-    record.comment?.includes('自动确认')
-  ).length;
   const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
   const activeChangeNode = activeChange?.activeNode ?? null;
   const activeChangeTypes = activeChange
@@ -2382,10 +2379,6 @@ export default function ProjectDetail() {
           <div className="status-current-tasks">
             <div className="status-current-head">
               <span className="status-metric-label">当前任务</span>
-              <OverviewListMore
-                total={currentTasks.length}
-                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
-              />
             </div>
             <ul className="status-current-list">
               {visibleCurrentTaskRows.map(({ task, deadline }) => {
@@ -2443,6 +2436,10 @@ export default function ProjectDetail() {
                 );
               })}
             </ul>
+            <OverviewListFooter
+              total={currentTasks.length}
+              onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+            />
           </div>
         ) : null}
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
@@ -2452,13 +2449,6 @@ export default function ProjectDetail() {
                 {stageNote}
                 {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
               </p>
-              {startupConfirming ? (
-                <div className="flow-stage-facts">
-                  <span>共 {startupTotal} 位任务责任人</span>
-                  <span>已确认 {startupConfirmed} 位（含负责人自动确认 {startupAutoCount} 位）</span>
-                  <span>待确认 {startup?.pending ?? 0} 位</span>
-                </div>
-              ) : null}
             </div>
 
             {startupConfirming ? (
@@ -2632,18 +2622,6 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="DOCUMENTS" />
-                  <div className="detail-card-head-actions">
-                    <OverviewListMore
-                      total={documents.length}
-                      ariaLabel="查看全部项目文档"
-                      onClick={() => openOverviewList('documents', '.project-documents-panel')}
-                    />
-                    {isProjectManager && !isClosed ? (
-                      <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
-                        <Plus size={13} /> 登记文档
-                      </button>
-                    ) : null}
-                  </div>
                 </div>
                 <div className="detail-card-head-copy">
                   <h2 className="panel-title">项目文档</h2>
@@ -2659,16 +2637,14 @@ export default function ProjectDetail() {
                   icon={FileText}
                   compact
                   title="还没有登记项目文档"
-                  description="需求随附文档会自动汇总到这里，设计方案与评审记录可以手动登记。"
-                  action={
-                    isProjectManager && !isClosed ? (
-                      <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
-                        <Plus size={13} /> 登记文档
-                      </button>
-                    ) : null
-                  }
+                  description="需求随附文档会自动汇总到这里，设计方案与评审记录可在「项目文档」页签登记。"
                 />
               )}
+              <OverviewListFooter
+                total={documents.length}
+                ariaLabel="查看全部项目文档"
+                onClick={() => openOverviewList('documents', '.project-documents-panel')}
+              />
             </section>
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
@@ -2676,46 +2652,6 @@ export default function ProjectDetail() {
                 <div className="panel-header detail-section-head detail-card-head">
                   <div className="detail-card-head-row">
                     <DetailKicker text="RELEASES" />
-                    <div className="detail-card-head-actions">
-                      <OverviewListMore
-                        total={releaseVersions.length}
-                        expanded={releaseExpanded}
-                        ariaLabel="查看全部上位机版本"
-                        onClick={() => setReleaseExpanded((value) => !value)}
-                      />
-                      {project.status === 'completed' && can('software:version') && softwareBook?.software.length ? (
-                        <div className="project-release-action">
-                          <select
-                            className="select"
-                            value={releaseSoftware}
-                            onChange={(event) => setReleaseSoftware(event.target.value)}
-                            aria-label="选择要发布新版本的上位机"
-                          >
-                            <option value="">选择上位机</option>
-                            {softwareBook.software
-                              .filter((item) => item.status !== 'retired')
-                              .map((item) => (
-                                <option key={item.id} value={item.id}>
-                                  {item.name}
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            disabled={!releaseSoftware}
-                            onClick={() =>
-                              navigate(
-                                `/software/${releaseSoftware}?newVersion=1&projectId=${project.id}&projectName=${encodeURIComponent(
-                                  project.name
-                                )}`
-                              )
-                            }
-                          >
-                            <Send size={13} /> 提交新版本
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
                   </div>
                   <div className="detail-card-head-copy">
                     <h2 className="panel-title">上位机版本</h2>
@@ -2753,6 +2689,12 @@ export default function ProjectDetail() {
                     description="若交付内容涉及上位机程序变更，请选择上位机提交新版本并走版本评审；需求详情的交付阶段会自动显示版本号与发布时间。"
                   />
                 )}
+                <OverviewListFooter
+                  total={releaseVersions.length}
+                  expanded={releaseExpanded}
+                  ariaLabel="查看全部上位机版本"
+                  onClick={() => setReleaseExpanded((value) => !value)}
+                />
               </section>
             )}
             </div>
@@ -2761,14 +2703,6 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="RECENT CHECK-INS" />
-                  <div className="detail-card-head-actions">
-                    <OverviewListMore
-                      total={data.checkins.length}
-                      unit="条"
-                      ariaLabel="查看全部点检记录"
-                      onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
-                    />
-                  </div>
                 </div>
                 <div className="detail-card-head-copy">
                   <h2 className="panel-title">最近点检</h2>
@@ -2819,6 +2753,12 @@ export default function ProjectDetail() {
                   ))}
                 </div>
               )}
+              <OverviewListFooter
+                total={data.checkins.length}
+                unit="条"
+                ariaLabel="查看全部点检记录"
+                onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
+              />
             </section>
 
           <aside className="overview-attention">
@@ -2826,13 +2766,6 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="ATTENTION" />
-                  <div className="detail-card-head-actions">
-                    <OverviewListMore
-                      total={attentionItems.length}
-                      ariaLabel="查看全部关注事项"
-                      onClick={() => openOverviewList('tasks', '.task-tree-panel')}
-                    />
-                  </div>
                 </div>
                 <div className="detail-card-head-copy">
                   <h2 className="panel-title">关注事项</h2>
@@ -2885,27 +2818,17 @@ export default function ProjectDetail() {
                   </div>
                 </div>
               )}
+              <OverviewListFooter
+                total={attentionItems.length}
+                ariaLabel="查看全部关注事项"
+                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+              />
             </section>
 
             <section className="panel proj-issue-panel">
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="ISSUES" />
-                  <div className="detail-card-head-actions">
-                    <OverviewListMore
-                      total={openIssues.length}
-                      ariaLabel="查看全部项目 Issue"
-                      onClick={() => navigate(`/issues?project=${project.id}`)}
-                    />
-                    {can('issue:create') && (
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setIssueModalOpen(true)}
-                      >
-                        <Plus size={13} /> 登记
-                      </button>
-                    )}
-                  </div>
                 </div>
                 <div className="detail-card-head-copy">
                   <h2 className="panel-title">项目 Issue</h2>
@@ -2944,6 +2867,11 @@ export default function ProjectDetail() {
                   description="发现风险或阻塞时及时登记，便于跟踪责任人与解决时间。"
                 />
               )}
+              <OverviewListFooter
+                total={openIssues.length}
+                ariaLabel="查看全部项目 Issue"
+                onClick={() => navigate(`/issues?project=${project.id}`)}
+              />
             </section>
           </aside>
         </div>
