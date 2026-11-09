@@ -1611,6 +1611,26 @@
   padding-right: calc(var(--list-row-inset) + 22px);
 }
 
+/* 原因徽标已从元信息行移出，成为独立右列：整行内容与徽标都由行盒垂直居中，
+   徽标中心与行中心、箭头中心同一水平线 */
+.project-detail-page .project-overview-grid .risk-row {
+  align-items: center;
+}
+
+/* 概览行右侧状态列：徽标/日期独立成列，贴箭头左侧同一右基线；
+   列内元素垂直居中，与行中心偏移为 0 */
+.project-detail-page .project-overview-grid .overview-row-aside {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.project-detail-page .project-overview-grid .proj-issue-aside .proj-issue-due {
+  margin-left: 0;
+}
+
 /* 项目 Issue 行同样为行尾居中箭头预留右侧空间 */
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .recent-checkin-row {
@@ -2445,12 +2465,7 @@
   white-space: nowrap;
 }
 
-/* 原因徽标贴元信息行最右端、右对齐，与项目 Issue 的「已逾期」同一右基线（均在箭头左侧 9px），
-   行首不再占徽标列，标题回到行内容左缘 */
-.project-detail-page .project-overview-grid .risk-row .risk-owner > .task-deadline-badge {
-  margin-left: auto;
-  flex: 0 0 auto;
-}
+/* 原因徽标已移入独立右列，元信息行只保留「头像 + 姓名 · 进度」 */
 
 /* 元信息行空间不足时先截断进度文案，责任人头像与姓名保持完整 */
 .project-detail-page .project-overview-grid .risk-row .risk-owner > span:not(.owner-chip) {

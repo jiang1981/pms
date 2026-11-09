@@ -2897,9 +2897,11 @@ export default function ProjectDetail() {
                           <span className="risk-owner">
                             <TaskOwnersChip task={task} />
                             <span>· {task.progress}% 完成</span>
-                            <AttentionReasonBadge reason={reason} />
                           </span>
                         </div>
+                        <span className="overview-row-aside risk-aside">
+                          <AttentionReasonBadge reason={reason} />
+                        </span>
                       </OverviewTaskRow>
                     );
                   })}
@@ -2944,11 +2946,15 @@ export default function ProjectDetail() {
                           <IssueTypeBadge type={issue.type} />
                           <TaskOwnersChip task={{ assignee: issue.owner }} />
                           <span>· {issue.statusMeta.label}</span>
-                          <em className={issue.isOverdue ? 'proj-issue-due is-overdue' : 'proj-issue-due'}>
-                            {issue.isOverdue ? '已逾期' : formatDate(issue.dueDate)}
-                          </em>
                         </span>
                       </div>
+                      <span className="overview-row-aside proj-issue-aside">
+                        {issue.isOverdue ? (
+                          <TaskDeadlineBadge state="overdue" />
+                        ) : (
+                          <em className="proj-issue-due">{formatDate(issue.dueDate)}</em>
+                        )}
+                      </span>
                       <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                   ))}
