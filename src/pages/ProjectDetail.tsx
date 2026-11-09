@@ -2885,7 +2885,6 @@ export default function ProjectDetail() {
                         onLocateTask={locateTaskInTree}
                         className="risk-row"
                       >
-                        <AttentionReasonBadge reason={reason} />
                         <div>
                           <strong>{task.title}</strong>
                           {task.blocker ? (
@@ -2896,6 +2895,7 @@ export default function ProjectDetail() {
                           <span className="risk-owner">
                             <TaskOwnersChip task={task} />
                             <span>· {task.progress}% 完成</span>
+                            <AttentionReasonBadge reason={reason} />
                           </span>
                         </div>
                       </OverviewTaskRow>

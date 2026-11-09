@@ -2433,11 +2433,19 @@
   white-space: nowrap;
 }
 
-/* 原因徽标移到行首标题行，与项目 Issue 的严重度徽标同一位置规则：
-   独占行首一列、随标题行顶部对齐；18px 徽标对 16.1px 标题行盒上移 1px 做视觉居中 */
-.project-detail-page .project-overview-grid .risk-row > .task-deadline-badge {
+/* 原因徽标贴元信息行最右端、右对齐，与项目 Issue 的「已逾期」同一右基线（均在箭头左侧 9px），
+   行首不再占徽标列，标题回到行内容左缘 */
+.project-detail-page .project-overview-grid .risk-row .risk-owner > .task-deadline-badge {
+  margin-left: auto;
   flex: 0 0 auto;
-  margin-top: -1px;
+}
+
+/* 元信息行空间不足时先截断进度文案，责任人头像与姓名保持完整 */
+.project-detail-page .project-overview-grid .risk-row .risk-owner > span:not(.owner-chip) {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-detail-page .risk-row div > span {
