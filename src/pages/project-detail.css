@@ -1589,7 +1589,7 @@
   display: block;
   margin-bottom: 8px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -1763,11 +1763,11 @@
 .project-detail-page .status-progress-dial {
   position: relative;
   flex: none;
-  width: 68px;
-  height: 68px;
+  width: 96px;
+  height: 96px;
 }
 
-/* ECharts 画布铺满画盘；环宽与环距由 pie radius 折算（68px 画盘上 5px 环宽、4px 环间） */
+/* ECharts 画布铺满画盘；环宽与环距由页面按画盘像素折算（96px 画盘 5px 环宽、4px 环间） */
 .project-detail-page .status-progress-chart,
 .project-detail-page .status-donut-chart {
   position: absolute;
@@ -1782,7 +1782,7 @@
   place-items: center;
   color: var(--ink-900);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 23px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -1790,17 +1790,17 @@
 .project-detail-page .status-progress-dial > strong em {
   margin-left: 1px;
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: 10.5px;
   font-style: normal;
 }
 
 .project-detail-page .status-progress-meta {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   color: var(--ink-600);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: 11.5px;
+  line-height: 18px;
 }
 
 .project-detail-page .status-progress-meta > span,
@@ -1844,14 +1844,14 @@
 .project-detail-page .status-progress-meta > span > b,
 .project-detail-page .status-progress-meta > button > b {
   color: var(--ink-700);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
 .project-detail-page .status-progress-meta i {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   flex: none;
   border-radius: 50%;
 }
@@ -1865,15 +1865,15 @@
 }
 
 .project-detail-page .status-progress-meta .status-progress-extra {
-  padding-left: 15px;
+  padding-left: 14px;
   color: var(--ink-500);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .project-detail-page .status-progress-meta .status-progress-over {
-  padding-left: 15px;
+  padding-left: 14px;
   color: var(--danger-700);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 /* 任务分布实心饼图：与双环同区、尺寸接近；四段之间留约 2px 底色间隙，圆心叠加任务总数 */
@@ -1915,8 +1915,8 @@
 .project-detail-page .status-donut {
   position: relative;
   flex: none;
-  width: 64px;
-  height: 64px;
+  width: 96px;
+  height: 96px;
 }
 
 .project-detail-page .status-donut > strong {
@@ -1930,7 +1930,7 @@
   gap: 1px;
   color: #fff;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 650;
   line-height: 1.05;
   letter-spacing: -0.01em;
@@ -1939,7 +1939,7 @@
 
 .project-detail-page .status-donut > strong em {
   color: rgba(255, 255, 255, 0.92);
-  font-size: 9px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -1950,10 +1950,10 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   color: var(--ink-600);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: 11.5px;
+  line-height: 18px;
 }
 
 .project-detail-page .status-legend-row {
@@ -2004,8 +2004,8 @@
 }
 
 .project-detail-page .status-legend-row i {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   flex: none;
   border-radius: 2px;
   background: var(--slice);
@@ -2021,7 +2021,7 @@
 .project-detail-page .status-legend-row b {
   min-width: 14px;
   color: var(--ink-700);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -2030,7 +2030,7 @@
   margin-left: auto;
   min-width: 40px;
   color: var(--ink-600);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-style: normal;
   font-weight: 500;
   font-variant-numeric: tabular-nums;

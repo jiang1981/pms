@@ -169,24 +169,31 @@ interface DistributionSegment {
   color: string;
 }
 
-/** 双环图：外环时间、内环实际；半径按 68px 画布的 5px 环宽折算，环间 4px 与现有视觉一致 */
+/** 双环图：外环时间、内环实际；半径按画盘像素折算，5px 环宽与 4px 环间恒定 */
 function buildRingOption(
   timeSweep: number,
   actualSweep: number,
   actualColor: string,
   active: 'plan' | 'actual' | null,
-  tokens: ChartTokens
+  tokens: ChartTokens,
+  size: number
 ): EChartsCoreOption {
-  const ring = (radius: [string, string], key: 'plan' | 'actual', filled: number, color: string) => {
+  const half = size / 2;
+  // 外环 5px（half-5 → half），环间 4px，内环 5px（half-14 → half-9）
+  const outer: [number, number] = [half - 5, half];
+  const inner: [number, number] = [half - 14, half - 9];
+  const ring = (radius: [number, number], key: 'plan' | 'actual', filled: number, color: string) => {
     const opacity = active && active !== key ? 0.45 : 1;
     return {
       type: 'pie' as const,
       radius,
       center: ['50%', '50%'],
       startAngle: 90,
-      // 双环不响应画布 hover，联动完全由 DOM 图例驱动，键盘与鼠标行为一致
+      // 可视环不参与图表自身命中，悬停由 zrender 按圆心距离判定（见 bindRingInteractions）
       silent: true,
       label: { show: false },
+      emphasis: { scale: false },
+      animation: false,
       data: [
         { value: filled, itemStyle: { color, opacity } },
         { value: Math.max(0, 100 - filled), itemStyle: { color: tokens.line, opacity } }
@@ -196,10 +203,7 @@ function buildRingOption(
   return {
     animation: false,
     tooltip: { show: false },
-    series: [
-      ring(['85.3%', '100%'], 'plan', timeSweep, tokens.info),
-      ring(['58.8%', '73.5%'], 'actual', actualSweep, actualColor)
-    ]
+    series: [ring(outer, 'plan', timeSweep, tokens.info), ring(inner, 'actual', actualSweep, actualColor)]
   };
 }
 
@@ -247,7 +251,7 @@ function buildDistributionOption(
         label: { show: false },
         itemStyle: { borderColor: tokens.surfaceSoft, borderWidth: 2 },
         emphasis: { scale: false, focus: 'self' as const },
-        blur: { itemStyle: { opacity: 0.4 } },
+        blur: { itemStyle: { opacity: 0.45 } },
         data
       }
     ]
@@ -956,14 +960,32 @@ export default function ProjectDetail() {
   /** 扇区事件只注册一次，跳转函数与扇区 key 通过 ref 取最新值 */
   const jumpRef = useRef<(key: string) => void>(() => {});
   const sliceKeysRef = useRef<string[]>([]);
-  /** 双环图例联动：hover 与 focus 共同决定高亮的外环/内环 */
+  /** 双环图例联动：hover 与 focus 共同决定高亮的外环/内环；画布悬停写入同一份 hover */
   const [ringHover, setRingHover] = useState<'plan' | 'actual' | null>(null);
   const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
+  /** 浮层文案来源：图例悬停保留原「时间/实际/差值」两行，画布悬停只讲当前环 */
+  const [ringTipSource, setRingTipSource] = useState<'legend' | 'canvas'>('legend');
   const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const planRowRef = useRef<HTMLButtonElement>(null);
+  const actualRowRef = useRef<HTMLButtonElement>(null);
+  const ringFocusRef = useRef<'plan' | 'actual' | null>(null);
+  ringFocusRef.current = ringFocus;
+  /** 画盘尺寸：1280 档 96px、1024 及其以下 88px；半径按像素折算，环宽恒为 5px */
+  const [dialSize, setDialSize] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 1200px)').matches ? 96 : 88
+  );
+  const dialSizeRef = useRef(dialSize);
+  dialSizeRef.current = dialSize;
   const chartTokens = useChartTokens();
 
-
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1200px)');
+    const sync = () => setDialSize(query.matches ? 96 : 88);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
@@ -1073,9 +1095,17 @@ export default function ProjectDetail() {
   /** 双环图例：浮层锚定图例行（不跟随鼠标），避免遮挡双环本身 */
   const ringActive = ringHover ?? ringFocus;
   /** 图例悬停优先，其次键盘聚焦；改透明度会重建配置，双环画布无动画，重绘无感 */
-  const ringOption = buildRingOption(timeSweep, actualSweep, chartTokens[actualRingTone], ringActive, chartTokens);
+  const ringOption = buildRingOption(
+    timeSweep,
+    actualSweep,
+    chartTokens[actualRingTone],
+    ringActive,
+    chartTokens,
+    dialSize
+  );
   const ringDiff = actualProgress - timeProgress;
-  const showRingTip = (rowEl: HTMLElement) => {
+  const showRingTip = (rowEl: HTMLElement, source: 'legend' | 'canvas' = 'legend') => {
+    setRingTipSource(source);
     const box = progressRef.current?.getBoundingClientRect();
     if (!box) return;
     const row = rowEl.getBoundingClientRect();
@@ -1092,6 +1122,39 @@ export default function ProjectDetail() {
     const tipHeight = 44;
     const y = Math.max(0, Math.min(row.top - box.top - 10, box.height - tipHeight));
     setRingTip({ x, y, alignRight });
+  };
+  /**
+   * 画布命中由 zrender 坐标自己判定：以圆心为基准把 5px 环扩到 8px 命中带（含环间缝隙），
+   * 与 DOM 图例共用 ringHover；鼠标悬停与触摸点击都写入同一状态，图例行随 is-active 同步。
+   */
+  const bindRingInteractions = (chart: ECharts) => {
+    const zr = chart.getZr();
+    let lastKey: 'plan' | 'actual' | null = null;
+    const hitRing = (offsetX: number, offsetY: number): 'plan' | 'actual' | null => {
+      const half = dialSizeRef.current / 2;
+      const distance = Math.hypot(offsetX - half, offsetY - half);
+      if (distance < half - 16 || distance > half) return null;
+      // 以环间缝隙为界：外半圈命中时间环，内半圈命中实际环
+      return distance >= half - 8 ? 'plan' : 'actual';
+    };
+    const activate = (key: 'plan' | 'actual' | null) => {
+      if (!key) {
+        lastKey = null;
+        setRingHover(null);
+        if (!ringFocusRef.current) setRingTip(null);
+        return;
+      }
+      const row = key === 'plan' ? planRowRef.current : actualRowRef.current;
+      lastKey = key;
+      setRingHover(key);
+      if (row) showRingTip(row, 'canvas');
+    };
+    zr.on('mousemove', (event) => {
+      const key = hitRing(event.offsetX, event.offsetY);
+      if (key !== lastKey) activate(key);
+    });
+    zr.on('click', (event) => activate(hitRing(event.offsetX, event.offsetY)));
+    zr.on('globalout', () => activate(null));
   };
   /** 进行中再分正常/逾期：任务树已带 isOverdue，直接用现有字段派生，不新增接口 */
   const inProgressOverdue = (() => {
@@ -1961,10 +2024,15 @@ export default function ProjectDetail() {
               >
                 <div
                   className="status-progress-dial"
+                  style={{ width: dialSize, height: dialSize }}
                   role="img"
                   aria-label={`双环图：外环时间进度 ${timeProgress}%，内环实际进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
                 >
-                  <EChart className="status-progress-chart" option={ringOption} />
+                  <EChart
+                    className="status-progress-chart"
+                    option={ringOption}
+                    onReady={bindRingInteractions}
+                  />
                   <strong>
                     {actualProgress}
                     <em>%</em>
@@ -1981,18 +2049,42 @@ export default function ProjectDetail() {
                         : { left: `${ringTip.x}px`, top: `${ringTip.y}px` }
                     }
                   >
-                    <span>
-                      时间 <b>{timeProgress}%</b> · 实际 <b>{actualProgress}%</b>
-                    </span>
-                    <span>
-                      差值 {ringDiff > 0 ? '+' : ''}
-                      {ringDiff} 个百分点{ringDiff < 0 ? '（实际落后）' : ringDiff > 0 ? '（实际超前）' : ''}
-                    </span>
+                    {ringTipSource === 'canvas' ? (
+                      ringActive === 'plan' ? (
+                        <span>
+                          时间进度 <b>{timeProgress}%</b>
+                        </span>
+                      ) : (
+                        <>
+                          <span>
+                            实际进度 <b>{actualProgress}%</b>
+                          </span>
+                          <span>
+                            {ringDiff < 0
+                              ? `低于时间进度 ${-ringDiff} 个百分点`
+                              : ringDiff > 0
+                                ? `领先时间进度 ${ringDiff} 个百分点`
+                                : '与时间进度持平'}
+                          </span>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <span>
+                          时间 <b>{timeProgress}%</b> · 实际 <b>{actualProgress}%</b>
+                        </span>
+                        <span>
+                          差值 {ringDiff > 0 ? '+' : ''}
+                          {ringDiff} 个百分点{ringDiff < 0 ? '（实际落后）' : ringDiff > 0 ? '（实际超前）' : ''}
+                        </span>
+                      </>
+                    )}
                   </span>
                 ) : null}
                 <div className="status-progress-meta">
                   <button
                     type="button"
+                    ref={planRowRef}
                     className={`status-progress-row is-plan${ringActive === 'plan' ? ' is-active' : ''}${ringActive === 'actual' ? ' is-dim' : ''}`}
                     aria-label={`时间进度 ${timeProgress}%`}
                     aria-describedby={ringActive ? 'status-ring-tip' : undefined}
@@ -2018,6 +2110,7 @@ export default function ProjectDetail() {
                   </button>
                   <button
                     type="button"
+                    ref={actualRowRef}
                     className={`status-progress-row is-actual${ringActive === 'actual' ? ' is-active' : ''}${ringActive === 'plan' ? ' is-dim' : ''}`}
                     aria-label={`实际进度 ${actualProgress}%`}
                     aria-describedby={ringActive ? 'status-ring-tip' : undefined}
@@ -2058,6 +2151,7 @@ export default function ProjectDetail() {
               <div className="status-distribution">
                 <div
                   className="status-donut"
+                  style={{ width: dialSize, height: dialSize }}
                   role="img"
                   aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
                 >
