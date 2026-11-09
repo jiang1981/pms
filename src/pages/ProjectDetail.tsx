@@ -2100,9 +2100,11 @@ export default function ProjectDetail() {
       {tab === 'overview' && (
         <>
       <section className="panel project-overview-card">
-        <div className="panel-header detail-section-head">
-          <div>
+        <div className="panel-header detail-section-head detail-card-head">
+          <div className="detail-card-head-row">
             <DetailKicker text="PROJECT BRIEF" />
+          </div>
+          <div className="detail-card-head-copy">
             <h2 className="panel-title">项目概述与目标</h2>
             <p>项目背景与期望达成的结果，作为概览页的起点</p>
           </div>
@@ -2133,25 +2135,29 @@ export default function ProjectDetail() {
       </section>
 
       <section className="panel flow-card">
-        <div className="panel-header detail-section-head">
-          <div>
+        <div className="panel-header detail-section-head detail-card-head">
+          <div className="detail-card-head-row">
             <DetailKicker text="CURRENT STATUS" />
-            <h2 className="panel-title">当前状态</h2>
-            <p>项目当前所处阶段与可执行的操作</p>
-            <div className="flow-stage-main flow-header-stage">
-              <span className="flow-stage-kicker">当前阶段</span>
-              <strong>{stageMeta.label}</strong>
-              {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
+            <div className="detail-card-head-actions">
+              <div className="flow-header-badge-row">
+                {startupConfirming && hasReviewingChange ? (
+                  <Badge tone="warning">变更审批中</Badge>
+                ) : null}
+                <Badge tone={project.health.tone} dot className="flow-health-badge">
+                  {project.health.label}
+                </Badge>
+              </div>
             </div>
           </div>
-          <div className="flow-header-badges">
-            <div className="flow-header-badge-row">
-              {startupConfirming && hasReviewingChange ? (
-                <Badge tone="warning">变更审批中</Badge>
-              ) : null}
-              <Badge tone={project.health.tone} dot className="flow-health-badge">
-                {project.health.label}
-              </Badge>
+          <div className="detail-card-head-body">
+            <div className="detail-card-head-copy">
+              <h2 className="panel-title">当前状态</h2>
+              <p>项目当前所处阶段与可执行的操作</p>
+              <div className="flow-stage-main flow-header-stage">
+                <span className="flow-stage-kicker">当前阶段</span>
+                <strong>{stageMeta.label}</strong>
+                {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
+              </div>
             </div>
             {visibleRiskItems.length > 0 ? (
               <ul className="flow-risk-list" aria-label="项目风险条目">
@@ -2628,10 +2634,10 @@ export default function ProjectDetail() {
         <div className="project-overview-grid">
             <div className="overview-resources">
             <section className="panel project-docs-panel">
-              <div className="panel-header detail-section-head overview-card-head">
-                <div className="overview-head-top">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
                   <DetailKicker text="DOCUMENTS" />
-                  <div className="overview-head-actions">
+                  <div className="detail-card-head-actions">
                     <OverviewListMore
                       total={documents.length}
                       ariaLabel="查看全部项目文档"
@@ -2644,7 +2650,7 @@ export default function ProjectDetail() {
                     ) : null}
                   </div>
                 </div>
-                <div className="overview-head-copy">
+                <div className="detail-card-head-copy">
                   <h2 className="panel-title">项目文档</h2>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
@@ -2672,10 +2678,10 @@ export default function ProjectDetail() {
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
               <section className="panel project-release-panel">
-                <div className="panel-header detail-section-head overview-card-head">
-                  <div className="overview-head-top">
+                <div className="panel-header detail-section-head detail-card-head">
+                  <div className="detail-card-head-row">
                     <DetailKicker text="RELEASES" />
-                    <div className="overview-head-actions">
+                    <div className="detail-card-head-actions">
                       <OverviewListMore
                         total={releaseVersions.length}
                         expanded={releaseExpanded}
@@ -2716,7 +2722,7 @@ export default function ProjectDetail() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="overview-head-copy">
+                  <div className="detail-card-head-copy">
                     <h2 className="panel-title">上位机版本</h2>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
@@ -2757,10 +2763,10 @@ export default function ProjectDetail() {
             </div>
 
             <section className="panel recent-checkins-panel overview-activity">
-              <div className="panel-header detail-section-head overview-card-head">
-                <div className="overview-head-top">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
                   <DetailKicker text="RECENT CHECK-INS" />
-                  <div className="overview-head-actions">
+                  <div className="detail-card-head-actions">
                     <OverviewListMore
                       total={data.checkins.length}
                       unit="条"
@@ -2769,7 +2775,7 @@ export default function ProjectDetail() {
                     />
                   </div>
                 </div>
-                <div className="overview-head-copy">
+                <div className="detail-card-head-copy">
                   <h2 className="panel-title">最近点检</h2>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
@@ -2822,10 +2828,10 @@ export default function ProjectDetail() {
 
           <aside className="overview-attention">
             <section className={`panel risk-panel ${attentionItems.length ? 'has-risk' : ''}`}>
-              <div className="panel-header detail-section-head overview-card-head">
-                <div className="overview-head-top">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
                   <DetailKicker text="ATTENTION" />
-                  <div className="overview-head-actions">
+                  <div className="detail-card-head-actions">
                     <OverviewListMore
                       total={attentionItems.length}
                       ariaLabel="查看全部关注事项"
@@ -2833,7 +2839,7 @@ export default function ProjectDetail() {
                     />
                   </div>
                 </div>
-                <div className="overview-head-copy">
+                <div className="detail-card-head-copy">
                   <h2 className="panel-title">关注事项</h2>
                   <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
                 </div>
@@ -2887,10 +2893,10 @@ export default function ProjectDetail() {
             </section>
 
             <section className="panel proj-issue-panel">
-              <div className="panel-header detail-section-head overview-card-head">
-                <div className="overview-head-top">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
                   <DetailKicker text="ISSUES" />
-                  <div className="overview-head-actions">
+                  <div className="detail-card-head-actions">
                     <OverviewListMore
                       total={openIssues.length}
                       ariaLabel="查看全部项目 Issue"
@@ -2906,7 +2912,7 @@ export default function ProjectDetail() {
                     )}
                   </div>
                 </div>
-                <div className="overview-head-copy">
+                <div className="detail-card-head-copy">
                   <h2 className="panel-title">项目 Issue</h2>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
@@ -2950,24 +2956,28 @@ export default function ProjectDetail() {
 
       {tab === 'tasks' && (
         <section className="panel task-tree-panel">
-          <div className="panel-header task-tree-header detail-section-head">
-            <div>
+          <div className="panel-header task-tree-header detail-section-head detail-card-head">
+            <div className="detail-card-head-row">
               <DetailKicker text="TASKS" />
+              <div className="detail-card-head-actions">
+                {structureLocked ? (
+                  <span className="task-lock-flag">
+                    <Lock size={13} /> 已锁定 · 增删改需走项目变更
+                  </span>
+                ) : isProjectOwner ? (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setTaskModal({ open: true, task: null, parent: null })}
+                  >
+                    <Plus size={14} /> 新增一级任务
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="detail-card-head-copy">
               <h2 className="panel-title">任务分解</h2>
               <p>项目进度按叶子任务工时加权计算，父级任务进度自动汇总</p>
             </div>
-            {structureLocked ? (
-              <span className="task-lock-flag">
-                <Lock size={13} /> 已锁定 · 增删改需走项目变更
-              </span>
-            ) : isProjectOwner ? (
-              <button
-                className="btn btn-primary btn-sm"
-                onClick={() => setTaskModal({ open: true, task: null, parent: null })}
-              >
-                <Plus size={14} /> 新增一级任务
-              </button>
-            ) : null}
           </div>
           {project.tasks?.length ? (
             <>
@@ -3112,9 +3122,11 @@ export default function ProjectDetail() {
           </div>
 
           <div className="panel checkin-timeline-panel">
-            <div className="panel-header detail-section-head">
-              <div>
+            <div className="panel-header detail-section-head detail-card-head">
+              <div className="detail-card-head-row">
                 <DetailKicker text="CHECK-INS" />
+              </div>
+              <div className="detail-card-head-copy">
                 <h2 className="panel-title">点检记录</h2>
                 <p>每条记录均保留原始进度、进展说明与阻塞情况</p>
               </div>
@@ -3187,17 +3199,21 @@ export default function ProjectDetail() {
       {tab === 'documents' && (
         <section className="checkin-tab">
           <div className="panel project-documents-panel">
-            <div className="panel-header detail-section-head">
-              <div>
+            <div className="panel-header detail-section-head detail-card-head">
+              <div className="detail-card-head-row">
                 <DetailKicker text="DOCUMENTS" />
+                <div className="detail-card-head-actions">
+                  {documents.length && isProjectManager && !isClosed ? (
+                    <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
+                      <Plus size={13} /> 登记文档
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="detail-card-head-copy">
                 <h2 className="panel-title">项目文档</h2>
                 <p>需求随附文档自动汇总在前，手工登记的设计方案与评审记录按登记顺序排列</p>
               </div>
-              {documents.length && isProjectManager && !isClosed ? (
-                <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
-                  <Plus size={13} /> 登记文档
-                </button>
-              ) : null}
             </div>
             {documents.length ? (
               <div className="project-doc-list">
@@ -3223,13 +3239,17 @@ export default function ProjectDetail() {
 
       {tab === 'journey' && (
         <section className="panel journey-panel">
-          <div className="panel-header detail-section-head">
-            <div>
+          <div className="panel-header detail-section-head detail-card-head">
+            <div className="detail-card-head-row">
               <DetailKicker text="PROJECT JOURNEY" />
+              <div className="detail-card-head-actions">
+                <Badge tone="neutral">{journeySorted.length} 条</Badge>
+              </div>
+            </div>
+            <div className="detail-card-head-copy">
               <h2 className="panel-title">项目历程</h2>
               <p>从创建、需求评审、任务结构、启动确认到变更与状态流转的全生命周期留痕</p>
             </div>
-            <Badge tone="neutral">{journeySorted.length} 条</Badge>
           </div>
           <JourneyList
             events={journeySorted}

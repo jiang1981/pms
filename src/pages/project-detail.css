@@ -1239,11 +1239,6 @@
     display: none;
   }
 
-  .task-tree-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
   .task-tree-head {
     display: none;
   }
@@ -1372,26 +1367,18 @@
 }
 
 /* 页头操作已并入标题卡底部 */
-/* 当前状态卡头部展示健康度与「变更审批中」附加徽标 */
-.flow-header-badges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-
+/* 当前状态卡首行右侧：健康度与「变更审批中」附加徽标 */
 .flow-header-badge-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  min-width: 0;
 }
 
 /* 健康度徽标与阶段徽标统一到 24px 高、10px 字号、7px 圆角 */
-.flow-header-badges .badge {
+.flow-header-badge-row .badge {
   height: 24px;
   padding: 0 9px;
   border-radius: 7px;
@@ -1478,20 +1465,12 @@
 }
 
 @media (max-width: 760px) {
-  .project-detail-page .flow-card .detail-section-head {
+  /* 窄屏仅在有风险条目时拆开第二行：标题块在上，风险条目整行落到下方；首行 kicker + 健康度不动 */
+  .project-detail-page .flow-card .detail-card-head-body {
     flex-wrap: wrap;
   }
 
-  /* 窄屏仅在有风险条目时拆开右侧列：健康度留在标题行右侧，风险条目整行落到下一行 */
-  .project-detail-page .flow-card .detail-section-head:has(.flow-risk-list) .flow-header-badges {
-    display: contents;
-  }
-
-  .project-detail-page .flow-card .detail-section-head:has(.flow-risk-list) .flow-header-badge-row {
-    margin-left: auto;
-  }
-
-  .project-detail-page .flow-risk-list {
+  .project-detail-page .flow-card .detail-card-head-body > .flow-risk-list {
     width: 100%;
     max-width: none;
     flex-basis: 100%;
@@ -1609,46 +1588,63 @@
   flex: 0 0 auto;
 }
 
-/* 五张概览卡共用：首行 = kicker 在左、计数入口与操作按钮在右，标题与说明落到下一行。
-   入口不再挂在标题块右侧，避免登记按钮被挤成第二排 */
-.project-detail-page .panel-header.detail-section-head.overview-card-head {
+/* 全页卡片标题区统一：首行 = kicker 在左、计数入口与操作按钮在右，标题与说明固定落到第二行。
+   首行最小高度取 btn-sm 的 31px，使有无按钮/徽标的卡片标题起始 y 一致，kicker 与控件区垂直居中 */
+.project-detail-page .panel-header.detail-section-head.detail-card-head {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 0;
 }
 
-.project-detail-page .overview-head-top {
+.project-detail-page .detail-card-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px 12px;
   min-width: 0;
+  min-height: 31px;
 }
 
-.project-detail-page .overview-head-copy {
-  min-width: 0;
-  margin-top: 2px;
-}
-
-.project-detail-page .overview-head-actions {
+.project-detail-page .detail-card-head-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 10px;
   margin-left: auto;
-  flex: 0 0 auto;
   min-width: 0;
 }
 
-.project-detail-page .overview-head-actions .overview-list-meta {
+/* 当前状态卡：标题块与风险条目同处第二行，风险条目只影响本卡，不参与首行基线 */
+.project-detail-page .detail-card-head-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.project-detail-page .detail-card-head-copy {
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.project-detail-page .detail-card-head-body > .detail-card-head-copy {
+  flex: 1 1 auto;
+}
+
+.project-detail-page .detail-card-head-body > .flow-risk-list {
+  flex: 0 0 180px;
+}
+
+.project-detail-page .detail-card-head-actions .overview-list-meta {
   margin-left: 0;
 }
 
-.project-detail-page .overview-head-actions > .btn,
-.project-detail-page .overview-head-actions .project-release-action {
+.project-detail-page .detail-card-head-actions > .btn,
+.project-detail-page .detail-card-head-actions .project-release-action {
   flex: 0 0 auto;
 }
 
@@ -2136,7 +2132,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 22px 20px;
+  padding: 18px 26px 20px;
 }
 
 .project-detail-page .project-overview-block + .project-overview-block {
@@ -2227,7 +2223,7 @@
 /* 任务表头与表格列保持同一左侧基线 */
 .project-detail-page .task-tree-header.detail-section-head {
   --section-head-inset: 20px;
-  padding: 22px 20px 17px;
+  padding: 24px 20px 17px;
 }
 
 /* 章节头分割线按内边距左右内缩，与内容文字左边缘对齐；保留透明 border 占位，卡高不变 */
@@ -2249,10 +2245,10 @@
   pointer-events: none;
 }
 
-/* 概览卡头部内边距略小，分割线内缩跟随自身内边距（放在通用规则之后，同权重时后者生效） */
+/* 概览卡头部内边距与其它卡片统一（上下 24/17、左右 26），分割线内缩跟随自身内边距 */
 .project-detail-page .project-overview-card .detail-section-head {
-  --section-head-inset: 22px;
-  padding: 20px 22px 17px;
+  --section-head-inset: 26px;
+  padding: 24px 26px 17px;
 }
 
 .project-detail-page .flow-current {
@@ -3019,10 +3015,6 @@
   margin-bottom: 18px;
 }
 
-.project-detail-page .flow-card .panel-header > .badge {
-  flex: 0 0 auto;
-}
-
 .project-detail-page .flow-current {
   padding: 14px 22px 18px;
 }
@@ -3193,11 +3185,6 @@
   .project-detail-page .recent-checkin-row {
     padding-right: 20px;
     padding-left: 20px;
-  }
-
-  .project-detail-page .project-overview-card .detail-section-head {
-    --section-head-inset: 17px;
-    padding: 17px 17px 15px;
   }
 }
 
