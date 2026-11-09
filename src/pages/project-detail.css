@@ -209,6 +209,8 @@
 }
 
 .recent-checkin-delta {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   flex: 0 0 auto;
   padding: 1px 5px;
@@ -219,6 +221,16 @@
   font-size: 9px;
   font-style: normal;
   font-weight: 600;
+}
+
+/* 增量与当前值不同时才补「（当前 N%）」，避免把 +35% 误读成当前进度 */
+.recent-checkin-delta-current {
+  margin-left: 2px;
+  color: var(--accent-600);
+  font-family: var(--font-body);
+  font-size: 8.5px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 /* Side */

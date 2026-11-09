@@ -2841,9 +2841,11 @@ export default function ProjectDetail() {
                         <span className="recent-checkin-meta">
                           <TaskOwnersChip task={{ assignee: checkin.author }} />
                           <span>· {timeAgo(checkin.createdAt)}</span>
-                          <span>· 当前 {checkin.progress}%</span>
                           <em className="recent-checkin-delta">
                             +{checkin.progress - checkin.previousProgress}%
+                            {checkin.previousProgress ? (
+                              <span className="recent-checkin-delta-current">（当前 {checkin.progress}%）</span>
+                            ) : null}
                           </em>
                         </span>
                       </div>
