@@ -1822,29 +1822,29 @@
 .project-detail-page .status-progress-meta {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  color: var(--ink-500);
-  font-size: 11px;
-  line-height: 1.5;
+  gap: 6px;
+  color: var(--ink-600);
+  font-size: 12.5px;
+  line-height: 20px;
 }
 
 .project-detail-page .status-progress-meta > span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   white-space: nowrap;
 }
 
 .project-detail-page .status-progress-meta > span > b {
   color: var(--ink-700);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
 .project-detail-page .status-progress-meta i {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   flex: none;
   border-radius: 50%;
 }
@@ -1858,14 +1858,15 @@
 }
 
 .project-detail-page .status-progress-meta .status-progress-extra {
-  padding-left: 12px;
-  color: var(--ink-400);
+  padding-left: 15px;
+  color: var(--ink-500);
+  font-size: 11.5px;
 }
 
 .project-detail-page .status-progress-meta .status-progress-over {
-  padding-left: 12px;
+  padding-left: 15px;
   color: var(--danger-700);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 /* 任务分布实心饼图：与双环同区、尺寸接近；四段之间留约 2px 底色间隙，圆心叠加任务总数 */
@@ -1968,17 +1969,17 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   color: var(--ink-600);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 20px;
 }
 
 .project-detail-page .status-legend-row {
   --slice: var(--ink-500);
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
   padding: 0 3px 0 5px;
@@ -2022,8 +2023,8 @@
 }
 
 .project-detail-page .status-legend-row i {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   flex: none;
   border-radius: 2px;
   background: var(--slice);
@@ -2037,18 +2038,20 @@
 }
 
 .project-detail-page .status-legend-row b {
+  min-width: 14px;
   color: var(--ink-700);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
 .project-detail-page .status-legend-row em {
   margin-left: auto;
-  min-width: 32px;
-  color: var(--ink-400);
-  font-size: 11.5px;
+  min-width: 40px;
+  color: var(--ink-600);
+  font-size: 12.5px;
   font-style: normal;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
