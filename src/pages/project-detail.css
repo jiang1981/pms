@@ -1505,12 +1505,26 @@
 
 /* 当前状态卡：阶段上方的统计条（进度双环 / 任务分布饼图），两组等分避免右侧留超宽空白 */
 .project-detail-page .status-metrics {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 26px;
   align-items: center;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--line);
+  padding: 18px var(--overview-list-inset);
+  border-bottom: 1px solid transparent;
+}
+
+/* 状态卡结构分割线：与正文同一条左右内缩，用伪元素绘制，透明 border 保留原高度 */
+.project-detail-page .status-metrics::after,
+.project-detail-page .status-current-tasks::after {
+  content: '';
+  position: absolute;
+  right: var(--overview-list-inset);
+  bottom: 0;
+  left: var(--overview-list-inset);
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
 }
 
 .project-detail-page .status-metric-label {
@@ -1534,12 +1548,15 @@
    因此数值不会作用到这里；需要改线位置时只改 --list-row-inset，行盒与线同步移动 */
 .project-detail-page {
   --list-row-inset: 9px;
+  /* 卡内正文与结构分割线共用的左右内缩：22 / 20 / 16，随断点收敛 */
+  --overview-list-inset: 22px;
 }
 
 /* 当前任务：计划区间覆盖今天的叶子任务紧凑清单，超过 5 条限高滚动，不撑高状态卡 */
 .project-detail-page .status-current-tasks {
-  padding: 14px 22px 15px;
-  border-bottom: 1px solid var(--line);
+  position: relative;
+  padding: 14px var(--overview-list-inset) 15px;
+  border-bottom: 1px solid transparent;
 }
 
 .project-detail-page .status-current-head {
@@ -1557,7 +1574,6 @@
    footer 与最后一行保持一段留白；分割线用伪元素按 footer 文字内缩绘制，不与卡片外缘齐平 */
 .project-detail-page .overview-list-footer {
   position: relative;
-  --overview-list-inset: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1728,7 +1744,17 @@
   display: none;
 }
 
-/* 概览任务行统一为可交互行：悬停 / 键盘聚焦同视觉，箭头常显 */
+/* 五处可点列表统一悬停规格：仅用背景 + 内阴影描边/左侧强调条，不改边框宽度与行高。
+   卡底是 #fcfdfa→#f6faf5 渐变，原 --surface-hover #fafbf8 与之亮度差不足 1.02:1，
+   因此改用 accent-50 底 + accent-200 内描边 + 3px accent-500 左条，鼠标进入即可感知 */
+.project-detail-page .risk-row,
+.project-detail-page .status-current-row,
+.project-detail-page .proj-issue-row,
+.project-detail-page .project-release-row,
+.project-detail-page .project-doc-row {
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
 .project-detail-page .risk-row:hover,
 .project-detail-page .risk-row:focus-visible,
 .project-detail-page .status-current-row:hover,
@@ -1739,8 +1765,9 @@
 .project-detail-page .project-release-row:focus-visible,
 .project-detail-page .project-doc-row:hover,
 .project-detail-page .project-doc-row:focus-within {
-  background: var(--surface-hover);
-  border-color: var(--line);
+  background: var(--accent-50);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--accent-200), inset 3px 0 0 var(--accent-500);
 }
 
 .project-detail-page .status-current-main {
@@ -2130,7 +2157,7 @@
   .project-detail-page .status-metrics {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
-    padding: 15px 17px;
+    padding: 15px var(--overview-list-inset);
   }
 }
 
@@ -2262,8 +2289,16 @@
   padding: 24px 26px 17px;
 }
 
-.project-detail-page .flow-current {
-  padding: 22px 26px;
+/* 当前状态卡：头部、正文与全部结构分割线共用 --overview-list-inset，线与文字左右对齐 */
+.project-detail-page .flow-card .detail-section-head {
+  --section-head-inset: var(--overview-list-inset);
+  padding: 24px var(--overview-list-inset) 17px;
+}
+
+/* 无阶段说明时 .flow-current 不渲染，最后一个结构块贴卡底，不再画收口线避免与卡片边框重叠 */
+.project-detail-page .flow-card > .status-metrics:last-child::after,
+.project-detail-page .flow-card > .status-current-tasks:last-child::after {
+  display: none;
 }
 
 .project-detail-page .recent-checkin-row {
@@ -3036,7 +3071,7 @@
 }
 
 .project-detail-page .flow-current {
-  padding: 14px 22px 18px;
+  padding: 14px var(--overview-list-inset) 18px;
 }
 
 .project-detail-page .flow-stage-main {
@@ -3162,8 +3197,12 @@
 }
 
 @media (max-width: 760px) {
+  .project-detail-page {
+    --overview-list-inset: 20px;
+  }
+
   .project-detail-page .flow-current {
-    padding: 13px 17px 16px;
+    padding: 18px var(--overview-list-inset);
   }
 
   /* 窄屏限高放宽；审批人换行由 requirement-flow.css 的共享容器查询负责 */
@@ -3181,22 +3220,21 @@
     padding: 20px 20px 15px;
   }
 
-  .project-detail-page .flow-current {
-    padding: 18px 20px;
-  }
-
   .project-detail-page .recent-checkin-row {
     padding-right: 20px;
     padding-left: 20px;
   }
 
   .project-detail-page .overview-list-footer {
-    --overview-list-inset: 20px;
     padding: 10px var(--overview-list-inset) 14px;
   }
 }
 
 @media (max-width: 560px) {
+  .project-detail-page {
+    --overview-list-inset: 16px;
+  }
+
   .project-detail-page .panel-header.detail-section-head,
   .project-detail-page .task-tree-header.detail-section-head {
     --section-head-inset: 16px;
@@ -3204,7 +3242,6 @@
   }
 
   .project-detail-page .overview-list-footer {
-    --overview-list-inset: 16px;
     padding: 9px var(--overview-list-inset) 13px;
     font-size: 9px;
   }

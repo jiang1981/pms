@@ -1516,8 +1516,19 @@ export default function ProjectDetail() {
     ? '本轮由任务责任人核对任务内容与日期，全部确认后转入「进行中」。'
     : changeReviewing
       ? '项目已启动，当前有项目变更在审批中；审批链全部通过后变更才会生效。'
-      : LIFECYCLE_NOTES[project.status]?.body ??
-        '项目已启动，任务按计划推进，当前没有待审批的变更。';
+      : LIFECYCLE_NOTES[project.status]?.body ?? '';
+  /** 进行中且无在途审批时不再渲染阶段说明；其余分支仍需展示，空容器一并移除 */
+  const showFlowDetails = Boolean(
+    stageNote ||
+      startupIdentityNote ||
+      startupConfirming ||
+      changeReviewing ||
+      activeChange ||
+      hasReviewingChange ||
+      project.status === 'completed' ||
+      project.status === 'aborted' ||
+      project.status === 'on_hold'
+  );
   /** 点检禁用原因：与后端 409 文案保持一致 */
   const checkinBlockedReason =
     project.status === 'in_progress'
@@ -2495,13 +2506,20 @@ export default function ProjectDetail() {
           </div>
         ) : null}
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
+          showFlowDetails ? (
           <div className="flow-current">
-            <div className="flow-stage">
-              <p>
-                {stageNote}
-                {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
-              </p>
-            </div>
+            {stageNote ? (
+              <div className="flow-stage">
+                <p>
+                  {stageNote}
+                  {startupIdentityNote ? ` ${startupIdentityNote}` : ''}
+                </p>
+              </div>
+            ) : startupIdentityNote ? (
+              <div className="flow-stage">
+                <p>{startupIdentityNote}</p>
+              </div>
+            ) : null}
 
             {startupConfirming ? (
               <>
@@ -2652,6 +2670,7 @@ export default function ProjectDetail() {
               </div>
             ) : null}
           </div>
+          ) : null
         ) : (
           <div className="flow-current">
             <EmptyState
