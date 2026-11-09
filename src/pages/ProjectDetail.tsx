@@ -53,6 +53,7 @@ import {
   formatDateRange,
   formatDateTime,
   formatShortDateTime,
+  parseLocalDate,
   remainingLabel,
   timeAgo,
   toDateInput
@@ -671,6 +672,19 @@ function deadlineStateOf(task: Task, todayStart: Date): DeadlineState {
   return null;
 }
 
+/**
+ * 当前任务判定：叶子任务的计划区间是否覆盖今天（开始 ≤ 今天 ≤ 截止，含两端，按本地日期比较）。
+ * 只有开始日期视为无终点、只有截止日期视为无起点；两者都缺视为没有计划区间，不纳入。
+ * 截止早于今天即已逾期，不再出现在此区块。
+ */
+function planCoversToday(task: Task, todayStart: Date) {
+  if (!task.startDate && !task.dueDate) return false;
+  const today = todayStart.getTime();
+  if (task.startDate && parseLocalDate(task.startDate).getTime() > today) return false;
+  if (task.dueDate && parseLocalDate(task.dueDate).getTime() < today) return false;
+  return true;
+}
+
 /** 时限标记：已逾期 danger / 临近截止 warning，任务表与当前任务区块共用同一组件 */
 function TaskDeadlineBadge({ state }: { state?: DeadlineState }) {
   if (state === 'overdue') {
@@ -1048,37 +1062,18 @@ export default function ProjectDetail() {
     [leaves, deadlineStates]
   );
   /**
-   * 当前阶段：任务树中第一个未完成的一级分组，全部完成时取最后一个分组。
-   * 服务端 Project 没有阶段字段，按一级分组的聚合状态判定（与任务表状态同一口径）。
-   */
-  const currentStage = useMemo(() => {
-    const groups = project?.tasks ?? [];
-    if (!groups.length) return null;
-    return groups.find((group) => aggregateTaskStatus(group) !== 'done') ?? groups[groups.length - 1];
-  }, [project]);
-  /**
-   * 当前任务：只取当前阶段的叶子任务，展示「进行中」或「已逾期」；逾期优先、其余保持任务树顺序。
+   * 当前任务：全项目各阶段的叶子任务，按计划区间是否覆盖今天取数；已完成的不属于当前任务。
+   * 排序按截止日期升序，无截止日期的排最后，同日期保持任务树顺序。
    */
   const currentTasks = useMemo(() => {
-    if (!currentStage) return [];
-    const stageLeaves = flattenLeaves(
-      currentStage.children?.length ? currentStage.children : [currentStage]
-    );
-    return stageLeaves
-      .filter(
-        (task) =>
-          aggregateTaskStatus(task) === 'in_progress' ||
-          deadlineStates.get(task.id) === 'overdue'
-      )
+    const dueTime = (task: Task) =>
+      task.dueDate ? parseLocalDate(task.dueDate).getTime() : Number.POSITIVE_INFINITY;
+    return leaves
+      .filter((task) => task.progress < 100 && planCoversToday(task, todayStart))
       .map((task, index) => ({ task, index }))
-      .sort(
-        (a, b) =>
-          Number(deadlineStates.get(b.task.id) === 'overdue') -
-            Number(deadlineStates.get(a.task.id) === 'overdue') ||
-          a.index - b.index
-      )
+      .sort((a, b) => dueTime(a.task) - dueTime(b.task) || a.index - b.index)
       .map(({ task }) => task);
-  }, [currentStage, deadlineStates]);
+  }, [leaves, todayStart]);
   const currentTaskRows = useMemo(
     () => currentTasks.map((task) => ({ task, deadline: deadlineStates.get(task.id) })),
     [currentTasks, deadlineStates]
