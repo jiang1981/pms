@@ -1770,9 +1770,25 @@
 }
 
 .project-detail-page .status-progress {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+/* 图例悬停/聚焦时：高亮对应环，另一环降到 0.45 透明度，只改颜色与透明度不触发重排 */
+.project-detail-page .status-progress-ring {
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.project-detail-page .status-progress.is-plan-active .status-progress-ring.is-actual,
+.project-detail-page .status-progress.is-actual-active .status-progress-ring.is-plan {
+  opacity: 0.45;
+}
+
+.project-detail-page .status-progress.is-plan-active .status-progress-ring.is-plan,
+.project-detail-page .status-progress.is-actual-active .status-progress-ring.is-actual {
+  filter: saturate(1.5) brightness(1.05);
 }
 
 /* 同心双环：外环时间进度（固定 info 基线）、内环实际进度（随健康度取色），各 5px 线宽、环间 4px */
@@ -1828,14 +1844,46 @@
   line-height: 20px;
 }
 
-.project-detail-page .status-progress-meta > span {
+.project-detail-page .status-progress-meta > span,
+.project-detail-page .status-progress-meta > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
 }
 
-.project-detail-page .status-progress-meta > span > b {
+.project-detail-page .status-progress-meta > button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-detail-page .status-progress-row.is-plan.is-active {
+  background: color-mix(in srgb, var(--info-600) 9%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--info-600) 9%, transparent);
+}
+
+.project-detail-page .status-progress-row.is-actual.is-active {
+  background: color-mix(in srgb, var(--accent-600) 9%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-600) 9%, transparent);
+}
+
+.project-detail-page .status-progress-row.is-dim {
+  opacity: 0.45;
+}
+
+.project-detail-page .status-progress-row:focus-visible {
+  outline: 2px solid var(--info-600);
+  outline-offset: 2px;
+}
+
+.project-detail-page .status-progress-meta > span > b,
+.project-detail-page .status-progress-meta > button > b {
   color: var(--ink-700);
   font-size: 12.5px;
   font-weight: 650;
@@ -1878,7 +1926,33 @@
   min-width: 0;
 }
 
-/* 悬停浮层：跟随鼠标的容器内绝对定位，不占布局、不遮挡圆心总数 */
+/* 双环图例浮层：锚定图例行右侧的容器内绝对定位，不占布局、不遮双环 */
+.project-detail-page .status-ring-tip {
+  position: absolute;
+  z-index: 20;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 168px;
+  max-width: 214px;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+  color: var(--ink-700);
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.project-detail-page .status-ring-tip b {
+  color: var(--ink-900);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .project-detail-page .status-donut-tip {
   position: absolute;
   z-index: 20;

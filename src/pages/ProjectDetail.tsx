@@ -850,6 +850,11 @@ export default function ProjectDetail() {
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
   const [sliceTip, setSliceTip] = useState<{ x: number; y: number } | null>(null);
   const distributionRef = useRef<HTMLDivElement>(null);
+  /** 双环图例联动：hover 与 focus 共同决定高亮的外环/内环 */
+  const [ringHover, setRingHover] = useState<'plan' | 'actual' | null>(null);
+  const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
+  const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
@@ -905,6 +910,27 @@ export default function ProjectDetail() {
     if (project.health.tone === 'neutral') return 'var(--ink-500)';
     return 'var(--accent-600)';
   })();
+  /** 双环图例：浮层锚定图例行（不跟随鼠标），避免遮挡双环本身 */
+  const ringActive = ringHover ?? ringFocus;
+  const ringDiff = actualProgress - timeProgress;
+  const showRingTip = (rowEl: HTMLElement) => {
+    const box = progressRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const row = rowEl.getBoundingClientRect();
+    // 浮层贴在图例行右侧，横向不压住任何一行、也不遮双环；按指标块宽度回夹。
+    // 浮层固定 168px 宽（与 .status-ring-tip 的 min-width 一致），窄屏空间只够
+    // 让它紧贴行文字右侧时也要保证左缘落在行右缘之后，避免压住「时间/实际」两行。
+    const block = progressRef.current?.parentElement?.getBoundingClientRect();
+    const rightLimit = block ? block.right - box.left : box.width;
+    const maxX = Math.max(0, rightLimit - 168);
+    const desired = row.right - box.left + 6;
+    // 右侧放不下整块浮层时改用 right:0 贴住指标块右缘，避免浮层越出容器或被压缩压住图例行
+    const alignRight = desired + 4 > maxX;
+    const x = alignRight ? 0 : desired;
+    const tipHeight = 44;
+    const y = Math.max(0, Math.min(row.top - box.top - 10, box.height - tipHeight));
+    setRingTip({ x, y, alignRight });
+  };
   /** 进行中再分正常/逾期：任务树已带 isOverdue，直接用现有字段派生，不新增接口 */
   const inProgressOverdue = (() => {
     const leaves: Task[] = [];
@@ -1808,11 +1834,16 @@ export default function ProjectDetail() {
               <p className="status-metric-empty">暂无进度数据</p>
             ) : (
               <div
-                className="status-progress"
-                role="img"
-                aria-label={`实际进度 ${actualProgress}%，时间进度 ${timeProgress}%，实际进度环颜色随健康度变化（当前为${project.health.label}），剩余 ${daysLeftText} 天`}
+                ref={progressRef}
+                className={`status-progress${ringActive ? ` is-${ringActive}-active` : ''}`}
+                role="group"
+                aria-label={`整体进度：时间进度 ${timeProgress}%，实际进度 ${actualProgress}%，剩余 ${daysLeftText} 天`}
               >
-                <div className="status-progress-dial" aria-hidden="true">
+                <div
+                  className="status-progress-dial"
+                  role="img"
+                  aria-label={`双环图：外环时间进度 ${timeProgress}%，内环实际进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
+                >
                   <span
                     className="status-progress-ring is-plan"
                     style={{
@@ -1830,15 +1861,77 @@ export default function ProjectDetail() {
                     <em>%</em>
                   </strong>
                 </div>
-                <div className="status-progress-meta" aria-hidden="true">
-                  <span>
+                {ringTip && ringActive ? (
+                  <span
+                    className="status-ring-tip"
+                    id="status-ring-tip"
+                    role="tooltip"
+                    style={
+                      ringTip.alignRight
+                        ? { right: 0, top: `${ringTip.y}px` }
+                        : { left: `${ringTip.x}px`, top: `${ringTip.y}px` }
+                    }
+                  >
+                    <span>
+                      时间 <b>{timeProgress}%</b> · 实际 <b>{actualProgress}%</b>
+                    </span>
+                    <span>
+                      差值 {ringDiff > 0 ? '+' : ''}
+                      {ringDiff} 个百分点{ringDiff < 0 ? '（实际落后）' : ringDiff > 0 ? '（实际超前）' : ''}
+                    </span>
+                  </span>
+                ) : null}
+                <div className="status-progress-meta">
+                  <button
+                    type="button"
+                    className={`status-progress-row is-plan${ringActive === 'plan' ? ' is-active' : ''}${ringActive === 'actual' ? ' is-dim' : ''}`}
+                    aria-label={`时间进度 ${timeProgress}%`}
+                    aria-describedby={ringActive ? 'status-ring-tip' : undefined}
+                    onMouseEnter={(event) => {
+                      setRingHover('plan');
+                      showRingTip(event.currentTarget);
+                    }}
+                    onMouseLeave={() => {
+                      setRingHover(null);
+                      if (!ringFocus) setRingTip(null);
+                    }}
+                    onFocus={(event) => {
+                      setRingFocus('plan');
+                      showRingTip(event.currentTarget);
+                    }}
+                    onBlur={() => {
+                      setRingFocus(null);
+                      if (!ringHover) setRingTip(null);
+                    }}
+                  >
                     <i className="is-plan" />
                     时间 <b>{timeProgress}%</b>
-                  </span>
-                  <span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`status-progress-row is-actual${ringActive === 'actual' ? ' is-active' : ''}${ringActive === 'plan' ? ' is-dim' : ''}`}
+                    aria-label={`实际进度 ${actualProgress}%`}
+                    aria-describedby={ringActive ? 'status-ring-tip' : undefined}
+                    onMouseEnter={(event) => {
+                      setRingHover('actual');
+                      showRingTip(event.currentTarget);
+                    }}
+                    onMouseLeave={() => {
+                      setRingHover(null);
+                      if (!ringFocus) setRingTip(null);
+                    }}
+                    onFocus={(event) => {
+                      setRingFocus('actual');
+                      showRingTip(event.currentTarget);
+                    }}
+                    onBlur={() => {
+                      setRingFocus(null);
+                      if (!ringHover) setRingTip(null);
+                    }}
+                  >
                     <i className="is-actual" style={{ background: actualRingColor }} />
                     实际 <b>{actualProgress}%</b>
-                  </span>
+                  </button>
                   <span className="status-progress-extra">剩余 {daysLeftText} 天</span>
                   {progressOverLimit ? (
                     <span className="status-progress-over">超 100%，满环绘制</span>
