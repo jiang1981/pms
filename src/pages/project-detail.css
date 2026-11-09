@@ -1588,10 +1588,20 @@
   margin-left: auto;
 }
 
+/* 计数拆成两行（总数 / 截断提示），把入口组压窄，才能和登记按钮同处卡片首行右侧 */
 .project-detail-page .overview-list-count {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   color: var(--ink-400);
   font-size: 9px;
+  line-height: 1.35;
   white-space: nowrap;
+}
+
+.project-detail-page .overview-list-count-hint {
+  opacity: 0.82;
 }
 
 .project-detail-page .overview-list-meta > .section-link {
@@ -1599,8 +1609,29 @@
   flex: 0 0 auto;
 }
 
-/* 文档 / 上位机版本两张资源卡的头右侧同组：计数入口 + 登记/发布操作，
-   窄屏允许组内换行，避免标题区把按钮挤出卡片可视范围 */
+/* 五张概览卡共用：首行 = kicker 在左、计数入口与操作按钮在右，标题与说明落到下一行。
+   入口不再挂在标题块右侧，避免登记按钮被挤成第二排 */
+.project-detail-page .panel-header.detail-section-head.overview-card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.project-detail-page .overview-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.project-detail-page .overview-head-copy {
+  min-width: 0;
+  margin-top: 2px;
+}
+
 .project-detail-page .overview-head-actions {
   display: flex;
   align-items: center;
@@ -1608,6 +1639,7 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-left: auto;
+  flex: 0 0 auto;
   min-width: 0;
 }
 
@@ -1620,7 +1652,7 @@
   flex: 0 0 auto;
 }
 
-/* 项目文档 tab：与进度点检共用 checkin-tab 容器与 panel-header 结构，
+/* 项目文档 tab：与点检记录共用 checkin-tab 容器与 panel-header 结构，
    行沿用概览卡，列表左右内边距补齐标题缩进（26 / 20 / 16 减去行内 8px） */
 .project-detail-page .project-documents-panel .project-doc-list {
   padding: 4px 18px 20px;
@@ -2278,6 +2310,14 @@
 
 .project-detail-page .overview-resources > section {
   margin-bottom: 0;
+}
+
+/* 1024 两列资源卡只剩 ~356px，kicker 与完整控件组放不进首行；
+   提前到单列后，入口仍与标题同处卡片首行，不另起第二排 */
+@media (max-width: 1060px) {
+  .project-detail-page .overview-resources {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* 概览四类面板：统一头部高度、右侧操作高度与垂直居中 */
