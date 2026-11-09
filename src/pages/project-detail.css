@@ -1598,6 +1598,9 @@
   padding: 11px 9px;
   border: 1px solid transparent;
   border-radius: 8px;
+  /* 行本身是链接（Issue/上位机版本为 <a>），浏览器默认下划线会贯穿标题与元信息；
+     可点击语义由 hover 底色/描边/左强调条与行尾箭头表达，这里统一去掉装饰线 */
+  text-decoration: none;
 }
 
 /* 关注事项行右侧为绝对定位箭头预留「9 内缩 + 22」 */
