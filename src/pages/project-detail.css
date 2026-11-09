@@ -463,19 +463,6 @@
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 
-.risk-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  margin-top: 1px;
-  border-radius: 6px;
-  color: var(--danger-600);
-  background: var(--danger-50);
-}
-
 .risk-row > div {
   min-width: 0;
   flex: 1;
@@ -2434,9 +2421,11 @@
   white-space: nowrap;
 }
 
-.project-detail-page .risk-icon.is-near {
-  color: var(--warning-700);
-  background: var(--warning-50);
+/* 原因徽标移到行首标题行，与项目 Issue 的严重度徽标同一位置规则：
+   独占行首一列、随标题行顶部对齐；18px 徽标对 16.1px 标题行盒上移 1px 做视觉居中 */
+.project-detail-page .project-overview-grid .risk-row > .task-deadline-badge {
+  flex: 0 0 auto;
+  margin-top: -1px;
 }
 
 .project-detail-page .risk-row div > span {

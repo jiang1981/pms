@@ -2860,15 +2860,14 @@ export default function ProjectDetail() {
                         onLocateTask={locateTaskInTree}
                         className="risk-row"
                       >
-                        <span className={`risk-icon is-${reason}`}>
-                          {reason === 'near' ? <Timer size={13} /> : <AlertTriangle size={13} />}
-                        </span>
+                        <AttentionReasonBadge reason={reason} />
                         <div>
                           <strong>{task.title}</strong>
-                          <p className="risk-reason">
-                            <AttentionReasonBadge reason={reason} />
-                            {task.blocker ? <span className="risk-blocker">{task.blocker}</span> : null}
-                          </p>
+                          {task.blocker ? (
+                            <p className="risk-reason">
+                              <span className="risk-blocker">{task.blocker}</span>
+                            </p>
+                          ) : null}
                           <span className="risk-owner">
                             <TaskOwnersChip task={task} />
                             <span>· {task.progress}% 完成</span>
