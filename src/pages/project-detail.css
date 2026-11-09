@@ -1669,6 +1669,21 @@
   border-bottom: none;
 }
 
+/* 无点检权限：保留任务信息，但不给点击与悬停反馈，也不显示箭头 */
+.project-detail-page .status-current-row.is-static,
+.project-detail-page .risk-row.is-static {
+  cursor: default;
+}
+
+.project-detail-page .status-current-row.is-static:hover {
+  background: transparent;
+}
+
+.project-detail-page .risk-row.is-static:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
 .project-detail-page .status-current-main {
   display: flex;
   align-items: center;
@@ -1699,8 +1714,11 @@
   flex: 0 0 auto;
 }
 
-.project-detail-page .status-current-owner .owner-chip {
-  font-size: 9px;
+/* 责任人展示统一：任务表、当前任务、关注事项共用 TaskOwnersChip 与同字号 */
+.project-detail-page .task-owner-cell .owner-chip,
+.project-detail-page .status-current-owner .owner-chip,
+.project-detail-page .risk-owner .owner-chip {
+  font-size: 10px;
 }
 
 .project-detail-page .status-current-due {
@@ -2323,6 +2341,14 @@
   font-size: 9.5px;
 }
 
+/* 与任务表同一写法：头像 + 姓名（多人时 +N），进度说明紧随其后 */
+.project-detail-page .risk-owner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
 .project-detail-page .proj-issue-main strong {
   display: block;
   max-width: 100%;
@@ -2588,10 +2614,6 @@
 .project-detail-page .task-blocker-line {
   margin-top: 5px;
   font-size: 9.5px;
-}
-
-.project-detail-page .task-owner-cell .owner-chip {
-  font-size: 10px;
 }
 
 .project-detail-page .task-due-cell {

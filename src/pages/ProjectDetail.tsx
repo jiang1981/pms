@@ -1402,6 +1402,11 @@ export default function ProjectDetail() {
           : ''
       : '';
   const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
+  /** 点检入口统一判定：与任务分解表格一致，任务负责人或项目负责人，且项目处于允许点检的状态 */
+  const canCheckinTask = (task: Task) =>
+    checkinAllowed && (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
+  /** 跳转任务列的入口只在至少有一个可点检任务时出现，避免无权限时给出无效 CTA */
+  const hasCheckinTask = leaves.some(canCheckinTask);
   const canCreateChange = Boolean(
     isProjectOwner &&
       !isPlanning &&
@@ -2251,21 +2256,18 @@ export default function ProjectDetail() {
               <span className="status-current-count">共 {currentTasks.length} 项</span>
             </div>
             <ul className={`status-current-list${currentTasks.length > 5 ? ' is-scroll' : ''}`}>
-              {currentTaskRows.map(({ task, deadline }) => (
-                <li key={task.id} className="status-current-item">
-                  <button
-                    type="button"
-                    className="status-current-row"
-                    onClick={() => setCheckinTask(task)}
-                    title={`点检任务：${task.title}`}
-                  >
+              {currentTaskRows.map(({ task, deadline }) => {
+                // 与任务分解表格同一判定：无点检权限时只展示进度，不提供可点击入口与箭头
+                const canCheckin = canCheckinTask(task);
+                const content = (
+                  <>
                     <div className="status-current-main">
                       <span className="status-current-wbs">{task.wbs}</span>
                       <strong className="status-current-title" title={task.title}>
                         {task.title}
                       </strong>
                       <span className="status-current-owner">
-                        <TaskOwnersChip task={task} size={18} />
+                        <TaskOwnersChip task={task} />
                       </span>
                       {deadline ? (
                         <span className="status-current-flags">
@@ -2288,10 +2290,26 @@ export default function ProjectDetail() {
                         />
                       </span>
                     </div>
-                    <ArrowRight size={13} />
-                  </button>
-                </li>
-              ))}
+                  </>
+                );
+                return (
+                  <li key={task.id} className="status-current-item">
+                    {canCheckin ? (
+                      <button
+                        type="button"
+                        className="status-current-row"
+                        onClick={() => setCheckinTask(task)}
+                        title={`点检任务：${task.title}`}
+                      >
+                        {content}
+                        <ArrowRight size={13} />
+                      </button>
+                    ) : (
+                      <div className="status-current-row is-static">{content}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}
@@ -2708,24 +2726,38 @@ export default function ProjectDetail() {
               </div>
               {attentionItems.length ? (
                 <div className={`risk-list${attentionItems.length > 4 ? ' is-scroll' : ''}`}>
-                  {attentionItems.map(({ task, reason }) => (
-                    <button key={task.id} className="risk-row" onClick={() => setCheckinTask(task)}>
-                      <span className={`risk-icon is-${reason}`}>
-                        {reason === 'near' ? <Timer size={13} /> : <AlertTriangle size={13} />}
-                      </span>
-                      <div>
-                        <strong>{task.title}</strong>
-                        <p className="risk-reason">
-                          <AttentionReasonBadge reason={reason} />
-                          {task.blocker ? <span className="risk-blocker">{task.blocker}</span> : null}
-                        </p>
-                        <span>
-                          {assigneeSummary(task)} · {task.progress}% 完成
+                  {attentionItems.map(({ task, reason }) => {
+                    // 与任务分解表格同一判定：无点检权限时保留风险信息，但不提供可点击入口与箭头
+                    const canCheckin = canCheckinTask(task);
+                    const inner = (
+                      <>
+                        <span className={`risk-icon is-${reason}`}>
+                          {reason === 'near' ? <Timer size={13} /> : <AlertTriangle size={13} />}
                         </span>
+                        <div>
+                          <strong>{task.title}</strong>
+                          <p className="risk-reason">
+                            <AttentionReasonBadge reason={reason} />
+                            {task.blocker ? <span className="risk-blocker">{task.blocker}</span> : null}
+                          </p>
+                          <span className="risk-owner">
+                            <TaskOwnersChip task={task} />
+                            <span>· {task.progress}% 完成</span>
+                          </span>
+                        </div>
+                        {canCheckin ? <ArrowRight size={13} /> : null}
+                      </>
+                    );
+                    return canCheckin ? (
+                      <button key={task.id} className="risk-row" onClick={() => setCheckinTask(task)}>
+                        {inner}
+                      </button>
+                    ) : (
+                      <div key={task.id} className="risk-row is-static">
+                        {inner}
                       </div>
-                      <ArrowRight size={13} />
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="risk-clear">
@@ -2955,15 +2987,14 @@ export default function ProjectDetail() {
                 <strong>{data.checkins.filter((checkin) => checkin.blocker).length} 条</strong>
               </div>
             </div>
-            <button
-              className="btn btn-secondary btn-sm"
-              disabled={isPlanning}
-              aria-disabled={isPlanning}
-              title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
-              onClick={() => setTab('tasks')}
-            >
-              <ClipboardCheck size={13} /> 去任务列表点检
-            </button>
+            {hasCheckinTask ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setTab('tasks')}
+              >
+                <ClipboardCheck size={13} /> 去任务列表点检
+              </button>
+            ) : null}
           </div>
 
           <div className="panel checkin-timeline-panel">
@@ -2980,15 +3011,11 @@ export default function ProjectDetail() {
                 title="暂无点检记录"
                 description="执行中的任务需要定期点检，让项目进度保持透明。"
                 action={
-                  <button
-                    className="btn btn-primary btn-sm"
-                    disabled={isPlanning}
-                    aria-disabled={isPlanning}
-                    title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
-                    onClick={() => setTab('tasks')}
-                  >
-                    开始第一次点检
-                  </button>
+                  hasCheckinTask ? (
+                    <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
+                      开始第一次点检
+                    </button>
+                  ) : undefined
                 }
               />
             ) : (
