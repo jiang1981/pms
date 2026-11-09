@@ -249,12 +249,6 @@
   padding: 9px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.project-doc-row:hover {
-  background: var(--surface-soft);
-  border-color: var(--line);
 }
 
 .project-doc-icon {
@@ -404,12 +398,6 @@
   padding: 9px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.project-release-row:hover {
-  background: var(--surface-soft);
-  border-color: var(--line);
 }
 
 .project-release-icon {
@@ -559,12 +547,6 @@
   padding: 10px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.proj-issue-row:hover {
-  border-color: var(--accent-100);
-  background: var(--accent-50);
 }
 
 .proj-issue-main {
@@ -1210,10 +1192,6 @@
     padding: 17px 18px;
   }
 
-  .recent-checkin-row {
-    padding: 12px 16px;
-  }
-
   .recent-checkin-progress {
     display: none;
   }
@@ -1594,6 +1572,50 @@
 .project-detail-page .overview-list-footer > .section-link {
   height: 24px;
   flex: 0 0 auto;
+}
+
+/* 概览网格内的五张列表卡统一到「关注事项」：列表内边距、行盒规格、字号层级与徽标高度。
+   行高统一 88px（关注事项内容自然高度 88.1），行内字段结构保持各卡自身业务差异。
+   作用域限定在 .project-overview-grid，避免影响复用同名的「项目文档」页签行 */
+.project-detail-page .project-overview-grid .risk-list,
+.project-detail-page .project-overview-grid .proj-issue-list,
+.project-detail-page .project-overview-grid .project-doc-list,
+.project-detail-page .project-overview-grid .recent-checkin-list,
+.project-detail-page .project-overview-grid .project-release-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 6px 15px 15px;
+}
+
+.project-detail-page .project-overview-grid .risk-row,
+.project-detail-page .project-overview-grid .proj-issue-row,
+.project-detail-page .project-overview-grid .project-doc-row,
+.project-detail-page .project-overview-grid .recent-checkin-row,
+.project-detail-page .project-overview-grid .project-release-row {
+  min-height: 88px;
+  gap: 9px;
+  padding: 11px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+/* 关注事项行右侧为绝对定位箭头预留「9 内缩 + 22」 */
+.project-detail-page .project-overview-grid .risk-row {
+  padding-right: calc(var(--list-row-inset) + 22px);
+}
+
+.project-detail-page .project-overview-grid .proj-issue-row,
+.project-detail-page .project-overview-grid .project-doc-row,
+.project-detail-page .project-overview-grid .recent-checkin-row,
+.project-detail-page .project-overview-grid .project-release-row {
+  align-items: center;
+}
+
+/* 徽标高度与关注事项原因标签一致（20 → 18），仅概览网格生效，不动色板与文案 */
+.project-detail-page .project-overview-grid .priority-tag,
+.project-detail-page .project-overview-grid .issue-type-tag {
+  height: 18px;
 }
 
 /* 当前任务位于状态卡内部，没有独立卡片底边：共用同一条分隔线，左右内边距交给父容器 */
@@ -2281,11 +2303,6 @@
   display: none;
 }
 
-.project-detail-page .recent-checkin-row {
-  padding-right: 26px;
-  padding-left: 26px;
-}
-
 /* 概览：最近点检与关注侧栏两列，资料区横跨整行 */
 .project-detail-page .project-overview-grid {
   grid-template-columns: minmax(0, 1.72fr) minmax(320px, 1fr);
@@ -2371,11 +2388,6 @@
   font-size: 11px;
 }
 
-.project-detail-page .recent-checkin-row {
-  min-height: 68px;
-  padding: 14px 22px;
-}
-
 /* 关注侧栏：标题与摘要文字放大，Issue 标题正确截断 */
 .project-detail-page .risk-row {
   padding: 11px 9px;
@@ -2437,11 +2449,11 @@
 .project-detail-page .proj-issue-main > span {
   flex-wrap: wrap;
   gap: 5px 6px;
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 .project-detail-page .proj-issue-row > em {
-  font-size: 9px;
+  font-size: 9.5px;
 }
 
 .project-detail-page .risk-count {
@@ -2460,12 +2472,12 @@
 }
 
 .project-detail-page .recent-checkin-main > p {
-  font-size: 10.5px;
+  font-size: 10px;
   -webkit-line-clamp: 2;
 }
 
 .project-detail-page .recent-checkin-time {
-  font-size: 9px;
+  font-size: 9.5px;
 }
 
 .project-detail-page .recent-checkin-progress {
@@ -2482,15 +2494,15 @@
 
 /* 资料区：卡片内部文字与行布局 */
 .project-detail-page .project-doc-top strong {
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .project-detail-page .project-doc-main > p {
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .project-detail-page .project-doc-meta {
-  font-size: 9px;
+  font-size: 9.5px;
 }
 
 .project-detail-page .project-release-main {
@@ -2510,7 +2522,7 @@
 
 .project-detail-page .project-release-main strong {
   max-width: 100%;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .project-detail-page .project-release-main em {
@@ -2879,10 +2891,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .project-detail-page .recent-checkin-row {
-    padding: 12px 16px;
-  }
-
   .project-detail-page .recent-checkin-progress {
     display: none;
   }
@@ -3200,11 +3208,6 @@
   .project-detail-page .task-tree-header.detail-section-head {
     --section-head-inset: 20px;
     padding: 20px 20px 15px;
-  }
-
-  .project-detail-page .recent-checkin-row {
-    padding-right: 20px;
-    padding-left: 20px;
   }
 
   .project-detail-page .overview-list-footer {
