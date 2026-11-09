@@ -2824,13 +2824,21 @@ export default function ProjectDetail() {
                   icon={ClipboardCheck}
                   compact
                   title="暂无点检记录"
-                  description="进入任务分解，对执行中的任务记录第一次进展。"
+                  description={
+                    hasCheckinTask
+                      ? '进入任务分解，对执行中的任务记录第一次进展。'
+                      : '查看任务分解，了解任务分工、负责人与当前进度。'
+                  }
                   action={
                     hasCheckinTask ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
                         开始第一次点检
                       </button>
-                    ) : undefined
+                    ) : (
+                      <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
+                        查看任务分解
+                      </button>
+                    )
                   }
                 />
               ) : (
@@ -3191,7 +3199,11 @@ export default function ProjectDetail() {
                     <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
                       开始第一次点检
                     </button>
-                  ) : undefined
+                  ) : (
+                    <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
+                      查看任务分解
+                    </button>
+                  )
                 }
               />
             ) : (
