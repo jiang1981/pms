@@ -586,24 +586,31 @@ function aggregateTaskStatus(task: Task): TaskStatus {
 /** 临近截止阈值（天）：任务分解表、当前任务区块与右侧「临近截止」风险条目共用 */
 const NEAR_DUE_DAYS = 7;
 
-/** 临近截止：未完成、未逾期、截止日期剩余 0–NEAR_DUE_DAYS 天 */
-function isNearDueTask(task: Task, todayStart: Date) {
-  if (task.progress >= 100 || task.isOverdue || !task.dueDate) return false;
+type DeadlineState = 'overdue' | 'near' | null;
+
+/**
+ * 时限状态：按任务自身截止日期判定，一级汇总行与子任务行同一口径。
+ * 已完成（进度 100）不标逾期，与服务端 isOverdue 的既有口径一致。
+ */
+function deadlineStateOf(task: Task, todayStart: Date): DeadlineState {
+  if (task.progress >= 100 || !task.dueDate) return null;
   const due = new Date(`${task.dueDate}T00:00:00`);
   const diff = (due.getTime() - todayStart.getTime()) / 86400000;
-  return diff >= 0 && diff <= NEAR_DUE_DAYS;
+  if (diff < 0) return 'overdue';
+  if (diff <= NEAR_DUE_DAYS) return 'near';
+  return null;
 }
 
-/** 时限标记：已逾期 danger / 临近截止 warning，同一位置与尺寸；其余情况不渲染 */
-function TaskDeadlineBadge({ task, nearDue = false }: { task: Task; nearDue?: boolean }) {
-  if (task.isOverdue) {
+/** 时限标记：已逾期 danger / 临近截止 warning，任务表与当前任务区块共用同一组件 */
+function TaskDeadlineBadge({ state }: { state?: DeadlineState }) {
+  if (state === 'overdue') {
     return (
       <Badge tone="danger" className="task-deadline-badge">
         <AlertTriangle size={10} /> 已逾期
       </Badge>
     );
   }
-  if (nearDue) {
+  if (state === 'near') {
     return (
       <Badge tone="warning" className="task-deadline-badge">
         <Timer size={10} /> 临近截止
@@ -616,7 +623,7 @@ function TaskDeadlineBadge({ task, nearDue = false }: { task: Task; nearDue?: bo
 function TaskRow({
   task,
   isChild,
-  nearDue,
+  deadline,
   locked,
   editLocked,
   lockHint,
@@ -633,8 +640,8 @@ function TaskRow({
 }: {
   task: Task;
   isChild?: boolean;
-  /** 临近截止标记：由页面统一按 NEAR_DUE_DAYS 派生后传入，行组件不重复计算 */
-  nearDue?: boolean;
+  /** 时限状态：由页面统一派生（自身截止日期 + NEAR_DUE_DAYS）后传入 */
+  deadline?: DeadlineState;
   locked?: boolean;
   /** 任务字段编辑的冻结态：仅项目已完成/已中止时禁用，进行中与暂停仍允许负责人或责任人编辑 */
   editLocked?: boolean;
@@ -678,9 +685,6 @@ function TaskRow({
                 <AlertTriangle size={10} /> 阻塞
               </Badge>
             )}
-            {!(task.blocked && task.progress < 100) && (
-              <TaskDeadlineBadge task={task} nearDue={nearDue} />
-            )}
           </div>
           <div className="task-subline">
             {task.description ? (
@@ -699,8 +703,9 @@ function TaskRow({
               <span className="task-inline-owner">
                 <TaskOwnersChip task={task} size={18} />
               </span>
-              <span className={`task-inline-date ${task.isOverdue ? 'is-overdue' : ''}`}>
+              <span className={`task-inline-date ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
                 {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
+                <TaskDeadlineBadge state={deadline} />
               </span>
             </span>
           </div>
@@ -725,9 +730,9 @@ function TaskRow({
           tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
         />
       </div>
-      <div className={`task-due-cell ${task.isOverdue ? 'is-overdue' : ''}`}>
+      <div className={`task-due-cell ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
-        {task.isOverdue && <em>已逾期</em>}
+        <TaskDeadlineBadge state={deadline} />
       </div>
       <div className="task-actions-cell">
         {isLeaf && (canCheckin ? (
@@ -894,32 +899,45 @@ export default function ProjectDetail() {
     date.setHours(0, 0, 0, 0);
     return date;
   }, []);
-  /** 临近截止口径：只对叶子任务判定，与右侧风险条目、「当前任务」区块共用同一派生 */
+  /** 全部节点的时限状态：任务表逐行与「当前任务」区块共用同一派生，一级与子任务同口径 */
+  const deadlineStates = useMemo(() => {
+    const states = new Map<number, DeadlineState>();
+    const walk = (list?: Task[]) =>
+      (list ?? []).forEach((node) => {
+        states.set(node.id, deadlineStateOf(node, todayStart));
+        walk(node.children);
+      });
+    walk(project?.tasks);
+    return states;
+  }, [project, todayStart]);
+  /** 风险条目与「当前任务」区块都只看叶子任务，阈值与判定完全复用 deadlineStates */
   const nearDueTasks = useMemo(
-    () => leaves.filter((task) => isNearDueTask(task, todayStart)),
-    [leaves, todayStart]
-  );
-  const nearDueTaskIds = useMemo(
-    () => new Set(nearDueTasks.map((task) => task.id)),
-    [nearDueTasks]
+    () => leaves.filter((task) => deadlineStates.get(task.id) === 'near'),
+    [leaves, deadlineStates]
   );
   /**
    * 当前任务：最小层级（叶子）中「进行中」或「已逾期」的执行任务；逾期优先、其余保持任务树顺序。
-   * 已逾期沿用任务树 isOverdue 字段（已完成任务即使过了截止日期也不计逾期），与任务表口径一致。
    */
   const currentTasks = useMemo(() => {
     const relevant = leaves.filter(
-      (task) => aggregateTaskStatus(task) === 'in_progress' || Boolean(task.isOverdue)
+      (task) =>
+        aggregateTaskStatus(task) === 'in_progress' ||
+        deadlineStates.get(task.id) === 'overdue'
     );
     return relevant
       .map((task, index) => ({ task, index }))
       .sort(
         (a, b) =>
-          Number(Boolean(b.task.isOverdue)) - Number(Boolean(a.task.isOverdue)) ||
+          Number(deadlineStates.get(b.task.id) === 'overdue') -
+            Number(deadlineStates.get(a.task.id) === 'overdue') ||
           a.index - b.index
       )
       .map(({ task }) => task);
-  }, [leaves]);
+  }, [leaves, deadlineStates]);
+  const currentTaskRows = useMemo(
+    () => currentTasks.map((task) => ({ task, deadline: deadlineStates.get(task.id) })),
+    [currentTasks, deadlineStates]
+  );
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   const documents = data?.documents ?? [];
@@ -2077,7 +2095,7 @@ export default function ProjectDetail() {
               <span className="status-current-count">共 {currentTasks.length} 项</span>
             </div>
             <ul className={`status-current-list${currentTasks.length > 5 ? ' is-scroll' : ''}`}>
-              {currentTasks.map((task) => (
+              {currentTaskRows.map(({ task, deadline }) => (
                 <li key={task.id} className="status-current-row">
                   <div className="status-current-main">
                     <span className="status-current-wbs">{task.wbs}</span>
@@ -2087,10 +2105,10 @@ export default function ProjectDetail() {
                     <span className="status-current-owner">
                       <TaskOwnersChip task={task} size={18} />
                     </span>
-                    {task.isOverdue || nearDueTaskIds.has(task.id) ? (
+                    {deadline ? (
                       <span className="status-current-flags">
-                        <TaskDeadlineBadge task={task} nearDue={nearDueTaskIds.has(task.id)} />
-                        {task.isOverdue ? (
+                        <TaskDeadlineBadge state={deadline} />
+                        {deadline === 'overdue' ? (
                           <span className="status-current-due">
                             {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
                           </span>
@@ -2667,7 +2685,7 @@ export default function ProjectDetail() {
                   >
                     <TaskRow
                       task={rootTask}
-                      nearDue={nearDueTaskIds.has(rootTask.id)}
+                      deadline={deadlineStates.get(rootTask.id)}
                       locked={structureLocked}
                       lockHint={project.lockHint}
                       canEdit={
@@ -2690,7 +2708,7 @@ export default function ProjectDetail() {
                       <TaskRow
                         key={child.id}
                         task={child}
-                        nearDue={nearDueTaskIds.has(child.id)}
+                        deadline={deadlineStates.get(child.id)}
                         isChild
                         locked={structureLocked}
                         lockHint={project.lockHint}

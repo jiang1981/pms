@@ -890,15 +890,9 @@
 .task-due-cell {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   color: var(--ink-500);
   font-size: 9px;
-}
-
-.task-due-cell em {
-  color: var(--danger-600);
-  font-size: 8px;
-  font-style: normal;
 }
 
 .task-actions-cell {
@@ -2441,18 +2435,19 @@
   font-size: 9.5px;
 }
 
-/* 任务表：五列（任务 / 责任人 / 进度 / 截止日期 / 操作），窄屏逐步收起次要列并改用行内补充信息 */
+/* 任务表：五列（任务 / 责任人 / 进度 / 截止日期 / 操作）；1280 起压缩右侧三列，宽幅优先给任务名 */
 .project-detail-page .task-tree-head,
 .project-detail-page .task-row {
-  grid-template-columns: minmax(0, 1fr) 120px 148px 104px 148px;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) 88px 116px 96px 140px;
+  gap: 12px;
 }
 
-/* 1180–1250 档保留责任人列：固定列压缩到 100/136/96/144，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
+/* 1180–1250 档保留责任人列：固定列压到 84/112/92/136，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
 @media (max-width: 1250px) {
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 100px 136px 96px 144px;
+    grid-template-columns: minmax(0, 1fr) 84px 112px 92px 136px;
+    gap: 12px;
   }
 
   .project-detail-page .task-tree-head span:nth-child(2) {
@@ -2468,7 +2463,7 @@
 @media (max-width: 1180px) {
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 76px 112px 88px 128px;
+    grid-template-columns: minmax(0, 1fr) 76px 108px 92px 128px;
     gap: 12px;
   }
 }
@@ -2616,6 +2611,17 @@
 
 .project-detail-page .task-due-cell {
   font-size: 9.5px;
+}
+
+/* 截止日期单元里的时限标记：日期一行、标记一行，字号与优先级徽标同规格但不抢视线 */
+.project-detail-page .task-deadline-badge {
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  gap: 3px;
+  font-size: 9px;
+  font-weight: 600;
 }
 
 .project-detail-page .task-checkin-none {
@@ -2848,6 +2854,8 @@
 
   .project-detail-page .task-inline-date {
     display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
 
   .project-detail-page .task-tree-footer {
