@@ -1080,7 +1080,7 @@ function stageVersionRows(projectId) {
   if (!projectId) return [];
   return db
     .prepare(
-      `SELECT v.id, v.version, v.status, v.releaseDate, v.releasedAt, v.operator,
+      `SELECT v.id, v.version, v.status, v.releaseDate, v.releasedAt, v.operator, v.notes,
               s.id AS softwareId, s.name AS softwareName, s.code AS softwareCode
        FROM softwareVersions v
        JOIN controlSoftware s ON s.id = v.softwareId

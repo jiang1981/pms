@@ -2765,13 +2765,22 @@ export default function ProjectDetail() {
                             <em>{item.version}</em>
                             <Badge tone={item.statusMeta.tone}>{item.statusMeta.label}</Badge>
                           </div>
-                          <span className="project-release-date">
-                            {item.releasedAt
-                              ? formatShortDateTime(item.releasedAt)
-                              : `计划 ${formatDate(item.releaseDate)}`}
+                          {item.notes ? (
+                            <p className="project-release-note" title={item.notes}>
+                              {item.notes}
+                            </p>
+                          ) : null}
+                          <span className="project-release-meta">
+                            <TaskOwnersChip task={{ assignee: item.operator }} />
+                            <span>
+                              ·{' '}
+                              {item.releasedAt
+                                ? formatShortDateTime(item.releasedAt)
+                                : `计划 ${formatDate(item.releaseDate)}`}
+                            </span>
                           </span>
                         </div>
-                        <ArrowRight size={14} />
+                        <ArrowRight size={13} aria-hidden="true" />
                       </Link>
                     ))}
                   </div>
@@ -2781,6 +2790,13 @@ export default function ProjectDetail() {
                     compact
                     title="本次交付还没有关联上位机版本"
                     description="若交付内容涉及上位机程序变更，请选择上位机提交新版本并走版本评审；需求详情的交付阶段会自动显示版本号与发布时间。"
+                    action={
+                      can('software:version') ? (
+                        <Link className="btn btn-primary btn-sm" to="/software">
+                          <Plus size={13} /> 提交新版本
+                        </Link>
+                      ) : undefined
+                    }
                   />
                 )}
                 <OverviewListFooter

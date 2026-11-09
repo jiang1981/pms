@@ -255,6 +255,8 @@ export interface RequirementStageVersion {
   releaseDate: string;
   releasedAt: string | null;
   operator: string;
+  /** 本次版本的变更说明（Release Note），来自软件版本记录的 notes */
+  notes: string;
   softwareId: number;
   softwareName: string;
   softwareCode: string;
