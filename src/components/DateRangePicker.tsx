@@ -251,8 +251,10 @@ export default function DateRangePicker({
         setPanelStyle(null);
       }
     };
-    document.addEventListener('mousedown', handleDown);
-    return () => document.removeEventListener('mousedown', handleDown);
+    // capture 阶段监听：Modal 面板对 mousedown 做了 stopPropagation，
+    // 冒泡监听收不到「点弹窗内其它字段/标题/空白」的事件，面板就不会收起
+    document.addEventListener('mousedown', handleDown, true);
+    return () => document.removeEventListener('mousedown', handleDown, true);
   }, [open]);
 
   const shortcutItems = (() => {
