@@ -2458,11 +2458,6 @@ export default function ProjectDetail() {
                   <span>已确认 {startupConfirmed} 位（含负责人自动确认 {startupAutoCount} 位）</span>
                   <span>待确认 {startup?.pending ?? 0} 位</span>
                 </div>
-              ) : changeReviewing && activeChangeNode ? (
-                <div className="flow-stage-facts">
-                  <span>当前节点 {activeChangeNode.roleLabel}</span>
-                  <span>待办 {activeChangeNode.reviewers.join('、')}</span>
-                </div>
               ) : null}
             </div>
 
