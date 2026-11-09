@@ -1022,7 +1022,7 @@ export default function ProjectDetail() {
     walk(project?.tasks);
     return states;
   }, [project, todayStart]);
-  /** 风险条目与「当前任务」区块都只看叶子任务，阈值与判定完全复用 deadlineStates */
+  /** 风险条目只看叶子任务；阈值与判定完全复用 deadlineStates */
   const nearDueTasks = useMemo(
     () => leaves.filter((task) => deadlineStates.get(task.id) === 'near'),
     [leaves, deadlineStates]
@@ -1048,15 +1048,28 @@ export default function ProjectDetail() {
     [leaves, deadlineStates]
   );
   /**
-   * 当前任务：最小层级（叶子）中「进行中」或「已逾期」的执行任务；逾期优先、其余保持任务树顺序。
+   * 当前阶段：任务树中第一个未完成的一级分组，全部完成时取最后一个分组。
+   * 服务端 Project 没有阶段字段，按一级分组的聚合状态判定（与任务表状态同一口径）。
+   */
+  const currentStage = useMemo(() => {
+    const groups = project?.tasks ?? [];
+    if (!groups.length) return null;
+    return groups.find((group) => aggregateTaskStatus(group) !== 'done') ?? groups[groups.length - 1];
+  }, [project]);
+  /**
+   * 当前任务：只取当前阶段的叶子任务，展示「进行中」或「已逾期」；逾期优先、其余保持任务树顺序。
    */
   const currentTasks = useMemo(() => {
-    const relevant = leaves.filter(
-      (task) =>
-        aggregateTaskStatus(task) === 'in_progress' ||
-        deadlineStates.get(task.id) === 'overdue'
+    if (!currentStage) return [];
+    const stageLeaves = flattenLeaves(
+      currentStage.children?.length ? currentStage.children : [currentStage]
     );
-    return relevant
+    return stageLeaves
+      .filter(
+        (task) =>
+          aggregateTaskStatus(task) === 'in_progress' ||
+          deadlineStates.get(task.id) === 'overdue'
+      )
       .map((task, index) => ({ task, index }))
       .sort(
         (a, b) =>
@@ -1065,7 +1078,7 @@ export default function ProjectDetail() {
           a.index - b.index
       )
       .map(({ task }) => task);
-  }, [leaves, deadlineStates]);
+  }, [currentStage, deadlineStates]);
   const currentTaskRows = useMemo(
     () => currentTasks.map((task) => ({ task, deadline: deadlineStates.get(task.id) })),
     [currentTasks, deadlineStates]
