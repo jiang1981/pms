@@ -2707,8 +2707,15 @@ export default function ProjectDetail() {
                 <EmptyState
                   icon={FileText}
                   compact
-                  title="还没有登记项目文档"
+                  title="暂无项目文档"
                   description="需求随附文档会自动汇总到这里，设计方案与评审记录可在「项目文档」页签登记。"
+                  action={
+                    isProjectManager && !isClosed ? (
+                      <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
+                        <Plus size={13} /> 登记文档
+                      </button>
+                    ) : undefined
+                  }
                 />
               )}
               <OverviewListFooter
@@ -2784,18 +2791,14 @@ export default function ProjectDetail() {
                 <EmptyState
                   icon={ClipboardCheck}
                   compact
-                  title="还没有点检记录"
+                  title="暂无点检记录"
                   description="进入任务分解，对执行中的任务记录第一次进展。"
                   action={
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={isPlanning}
-                      aria-disabled={isPlanning}
-                      title={checkinBlockedReason || (isPlanning ? '项目尚未启动，暂不能点检任务' : undefined)}
-                      onClick={() => setTab('tasks')}
-                    >
-                      去任务列表
-                    </button>
+                    hasCheckinTask ? (
+                      <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
+                        开始第一次点检
+                      </button>
+                    ) : undefined
                   }
                 />
               ) : (
@@ -2927,9 +2930,20 @@ export default function ProjectDetail() {
               ) : (
                 <EmptyState
                   compact
-                  icon={ShieldCheck}
-                  title={projectIssues.length ? '本项目 Issue 已全部闭环' : '本项目还没有 Issue'}
-                  description="发现风险或阻塞时及时登记，便于跟踪责任人与解决时间。"
+                  icon={AlertTriangle}
+                  title={projectIssues.length ? '暂无未闭环 Issue' : '暂无项目 Issue'}
+                  description={
+                    projectIssues.length
+                      ? '本项目 Issue 已全部闭环。发现新的风险或阻塞时及时登记，便于跟踪责任人与解决时间。'
+                      : '发现风险或阻塞时及时登记，便于跟踪责任人与解决时间。'
+                  }
+                  action={
+                    can('issue:create') ? (
+                      <button className="btn btn-primary btn-sm" onClick={() => setIssueModalOpen(true)}>
+                        <Plus size={13} /> 登记 Issue
+                      </button>
+                    ) : undefined
+                  }
                 />
               )}
               <OverviewListFooter

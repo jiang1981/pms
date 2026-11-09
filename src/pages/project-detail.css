@@ -530,6 +530,13 @@
   color: var(--ink-300);
 }
 
+/* 项目 Issue 空态：警示语义，用 warning 而非 danger，避免被误读为故障 */
+.project-detail-page .proj-issue-panel .empty-icon {
+  border-color: var(--warning-100);
+  color: var(--warning-700);
+  background: var(--warning-50);
+}
+
 /* 关注事项健康态复用共享 EmptyState；图标保持正向强调色，与卡片内的其它空态区分语义 */
 .project-detail-page .risk-panel .empty-icon {
   border-color: var(--accent-100);
