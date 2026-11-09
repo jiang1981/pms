@@ -474,11 +474,6 @@
   transition: background 0.16s ease, border-color 0.16s ease;
 }
 
-.risk-row:hover {
-  background: var(--danger-50);
-  border-color: var(--danger-100);
-}
-
 .risk-icon {
   display: inline-flex;
   align-items: center;
@@ -1733,27 +1728,11 @@
   display: none;
 }
 
-/* 无点检权限：保留任务信息，但不给点击与悬停反馈，也不显示箭头 */
-.project-detail-page .status-current-row.is-static,
-.project-detail-page .risk-row.is-static {
-  cursor: default;
-}
-
-.project-detail-page .status-current-row.is-static:hover {
-  background: transparent;
-}
-
-.project-detail-page .risk-row.is-static:hover {
-  background: transparent;
-  border-color: transparent;
-}
-
-/* 可点击列表行统一悬停 / 键盘聚焦：背景取 --surface-hover、边框取 --line，过渡 0.16s 与全站一致。
-   .is-static 行不参与，保持无 hover 与默认指针；最近点检为只读列表，不加行级 hover */
-.project-detail-page .risk-row:not(.is-static):hover,
-.project-detail-page .risk-row:not(.is-static):focus-visible,
-.project-detail-page .status-current-row:not(.is-static):hover,
-.project-detail-page .status-current-row:not(.is-static):focus-visible,
+/* 概览任务行统一为可交互行：悬停 / 键盘聚焦同视觉，箭头常显 */
+.project-detail-page .risk-row:hover,
+.project-detail-page .risk-row:focus-visible,
+.project-detail-page .status-current-row:hover,
+.project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:hover,
 .project-detail-page .proj-issue-row:focus-visible,
 .project-detail-page .project-release-row:hover,
@@ -2385,6 +2364,7 @@
 /* 关注侧栏：标题与摘要文字放大，Issue 标题正确截断 */
 .project-detail-page .risk-row {
   padding: 11px 9px;
+  cursor: pointer;
 }
 
 .project-detail-page .risk-row strong {
@@ -2572,6 +2552,12 @@
   --task-pad-y: 14px;
   position: relative;
   padding: 14px 20px 14px calc(20px + var(--task-depth) * var(--task-indent));
+}
+
+/* 无点检权限跳转任务分解后，短暂高亮目标行；滚动定位与视觉反馈同源 */
+.project-detail-page .task-row.task-row-located {
+  background: var(--accent-50);
+  box-shadow: inset 3px 0 0 var(--accent-500);
 }
 
 .project-detail-page .task-child-row {

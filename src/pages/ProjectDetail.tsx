@@ -161,6 +161,41 @@ function OverviewListFooter({
   );
 }
 
+/**
+ * 概览里的任务行：当前任务与关注事项共用一套交互。
+ * 有点检权限→打开点检弹窗；无权限→切到任务分解并定位该任务行。
+ * 箭头常显且不单独绑定点击；button 原生 Enter/Space 与鼠标点击走同一入口。
+ */
+function OverviewTaskRow({
+  task,
+  canCheckin,
+  onCheckin,
+  onLocateTask,
+  className,
+  children
+}: {
+  task: Task;
+  canCheckin: boolean;
+  onCheckin: (task: Task) => void;
+  onLocateTask: (taskId: number) => void;
+  className: string;
+  children: ReactNode;
+}) {
+  const label = canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`;
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-label={label}
+      title={label}
+      onClick={() => (canCheckin ? onCheckin(task) : onLocateTask(task.id))}
+    >
+      {children}
+      <ArrowRight size={13} aria-hidden="true" />
+    </button>
+  );
+}
+
 interface TaskModalState {
   open: boolean;
   task?: Task | null;
@@ -821,7 +856,11 @@ function TaskRow({
   const canAddChild = !isChild && (isActorAssignee || isProjectOwner) && (isLeaf ? task.progress === 0 : true);
   const editDisabled = editLocked ?? locked;
   return (
-    <div className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'}`}>
+    <div
+      className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'}`}
+      data-task-id={task.id}
+      tabIndex={-1}
+    >
       <div className="task-info-cell">
         {isChild && <span className="task-tree-branch" />}
         <span className={`task-state-icon ${task.progress >= 100 ? 'done' : task.blocked ? 'blocked' : task.progress > 0 ? 'active' : ''}`}>
@@ -1327,6 +1366,23 @@ export default function ProjectDetail() {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+    );
+  };
+  /** 无点检权限时的统一落点：切到任务分解并高亮该任务行；定位不到时退回任务面板顶部 */
+  const locateTaskInTree = (taskId: number) => {
+    setTab('tasks');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const row = document.querySelector<HTMLElement>(`[data-task-id="${taskId}"]`);
+        if (!row) {
+          document.querySelector('.task-tree-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('task-row-located');
+        row.focus({ preventScroll: true });
+        window.setTimeout(() => row.classList.remove('task-row-located'), 1600);
       })
     );
   };
@@ -2382,7 +2438,7 @@ export default function ProjectDetail() {
             </div>
             <ul className="status-current-list">
               {visibleCurrentTaskRows.map(({ task, deadline }) => {
-                // 与任务分解表格同一判定：无点检权限时只展示进度，不提供可点击入口与箭头
+                // 与任务分解表格同一判定：有权限点检，无权限则跳到任务分解定位该行
                 const canCheckin = canCheckinTask(task);
                 const content = (
                   <>
@@ -2419,19 +2475,15 @@ export default function ProjectDetail() {
                 );
                 return (
                   <li key={task.id} className="status-current-item">
-                    {canCheckin ? (
-                      <button
-                        type="button"
-                        className="status-current-row"
-                        onClick={() => setCheckinTask(task)}
-                        title={`点检任务：${task.title}`}
-                      >
-                        {content}
-                        <ArrowRight size={13} />
-                      </button>
-                    ) : (
-                      <div className="status-current-row is-static">{content}</div>
-                    )}
+                    <OverviewTaskRow
+                      task={task}
+                      canCheckin={canCheckin}
+                      onCheckin={setCheckinTask}
+                      onLocateTask={locateTaskInTree}
+                      className="status-current-row"
+                    >
+                      {content}
+                    </OverviewTaskRow>
                   </li>
                 );
               })}
@@ -2775,10 +2827,17 @@ export default function ProjectDetail() {
               {attentionItems.length ? (
                 <div className="risk-list">
                   {visibleAttentionItems.map(({ task, reason }) => {
-                    // 与任务分解表格同一判定：无点检权限时保留风险信息，但不提供可点击入口与箭头
+                    // 与任务分解表格同一判定：有权限点检，无权限则跳到任务分解定位该行
                     const canCheckin = canCheckinTask(task);
-                    const inner = (
-                      <>
+                    return (
+                      <OverviewTaskRow
+                        key={task.id}
+                        task={task}
+                        canCheckin={canCheckin}
+                        onCheckin={setCheckinTask}
+                        onLocateTask={locateTaskInTree}
+                        className="risk-row"
+                      >
                         <span className={`risk-icon is-${reason}`}>
                           {reason === 'near' ? <Timer size={13} /> : <AlertTriangle size={13} />}
                         </span>
@@ -2793,17 +2852,7 @@ export default function ProjectDetail() {
                             <span>· {task.progress}% 完成</span>
                           </span>
                         </div>
-                        {canCheckin ? <ArrowRight size={13} /> : null}
-                      </>
-                    );
-                    return canCheckin ? (
-                      <button key={task.id} className="risk-row" onClick={() => setCheckinTask(task)}>
-                        {inner}
-                      </button>
-                    ) : (
-                      <div key={task.id} className="risk-row is-static">
-                        {inner}
-                      </div>
+                      </OverviewTaskRow>
                     );
                   })}
                 </div>
