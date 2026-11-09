@@ -105,9 +105,15 @@ import { useToast } from '../components/Toast';
 import '../components/requirement-flow.css';
 import './project-detail.css';
 
-type DetailTab = 'overview' | 'tasks' | 'checkins' | 'journey';
+type DetailTab = 'overview' | 'tasks' | 'checkins' | 'documents' | 'journey';
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'journey'];
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'documents', 'journey'];
+
+/** tab 一律以 ?tab= 为准；旧深链 ?tab=changes 已并入项目历程 */
+function tabFromParam(requested: string | null): DetailTab {
+  if (requested === 'changes') return 'journey';
+  return DETAIL_TABS.includes(requested as DetailTab) ? (requested as DetailTab) : 'overview';
+}
 
 /** 概览列表区块统一最多展示条数，超出截断并给「查看全部」，不再限高内部滚动 */
 const OVERVIEW_LIST_LIMIT = 5;
@@ -989,24 +995,28 @@ function OverviewText({ text }: { text: string }) {
 
 export default function ProjectDetail() {
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, loading, error, reload } = useApi(() => api.getProject(id!), [id]);
   const { data: softwareBook } = useApi(() => api.getSoftware(), []);
   const navigate = useNavigate();
   const { can, actor } = useSession();
   const { toast } = useToast();
-  const [tab, setTab] = useState<DetailTab>(() => {
-    const requested = searchParams.get('tab');
-    // 旧深链 ?tab=changes 已并入项目历程，直接落到新 tab，避免空白页
-    if (requested === 'changes') return 'journey';
-    return DETAIL_TABS.includes(requested as DetailTab) ? (requested as DetailTab) : 'overview';
-  });
+  // tab 由 URL 单一驱动：刷新、前进后退和深链都落到 ?tab= 指定页签
+  const tab = tabFromParam(searchParams.get('tab'));
+  const setTab = (next: DetailTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'overview') params.delete('tab');
+    else params.set('tab', next);
+    setSearchParams(params);
+  };
 
   useEffect(() => {
     if (searchParams.get('tab') === 'changes') {
-      navigate(`/projects/${id}?tab=journey`, { replace: true });
+      const params = new URLSearchParams(searchParams);
+      params.set('tab', 'journey');
+      setSearchParams(params, { replace: true });
     }
-  }, [searchParams, id, navigate]);
+  }, [searchParams, setSearchParams]);
   const [taskModal, setTaskModal] = useState<TaskModalState>({ open: false });
   const [checkinTask, setCheckinTask] = useState<Task | null>(null);
   const [launchOpen, setLaunchOpen] = useState(false);
@@ -1023,8 +1033,7 @@ export default function ProjectDetail() {
   const [changeModalOpen, setChangeModalOpen] = useState(false);
   const [presetChangeStatus, setPresetChangeStatus] = useState<ProjectStatus | undefined>(undefined);
   const [docModalOpen, setDocModalOpen] = useState(false);
-  /** 项目文档 / 上位机版本没有独立列表页，查看全部在本卡内展开，与另外三个列表共用同一套截断 */
-  const [docsExpanded, setDocsExpanded] = useState(false);
+  /** 上位机版本没有独立列表页，查看全部在本卡内展开，与另外四个列表共用同一套截断 */
   const [releaseExpanded, setReleaseExpanded] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
@@ -1770,6 +1779,55 @@ export default function ProjectDetail() {
     }
   };
 
+  /** 概览卡与「项目文档」tab 共用同一行渲染：字段、下载/打开与删除权限只维护一份 */
+  const renderDocumentRow = (doc: ProjectDocument) => {
+    const Icon = docIcon(doc.kind);
+    const href = doc.docStored
+      ? doc.source === 'requirement'
+        ? `/api/requirements/attachments/${doc.docStored}`
+        : `/api/projects/attachments/${doc.docStored}`
+      : doc.url;
+    return (
+      <div className={`project-doc-row ${doc.source === 'project' ? 'is-manual' : ''}`} key={doc.id}>
+        <span className={`project-doc-icon tone-${doc.kind}`}>
+          <Icon size={14} />
+        </span>
+        <div className="project-doc-main">
+          <div className="project-doc-top">
+            <strong>{doc.title}</strong>
+            <span className="project-doc-kind">{doc.kindLabel}</span>
+          </div>
+          {doc.note ? <p>{doc.note}</p> : null}
+          <span className="project-doc-meta">
+            {doc.owner ? `${doc.owner} · ` : ''}
+            {doc.createdAt ? formatShortDateTime(doc.createdAt) : ''}
+            {doc.docSize ? ` · ${(doc.docSize / 1024).toFixed(0)} KB` : ''}
+          </span>
+        </div>
+        {href ? (
+          doc.docStored ? (
+            <a className="project-doc-open" href={href}>
+              <Download size={12} /> 下载
+            </a>
+          ) : (
+            <a className="project-doc-open" href={href} target="_blank" rel="noreferrer">
+              <ExternalLink size={12} /> 打开
+            </a>
+          )
+        ) : null}
+        {isProjectManager && !isClosed && doc.source === 'project' ? (
+          <button
+            className="icon-button project-doc-remove"
+            aria-label={`移除文档 ${doc.title}`}
+            onClick={() => removeDocument(doc)}
+          >
+            <Trash2 size={13} />
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   const confirmStartup = async () => {
     setStartupBusy('confirm');
     try {
@@ -2027,6 +2085,7 @@ export default function ProjectDetail() {
           { key: 'overview', label: '项目概览' },
           { key: 'tasks', label: '任务分解', count: taskStats.total },
           { key: 'checkins', label: '进度点检', count: data.checkins.length },
+          { key: 'documents', label: '项目文档', count: documents.length },
           { key: 'journey', label: '项目历程', count: journeySorted.length }
         ]}
         value={tab}
@@ -2573,8 +2632,7 @@ export default function ProjectDetail() {
                 <div className="overview-head-actions">
                   <OverviewListMore
                     total={documents.length}
-                    expanded={docsExpanded}
-                    onClick={() => setDocsExpanded((value) => !value)}
+                    onClick={() => openOverviewList('documents', '.project-documents-panel')}
                   />
                   {isProjectManager && !isClosed ? (
                     <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
@@ -2585,53 +2643,7 @@ export default function ProjectDetail() {
               </div>
               {documents.length ? (
                 <div className="project-doc-list">
-                  {(docsExpanded ? documents : documents.slice(0, OVERVIEW_LIST_LIMIT)).map((doc) => {
-                    const Icon = docIcon(doc.kind);
-                    const href = doc.docStored
-                      ? doc.source === 'requirement'
-                        ? `/api/requirements/attachments/${doc.docStored}`
-                        : `/api/projects/attachments/${doc.docStored}`
-                      : doc.url;
-                    return (
-                      <div className={`project-doc-row ${doc.source === 'project' ? 'is-manual' : ''}`} key={doc.id}>
-                        <span className={`project-doc-icon tone-${doc.kind}`}>
-                          <Icon size={14} />
-                        </span>
-                        <div className="project-doc-main">
-                          <div className="project-doc-top">
-                            <strong>{doc.title}</strong>
-                            <span className="project-doc-kind">{doc.kindLabel}</span>
-                          </div>
-                          {doc.note ? <p>{doc.note}</p> : null}
-                          <span className="project-doc-meta">
-                            {doc.owner ? `${doc.owner} · ` : ''}
-                            {doc.createdAt ? formatShortDateTime(doc.createdAt) : ''}
-                            {doc.docSize ? ` · ${(doc.docSize / 1024).toFixed(0)} KB` : ''}
-                          </span>
-                        </div>
-                        {href ? (
-                          doc.docStored ? (
-                            <a className="project-doc-open" href={href}>
-                              <Download size={12} /> 下载
-                            </a>
-                          ) : (
-                            <a className="project-doc-open" href={href} target="_blank" rel="noreferrer">
-                              <ExternalLink size={12} /> 打开
-                            </a>
-                          )
-                        ) : null}
-                        {isProjectManager && !isClosed && doc.source === 'project' ? (
-                          <button
-                            className="icon-button project-doc-remove"
-                            aria-label={`移除文档 ${doc.title}`}
-                            onClick={() => removeDocument(doc)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
+                  {documents.slice(0, OVERVIEW_LIST_LIMIT).map(renderDocumentRow)}
                 </div>
               ) : (
                 <EmptyState
@@ -2860,18 +2872,24 @@ export default function ProjectDetail() {
                   <h2 className="panel-title">项目 Issue</h2>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
-                {can('issue:create') && (
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setIssueModalOpen(true)}
-                  >
-                    <Plus size={13} /> 登记
-                  </button>
-                )}
+                <div className="overview-head-actions">
+                  <OverviewListMore
+                    total={openIssues.length}
+                    onClick={() => navigate(`/issues?project=${project.id}`)}
+                  />
+                  {can('issue:create') && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setIssueModalOpen(true)}
+                    >
+                      <Plus size={13} /> 登记
+                    </button>
+                  )}
+                </div>
               </div>
               {openIssues.length ? (
                 <div className="proj-issue-list">
-                  {openIssues.slice(0, 4).map((issue) => (
+                  {openIssues.slice(0, OVERVIEW_LIST_LIMIT).map((issue) => (
                     <Link
                       key={issue.id}
                       to={`/issues/${issue.id}`}
@@ -2892,12 +2910,6 @@ export default function ProjectDetail() {
                       )}
                     </Link>
                   ))}
-                  <Link to="/issues" className="proj-issue-more">
-                    {projectIssues.length > 4
-                      ? `还有 ${projectIssues.length - 4} 条记录`
-                      : '进入 Issue 管理'}{' '}
-                    <ArrowRight size={12} />
-                  </Link>
                 </div>
               ) : (
                 <EmptyState
@@ -3143,6 +3155,43 @@ export default function ProjectDetail() {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {tab === 'documents' && (
+        <section className="checkin-tab">
+          <div className="panel project-documents-panel">
+            <div className="panel-header detail-section-head">
+              <div>
+                <DetailKicker text="DOCUMENTS" />
+                <h2 className="panel-title">项目文档</h2>
+                <p>需求随附文档自动汇总在前，手工登记的设计方案与评审记录按登记顺序排列</p>
+              </div>
+              {documents.length && isProjectManager && !isClosed ? (
+                <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
+                  <Plus size={13} /> 登记文档
+                </button>
+              ) : null}
+            </div>
+            {documents.length ? (
+              <div className="project-doc-list">
+                {documents.map(renderDocumentRow)}
+              </div>
+            ) : (
+              <EmptyState
+                icon={FileText}
+                title="还没有登记项目文档"
+                description="需求随附文档会自动汇总到这里，设计方案与评审记录可以手动登记。"
+                action={
+                  isProjectManager && !isClosed ? (
+                    <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
+                      <Plus size={13} /> 登记文档
+                    </button>
+                  ) : undefined
+                }
+              />
             )}
           </div>
         </section>

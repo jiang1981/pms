@@ -623,23 +623,6 @@
   color: var(--danger-700);
 }
 
-.proj-issue-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
-  color: var(--ink-500);
-  font-size: 9px;
-  transition: color 0.16s ease;
-}
-
-.proj-issue-more:hover {
-  color: var(--accent-600);
-}
-
 /* Task tree */
 .task-tree-panel {
   overflow: hidden;
@@ -1635,6 +1618,24 @@
 .project-detail-page .overview-head-actions > .btn,
 .project-detail-page .overview-head-actions .project-release-action {
   flex: 0 0 auto;
+}
+
+/* 项目文档 tab：与进度点检共用 checkin-tab 容器与 panel-header 结构，
+   行沿用概览卡，列表左右内边距补齐标题缩进（26 / 20 / 16 减去行内 8px） */
+.project-detail-page .project-documents-panel .project-doc-list {
+  padding: 4px 18px 20px;
+}
+
+@media (max-width: 760px) {
+  .project-detail-page .project-documents-panel .project-doc-list {
+    padding: 2px 12px 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .project-detail-page .project-documents-panel .project-doc-list {
+    padding: 2px 8px 14px;
+  }
 }
 
 .project-detail-page .status-current-list {

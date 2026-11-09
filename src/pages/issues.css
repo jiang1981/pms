@@ -171,8 +171,54 @@
 .issue-toolbar-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* 从项目详情带入的项目筛选标识，可一键清除 */
+.issue-project-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  max-width: 220px;
+  padding: 0 5px 0 10px;
+  border-radius: 8px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.issue-project-filter > svg {
+  flex: 0 0 auto;
+}
+
+.issue-project-filter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issue-project-filter > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-600);
+}
+
+.issue-project-filter > button:hover {
+  background: var(--accent-100);
+  color: var(--accent-800);
 }
 
 .issue-toolbar .issue-type-filter {

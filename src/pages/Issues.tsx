@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ChevronRight,
@@ -9,7 +9,8 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  TimerOff
+  TimerOff,
+  X
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
@@ -60,11 +61,22 @@ export default function Issues() {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
+  /** 项目详情「查看全部」带 ?project=<id> 进入，只保留该项目下的 Issue */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const projectFilter = searchParams.get('project');
+  const projectFilterName =
+    (data?.issues ?? []).find((issue) => String(issue.projectId) === projectFilter)?.projectName ?? '当前项目';
+  const clearProjectFilter = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('project');
+    setSearchParams(next, { replace: true });
+  };
 
   const filtered = useMemo(() => {
     if (!data) return [];
     const term = search.trim().toLowerCase();
     return data.issues.filter((issue) => {
+      if (projectFilter && String(issue.projectId) !== projectFilter) return false;
       if (activeTab !== 'all' && issue.status !== activeTab) return false;
       if (typeFilter !== 'all' && issue.type !== typeFilter) return false;
       if (!term) return true;
@@ -81,9 +93,10 @@ export default function Issues() {
         .toLowerCase()
         .includes(term);
     });
-  }, [data, activeTab, typeFilter, search]);
+  }, [data, projectFilter, activeTab, typeFilter, search]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${typeFilter}|${search}`);
+  const paging = usePagination(filtered, 6, `${projectFilter ?? ''}|${activeTab}|${typeFilter}|${search}`);
+  const hasFilter = !!projectFilter || !!search || typeFilter !== 'all';
 
   const counts = data?.counts;
 
@@ -167,6 +180,15 @@ export default function Issues() {
           ))}
         </div>
         <div className="issue-toolbar-right">
+          {projectFilter ? (
+            <span className="issue-project-filter">
+              <FolderKanban size={12} />
+              <span>项目：{projectFilterName}</span>
+              <button type="button" onClick={clearProjectFilter} aria-label="清除项目筛选">
+                <X size={11} />
+              </button>
+            </span>
+          ) : null}
           <select
             className="select issue-type-filter"
             value={typeFilter}
@@ -203,19 +225,20 @@ export default function Issues() {
         <div className="panel">
           <EmptyState
             icon={ShieldCheck}
-            title={search || typeFilter !== 'all' ? '没有找到匹配的 Issue' : '当前筛选下暂无 Issue'}
+            title={hasFilter ? '没有找到匹配的 Issue' : '当前筛选下暂无 Issue'}
             description={
-              search || typeFilter !== 'all'
-                ? '尝试更换关键词或类型，查看其他问题。'
+              hasFilter
+                ? '尝试更换关键词、类型或项目，查看其他问题。'
                 : '登记风险、缺陷或阻塞，让团队第一时间看到并处理。'
             }
             action={
-              search || typeFilter !== 'all' ? (
+              hasFilter ? (
                 <button
                   className="btn btn-secondary btn-sm"
                   onClick={() => {
                     setSearch('');
                     setTypeFilter('all');
+                    clearProjectFilter();
                   }}
                 >
                   清空筛选
