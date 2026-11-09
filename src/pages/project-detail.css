@@ -2406,18 +2406,20 @@
   font-size: 9.5px;
 }
 
-/* 任务表：五列（任务 / 责任人 / 进度 / 截止日期 / 操作）；1280 起压缩右侧三列，宽幅优先给任务名 */
+/* 任务表：五列（任务 / 责任人 / 进度 / 截止日期 / 操作）；固定列按内容定宽，余宽全部给任务名。
+   截止日期 88px 容得下日期 + 第二行时限徽标；操作列 108px 为「—/点检/拆解 + 编辑 + 删除」的最宽组合，
+   不再用 140px 让右对齐按钮前留出空档 */
 .project-detail-page .task-tree-head,
 .project-detail-page .task-row {
-  grid-template-columns: minmax(0, 1fr) 88px 116px 96px 140px;
+  grid-template-columns: minmax(0, 1fr) 88px 116px 88px 108px;
   gap: 12px;
 }
 
-/* 1180–1250 档保留责任人列：固定列压到 84/112/92/136，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
+/* 1180–1250 档保留责任人列：固定列压到 84/112/88/108，责任人列仍显示头像 + 姓名（多责任人折叠 +N，title 给全文） */
 @media (max-width: 1250px) {
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 84px 112px 92px 136px;
+    grid-template-columns: minmax(0, 1fr) 84px 112px 88px 108px;
     gap: 12px;
   }
 
@@ -2434,7 +2436,7 @@
 @media (max-width: 1180px) {
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 76px 108px 92px 128px;
+    grid-template-columns: minmax(0, 1fr) 76px 108px 88px 104px;
     gap: 12px;
   }
 }
@@ -2687,7 +2689,7 @@
 
   .project-detail-page .task-tree-head,
   .project-detail-page .task-row {
-    grid-template-columns: minmax(0, 1fr) 128px 88px 120px;
+    grid-template-columns: minmax(0, 1fr) 128px 88px 104px;
   }
 
   .project-detail-page .task-tree-head span:nth-child(2) {
