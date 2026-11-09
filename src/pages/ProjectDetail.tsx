@@ -1402,9 +1402,6 @@ export default function ProjectDetail() {
           : ''
       : '';
   const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
-  /** 与任务分解表格同一判定：任务责任人 或 项目负责人，且当前上下文允许点检 */
-  const canCheckinCurrent = (task: Task) =>
-    checkinAllowed && (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
   const canCreateChange = Boolean(
     isProjectOwner &&
       !isPlanning &&
@@ -2255,47 +2252,44 @@ export default function ProjectDetail() {
             </div>
             <ul className={`status-current-list${currentTasks.length > 5 ? ' is-scroll' : ''}`}>
               {currentTaskRows.map(({ task, deadline }) => (
-                <li key={task.id} className="status-current-row">
-                  <div className="status-current-main">
-                    <span className="status-current-wbs">{task.wbs}</span>
-                    <strong className="status-current-title" title={task.title}>
-                      {task.title}
-                    </strong>
-                    <span className="status-current-owner">
-                      <TaskOwnersChip task={task} size={18} />
-                    </span>
-                    {deadline ? (
-                      <span className="status-current-flags">
-                        <TaskDeadlineBadge state={deadline} />
-                        {deadline === 'overdue' ? (
-                          <span className="status-current-due">
-                            {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
-                          </span>
-                        ) : null}
+                <li key={task.id} className="status-current-item">
+                  <button
+                    type="button"
+                    className="status-current-row"
+                    onClick={() => setCheckinTask(task)}
+                    title={`点检任务：${task.title}`}
+                  >
+                    <div className="status-current-main">
+                      <span className="status-current-wbs">{task.wbs}</span>
+                      <strong className="status-current-title" title={task.title}>
+                        {task.title}
+                      </strong>
+                      <span className="status-current-owner">
+                        <TaskOwnersChip task={task} size={18} />
                       </span>
-                    ) : null}
-                  </div>
-                  <div className="status-current-progress">
-                    <span className="status-current-percent">{task.progress}%</span>
-                    <span className="status-current-bar">
-                      <ProgressBar
-                        value={task.progress}
-                        height={4}
-                        tone={task.blocked ? 'danger' : 'info'}
-                      />
-                    </span>
-                  </div>
-                  {canCheckinCurrent(task) ? (
-                    <button
-                      type="button"
-                      className="task-checkin-btn task-action-btn status-current-checkin"
-                      onClick={() => setCheckinTask(task)}
-                      title="点检任务"
-                    >
-                      <ClipboardCheck size={12} />
-                      点检
-                    </button>
-                  ) : null}
+                      {deadline ? (
+                        <span className="status-current-flags">
+                          <TaskDeadlineBadge state={deadline} />
+                          {deadline === 'overdue' ? (
+                            <span className="status-current-due">
+                              {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="status-current-progress">
+                      <span className="status-current-percent">{task.progress}%</span>
+                      <span className="status-current-bar">
+                        <ProgressBar
+                          value={task.progress}
+                          height={4}
+                          tone={task.blocked ? 'danger' : 'info'}
+                        />
+                      </span>
+                    </div>
+                    <ArrowRight size={13} />
+                  </button>
                 </li>
               ))}
             </ul>

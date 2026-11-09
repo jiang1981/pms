@@ -522,10 +522,14 @@
   font-size: 8.5px;
 }
 
-.risk-row > svg {
+.risk-row > svg,
+.status-current-row > svg {
   flex: 0 0 auto;
-  margin-top: 6px;
   color: var(--ink-300);
+}
+
+.risk-row > svg {
+  margin-top: 6px;
 }
 
 .risk-clear {
@@ -1601,7 +1605,7 @@
   line-height: 1.6;
 }
 
-/* 当前任务：进行中 / 已逾期的叶子任务紧凑清单，超过 5 条限高滚动，不撑高状态卡 */
+/* 当前任务：计划区间覆盖今天的叶子任务紧凑清单，超过 5 条限高滚动，不撑高状态卡 */
 .project-detail-page .status-current-tasks {
   padding: 14px 22px 15px;
   border-bottom: 1px solid var(--line);
@@ -1639,16 +1643,29 @@
   overscroll-behavior: contain;
 }
 
+/* 行即按钮：与「关注事项」一致，整行（含右侧箭头）点击打开该任务点检弹窗 */
 .project-detail-page .status-current-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 31px;
-  padding: 5px 0;
+  width: 100%;
+  min-height: 79px;
+  padding: 11px 9px;
+  border: 0;
   border-bottom: 1px dashed color-mix(in srgb, var(--line) 70%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease;
 }
 
-.project-detail-page .status-current-row:last-child {
+.project-detail-page .status-current-row:hover {
+  background: var(--surface-soft);
+}
+
+.project-detail-page .status-current-item:last-child .status-current-row {
   border-bottom: none;
 }
 
@@ -1723,17 +1740,12 @@
   width: 64px;
 }
 
-/* 行内点检：与任务分解表格同一套按钮样式，仅做可见性控制，不挤压进度列 */
-.project-detail-page .status-current-checkin {
-  flex: 0 0 auto;
-}
-
 @media (max-width: 760px) {
-  /* 窄屏当前任务改两行：任务名与时限标记一行，进度条与点检按钮一行 */
+  /* 窄屏当前任务改两行：任务名与时限标记一行，进度条与箭头一行；行高与关注事项行一致 */
   .project-detail-page .status-current-row {
     flex-wrap: wrap;
     gap: 6px;
-    padding: 7px 0;
+    padding: 11px 9px;
   }
 
   .project-detail-page .status-current-main {
@@ -2659,6 +2671,7 @@
 .project-detail-page .task-action-btn:focus-visible,
 .project-detail-page .task-actions-cell .icon-button:focus-visible,
 .project-detail-page .risk-row:focus-visible,
+.project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:focus-visible {
   outline: 2px solid var(--accent-500);
   outline-offset: 2px;
