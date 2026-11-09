@@ -2914,16 +2914,16 @@ export default function ProjectDetail() {
                       <PriorityBadge priority={issue.severity} />
                       <div className="proj-issue-main">
                         <strong>{issue.title}</strong>
-                        <span>
+                        <span className="proj-issue-meta">
                           <IssueTypeBadge type={issue.type} />
-                          {issue.owner} · {issue.statusMeta.label}
+                          <TaskOwnersChip task={{ assignee: issue.owner }} />
+                          <span>· {issue.statusMeta.label}</span>
+                          <em className={issue.isOverdue ? 'proj-issue-due is-overdue' : 'proj-issue-due'}>
+                            {issue.isOverdue ? '已逾期' : formatDate(issue.dueDate)}
+                          </em>
                         </span>
                       </div>
-                      {issue.isOverdue ? (
-                        <em className="proj-issue-overdue">已逾期</em>
-                      ) : (
-                        <em>{formatDate(issue.dueDate)}</em>
-                      )}
+                      <ArrowRight size={13} aria-hidden="true" />
                     </Link>
                   ))}
                 </div>

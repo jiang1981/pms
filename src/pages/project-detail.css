@@ -506,10 +506,11 @@
   font-size: 8.5px;
 }
 
-/* 行尾箭头：两处统一为独立右列，垂直居中于整行；不随内容折行或行高变化偏移。
+/* 行尾箭头：统一为独立右列，垂直居中于整行；不随内容折行或行高变化偏移。
    绝对定位脱离 flex 行盒，行高仍由内容决定；右侧预留「箭头 + 原 gap」，内容宽度不变 */
 .risk-row > svg,
-.status-current-row > svg {
+.status-current-row > svg,
+.proj-issue-row > svg {
   position: absolute;
   top: 50%;
   right: var(--list-row-inset, 9px);
@@ -572,15 +573,16 @@
   font-size: 8.5px;
 }
 
-.proj-issue-row > em {
+/* 日期并入元信息行：贴右显示，与状态文字同一行，避免和行尾箭头拥挤 */
+.proj-issue-due {
+  margin-left: auto;
   flex: 0 0 auto;
-  margin-top: 2px;
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-style: normal;
 }
 
-.proj-issue-row > em.proj-issue-overdue {
+.proj-issue-due.is-overdue {
   color: var(--danger-700);
 }
 
@@ -1608,6 +1610,12 @@
   padding-right: calc(var(--list-row-inset) + 22px);
 }
 
+/* 项目 Issue 行同样为行尾居中箭头预留右侧空间 */
+.project-detail-page .project-overview-grid .proj-issue-row {
+  position: relative;
+  padding-right: calc(var(--list-row-inset) + 22px);
+}
+
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .project-doc-row,
 .project-detail-page .project-overview-grid .recent-checkin-row,
@@ -1806,7 +1814,8 @@
 /* 责任人展示统一：任务表、当前任务、关注事项共用 TaskOwnersChip 与同字号 */
 .project-detail-page .task-owner-cell .owner-chip,
 .project-detail-page .status-current-owner .owner-chip,
-.project-detail-page .risk-owner .owner-chip {
+.project-detail-page .risk-owner .owner-chip,
+.project-detail-page .proj-issue-meta .owner-chip {
   font-size: 10px;
 }
 
@@ -2453,10 +2462,6 @@
   flex-wrap: wrap;
   gap: 5px 6px;
   font-size: 10px;
-}
-
-.project-detail-page .proj-issue-row > em {
-  font-size: 9.5px;
 }
 
 .project-detail-page .risk-count {
