@@ -640,39 +640,6 @@
   color: var(--accent-600);
 }
 
-.proj-issue-clear {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 0 20px 20px;
-}
-
-.proj-issue-clear > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-  color: var(--ink-500);
-  background: var(--surface-muted);
-}
-
-.proj-issue-clear strong {
-  display: block;
-  color: var(--ink-700);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.proj-issue-clear p {
-  margin-top: 2px;
-  color: var(--ink-400);
-  font-size: 9.5px;
-  line-height: 1.55;
-}
-
 /* Task tree */
 .task-tree-panel {
   overflow: hidden;
@@ -1629,9 +1596,45 @@
   margin-bottom: 7px;
 }
 
-.project-detail-page .status-current-count {
+/* 概览列表统一计数 + 查看全部入口：当前任务 / 关注事项 / 最近点检 / 项目文档 / 上位机版本共用 */
+.project-detail-page .overview-list-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.project-detail-page .overview-list-count {
   color: var(--ink-400);
   font-size: 9px;
+  white-space: nowrap;
+}
+
+.project-detail-page .overview-list-meta > .section-link {
+  height: 24px;
+  flex: 0 0 auto;
+}
+
+/* 文档 / 上位机版本两张资源卡的头右侧同组：计数入口 + 登记/发布操作，
+   窄屏允许组内换行，避免标题区把按钮挤出卡片可视范围 */
+.project-detail-page .overview-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.project-detail-page .overview-head-actions .overview-list-meta {
+  margin-left: 0;
+}
+
+.project-detail-page .overview-head-actions > .btn,
+.project-detail-page .overview-head-actions .project-release-action {
+  flex: 0 0 auto;
 }
 
 .project-detail-page .status-current-list {
@@ -1641,13 +1644,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.project-detail-page .status-current-list.is-scroll {
-  max-height: 176px;
-  padding-right: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 /* 行即按钮：与「关注事项」一致，整行（含右侧箭头）点击打开该任务点检弹窗。
@@ -2351,13 +2347,6 @@
 .project-detail-page .risk-icon.is-near {
   color: var(--warning-700);
   background: var(--warning-50);
-}
-
-.project-detail-page .risk-list.is-scroll {
-  max-height: 248px;
-  padding-right: 11px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .project-detail-page .risk-row div > span {

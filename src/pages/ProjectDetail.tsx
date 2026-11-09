@@ -109,6 +109,47 @@ type DetailTab = 'overview' | 'tasks' | 'checkins' | 'journey';
 
 const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'journey'];
 
+/** 概览列表区块统一最多展示条数，超出截断并给「查看全部」，不再限高内部滚动 */
+const OVERVIEW_LIST_LIMIT = 5;
+
+/**
+ * 当前任务、关注事项、最近点检、项目文档与上位机版本共用：
+ * 真实总数 + 截断提示 + 跳到对应列表。计数始终按原始条数计算，不出现截断后的「共 5 项」。
+ */
+function OverviewListMore({
+  total,
+  onClick,
+  unit = '项',
+  expanded = false
+}: {
+  total: number;
+  onClick: () => void;
+  unit?: string;
+  expanded?: boolean;
+}) {
+  if (!total) return null;
+  const truncated = !expanded && total > OVERVIEW_LIST_LIMIT;
+  return (
+    <span className="overview-list-meta">
+      <span className="overview-list-count">
+        共 {total} {unit}
+        {truncated ? ` · 显示前 ${OVERVIEW_LIST_LIMIT} 条` : ''}
+      </span>
+      {total > OVERVIEW_LIST_LIMIT ? (
+        <button type="button" className="section-link" onClick={onClick}>
+          {expanded ? (
+            '收起'
+          ) : (
+            <>
+              查看全部 <ArrowRight size={13} />
+            </>
+          )}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 interface TaskModalState {
   open: boolean;
   task?: Task | null;
@@ -982,6 +1023,9 @@ export default function ProjectDetail() {
   const [changeModalOpen, setChangeModalOpen] = useState(false);
   const [presetChangeStatus, setPresetChangeStatus] = useState<ProjectStatus | undefined>(undefined);
   const [docModalOpen, setDocModalOpen] = useState(false);
+  /** 项目文档 / 上位机版本没有独立列表页，查看全部在本卡内展开，与另外三个列表共用同一套截断 */
+  const [docsExpanded, setDocsExpanded] = useState(false);
+  const [releaseExpanded, setReleaseExpanded] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
   /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区高亮与图例高亮 */
@@ -1078,6 +1122,9 @@ export default function ProjectDetail() {
     () => currentTasks.map((task) => ({ task, deadline: deadlineStates.get(task.id) })),
     [currentTasks, deadlineStates]
   );
+  /** 两个概览列表共用同一截断口径：只取前 5 条渲染，计数仍用原始总数 */
+  const visibleCurrentTaskRows = currentTaskRows.slice(0, OVERVIEW_LIST_LIMIT);
+  const visibleAttentionItems = attentionItems.slice(0, OVERVIEW_LIST_LIMIT);
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   const documents = data?.documents ?? [];
@@ -1257,6 +1304,18 @@ export default function ProjectDetail() {
   };
   /** 扇区点击注册在图表初始化时，这里同步最新跳转函数 */
   jumpRef.current = jumpToTaskGroup;
+  /**
+   * 概览三个列表（当前任务 / 关注事项 / 最近点检）共用：切到目标 tab 并滚到对应面板顶部。
+   * 两帧等待 tab 内容挂载；任务分解与进度点检都没有筛选与分页，被截断的记录可直接看到。
+   */
+  const openOverviewList = (tab: DetailTab, selector: string) => {
+    setTab(tab);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+    );
+  };
   /** 风险条目全部由 deadlineStates 派生：逾期/临近截止与任务表标记同源，阻塞与 Issue 复用现有字段 */
   const nearDueCount = nearDueTasks.length;
   const overdueCount = leaves.filter((task) => deadlineStates.get(task.id) === 'overdue').length;
@@ -2253,10 +2312,13 @@ export default function ProjectDetail() {
           <div className="status-current-tasks">
             <div className="status-current-head">
               <span className="status-metric-label">当前任务</span>
-              <span className="status-current-count">共 {currentTasks.length} 项</span>
+              <OverviewListMore
+                total={currentTasks.length}
+                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+              />
             </div>
-            <ul className={`status-current-list${currentTasks.length > 5 ? ' is-scroll' : ''}`}>
-              {currentTaskRows.map(({ task, deadline }) => {
+            <ul className="status-current-list">
+              {visibleCurrentTaskRows.map(({ task, deadline }) => {
                 // 与任务分解表格同一判定：无点检权限时只展示进度，不提供可点击入口与箭头
                 const canCheckin = canCheckinTask(task);
                 const content = (
@@ -2508,15 +2570,22 @@ export default function ProjectDetail() {
                   <h2 className="panel-title">项目文档</h2>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
-                {isProjectManager && !isClosed ? (
-                  <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
-                    <Plus size={13} /> 登记文档
-                  </button>
-                ) : null}
+                <div className="overview-head-actions">
+                  <OverviewListMore
+                    total={documents.length}
+                    expanded={docsExpanded}
+                    onClick={() => setDocsExpanded((value) => !value)}
+                  />
+                  {isProjectManager && !isClosed ? (
+                    <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
+                      <Plus size={13} /> 登记文档
+                    </button>
+                  ) : null}
+                </div>
               </div>
               {documents.length ? (
                 <div className="project-doc-list">
-                  {documents.map((doc) => {
+                  {(docsExpanded ? documents : documents.slice(0, OVERVIEW_LIST_LIMIT)).map((doc) => {
                     const Icon = docIcon(doc.kind);
                     const href = doc.docStored
                       ? doc.source === 'requirement'
@@ -2589,42 +2658,49 @@ export default function ProjectDetail() {
                     <h2 className="panel-title">上位机版本</h2>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
-                  {project.status === 'completed' && can('software:version') && softwareBook?.software.length ? (
-                    <div className="project-release-action">
-                      <select
-                        className="select"
-                        value={releaseSoftware}
-                        onChange={(event) => setReleaseSoftware(event.target.value)}
-                        aria-label="选择要发布新版本的上位机"
-                      >
-                        <option value="">选择上位机</option>
-                        {softwareBook.software
-                          .filter((item) => item.status !== 'retired')
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        disabled={!releaseSoftware}
-                        onClick={() =>
-                          navigate(
-                            `/software/${releaseSoftware}?newVersion=1&projectId=${project.id}&projectName=${encodeURIComponent(
-                              project.name
-                            )}`
-                          )
-                        }
-                      >
-                        <Send size={13} /> 提交新版本
-                      </button>
-                    </div>
-                  ) : null}
+                  <div className="overview-head-actions">
+                    <OverviewListMore
+                      total={releaseVersions.length}
+                      expanded={releaseExpanded}
+                      onClick={() => setReleaseExpanded((value) => !value)}
+                    />
+                    {project.status === 'completed' && can('software:version') && softwareBook?.software.length ? (
+                      <div className="project-release-action">
+                        <select
+                          className="select"
+                          value={releaseSoftware}
+                          onChange={(event) => setReleaseSoftware(event.target.value)}
+                          aria-label="选择要发布新版本的上位机"
+                        >
+                          <option value="">选择上位机</option>
+                          {softwareBook.software
+                            .filter((item) => item.status !== 'retired')
+                            .map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          disabled={!releaseSoftware}
+                          onClick={() =>
+                            navigate(
+                              `/software/${releaseSoftware}?newVersion=1&projectId=${project.id}&projectName=${encodeURIComponent(
+                                project.name
+                              )}`
+                            )
+                          }
+                        >
+                          <Send size={13} /> 提交新版本
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
                 {releaseVersions.length ? (
                   <div className="project-release-list">
-                    {releaseVersions.map((item) => (
+                    {(releaseExpanded ? releaseVersions : releaseVersions.slice(0, OVERVIEW_LIST_LIMIT)).map((item) => (
                       <Link className="project-release-row" key={item.id} to={`/software/${item.softwareId}`}>
                         <span className="project-release-icon">
                           <Package size={14} />
@@ -2664,9 +2740,11 @@ export default function ProjectDetail() {
                   <h2 className="panel-title">最近点检</h2>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
-                <button className="section-link" onClick={() => setTab('checkins')}>
-                  查看全部 <ArrowRight size={13} />
-                </button>
+                <OverviewListMore
+                  total={data.checkins.length}
+                  unit="条"
+                  onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
+                />
               </div>
               {data.checkins.length === 0 ? (
                 <EmptyState
@@ -2688,7 +2766,7 @@ export default function ProjectDetail() {
                 />
               ) : (
                 <div className="recent-checkin-list">
-                  {data.checkins.slice(0, 4).map((checkin) => (
+                  {data.checkins.slice(0, OVERVIEW_LIST_LIMIT).map((checkin) => (
                     <div className="recent-checkin-row" key={checkin.id}>
                       <Avatar name={checkin.author} size={28} />
                       <div className="recent-checkin-main">
@@ -2722,11 +2800,14 @@ export default function ProjectDetail() {
                   <h2 className="panel-title">关注事项</h2>
                   <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
                 </div>
-                {attentionItems.length > 0 && <span className="risk-count">{attentionItems.length}</span>}
+                <OverviewListMore
+                  total={attentionItems.length}
+                  onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+                />
               </div>
               {attentionItems.length ? (
-                <div className={`risk-list${attentionItems.length > 4 ? ' is-scroll' : ''}`}>
-                  {attentionItems.map(({ task, reason }) => {
+                <div className="risk-list">
+                  {visibleAttentionItems.map(({ task, reason }) => {
                     // 与任务分解表格同一判定：无点检权限时保留风险信息，但不提供可点击入口与箭头
                     const canCheckin = canCheckinTask(task);
                     const inner = (
@@ -2819,15 +2900,12 @@ export default function ProjectDetail() {
                   </Link>
                 </div>
               ) : (
-                <div className="proj-issue-clear">
-                  <span>
-                    <ShieldCheck size={18} />
-                  </span>
-                  <div>
-                    <strong>{projectIssues.length ? '本项目 Issue 已全部闭环' : '本项目还没有 Issue'}</strong>
-                    <p>发现风险或阻塞时及时登记，便于跟踪责任人与解决时间。</p>
-                  </div>
-                </div>
+                <EmptyState
+                  compact
+                  icon={ShieldCheck}
+                  title={projectIssues.length ? '本项目 Issue 已全部闭环' : '本项目还没有 Issue'}
+                  description="发现风险或阻塞时及时登记，便于跟踪责任人与解决时间。"
+                />
               )}
             </section>
           </aside>
