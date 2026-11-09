@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -11,8 +11,6 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   CircleSlash,
   ClipboardCheck,
   Clock3,
@@ -585,69 +583,40 @@ function aggregateTaskStatus(task: Task): TaskStatus {
   return 'in_progress';
 }
 
-/** 统计任务树下全部子任务条数，用于决定分组内是否限高滚动 */
-function countTaskDescendants(task: Task): number {
-  return (task.children ?? []).reduce((sum, child) => sum + 1 + countTaskDescendants(child), 0);
+/** 临近截止阈值（天）：任务分解表、当前任务区块与右侧「临近截止」风险条目共用 */
+const NEAR_DUE_DAYS = 7;
+
+/** 临近截止：未完成、未逾期、截止日期剩余 0–NEAR_DUE_DAYS 天 */
+function isNearDueTask(task: Task, todayStart: Date) {
+  if (task.progress >= 100 || task.isOverdue || !task.dueDate) return false;
+  const due = new Date(`${task.dueDate}T00:00:00`);
+  const diff = (due.getTime() - todayStart.getTime()) / 86400000;
+  return diff >= 0 && diff <= NEAR_DUE_DAYS;
 }
 
-/** 任务进度卡中的子任务行：名称、责任人、进度、状态、截止日期一次给全，二三级按深度缩进 */
-function TaskProgressSubtask({
-  task,
-  depth,
-  actorName
-}: {
-  task: Task;
-  depth: number;
-  actorName?: string;
-}) {
-  const mine = Boolean(actorName && assigneeNames(task).includes(actorName));
-  return (
-    <>
-      <div className={`phase-subtask depth-${depth}`} style={{ paddingLeft: `${22 + (depth - 1) * 14}px` }}>
-        <div className="phase-subtask-main">
-          <span className="phase-subtask-wbs">{task.wbs}</span>
-          {mine ? (
-            <span className="task-mine-tag" title="我承担的任务" aria-label="我承担的任务">
-              <Star size={11} strokeWidth={1.25} fill="currentColor" aria-hidden="true" />
-            </span>
-          ) : null}
-          <strong className="phase-subtask-title">{task.title}</strong>
-          <PriorityBadge priority={task.priority} />
-          {task.blocked && task.progress < 100 ? (
-            <Badge tone="danger">
-              <AlertTriangle size={10} /> 阻塞
-            </Badge>
-          ) : null}
-          {task.isOverdue && !task.blocked ? <Badge tone="warning">已逾期</Badge> : null}
-          <span className="phase-subtask-owner">
-            <TaskOwnersChip task={task} size={18} />
-          </span>
-          <span className={`phase-subtask-date${task.isOverdue ? ' is-overdue' : ''}`}>
-            {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
-          </span>
-        </div>
-        <div className="phase-subtask-side">
-          <span className="phase-subtask-percent">{task.progress}%</span>
-          <span className="phase-subtask-bar">
-            <ProgressBar
-              value={task.progress}
-              height={4}
-              tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
-            />
-          </span>
-          <TaskStatusBadge status={task.status} />
-        </div>
-      </div>
-      {(task.children ?? []).map((child) => (
-        <TaskProgressSubtask key={child.id} task={child} depth={depth + 1} actorName={actorName} />
-      ))}
-    </>
-  );
+/** 时限标记：已逾期 danger / 临近截止 warning，同一位置与尺寸；其余情况不渲染 */
+function TaskDeadlineBadge({ task, nearDue = false }: { task: Task; nearDue?: boolean }) {
+  if (task.isOverdue) {
+    return (
+      <Badge tone="danger" className="task-deadline-badge">
+        <AlertTriangle size={10} /> 已逾期
+      </Badge>
+    );
+  }
+  if (nearDue) {
+    return (
+      <Badge tone="warning" className="task-deadline-badge">
+        <Timer size={10} /> 临近截止
+      </Badge>
+    );
+  }
+  return null;
 }
 
 function TaskRow({
   task,
   isChild,
+  nearDue,
   locked,
   editLocked,
   lockHint,
@@ -664,6 +633,8 @@ function TaskRow({
 }: {
   task: Task;
   isChild?: boolean;
+  /** 临近截止标记：由页面统一按 NEAR_DUE_DAYS 派生后传入，行组件不重复计算 */
+  nearDue?: boolean;
   locked?: boolean;
   /** 任务字段编辑的冻结态：仅项目已完成/已中止时禁用，进行中与暂停仍允许负责人或责任人编辑 */
   editLocked?: boolean;
@@ -707,24 +678,8 @@ function TaskRow({
                 <AlertTriangle size={10} /> 阻塞
               </Badge>
             )}
-            {task.isOverdue && !task.blocked && (
-              <Badge tone="warning">已逾期</Badge>
-            )}
-            {!isChild && (
-              <span className="task-group-meter">
-                <span className="task-group-meter-value">
-                  {task.progress}
-                  <em>%</em>
-                </span>
-                <span className="task-group-meter-bar">
-                  <ProgressBar
-                    value={task.progress}
-                    height={5}
-                    tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
-                  />
-                </span>
-                <TaskStatusBadge status={aggregateTaskStatus(task)} />
-              </span>
+            {!(task.blocked && task.progress < 100) && (
+              <TaskDeadlineBadge task={task} nearDue={nearDue} />
             )}
           </div>
           <div className="task-subline">
@@ -758,6 +713,17 @@ function TaskRow({
       </div>
       <div className="task-owner-cell">
         <TaskOwnersChip task={task} />
+      </div>
+      <div className="task-progress-cell">
+        <div className="task-progress-number">
+          <span>{task.progress}%</span>
+          <TaskStatusBadge status={aggregateTaskStatus(task)} />
+        </div>
+        <ProgressBar
+          value={task.progress}
+          height={5}
+          tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
+        />
       </div>
       <div className={`task-due-cell ${task.isOverdue ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
@@ -917,21 +883,43 @@ export default function ProjectDetail() {
   const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
   const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
-  /** 任务进度卡分组折叠：仅记录收起的分组，默认全部展开，重渲染/切 Tab 不回弹 */
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<number>>(() => new Set());
 
-  useEffect(() => {
-    setCollapsedGroups(new Set());
-  }, [id]);
+
 
   const project = data?.project;
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
   const risks = useMemo(() => collectRisks(project?.tasks), [project]);
-  /** 任务进度卡全部子任务条数，超过 8 条时限高滚动，避免概览卡片无限增高 */
-  const totalSubtaskCount = useMemo(
-    () => (project?.tasks ?? []).reduce((sum, phase) => sum + countTaskDescendants(phase), 0),
-    [project]
+  const todayStart = useMemo(() => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    return date;
+  }, []);
+  /** 临近截止口径：只对叶子任务判定，与右侧风险条目、「当前任务」区块共用同一派生 */
+  const nearDueTasks = useMemo(
+    () => leaves.filter((task) => isNearDueTask(task, todayStart)),
+    [leaves, todayStart]
   );
+  const nearDueTaskIds = useMemo(
+    () => new Set(nearDueTasks.map((task) => task.id)),
+    [nearDueTasks]
+  );
+  /**
+   * 当前任务：最小层级（叶子）中「进行中」或「已逾期」的执行任务；逾期优先、其余保持任务树顺序。
+   * 已逾期沿用任务树 isOverdue 字段（已完成任务即使过了截止日期也不计逾期），与任务表口径一致。
+   */
+  const currentTasks = useMemo(() => {
+    const relevant = leaves.filter(
+      (task) => aggregateTaskStatus(task) === 'in_progress' || Boolean(task.isOverdue)
+    );
+    return relevant
+      .map((task, index) => ({ task, index }))
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.task.isOverdue)) - Number(Boolean(a.task.isOverdue)) ||
+          a.index - b.index
+      )
+      .map(({ task }) => task);
+  }, [leaves]);
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   const documents = data?.documents ?? [];
@@ -1103,14 +1091,7 @@ export default function ProjectDetail() {
     );
   };
   /** 风险条目全部由现有字段派生：taskStats 逾期、任务树 blocked、Issue 列表、任务截止日期，不新增接口 */
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const nearDueCount = leaves.filter((task) => {
-    if (task.progress >= 100 || task.isOverdue || !task.dueDate) return false;
-    const due = new Date(`${task.dueDate}T00:00:00`);
-    const diff = (due.getTime() - todayStart.getTime()) / 86400000;
-    return diff >= 0 && diff <= 7;
-  }).length;
+  const nearDueCount = nearDueTasks.length;
   const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
   const riskItems = [
     { key: 'overdue', label: '逾期任务', count: taskStats.overdue, icon: Clock3 },
@@ -1192,6 +1173,9 @@ export default function ProjectDetail() {
   );
   const changeReviewing = subState === 'change_reviewing';
   const hasReviewingChange = Boolean(project.changeReviewing) || Boolean(activeChange);
+  /** 当前任务：仅进行中且无在途审批时展示；审批中/规划中/已完成/已中止都不渲染 */
+  const showCurrentTasks =
+    project.status === 'in_progress' && !startupConfirming && !changeReviewing && !hasReviewingChange;
   /** 进行中的「运行」子状态跟随健康度措辞，避免与右侧健康度徽标自相矛盾 */
   const stageHealthSuffix =
     project.health.key === 'healthy'
@@ -1250,6 +1234,9 @@ export default function ProjectDetail() {
           : ''
       : '';
   const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
+  /** 与任务分解表格同一判定：任务责任人 或 项目负责人，且当前上下文允许点检 */
+  const canCheckinCurrent = (task: Task) =>
+    checkinAllowed && (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
   const canCreateChange = Boolean(
     isProjectOwner &&
       !isPlanning &&
@@ -2083,6 +2070,60 @@ export default function ProjectDetail() {
 
         </div>
 
+        {showCurrentTasks && currentTasks.length ? (
+          <div className="status-current-tasks">
+            <div className="status-current-head">
+              <span className="status-metric-label">当前任务</span>
+              <span className="status-current-count">共 {currentTasks.length} 项</span>
+            </div>
+            <ul className={`status-current-list${currentTasks.length > 5 ? ' is-scroll' : ''}`}>
+              {currentTasks.map((task) => (
+                <li key={task.id} className="status-current-row">
+                  <div className="status-current-main">
+                    <span className="status-current-wbs">{task.wbs}</span>
+                    <strong className="status-current-title" title={task.title}>
+                      {task.title}
+                    </strong>
+                    <span className="status-current-owner">
+                      <TaskOwnersChip task={task} size={18} />
+                    </span>
+                    {task.isOverdue || nearDueTaskIds.has(task.id) ? (
+                      <span className="status-current-flags">
+                        <TaskDeadlineBadge task={task} nearDue={nearDueTaskIds.has(task.id)} />
+                        {task.isOverdue ? (
+                          <span className="status-current-due">
+                            {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="status-current-progress">
+                    <span className="status-current-percent">{task.progress}%</span>
+                    <span className="status-current-bar">
+                      <ProgressBar
+                        value={task.progress}
+                        height={4}
+                        tone={task.blocked ? 'danger' : 'info'}
+                      />
+                    </span>
+                  </div>
+                  {canCheckinCurrent(task) ? (
+                    <button
+                      type="button"
+                      className="task-checkin-btn task-action-btn status-current-checkin"
+                      onClick={() => setCheckinTask(task)}
+                      title="点检任务"
+                    >
+                      <ClipboardCheck size={12} />
+                      点检
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
           <div className="flow-current">
             <div className="flow-stage">
@@ -2270,141 +2311,6 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <div className="project-overview-grid">
-            <section className="panel phase-panel overview-phases">
-              <div className="panel-header detail-section-head">
-                <div>
-                  <DetailKicker text="TASK PROGRESS" />
-                  <h2 className="panel-title">任务进度</h2>
-                  <p>按任务分组查看各组的推进情况</p>
-                </div>
-                {structureLocked && isProjectOwner ? (
-                  <button className="btn btn-secondary btn-sm" onClick={requestChange}>
-                    <GitCompareArrows size={13} /> 变更任务分解
-                  </button>
-                ) : isProjectManager ? (
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setTaskModal({ open: true, task: null, parent: null })}
-                  >
-                    <Plus size={13} /> 拆解任务
-                  </button>
-                ) : null}
-              </div>
-              {project.tasks?.length ? (
-                <div className={`phase-list${totalSubtaskCount > 8 ? ' is-scroll' : ''}`}>
-                  {project.tasks.map((phase) => {
-                    const children = phase.children ?? [];
-                    const expanded = !collapsedGroups.has(phase.id);
-                    const bodyId = `task-group-${phase.id}`;
-                    const toggle = () => {
-                      setCollapsedGroups((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(phase.id)) next.delete(phase.id);
-                        else next.add(phase.id);
-                        return next;
-                      });
-                    };
-                    const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-                      if (event.key !== 'Enter' && event.key !== ' ') return;
-                      event.preventDefault();
-                      toggle();
-                    };
-                    return (
-                      <div
-                        className={`phase-group${expanded ? ' is-expanded' : ' is-collapsed'}`}
-                        key={phase.id}
-                      >
-                        <div
-                          className={`phase-row${children.length ? ' is-toggle' : ''}`}
-                          role={children.length ? 'button' : undefined}
-                          tabIndex={children.length ? 0 : undefined}
-                          aria-expanded={children.length ? expanded : undefined}
-                          aria-controls={children.length ? bodyId : undefined}
-                          onClick={children.length ? toggle : undefined}
-                          onKeyDown={children.length ? handleKeyDown : undefined}
-                        >
-                          <span className="phase-lead">
-                            <span className="phase-toggle" aria-hidden="true">
-                              {children.length ? (
-                                expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />
-                              ) : null}
-                            </span>
-                            <span className={`phase-index ${phase.progress >= 100 ? 'done' : ''}`}>
-                              {phase.progress >= 100 ? <Check size={12} /> : phase.wbs}
-                            </span>
-                          </span>
-                          <div className="phase-info">
-                            <div className="phase-title-line">
-                              <strong>{phase.title}</strong>
-                              {phase.blocked && <Badge tone="danger">有阻塞</Badge>}
-                              <TaskStatusBadge status={aggregateTaskStatus(phase)} />
-                            </div>
-                            <div className="phase-meta">
-                              <TaskOwnersChip task={phase} size={19} />
-                              <span>
-                                {children.length
-                                  ? `${phase.doneSubtasks}/${phase.totalSubtasks} 项子任务完成`
-                                  : `${phase.estimateDays} 人天 · ${formatDate(phase.dueDate)} 截止`}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="phase-progress">
-                            <div className="phase-progress-top">
-                              <strong>{phase.progress}%</strong>
-                              <span>{children.length ? '汇总进度' : '任务进度'}</span>
-                            </div>
-                            <ProgressBar
-                              value={phase.progress}
-                              height={5}
-                              tone={phase.blocked ? 'danger' : phase.progress >= 100 ? 'accent' : 'info'}
-                              className="phase-progress-bar"
-                            />
-                          </div>
-                        </div>
-                        <div
-                          className="phase-tasks"
-                          id={children.length ? bodyId : undefined}
-                          role="group"
-                          aria-label={`${phase.title}的子任务`}
-                          hidden={Boolean(children.length) && !expanded}
-                        >
-                          {children.length ? (
-                            children.map((child) => (
-                              <TaskProgressSubtask
-                                key={child.id}
-                                task={child}
-                                depth={1}
-                                actorName={actor?.name}
-                              />
-                            ))
-                          ) : (
-                            <p className="phase-task-empty">该分组暂无子任务</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <EmptyState
-                  icon={ListTree}
-                  compact
-                  title="还没有拆解任务"
-                  description="先建立一级任务，再拆出可独立执行和点检的子任务。"
-                  action={
-                    isProjectManager ? (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => setTaskModal({ open: true, task: null, parent: null })}
-                      >
-                        <Plus size={13} /> 新增任务
-                      </button>
-                    ) : null
-                  }
-                />
-              )}
-            </section>
-
             <div className="overview-resources">
             <section className="panel project-docs-panel">
               <div className="panel-header detail-section-head">
@@ -2748,6 +2654,7 @@ export default function ProjectDetail() {
               <div className="task-tree-head">
                 <span>任务</span>
                 <span>责任人</span>
+                <span>进度</span>
                 <span>截止日期</span>
                 <span>操作</span>
               </div>
@@ -2760,6 +2667,7 @@ export default function ProjectDetail() {
                   >
                     <TaskRow
                       task={rootTask}
+                      nearDue={nearDueTaskIds.has(rootTask.id)}
                       locked={structureLocked}
                       lockHint={project.lockHint}
                       canEdit={
@@ -2782,6 +2690,7 @@ export default function ProjectDetail() {
                       <TaskRow
                         key={child.id}
                         task={child}
+                        nearDue={nearDueTaskIds.has(child.id)}
                         isChild
                         locked={structureLocked}
                         lockHint={project.lockHint}

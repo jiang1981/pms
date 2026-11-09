@@ -379,6 +379,17 @@ export function Modal({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  /** 打开时记住触发元素，关闭/卸载后把焦点还回去（包括点检这类关闭后整块卸载的弹窗） */
+  useEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    const target =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    return () => {
+      if (target && target.isConnected) target.focus();
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     scrollLocks += 1;
