@@ -1610,10 +1610,16 @@
   align-items: center;
 }
 
-/* 徽标高度与关注事项原因标签一致（20 → 18），仅概览网格生效，不动色板与文案 */
+/* 概览网格内的徽标统一到关注事项原因标签的规格：高度 18、圆角 4、9px/600、
+   左右内边距 5；只保留各自语义配色（warning/danger/accent/info），不改文案 */
 .project-detail-page .project-overview-grid .priority-tag,
 .project-detail-page .project-overview-grid .issue-type-tag {
+  min-width: 0;
   height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 600;
 }
 
 /* 当前任务位于状态卡内部，没有独立卡片底边：共用同一条分隔线，左右内边距交给父容器 */
