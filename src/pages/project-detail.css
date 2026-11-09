@@ -530,37 +530,11 @@
   color: var(--ink-300);
 }
 
-.risk-clear {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 0 20px 20px;
-}
-
-.risk-clear > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  border-radius: 9px;
+/* 关注事项健康态复用共享 EmptyState；图标保持正向强调色，与卡片内的其它空态区分语义 */
+.project-detail-page .risk-panel .empty-icon {
+  border-color: var(--accent-100);
   color: var(--accent-600);
   background: var(--accent-50);
-}
-
-.risk-clear strong {
-  display: block;
-  color: var(--ink-700);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.risk-clear p {
-  margin-top: 2px;
-  color: var(--ink-400);
-  font-size: 9.5px;
-  line-height: 1.55;
 }
 
 .proj-issue-panel .panel-header {

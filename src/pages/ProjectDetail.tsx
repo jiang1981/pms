@@ -2876,15 +2876,12 @@ export default function ProjectDetail() {
                   })}
                 </div>
               ) : (
-                <div className="risk-clear">
-                  <span>
-                    <ShieldCheck size={20} />
-                  </span>
-                  <div>
-                    <strong>当前风险可控</strong>
-                    <p>没有阻塞、临期或已逾期任务，继续保持当前节奏。</p>
-                  </div>
-                </div>
+                <EmptyState
+                  compact
+                  icon={ShieldCheck}
+                  title="当前风险可控"
+                  description="没有阻塞、临期或已逾期任务，继续保持当前节奏。"
+                />
               )}
               <OverviewListFooter
                 total={attentionItems.length}
