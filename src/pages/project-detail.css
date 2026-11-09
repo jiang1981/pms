@@ -1605,6 +1605,13 @@
   line-height: 1.6;
 }
 
+/* 列表行左右内边距与行间分割线共用同一内缩，线跟随行内容（正文左边缘 / 右侧箭头）而不是容器盒。
+   章节头分割线由 --section-head-inset 控制，绑定在 .detail-section-head::after 上，与行盒无耦合，
+   因此数值不会作用到这里；需要改线位置时只改 --list-row-inset，行盒与线同步移动 */
+.project-detail-page {
+  --list-row-inset: 9px;
+}
+
 /* 当前任务：计划区间覆盖今天的叶子任务紧凑清单，超过 5 条限高滚动，不撑高状态卡 */
 .project-detail-page .status-current-tasks {
   padding: 14px 22px 15px;
@@ -1643,16 +1650,18 @@
   overscroll-behavior: contain;
 }
 
-/* 行即按钮：与「关注事项」一致，整行（含右侧箭头）点击打开该任务点检弹窗 */
+/* 行即按钮：与「关注事项」一致，整行（含右侧箭头）点击打开该任务点检弹窗。
+   虚线不再走 border 全宽，改为 ::after 按行内边距内缩绘制，保留透明 border 占位，行高不变 */
 .project-detail-page .status-current-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
   min-height: 79px;
-  padding: 11px 9px;
+  padding: 11px var(--list-row-inset);
   border: 0;
-  border-bottom: 1px dashed color-mix(in srgb, var(--line) 70%, transparent);
+  border-bottom: 1px solid transparent;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1661,12 +1670,26 @@
   transition: background 0.16s ease;
 }
 
+.project-detail-page .status-current-row::after {
+  content: '';
+  position: absolute;
+  right: var(--list-row-inset);
+  bottom: -1px;
+  left: var(--list-row-inset);
+  border-top: 1px dashed color-mix(in srgb, var(--line) 70%, transparent);
+  pointer-events: none;
+}
+
 .project-detail-page .status-current-row:hover {
   background: var(--surface-soft);
 }
 
 .project-detail-page .status-current-item:last-child .status-current-row {
   border-bottom: none;
+}
+
+.project-detail-page .status-current-item:last-child .status-current-row::after {
+  display: none;
 }
 
 /* 无点检权限：保留任务信息，但不给点击与悬停反馈，也不显示箭头 */
@@ -1763,7 +1786,7 @@
   .project-detail-page .status-current-row {
     flex-wrap: wrap;
     gap: 6px;
-    padding: 11px 9px;
+    padding: 11px var(--list-row-inset);
   }
 
   .project-detail-page .status-current-main {
