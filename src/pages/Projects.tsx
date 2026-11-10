@@ -9,7 +9,6 @@ import {
   FileText,
   FolderKanban,
   FolderPlus,
-  GitCompareArrows,
   GitMerge,
   ListChecks,
   Plus,
@@ -17,7 +16,7 @@ import {
   Timer
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Project } from '../lib/types';
+import type { Project, Tone } from '../lib/types';
 import { formatDateRange, remainingLabel } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
@@ -25,14 +24,13 @@ import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
 import {
   Avatar,
+  Badge,
   EmptyState,
   ErrorBlock,
-  HealthBadge,
   LoadingBlock,
   PageHeader,
   PriorityBadge,
-  ProgressBar,
-  ProjectStatusBadge
+  ProgressBar
 } from '../components/ui';
 import './projects.css';
 
@@ -51,6 +49,67 @@ function isClosedStatus(status: Project['status']) {
   return status === 'completed' || status === 'aborted';
 }
 
+type RowBadge = { label: string; tone: Tone };
+
+const TONE_RANK: Record<Tone, number> = {
+  neutral: 0,
+  info: 1,
+  success: 2,
+  warning: 3,
+  danger: 4
+};
+
+/**
+ * 只标异常、不标常态，并把状态与健康度合并为一条文案：
+ * - 进行中（running）与健康「正常 / 待启动 / 待结项」不产出徽标；
+ * - 非常态流程只保留规划中、启动确认中、变更审批中、已暂停、已中止、已完成；
+ * - 健康度只保留 warning / danger，与流程文案同义时去重；
+ * - 多个不同维度同时存在时用「 · 」合并，避免一条风险出现两次。
+ */
+function projectRowBadge(project: Project): RowBadge | null {
+  const labels: RowBadge[] = [];
+  const { health } = project;
+
+  switch (project.status) {
+    case 'planning':
+      labels.push({ label: '规划中', tone: 'neutral' });
+      break;
+    case 'on_hold':
+      labels.push({ label: '已暂停', tone: 'warning' });
+      break;
+    case 'completed':
+      labels.push({ label: '已完成', tone: 'success' });
+      break;
+    case 'aborted':
+      labels.push({ label: '已中止', tone: 'danger' });
+      break;
+    default:
+      break;
+  }
+
+  if (project.subState === 'startup_confirming') {
+    labels.push({ label: '启动确认中', tone: 'warning' });
+  } else if (project.subState === 'change_reviewing') {
+    labels.push({ label: '变更审批中', tone: 'warning' });
+  }
+
+  const healthNeedsAttention =
+    (health.tone === 'warning' || health.tone === 'danger') &&
+    health.key !== 'aborted' &&
+    !labels.some((item) => item.label === health.label);
+  if (healthNeedsAttention) {
+    labels.push({ label: health.label, tone: health.tone });
+  }
+
+  if (labels.length === 0) return null;
+
+  const tone = labels.reduce(
+    (worst, item) => (TONE_RANK[item.tone] > TONE_RANK[worst] ? item.tone : worst),
+    labels[0].tone
+  );
+  return { label: labels.map((item) => item.label).join(' · '), tone };
+}
+
 function projectTimeLabel(project: Project) {
   if (project.status === 'completed') return '已完成';
   if (project.status === 'aborted') return '已中止';
@@ -65,6 +124,7 @@ function ProjectRow({ project }: { project: Project }) {
     project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
   // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
   const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
+  const rowBadge = projectRowBadge(project);
 
   return (
     <Link to={`/projects/${project.id}`} className={`project-row bar-${barTone}`}>
@@ -77,17 +137,11 @@ function ProjectRow({ project }: { project: Project }) {
               <span className="project-flag-text">{project.myRole}</span>
             </span>
           )}
-          <span className="project-status-inline">
-            <ProjectStatusBadge
-              status={project.status}
-              label={project.subStateLabel}
-              tone={project.subStateTone}
-            />
-            <HealthBadge health={project.health} />
-          </span>
-          {project.activeChange && (
-            <span className="project-change-flag" title={`变更 ${project.activeChange.code} 审批中`}>
-              <GitCompareArrows size={11} /> 变更中
+          {rowBadge && (
+            <span className="project-status-inline">
+              <Badge tone={rowBadge.tone} dot>
+                {rowBadge.label}
+              </Badge>
             </span>
           )}
           {(project.mergedCount ?? 0) > 0 && (

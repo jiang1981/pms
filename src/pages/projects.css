@@ -663,7 +663,6 @@
 
 /* 项目标签/标记与需求标签同尺寸 */
 .project-mine-flag,
-.project-change-flag,
 .project-merge-flag {
   display: inline-flex;
   align-items: center;
@@ -675,7 +674,7 @@
   font-weight: 500;
 }
 
-/* 变更中必须完整可见；角色不压缩，空间不足时整组换行；合并标记文字可省略 */
+/* 角色不压缩，空间不足时整组换行；合并标记文字可省略 */
 .project-mine-flag {
   flex: 0 0 auto;
 }
@@ -685,7 +684,6 @@
   min-width: 0;
 }
 
-.project-change-flag,
 .project-merge-flag > svg {
   flex: 0 0 auto;
 }
@@ -701,12 +699,6 @@
   border: 1px solid var(--accent-200);
   background: var(--accent-50);
   color: var(--accent-700);
-}
-
-.project-change-flag {
-  border: 1px solid var(--warning-100);
-  background: var(--warning-50);
-  color: var(--warning-700);
 }
 
 .project-merge-flag {
