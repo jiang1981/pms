@@ -12,7 +12,7 @@
   padding: 0 11px;
   border: 1px solid var(--field-line);
   border-radius: 9px;
-  background: var(--surface);
+  background: var(--field-bg);
   color: var(--ink-900);
   font-size: 12.5px;
   line-height: 1.2;
@@ -32,6 +32,7 @@
 .drp-trigger:focus-visible,
 .drp-trigger[aria-expanded='true'] {
   border-color: var(--accent-500);
+  background: var(--surface);
   box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
 }
 

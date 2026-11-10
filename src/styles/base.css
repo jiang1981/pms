@@ -16,9 +16,11 @@
   --line: #e3e6de;
   --line-soft: #e9ece5;
   --line-strong: #d4dad1;
-  /* 表单控件描边：默认态在白底上 3.0:1，hover 3.9:1，focus 4.1:1 + 主色环 */
-  --field-line: #8f978e;
-  --field-line-hover: #78837a;
+  /* 表单控件默认态：浅底 + 浅描边共同界定输入区，描边不再用深灰硬撑（≈1.4:1）；
+     hover 描边加深一档，focus 才上主色描边 + 3px 浅环，并把底提回纯白 */
+  --field-bg: #fbfcfa;
+  --field-line: #d3d9d1;
+  --field-line-hover: #aab5ab;
   --accent-900: #153e31;
   --accent-800: #194b3b;
   --accent-700: #1d5a46;
@@ -504,7 +506,7 @@ input[type='number'] {
   width: 100%;
   border: 1px solid var(--field-line);
   border-radius: 9px;
-  background-color: var(--surface);
+  background-color: var(--field-bg);
   color: var(--ink-900);
   font-size: 12.5px;
   font-family: inherit;
@@ -622,6 +624,7 @@ input[type='datetime-local']:focus,
 input[type='month']:focus,
 input[type='number']:focus {
   border-color: var(--accent-500);
+  background-color: var(--surface);
   box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
 }
 
