@@ -493,7 +493,7 @@ export default function RequirementDetail() {
   // 草稿只属于提出人：继续编辑或直接提交评审
   const canEditDraft = isDraft && isProposer && can('requirement:create');
 
-  // ---------- 需求历程：创建 → 评审 → 变更 → 状态流转 → 转项目 → 澄清备注 ----------
+  // ---------- 需求历程：创建 → 评审 → 变更 → 状态流转 → 转项目（备注只在备注区，不进历程） ----------
   const journeyEvents: JourneyEvent[] = [];
   const changeAsc = [...changes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   /** 变更 diff 里保留了原始值，用它还原创建时的初始标题/优先级等；没有留痕时退回当前值 */
@@ -712,20 +712,7 @@ export default function RequirementDetail() {
     });
   }
 
-  notes.forEach((note) => {
-    journeyEvents.push({
-      key: `note-${note.id}`,
-      category: '澄清备注',
-      tone: 'neutral',
-      title: `澄清备注 · ${note.author}`,
-      actor: note.author,
-      time: note.createdAt,
-      summary: note.replyCount ? `${note.replyCount} 条回复` : undefined,
-      detail: note.content
-    });
-  });
-
-  // 需求历程默认全部折叠：展开只由用户点击触发，避免刷新后自动冒出某一条
+  // 按事件时间倒序；默认展开由 JourneyList 统一按「最新且有明细」的一条重算
   const journeySorted = [...journeyEvents].sort(
     (a, b) => b.time.localeCompare(a.time) || a.key.localeCompare(b.key)
   );
@@ -1111,9 +1098,9 @@ export default function RequirementDetail() {
           <section className="req-process panel">
             <div className="req-process-head detail-section-head">
               <div>
-                <DetailKicker text="REQUIREMENT FLOW" />
-                <h2>需求流转</h2>
-                <p>从需求提出到项目交付的完整链路</p>
+                <DetailKicker text="CURRENT STATUS" />
+                <h2 className="panel-title">当前状态</h2>
+                <p>需求当前所处阶段与评审进度</p>
               </div>
               <div className="detail-section-badges">
                 {isConverted && (
@@ -1266,15 +1253,36 @@ export default function RequirementDetail() {
                   (liveNodes.length ? (
                     <>
                       {isChangeChain ? (
-                        <p className={`req-process-review-note is-change ${activeChange ? '' : 'is-settled'}`}>
-                          <GitCompareArrows size={13} />
-                          <span>
-                            <strong>{changeToShow!.code}</strong>
+                        <div className="req-review-content">
+                          <div className="req-review-content-head">
+                            <GitCompareArrows size={13} />
+                            <span className="requirement-code">{changeToShow!.code}</span>
+                            <Badge tone={CHANGE_STATUS_META[changeToShow!.status].tone} dot>
+                              {changeToShow!.statusLabel}
+                            </Badge>
+                            <span className="change-tl-who">
+                              <Avatar name={changeToShow!.applicant} size={16} /> {changeToShow!.applicant} 发起
+                            </span>
+                          </div>
+                          <p className="req-review-content-tip">
                             {activeChange
-                              ? ` 由 ${changeToShow!.applicant} 发起：${changeToShow!.summary}。变更按节点顺序评审，最后一个节点通过后新内容才写回需求。`
-                              : ` ${changeToShow!.statusLabel} · ${changeToShow!.applicant} 发起：${changeToShow!.summary}。以下是本次变更的审批留痕。`}
-                          </span>
-                        </p>
+                              ? `本次评审内容共 ${changeToShow!.diff.length} 项 · 按节点顺序审批，最后一个节点通过后新内容才写回需求`
+                              : `本次评审内容共 ${changeToShow!.diff.length} 项 · ${changeToShow!.statusLabel}，以下为节点审批留痕`}
+                          </p>
+                          {changeToShow!.diff.length ? (
+                            <ul className="change-diff is-compact req-review-diff">
+                              {changeToShow!.diff.map((item) => (
+                                <li key={item.key}>
+                                  <span>{item.label}</span>
+                                  <p className="is-from">{item.full ? item.full.from || '未设置' : item.from || '未设置'}</p>
+                                  <p className="is-to">{item.full ? item.full.to || '未设置' : item.to || '未设置'}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="change-diff-empty">本次变更未留字段差异</p>
+                          )}
+                        </div>
                       ) : (
                         <p className="req-process-review-note">
                           按审批流定义的节点顺序提交结论，任意节点驳回即结束流程

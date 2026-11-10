@@ -693,6 +693,46 @@
   line-height: 1.6;
 }
 
+/* 评审步骤顶部：要评审的变更内容。条目本身复用项目变更评审的 .change-diff 家族，
+   这里只补头部与文本换行口径，不另起一套卡片样式 */
+.req-review-content {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.req-review-content-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--ink-500);
+}
+
+.req-review-content-tip {
+  margin: 0;
+  color: var(--ink-400);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* 长文本（需求背景 / 验收标准）在卡内整段换行：去掉 3 行截断，允许任意位置折行 */
+.req-review-content .change-diff p {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.req-review-content .change-diff p.is-from {
+  color: var(--ink-400);
+}
+
+.req-review-content .change-diff p.is-to {
+  color: var(--ink-800);
+}
+
 .req-process-body .req-node-list,
 .req-process-body .req-flow-cc {
   margin: 0 -8px;
