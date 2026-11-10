@@ -902,7 +902,7 @@ function TaskRow({
               <span className="task-inline-owner">
                 <TaskOwnersChip task={task} size={18} />
               </span>
-              <span className={`task-inline-date ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
+              <span className={`task-inline-date ${isLeaf && deadline === 'overdue' ? 'is-overdue' : ''}`}>
                 {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
                 <TaskDeadlineBadge state={isLeaf ? deadline : null} />
               </span>
@@ -929,7 +929,7 @@ function TaskRow({
           tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
         />
       </div>
-      <div className={`task-due-cell ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
+      <div className={`task-due-cell ${isLeaf && deadline === 'overdue' ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
         <TaskDeadlineBadge state={isLeaf ? deadline : null} />
       </div>
