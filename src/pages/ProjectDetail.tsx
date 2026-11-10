@@ -1908,7 +1908,7 @@ export default function ProjectDetail() {
             </a>
           )
         ) : null}
-        {isProjectManager && !isClosed && doc.source === 'project' ? (
+        {isProjectOwner && !isClosed && doc.source === 'project' ? (
           <button
             className="icon-button project-doc-remove"
             aria-label={`移除文档 ${doc.title}`}
