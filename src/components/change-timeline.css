@@ -461,11 +461,15 @@
   line-height: 1.55;
 }
 
-/* 子节点缩进：左侧 1px 引导线 + 内边距，不额外造卡片 */
+/* 子节点缩进：左侧 1px 引导线 + 内边距，不额外造卡片；
+   展开区宽度锁死在卡片内，长验证项/长字段值一律在容器内换行，不裁字 */
 .journey-children {
   margin-top: 2px;
   padding-left: 14px;
   border-left: 1px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .journey-node-list {
