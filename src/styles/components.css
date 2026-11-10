@@ -752,6 +752,12 @@
   background-position: right 9px center;
 }
 
+/* 自定义下拉：触发器沿用上面的紧凑尺寸，浮层与站内其它下拉一致 */
+.pager-size .priority-trigger {
+  padding-left: 9px;
+  font-size: 10px;
+}
+
 .pager-pages {
   display: inline-flex;
   align-items: center;

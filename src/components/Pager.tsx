@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Select } from './Select';
 import type { Pagination } from '../lib/usePagination';
 
 interface Props<T> {
@@ -33,21 +34,16 @@ export function Pager<T>({ state, unit, sizes = [] }: Props<T>) {
       </span>
 
       {sizes.length > 1 ? (
-        <label className="pager-size">
+        <span className="pager-size">
           每页
-          <select
-            className="select"
-            value={pageSize}
-            aria-label="每页条数"
-            onChange={(event) => setPageSize(Number(event.target.value))}
-          >
-            {sizes.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select
+            className="pager-size-select"
+            value={String(pageSize)}
+            options={sizes.map((size) => ({ value: String(size), label: String(size) }))}
+            onChange={(value) => setPageSize(Number(value))}
+            ariaLabel="每页条数"
+          />
+        </span>
       ) : null}
 
       {pageCount > 1 ? (
