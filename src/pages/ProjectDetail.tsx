@@ -129,7 +129,8 @@ function OverviewListFooter({
   ariaLabel
 }: {
   total: number;
-  onClick: () => void;
+  /** 不传时不渲染「查看全部」，footer 只留计数（入口移到卡头） */
+  onClick?: () => void;
   unit?: string;
   expanded?: boolean;
   /** 五张概览卡各自的完整入口名，避免读屏只听到重复的「查看全部」 */
@@ -145,7 +146,7 @@ function OverviewListFooter({
           <span className="overview-list-count-hint"> · 显示前 {OVERVIEW_LIST_LIMIT} 条</span>
         ) : null}
       </span>
-      {total > OVERVIEW_LIST_LIMIT ? (
+      {total > OVERVIEW_LIST_LIMIT && onClick ? (
         <button type="button" className="section-link" aria-label={ariaLabel} onClick={onClick}>
           {expanded ? (
             '收起'
@@ -2971,7 +2972,18 @@ export default function ProjectDetail() {
                   <DetailKicker text="ISSUES" />
                 </div>
                 <div className="detail-card-head-copy">
-                  <h2 className="panel-title">项目 Issue</h2>
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">项目 Issue</h2>
+                    {/* 卡头入口常显：即使本项目暂无 Issue，也允许进入列表查看已闭环记录 */}
+                    <Link
+                      to={`/issues?project=${project.id}`}
+                      className="detail-card-head-link"
+                      aria-label="在 Issue 管理页查看本项目 Issue"
+                      title="在 Issue 管理页查看本项目 Issue"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </Link>
+                  </div>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
               </div>
@@ -3023,11 +3035,8 @@ export default function ProjectDetail() {
                   }
                 />
               )}
-              <OverviewListFooter
-                total={openIssues.length}
-                ariaLabel="查看全部项目 Issue"
-                onClick={() => navigate(`/issues?project=${project.id}`)}
-              />
+              {/* 入口已上移到卡头，footer 只保留真实计数，避免同一目标两个入口 */}
+              <OverviewListFooter total={openIssues.length} />
             </section>
           </aside>
         </div>

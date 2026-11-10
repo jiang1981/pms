@@ -1677,6 +1677,36 @@
   margin-top: 2px;
 }
 
+/* 卡头标题与右侧入口同处一行：标题可压缩、图标固定 24px 命中区，不挤占标题排版 */
+.project-detail-page .detail-card-head-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-detail-page .detail-card-head-title .panel-title {
+  min-width: 0;
+}
+
+.project-detail-page .detail-card-head-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--ink-400);
+  transition: color var(--hover-dur) ease, background var(--hover-dur) ease;
+}
+
+.project-detail-page .detail-card-head-link:hover,
+.project-detail-page .detail-card-head-link:focus-visible {
+  color: var(--accent-600);
+  background: var(--hover-surface);
+}
+
 .project-detail-page .detail-card-head-body > .detail-card-head-copy {
   flex: 1 1 auto;
 }
