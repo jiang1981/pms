@@ -7,6 +7,7 @@ import type { Priority, Requirement } from '../lib/types';
 import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
+import { Select } from './Select';
 import DatePicker from './DatePicker';
 import { useToast } from './Toast';
 import './change-timeline.css';
@@ -532,9 +533,12 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
             />
           </FormField>
           <FormField label="需求类型">
-            <select className="select" value={form.category} onChange={(event) => update('category', event.target.value)}>
-              {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-            </select>
+            <Select
+              value={form.category}
+              options={CATEGORIES.map((item) => ({ value: item, label: item }))}
+              onChange={(value) => update('category', value)}
+              ariaLabel="需求类型"
+            />
           </FormField>
           <FormField label="优先级">
             <PrioritySelect value={form.priority} onChange={(value) => update('priority', value)} />
@@ -557,18 +561,18 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
         <h3>基础软件及版本号</h3>
         <div className="form-grid">
           <FormField label="工控软件" hint="选择需求基于的工控软件。" span={softwareOptions.length ? 1 : 2}>
-            <select
-              className="select"
-              value={form.softwareId ?? ''}
-              onChange={(event) => update('softwareId', event.target.value || null)}
-            >
-              <option value="">不指定</option>
-              {softwareOptions.map((sw) => (
-                <option key={sw.id} value={sw.id}>
-                  {sw.name}（{sw.code}）
-                </option>
-              ))}
-            </select>
+            <Select
+              value={form.softwareId ? String(form.softwareId) : ''}
+              options={[
+                { value: '', label: '不指定' },
+                ...softwareOptions.map((sw) => ({
+                  value: String(sw.id),
+                  label: `${sw.name}（${sw.code}）`
+                }))
+              ]}
+              onChange={(value) => update('softwareId', value || null)}
+              ariaLabel="工控软件"
+            />
           </FormField>
           <FormField
             label="版本号"
@@ -580,19 +584,26 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
                   : '该软件暂无版本记录'
             }
           >
-            <select
-              className="select"
-              value={form.softwareVersionId ?? ''}
-              onChange={(event) => update('softwareVersionId', event.target.value || null)}
+            <Select
+              value={form.softwareVersionId ? String(form.softwareVersionId) : ''}
+              options={
+                selectedSoftware && selectedSoftware.versions.length
+                  ? [
+                      { value: '', label: '不指定' },
+                      ...selectedSoftware.versions.map((v) => ({
+                        value: String(v.id),
+                        label: `v${v.version}（${v.status}）`
+                      }))
+                    ]
+                  : []
+              }
+              onChange={(value) => update('softwareVersionId', value || null)}
               disabled={!selectedSoftware || selectedSoftware.versions.length === 0}
-            >
-              <option value="">{selectedSoftware && !selectedSoftware.versions.length ? '该软件暂无版本记录' : '不指定'}</option>
-              {selectedSoftware?.versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  v{v.version}（{v.status}）
-                </option>
-              ))}
-            </select>
+              placeholder={
+                selectedSoftware && !selectedSoftware.versions.length ? '该软件暂无版本记录' : '不指定'
+              }
+              ariaLabel="版本号"
+            />
           </FormField>
         </div>
       </section>
@@ -717,13 +728,12 @@ function ChangeLayout({
                           onChange={(value) => update('priority', value)}
                         />
                       ) : (
-                        <select
-                          className="select"
+                        <Select
                           value={form.category}
-                          onChange={(event) => update('category', event.target.value)}
-                        >
-                          {CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-                        </select>
+                          options={CATEGORIES.map((item) => ({ value: item, label: item }))}
+                          onChange={(value) => update('category', value)}
+                          ariaLabel="需求类型"
+                        />
                       )
                     ) : field.key === 'expectedDate' ? (
                       <DatePicker
