@@ -1046,9 +1046,17 @@ export default function RequirementDetail() {
           {activeTab === 'overview' && (
             <>
           <section className="panel requirement-paper">
+            <div className="panel-header detail-section-head detail-card-head req-content-head">
+              <div className="detail-card-head-row">
+                <DetailKicker text="REQUIREMENT CONTENT" />
+              </div>
+              <div className="detail-card-head-copy">
+                <h2 className="panel-title">需求内容</h2>
+                <p>需求背景、价值、验收标准与提交材料</p>
+              </div>
+            </div>
             <div className="paper-section">
               <span className="paper-kicker">01 / 需求背景</span>
-              <h2>业务场景与问题</h2>
               <p className={displayed.description ? 'detail-text' : 'detail-empty'}>
                 {displayed.description || '暂未填写需求背景'}
               </p>
@@ -1056,7 +1064,6 @@ export default function RequirementDetail() {
 
             <div className="paper-section">
               <span className="paper-kicker">02 / 业务价值</span>
-              <h2>解决后带来的改变</h2>
               <p className={displayed.businessValue ? 'detail-text' : 'detail-empty'}>
                 {displayed.businessValue || '暂未填写业务价值'}
               </p>
@@ -1064,13 +1071,11 @@ export default function RequirementDetail() {
 
             <div className="paper-section">
               <span className="paper-kicker">03 / 验收标准</span>
-              <h2>完成交付的判断依据</h2>
               <CriteriaList value={displayed.acceptanceCriteria} />
             </div>
 
             <div className="paper-section">
               <span className="paper-kicker">04 / 需求文档</span>
-              <h2>提出人随需求提交的材料</h2>
               {displayed.docStored ? (
                 <a
                   className="req-doc-link"

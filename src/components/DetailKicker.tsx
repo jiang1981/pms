@@ -41,6 +41,7 @@ const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
   'REVIEW NOTES': MessageSquare,
   // 资料 / 发布类
   DOCUMENTS: FileText,
+  'REQUIREMENT CONTENT': FileText,
   RELEASES: Package,
   // 简介 / 背景类
   'PROJECT BRIEF': BookOpen,

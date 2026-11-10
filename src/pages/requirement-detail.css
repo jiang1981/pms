@@ -68,6 +68,34 @@
   overflow: hidden;
 }
 
+/* 需求内容组卡头：与项目详情 detail-card-head 同构，嵌入同一张卡内，不另起边框；
+   左右内边距与 .paper-section 对齐，底部留 27 / 21 与段间距节奏一致 */
+.requirement-paper .req-content-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 24px 29px 27px;
+}
+
+.req-content-head .detail-card-head-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-height: 31px;
+}
+
+.req-content-head .detail-card-head-copy {
+  min-width: 0;
+  margin-top: 2px;
+}
+
+@media (max-width: 760px) {
+  .requirement-paper .req-content-head {
+    padding: 21px 19px 21px;
+  }
+}
+
 .paper-section {
   padding: 27px 29px;
   border-bottom: 1px solid var(--line);
