@@ -2216,9 +2216,6 @@ export default function ProjectDetail() {
                         <em className="resource-row-meta">{item.code}</em>
                       </span>
                       <span className="resource-row-tail">
-                        <Badge tone={item.merged ? 'info' : 'success'}>
-                          {item.merged ? '合并立项' : '转立项'}
-                        </Badge>
                         {item.proposer ? (
                           <span className="resource-row-owner">
                             <Avatar name={item.proposer} size={18} />
