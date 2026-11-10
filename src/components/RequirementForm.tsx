@@ -8,6 +8,7 @@ import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import { Select } from './Select';
+import { SoftwarePicker } from './SoftwarePicker';
 import DatePicker from './DatePicker';
 import { useToast } from './Toast';
 import './change-timeline.css';
@@ -562,16 +563,10 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
         <div className="form-grid">
           {/* 两列等宽：工控软件有无选项都占一列，版本号紧随其后，不再独占半行 */}
           <FormField label="工控软件" hint="选择需求基于的工控软件。">
-            <Select
-              value={form.softwareId ? String(form.softwareId) : ''}
-              options={[
-                { value: '', label: '不指定' },
-                ...softwareOptions.map((sw) => ({
-                  value: String(sw.id),
-                  label: `${sw.name}（${sw.code}）`
-                }))
-              ]}
-              onChange={(value) => update('softwareId', value || null)}
+            <SoftwarePicker
+              options={softwareOptions}
+              value={form.softwareId}
+              onChange={(value) => update('softwareId', value)}
               ariaLabel="工控软件"
             />
           </FormField>
