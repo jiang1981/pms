@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -60,6 +60,7 @@ export default function Issues() {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
   /** 项目详情「查看全部」带 ?project=<id> 进入，只保留该项目下的 Issue */
@@ -174,15 +175,6 @@ export default function Issues() {
           ))}
         </div>
         <div className="issue-toolbar-right">
-          {projectFilter ? (
-            <span className="issue-project-filter">
-              <FolderKanban size={12} />
-              <span>项目：{projectFilterName}</span>
-              <button type="button" onClick={clearProjectFilter} aria-label="清除项目筛选">
-                <X size={11} />
-              </button>
-            </span>
-          ) : null}
           <Select
             className="issue-type-filter"
             value={typeFilter}
@@ -193,13 +185,37 @@ export default function Issues() {
             onChange={(value) => setTypeFilter(value)}
             ariaLabel="按类型筛选"
           />
-          <div className="input-icon-wrap issue-search">
+          {/* 项目条件以 token 内嵌在搜索框内，与手动关键词取交集；删除 token 即取消项目筛选 */}
+          <div
+            className={`input-icon-wrap issue-search ${projectFilter ? 'has-token' : ''}`}
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest('button')) return;
+              searchRef.current?.focus();
+            }}
+          >
             <Search size={15} />
+            {projectFilter ? (
+              <span className="issue-search-token">
+                <FolderKanban size={11} aria-hidden="true" />
+                <span className="issue-search-token-label">项目：{projectFilterName}</span>
+                <button type="button" onClick={clearProjectFilter} aria-label="清除项目筛选" title="清除项目筛选">
+                  <X size={10} />
+                </button>
+              </span>
+            ) : null}
             <input
+              ref={searchRef}
               className="input"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索 Issue、项目或负责人"
+              onKeyDown={(event) => {
+                // 输入框已空时退格删除项目 token，与成员选择器等 chip 交互一致
+                if (event.key === 'Backspace' && !search && projectFilter) {
+                  event.preventDefault();
+                  clearProjectFilter();
+                }
+              }}
+              placeholder={projectFilter ? '在项目中继续搜索' : '搜索 Issue、项目或负责人'}
               aria-label="搜索 Issue"
             />
           </div>

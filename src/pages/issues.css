@@ -97,46 +97,95 @@
   min-width: 0;
 }
 
-/* 从项目详情带入的项目筛选标识，可一键清除 */
-.issue-project-filter {
-  display: inline-flex;
+/* 项目条件以 token 内嵌在搜索框内：外框承担输入框外观，内部 input 透明无边框 */
+.issue-search {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  width: 235px;
   height: 34px;
-  max-width: 220px;
-  padding: 0 5px 0 10px;
-  border-radius: 8px;
+  padding: 0 10px 0 36px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  cursor: text;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.issue-search.has-token {
+  width: 330px;
+}
+
+.issue-search:focus-within {
+  border-color: var(--accent-500);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
+}
+
+.issue-search .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+}
+
+.issue-search .input:focus {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 项目条件 chip：可单独删除，删除即取消项目筛选 */
+.issue-search-token {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  height: 22px;
+  padding: 0 2px 0 7px;
+  border-radius: 6px;
   background: var(--accent-50);
   color: var(--accent-700);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.issue-project-filter > svg {
+/* 覆盖 .input-icon-wrap 对所有 svg 的绝对定位，token 内图标按行内排列 */
+.issue-search-token svg {
+  position: static;
+  transform: none;
   flex: 0 0 auto;
+  color: inherit;
+  pointer-events: none;
 }
 
-.issue-project-filter > span {
+.issue-search-token-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.issue-project-filter > button {
+.issue-search-token > button {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--accent-600);
 }
 
-.issue-project-filter > button:hover {
+.issue-search-token > button:hover {
   background: var(--accent-100);
   color: var(--accent-800);
 }
@@ -158,22 +207,6 @@
 .issue-toolbar .issue-type-filter .priority-trigger:focus,
 .issue-toolbar .issue-type-filter .priority-trigger[aria-expanded='true'] {
   background-color: var(--surface);
-}
-
-.issue-search {
-  width: 235px;
-}
-
-.issue-search .input {
-  height: 34px;
-  border-color: transparent;
-  background: var(--surface-soft);
-  font-size: 11px;
-}
-
-.issue-search .input:focus {
-  border-color: var(--accent-500);
-  background: var(--surface);
 }
 
 .issue-table-panel {
@@ -900,7 +933,8 @@
     width: 100%;
   }
 
-  .issue-search {
+  .issue-search,
+  .issue-search.has-token {
     flex: 1;
     width: auto;
   }
