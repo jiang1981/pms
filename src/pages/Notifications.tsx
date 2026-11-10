@@ -23,7 +23,7 @@ import { refreshInbox } from '../lib/inbox';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
-import { Avatar, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
+import { Avatar, EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
 import { formatShortDateTime, timeAgo } from '../lib/format';
 import type { AppNotification } from '../lib/types';
 import './notifications.css';
@@ -192,9 +192,13 @@ export default function Notifications() {
       </div>
 
       {visible.length === 0 ? (
-        <div className="panel notification-empty">
-          <MailX size={20} />
-          <p>这个筛选下还没有通知，版本评审与项目变更推进后会出现在这里。</p>
+        <div className="panel">
+          <EmptyState
+            compact
+            icon={MailX}
+            title="这个筛选下还没有通知"
+            description="版本评审与项目变更推进后会出现在这里。"
+          />
         </div>
       ) : (
         <div className="panel notification-list">

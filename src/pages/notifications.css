@@ -68,20 +68,6 @@
   box-shadow: none;
 }
 
-.notification-empty {
-  display: grid;
-  gap: 8px;
-  justify-items: center;
-  padding: 40px 16px;
-  color: var(--ink-400);
-  text-align: center;
-}
-
-.notification-empty p {
-  font-size: 10.5px;
-  line-height: 1.65;
-}
-
 .notification-list {
   display: grid;
   gap: 0;
