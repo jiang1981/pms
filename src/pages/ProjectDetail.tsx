@@ -2738,7 +2738,7 @@ export default function ProjectDetail() {
                   action={
                     isProjectManager && !isClosed ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
-                        <Plus size={13} /> 登记文档
+                        登记文档
                       </button>
                     ) : undefined
                   }
@@ -2803,7 +2803,7 @@ export default function ProjectDetail() {
                     action={
                       can('software:version') ? (
                         <Link className="btn btn-primary btn-sm" to="/software">
-                          <Plus size={13} /> 提交新版本
+                          提交新版本
                         </Link>
                       ) : undefined
                     }
@@ -3006,7 +3006,7 @@ export default function ProjectDetail() {
                   action={
                     can('issue:create') ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setIssueModalOpen(true)}>
-                        <Plus size={13} /> 登记 Issue
+                        登记 Issue
                       </button>
                     ) : undefined
                   }
@@ -3130,10 +3130,10 @@ export default function ProjectDetail() {
               description="先建立一级任务（阶段），再添加子任务（可执行工作项），让进度可量化。"
               action={
                 <button
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   onClick={() => setTaskModal({ open: true, task: null, parent: null })}
                 >
-                  <Plus size={14} /> 新增一级任务
+                  新增一级任务
                 </button>
               }
             />
@@ -3300,8 +3300,8 @@ export default function ProjectDetail() {
                 description="需求随附文档会自动汇总到这里，设计方案与评审记录可以手动登记。"
                 action={
                   isProjectManager && !isClosed ? (
-                    <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
-                      <Plus size={13} /> 登记文档
+                    <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
+                      登记文档
                     </button>
                   ) : undefined
                 }
