@@ -16,6 +16,7 @@ import {
   Modal,
   PageHeader
 } from '../components/ui';
+import { Select } from '../components/Select';
 import './team.css';
 
 function PositionCell({
@@ -539,19 +540,18 @@ export default function TeamMembers() {
           </FormField>
           {managesDepartments ? (
             <FormField label="所属部门" required hint="跨部门移动团队只在这里发生">
-              <select
-                className="select"
-                value={teamForm.departmentId ?? ''}
-                onChange={(event) =>
-                  setTeamForm({ ...teamForm, departmentId: Number(event.target.value) || null })
+              <Select
+                value={teamForm.departmentId ? String(teamForm.departmentId) : ''}
+                placeholder="请选择部门"
+                options={departments.map((department) => ({
+                  value: String(department.id),
+                  label: department.name
+                }))}
+                onChange={(value) =>
+                  setTeamForm({ ...teamForm, departmentId: Number(value) || null })
                 }
-              >
-                {departments.map((department) => (
-                  <option key={department.id} value={department.id}>
-                    {department.name}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="所属部门"
+              />
             </FormField>
           ) : (
             <FormField label="所属部门">

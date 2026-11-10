@@ -307,10 +307,13 @@
 .reports-toolbar .reports-group-select {
   flex: 0 0 auto;
   width: 132px;
+}
+
+/* 自定义下拉的触发器接管原 select 的紧凑外观 */
+.reports-toolbar .reports-group-select .priority-trigger {
   height: 31px;
   padding: 0 26px 0 10px;
   font-size: 11.5px;
-  background-position: right 9px center;
 }
 
 .reports-toolbar .segmented {

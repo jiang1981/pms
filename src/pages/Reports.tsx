@@ -39,6 +39,7 @@ import {
   ProjectStatusBadge,
   ReportStatusBadge
 } from '../components/ui';
+import { Select } from '../components/Select';
 import { useToast } from '../components/Toast';
 import './reports.css';
 
@@ -369,19 +370,13 @@ export default function Reports() {
                 aria-label="搜索周报"
               />
             </div>
-            <select
-              className="select reports-group-select"
+            <Select
+              className="reports-group-select"
               value={groupMode}
-              onChange={(event) => setGroupMode(event.target.value as ReportGroupMode)}
-              aria-label="周报展示维度"
-              title="切换周报的展示维度"
-            >
-              {GROUP_MODES.map((mode) => (
-                <option key={mode.key} value={mode.key}>
-                  {mode.label}
-                </option>
-              ))}
-            </select>
+              options={GROUP_MODES.map((mode) => ({ value: mode.key, label: mode.label }))}
+              onChange={(value) => setGroupMode(value)}
+              ariaLabel="周报展示维度"
+            />
             {data && !data.canViewAll && (
               <span
                 className="report-scope-hint"

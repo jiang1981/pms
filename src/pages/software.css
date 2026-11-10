@@ -57,13 +57,19 @@
 .software-toolbar .software-category-filter {
   width: 118px;
   flex: 0 0 auto;
+}
+
+/* 自定义下拉的触发器接管原 select 的紧凑外观 */
+.software-toolbar .software-category-filter .priority-trigger {
   height: 34px;
+  padding-left: 11px;
   border-color: transparent;
   background-color: var(--surface-soft);
   font-size: 11px;
 }
 
-.software-toolbar .software-category-filter:focus {
+.software-toolbar .software-category-filter .priority-trigger:focus,
+.software-toolbar .software-category-filter .priority-trigger[aria-expanded='true'] {
   background-color: var(--surface);
 }
 
@@ -1196,7 +1202,7 @@
     align-items: stretch;
   }
 
-  .software-category-filter {
+  .software-toolbar .software-category-filter {
     width: 100%;
   }
 

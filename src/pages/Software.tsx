@@ -20,6 +20,7 @@ import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import SoftwareFormModal from '../components/SoftwareFormModal';
 import { Pager } from '../components/Pager';
+import { Select } from '../components/Select';
 import {
   Avatar,
   EmptyState,
@@ -170,19 +171,16 @@ export default function Software() {
           ))}
         </div>
         <div className="software-toolbar-right">
-          <select
-            className="select software-category-filter"
+          <Select
+            className="software-category-filter"
             value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            aria-label="按类别筛选"
-          >
-            <option value="all">全部类别</option>
-            {SOFTWARE_CATEGORIES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'all', label: '全部类别' },
+              ...SOFTWARE_CATEGORIES.map((item) => ({ value: item, label: item }))
+            ]}
+            onChange={(value) => setCategory(value)}
+            ariaLabel="按类别筛选"
+          />
           <div className="input-icon-wrap software-search">
             <Search size={15} />
             <input

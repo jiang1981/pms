@@ -21,6 +21,7 @@ import { useSession } from '../lib/session';
 import { usePagination } from '../lib/usePagination';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
+import { Select } from '../components/Select';
 import {
   Avatar,
   EmptyState,
@@ -189,19 +190,16 @@ export default function Issues() {
               </button>
             </span>
           ) : null}
-          <select
-            className="select issue-type-filter"
+          <Select
+            className="issue-type-filter"
             value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value as TypeFilter)}
-            aria-label="按类型筛选"
-          >
-            <option value="all">全部类型</option>
-            {ISSUE_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {ISSUE_TYPE_META[type].label}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'all', label: '全部类型' },
+              ...ISSUE_TYPES.map((type) => ({ value: type, label: ISSUE_TYPE_META[type].label }))
+            ]}
+            onChange={(value) => setTypeFilter(value)}
+            ariaLabel="按类型筛选"
+          />
           <div className="input-icon-wrap issue-search">
             <Search size={15} />
             <input

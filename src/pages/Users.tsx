@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
+import { Select } from '../components/Select';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import {
@@ -315,18 +316,14 @@ export default function Users() {
                       </div>
                     </td>
                     <td>
-                      <select
-                        className="select select-inline"
-                        value={user.roleId}
+                      <Select
+                        className="select-inline"
+                        value={String(user.roleId)}
                         disabled={!editable || saving || user.name === actor?.name}
-                        onChange={(event) => patch(user, { roleId: Number(event.target.value) })}
-                      >
-                        {roles.map((role) => (
-                          <option key={role.id} value={role.id}>
-                            {role.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={roles.map((role) => ({ value: String(role.id), label: role.label }))}
+                        onChange={(value) => patch(user, { roleId: Number(value) })}
+                        ariaLabel={`修改 ${user.name} 的系统角色`}
+                      />
                       {user.extraPermissions?.length ? (
                         <em className="extra-tag" title={`附加权限：${user.extraPermissions.length} 项`}>
                           +{user.extraPermissions.length} 附加
@@ -470,18 +467,19 @@ export default function Users() {
             </datalist>
           </FormField>
           <FormField label="系统角色" required>
-            <select
-              className="select"
-              value={form.roleId}
-              onChange={(event) => setForm({ ...form, roleId: Number(event.target.value) })}
-            >
-              <option value={0}>请选择角色</option>
-              {roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.label} · {visiblePermissionCount(role.permissions, extraPermissionGroups)} 项权限
-                </option>
-              ))}
-            </select>
+            <Select
+              value={String(form.roleId)}
+              placeholder="请选择角色"
+              options={[
+                { value: '0', label: '请选择角色' },
+                ...roles.map((role) => ({
+                  value: String(role.id),
+                  label: `${role.label} · ${visiblePermissionCount(role.permissions, extraPermissionGroups)} 项权限`
+                }))
+              ]}
+              onChange={(value) => setForm({ ...form, roleId: Number(value) })}
+              ariaLabel="系统角色"
+            />
           </FormField>
           <FormField label="账号（拼音）">
             <input

@@ -547,9 +547,14 @@
   font-weight: 600;
 }
 
+/* 行内角色下拉：自定义 Select 的触发器沿用原紧凑尺寸 */
 .select-inline {
-  height: 32px;
+  width: 100%;
   min-width: 148px;
+}
+
+.select-inline .priority-trigger {
+  height: 32px;
   font-size: 11px;
 }
 

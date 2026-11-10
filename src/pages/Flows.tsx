@@ -16,6 +16,7 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import { MemberPicker } from '../components/MemberPicker';
+import { Select } from '../components/Select';
 import type { FlowStep, FlowView } from '../lib/types';
 import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import './system.css';
@@ -295,31 +296,28 @@ export default function Flows() {
               {step.nodeType !== 'notify' ? (
                 <>
                   <FormField label="候选人来源" hint="评审人不按岗位预筛，由提出人在发起时挑选">
-                    <select
-                      className="select"
+                    <Select
                       value={step.candidateSource}
                       disabled={!editable}
-                      onChange={(event) =>
-                        update(index, { candidateSource: event.target.value as FlowStep['candidateSource'] })
-                      }
-                    >
-                      <option value="member">阶段命名（全体花名册成员可选）</option>
-                      <option value="projectOwner">按项目负责人</option>
-                    </select>
+                      options={[
+                        { value: 'member', label: '阶段命名（全体花名册成员可选）' },
+                        { value: 'projectOwner', label: '按项目负责人' }
+                      ]}
+                      onChange={(value) => update(index, { candidateSource: value })}
+                      ariaLabel="候选人来源"
+                    />
                   </FormField>
                   <FormField label="所需权限" hint="只有拥有该权限的启用账号才会成为候选">
-                    <select
-                      className="select"
+                    <Select
                       value={step.requiredPermission}
                       disabled={!editable}
-                      onChange={(event) => update(index, { requiredPermission: event.target.value })}
-                    >
-                      {(data?.permissionOptions || []).map((option) => (
-                        <option key={option.key} value={option.key}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={(data?.permissionOptions || []).map((option) => ({
+                        value: option.key,
+                        label: option.label
+                      }))}
+                      onChange={(value) => update(index, { requiredPermission: value })}
+                      ariaLabel="所需权限"
+                    />
                   </FormField>
                 </>
               ) : null}
