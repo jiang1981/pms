@@ -295,7 +295,7 @@
 
 .project-table-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 120px 168px 104px 16px;
+  grid-template-columns: minmax(0, 1fr) 120px 168px 104px 16px;
   gap: 20px;
   align-items: center;
   padding: 11px 22px;
@@ -309,7 +309,7 @@
 
 .project-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 120px 168px 104px 16px;
+  grid-template-columns: minmax(0, 1fr) 120px 168px 104px 16px;
   gap: 20px;
   align-items: center;
   padding: 17px 22px;
@@ -383,20 +383,22 @@
   min-width: 0;
 }
 
-/* 元信息固定单行：变更中等标识始终跟在编号/优先级/角色之后，不换行到标题上方 */
+/* 元信息行：编号/优先级/角色/状态/健康度依次排列；放不下时整组换行，
+   编号与状态不再压缩省略，保证四类信息完整可读 */
 .project-tags {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
+  row-gap: 4px;
   margin-bottom: 6px;
   min-width: 0;
   overflow: hidden;
 }
 
 .project-code {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 100%;
   overflow: hidden;
   color: var(--ink-400);
   font-family: var(--font-display);
@@ -409,6 +411,28 @@
 
 .project-tags .priority-tag {
   flex: 0 0 auto;
+}
+
+/* 状态与健康度作为一个整体，避免二者被拆到不同行；
+   高度压到与优先级标签一致，合并后不抬高整行行高 */
+.project-status-inline {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.project-status-inline .badge {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.project-status-inline .badge-dot {
+  width: 4px;
+  height: 4px;
 }
 
 .project-main-cell h3 {
@@ -437,14 +461,6 @@
   line-height: 1.55;
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
-}
-
-.project-status-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  min-width: 0;
 }
 
 .project-owner-cell {
@@ -582,28 +598,29 @@
 @media (max-width: 1180px) {
   .project-table-head,
   .project-row {
-    grid-template-columns: minmax(0, 1fr) 140px 110px 150px 16px;
+    grid-template-columns: minmax(0, 1fr) 110px 150px 16px;
     gap: 16px;
     padding-right: 20px;
     padding-left: 20px;
   }
-  .project-table-head span:nth-child(5),
+  .project-table-head span:nth-child(4),
   .project-task-cell {
     display: none;
   }
 
-  /* 首列在 1024 附近仅 208px，收 1px 间距让「编号 + 优先级 + 角色 + 变更中」仍能单行放下 */
+  /* 状态并入首列后首列更宽，收紧间距仍可容纳编号 + 优先级 + 角色 + 状态 */
   .project-tags {
     gap: 5px;
+    row-gap: 4px;
   }
 }
 
 @media (max-width: 900px) {
   .project-table-head,
   .project-row {
-    grid-template-columns: minmax(0, 1fr) 130px 105px 16px;
+    grid-template-columns: minmax(0, 1fr) 105px 16px;
   }
-  .project-table-head span:nth-child(4),
+  .project-table-head span:nth-child(3),
   .project-progress-cell {
     display: none;
   }
@@ -615,17 +632,13 @@
   }
 
   .project-row {
-    grid-template-columns: minmax(0, 1fr) 130px 14px;
+    grid-template-columns: minmax(0, 1fr) 14px;
     gap: 10px;
     padding: 17px 16px;
   }
 
   .project-owner-cell {
     display: none;
-  }
-
-  .project-status-cell {
-    align-items: flex-start;
   }
 
   .project-table-footer {
@@ -637,21 +650,14 @@
 }
 
 @media (max-width: 460px) {
-  .project-row {
-    grid-template-columns: minmax(0, 1fr) 14px;
+  /* 极窄屏收紧元信息间距，保证编号/优先级/角色/状态与「变更中」仍同排 */
+  .project-tags {
+    gap: 4px;
+    row-gap: 4px;
   }
 
-  .project-status-cell {
-    grid-column: 1;
-    grid-row: 2;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .project-row > .project-chevron {
-    grid-column: 2;
-    grid-row: 1;
+  .project-status-inline {
+    gap: 4px;
   }
 }
 
@@ -669,8 +675,11 @@
   font-weight: 500;
 }
 
-/* 变更中必须完整可见；角色/合并标记在极窄时让位，文字省略，不挤到第二行 */
-.project-mine-flag,
+/* 变更中必须完整可见；角色不压缩，空间不足时整组换行；合并标记文字可省略 */
+.project-mine-flag {
+  flex: 0 0 auto;
+}
+
 .project-merge-flag {
   flex: 0 1 auto;
   min-width: 0;

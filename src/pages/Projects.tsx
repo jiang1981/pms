@@ -77,6 +77,14 @@ function ProjectRow({ project }: { project: Project }) {
               <span className="project-flag-text">{project.myRole}</span>
             </span>
           )}
+          <span className="project-status-inline">
+            <ProjectStatusBadge
+              status={project.status}
+              label={project.subStateLabel}
+              tone={project.subStateTone}
+            />
+            <HealthBadge health={project.health} />
+          </span>
           {project.activeChange && (
             <span className="project-change-flag" title={`变更 ${project.activeChange.code} 审批中`}>
               <GitCompareArrows size={11} /> 变更中
@@ -91,15 +99,6 @@ function ProjectRow({ project }: { project: Project }) {
         </div>
         <h3>{project.name}</h3>
         <p>{project.description || '暂未填写项目概述'}</p>
-      </div>
-
-      <div className="project-status-cell">
-        <ProjectStatusBadge
-          status={project.status}
-          label={project.subStateLabel}
-          tone={project.subStateTone}
-        />
-        <HealthBadge health={project.health} />
       </div>
 
       <div className="project-owner-cell">
@@ -324,7 +323,6 @@ export default function Projects() {
         <div className="panel project-table-panel">
           <div className="project-table-head">
             <span>项目</span>
-            <span>状态</span>
             <span>负责人</span>
             <span>周期 / 进度</span>
             <span>任务</span>
