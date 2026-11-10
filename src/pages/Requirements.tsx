@@ -24,7 +24,7 @@ import type { Requirement, RequirementFlowStep, RequirementStatus } from '../lib
 import { formatDate, timeAgo } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
-import { MEMBERS } from '../lib/constants';
+import { MEMBERS, REQUIREMENT_STATUS_META } from '../lib/constants';
 import { useSession } from '../lib/session';
 import RequirementForm from '../components/RequirementForm';
 import { Pager } from '../components/Pager';
@@ -336,7 +336,9 @@ export default function Requirements() {
             {paging.items.map((requirement) => (
               <div
                 key={requirement.id}
-                className={`requirement-row ${selected.includes(requirement.id) ? 'is-selected' : ''}`}
+                className={`requirement-row row-bar-${
+                  REQUIREMENT_STATUS_META[requirement.displayStatus ?? requirement.status].tone
+                } ${selected.includes(requirement.id) ? 'is-selected' : ''}`}
                 onClick={() => navigate(`/requirements/${requirement.id}`)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') navigate(`/requirements/${requirement.id}`);

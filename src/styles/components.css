@@ -762,6 +762,34 @@
   font-size: 10px;
 }
 
+/* 列表行默认状态竖条：与项目列表同规格（默认 2px、hover/focus 4px），
+   中性态（草稿/已读/已停用）用 --ink-400 起底、hover 提到 --ink-500，
+   低调但可辨，不与语义色抢视线 */
+.row-bar-neutral {
+  --row-bar: var(--ink-400);
+}
+
+.row-bar-info {
+  --row-bar: var(--info-500);
+}
+
+.row-bar-success {
+  --row-bar: var(--accent-500);
+}
+
+.row-bar-warning {
+  --row-bar: var(--warning-500);
+}
+
+.row-bar-danger {
+  --row-bar: var(--danger-500);
+}
+
+.row-bar-neutral:hover,
+.row-bar-neutral:focus-visible {
+  --row-bar: var(--ink-500);
+}
+
 .pager-pages {
   display: inline-flex;
   align-items: center;

@@ -435,7 +435,7 @@ export default function Reports() {
                   return (
                     <div
                       key={report.id}
-                      className="report-row"
+                      className={`report-row row-bar-${report.status === 'published' ? 'success' : 'warning'}`}
                       role="link"
                       tabIndex={0}
                       onClick={() => navigate(`/reports/${report.id}`)}

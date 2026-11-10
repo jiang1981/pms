@@ -208,7 +208,9 @@ export default function Notifications() {
               <button
                 type="button"
                 key={item.id}
-                className={`notification-item ${item.read ? 'is-read' : ''}`}
+                className={`notification-item row-bar-${item.read ? 'neutral' : 'success'} ${
+                  item.read ? 'is-read' : ''
+                }`}
                 onClick={() => void openNotification(item)}
                 disabled={busyId === item.id}
               >

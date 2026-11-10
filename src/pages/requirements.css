@@ -83,7 +83,6 @@
 /* 悬停/键盘聚焦与项目管理列表同规格：accent-50 底 + accent-200 内描边 + 色条 */
 .requirement-row:hover,
 .requirement-row:focus-visible {
-  --row-bar: var(--accent-500);
   background: var(--accent-50);
   box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }
@@ -239,9 +238,10 @@
   cursor: pointer;
 }
 
+/* 选中态不再覆盖状态竖条颜色，改由背景 + 内描边区分 */
 .requirement-row.is-selected {
-  background: var(--accent-50);
-  box-shadow: inset 3px 0 var(--accent-500);
+  background: var(--accent-100);
+  box-shadow: inset 2px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }
 
 .req-doc-tag {

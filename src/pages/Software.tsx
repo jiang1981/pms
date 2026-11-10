@@ -246,7 +246,9 @@ export default function Software() {
               return (
                 <div
                   key={software.id}
-                  className={`software-row ${software.status === 'retired' ? 'is-retired' : ''}`}
+                  className={`software-row row-bar-${SOFTWARE_STATUS_META[software.status].tone} ${
+                    software.status === 'retired' ? 'is-retired' : ''
+                  }`}
                   onClick={() => navigate(`/software/${software.id}`)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') navigate(`/software/${software.id}`);

@@ -215,7 +215,6 @@
 /* 悬停/键盘聚焦与项目管理列表同规格：accent-50 底 + accent-200 内描边 + 色条加宽 */
 .issue-row:hover,
 .issue-row:focus-visible {
-  --row-bar: var(--accent-500);
   background: var(--accent-50);
   box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }

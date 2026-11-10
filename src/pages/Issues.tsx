@@ -13,7 +13,7 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
+import { ISSUE_STATUS_META, ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
 import type { Issue, IssueStatus, IssueType } from '../lib/types';
 import { formatDate } from '../lib/format';
 import { useApi } from '../hooks/useApi';
@@ -265,7 +265,9 @@ export default function Issues() {
               return (
                 <div
                   key={issue.id}
-                  className={`issue-row ${issue.isOverdue ? 'is-overdue' : ''}`}
+                  className={`issue-row row-bar-${ISSUE_STATUS_META[issue.status].tone} ${
+                    issue.isOverdue ? 'is-overdue' : ''
+                  }`}
                   onClick={() => navigate(`/issues/${issue.id}`)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') navigate(`/issues/${issue.id}`);
