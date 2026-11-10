@@ -12,6 +12,7 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronRight,
   CircleSlash,
   ClipboardCheck,
   Clock3,
@@ -117,44 +118,23 @@ function tabFromParam(requested: string | null): DetailTab {
 const OVERVIEW_LIST_LIMIT = 5;
 
 /**
- * 当前任务、关注事项、最近点检、项目文档与上位机版本共用：
- * 列表下方 footer 一行展示真实总数 + 截断提示 + 查看全部。
- * 计数始终按原始条数计算，不出现截断后的「共 5 项」；无条目时整行不渲染。
+ * 状态卡内部「当前任务」清单的页脚：真实总数 + 截断提示 + 查看全部。
+ * 概览五张卡已取消 footer，入口统一上移到卡头，因此这里只服务状态卡，不再接受展开态。
  */
-function OverviewListFooter({
-  total,
-  onClick,
-  unit = '项',
-  expanded = false,
-  ariaLabel
-}: {
-  total: number;
-  /** 不传时不渲染「查看全部」，footer 只留计数（入口移到卡头） */
-  onClick?: () => void;
-  unit?: string;
-  expanded?: boolean;
-  /** 五张概览卡各自的完整入口名，避免读屏只听到重复的「查看全部」 */
-  ariaLabel?: string;
-}) {
+function CurrentTasksFooter({ total, onClick }: { total: number; onClick: () => void }) {
   if (!total) return null;
-  const truncated = !expanded && total > OVERVIEW_LIST_LIMIT;
+  const truncated = total > OVERVIEW_LIST_LIMIT;
   return (
     <div className="overview-list-footer">
       <span className="overview-list-count">
-        共 {total} {unit}
+        共 {total} 项
         {truncated ? (
           <span className="overview-list-count-hint"> · 显示前 {OVERVIEW_LIST_LIMIT} 条</span>
         ) : null}
       </span>
-      {total > OVERVIEW_LIST_LIMIT && onClick ? (
-        <button type="button" className="section-link" aria-label={ariaLabel} onClick={onClick}>
-          {expanded ? (
-            '收起'
-          ) : (
-            <>
-              查看全部 <ArrowRight size={13} />
-            </>
-          )}
+      {truncated ? (
+        <button type="button" className="section-link" onClick={onClick}>
+          查看全部 <ArrowRight size={13} />
         </button>
       ) : null}
     </div>
@@ -191,7 +171,7 @@ function OverviewTaskRow({
       onClick={() => (canCheckin ? onCheckin(task) : onLocateTask(task.id))}
     >
       {children}
-      <ArrowRight size={13} aria-hidden="true" />
+      <ChevronRight size={16} aria-hidden="true" />
     </button>
   );
 }
@@ -1082,8 +1062,6 @@ export default function ProjectDetail() {
   const [changeModalOpen, setChangeModalOpen] = useState(false);
   const [presetChangeStatus, setPresetChangeStatus] = useState<ProjectStatus | undefined>(undefined);
   const [docModalOpen, setDocModalOpen] = useState(false);
-  /** 上位机版本没有独立列表页，查看全部在本卡内展开，与另外四个列表共用同一套截断 */
-  const [releaseExpanded, setReleaseExpanded] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
   /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区高亮与图例高亮 */
@@ -2536,7 +2514,7 @@ export default function ProjectDetail() {
                 );
               })}
             </ul>
-            <OverviewListFooter
+            <CurrentTasksFooter
               total={currentTasks.length}
               onClick={() => openOverviewList('tasks', '.task-tree-panel')}
             />
@@ -2730,9 +2708,24 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="DOCUMENTS" />
+                  <div className="detail-card-head-actions">
+                    {/* 入口图标与项目 Issue 卡统一为外链样式；行为仍是本页切页签 */}
+                    <button
+                      type="button"
+                      className="detail-card-head-link"
+                      aria-label="在项目文档页签查看全部项目文档"
+                      title="在项目文档页签查看全部项目文档"
+                      onClick={() => openOverviewList('documents', '.project-documents-panel')}
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <div className="detail-card-head-copy">
-                  <h2 className="panel-title">项目文档</h2>
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">项目文档</h2>
+                    <span className="detail-card-head-count">{documents.length}</span>
+                  </div>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
               </div>
@@ -2755,11 +2748,6 @@ export default function ProjectDetail() {
                   }
                 />
               )}
-              <OverviewListFooter
-                total={documents.length}
-                ariaLabel="查看全部项目文档"
-                onClick={() => openOverviewList('documents', '.project-documents-panel')}
-              />
             </section>
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
@@ -2767,15 +2755,29 @@ export default function ProjectDetail() {
                 <div className="panel-header detail-section-head detail-card-head">
                   <div className="detail-card-head-row">
                     <DetailKicker text="RELEASES" />
+                    <div className="detail-card-head-actions">
+                      {/* 跨页入口：离开项目详情，进入工控软件管理列表并按本项目筛选 */}
+                      <Link
+                        to={`/software?project=${project.id}&projectName=${encodeURIComponent(project.name)}`}
+                        className="detail-card-head-link"
+                        aria-label="在工控软件管理查看本项目的上位机版本"
+                        title="在工控软件管理查看本项目的上位机版本"
+                      >
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </Link>
+                    </div>
                   </div>
                   <div className="detail-card-head-copy">
-                    <h2 className="panel-title">上位机版本</h2>
+                    <div className="detail-card-head-title">
+                      <h2 className="panel-title">上位机版本</h2>
+                      <span className="detail-card-head-count">{releaseVersions.length}</span>
+                    </div>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
                 </div>
                 {releaseVersions.length ? (
                   <div className="project-release-list">
-                    {(releaseExpanded ? releaseVersions : releaseVersions.slice(0, OVERVIEW_LIST_LIMIT)).map((item) => (
+                    {releaseVersions.slice(0, OVERVIEW_LIST_LIMIT).map((item) => (
                       <Link className="project-release-row" key={item.id} to={`/software/${item.softwareId}`}>
                         <span className="project-release-icon">
                           <Package size={14} />
@@ -2801,7 +2803,7 @@ export default function ProjectDetail() {
                             </span>
                           </span>
                         </div>
-                        <ArrowRight size={13} aria-hidden="true" />
+                        <ChevronRight size={16} aria-hidden="true" />
                       </Link>
                     ))}
                   </div>
@@ -2820,12 +2822,6 @@ export default function ProjectDetail() {
                     }
                   />
                 )}
-                <OverviewListFooter
-                  total={releaseVersions.length}
-                  expanded={releaseExpanded}
-                  ariaLabel="查看全部上位机版本"
-                  onClick={() => setReleaseExpanded((value) => !value)}
-                />
               </section>
             )}
             </div>
@@ -2834,9 +2830,24 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="RECENT CHECK-INS" />
+                  <div className="detail-card-head-actions">
+                    {/* 入口图标与项目 Issue 卡统一为外链样式；点击仍切到点检记录页签 */}
+                    <button
+                      type="button"
+                      className="detail-card-head-link"
+                      aria-label="在点检记录页签查看全部点检记录"
+                      title="在点检记录页签查看全部点检记录"
+                      onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <div className="detail-card-head-copy">
-                  <h2 className="panel-title">最近点检</h2>
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">最近点检</h2>
+                    <span className="detail-card-head-count">{data.checkins.length}</span>
+                  </div>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
               </div>
@@ -2894,17 +2905,11 @@ export default function ProjectDetail() {
                           </em>
                         </span>
                       </div>
-                      <ArrowRight size={13} aria-hidden="true" />
+                      <ChevronRight size={16} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
               )}
-              <OverviewListFooter
-                total={data.checkins.length}
-                unit="条"
-                ariaLabel="查看全部点检记录"
-                onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
-              />
             </section>
 
           <aside className="overview-attention">
@@ -2912,9 +2917,24 @@ export default function ProjectDetail() {
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="ATTENTION" />
+                  <div className="detail-card-head-actions">
+                    {/* 入口图标与项目 Issue 卡统一为外链样式；关注事项由逾期/阻塞任务派生，点击切任务分解页签 */}
+                    <button
+                      type="button"
+                      className="detail-card-head-link"
+                      aria-label="在任务分解页签查看全部关注事项"
+                      title="在任务分解页签查看全部关注事项"
+                      onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <div className="detail-card-head-copy">
-                  <h2 className="panel-title">关注事项</h2>
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">关注事项</h2>
+                    <span className="detail-card-head-count">{attentionItems.length}</span>
+                  </div>
                   <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
                 </div>
               </div>
@@ -2959,22 +2979,14 @@ export default function ProjectDetail() {
                   description="没有阻塞、临期或已逾期任务，继续保持当前节奏。"
                 />
               )}
-              <OverviewListFooter
-                total={attentionItems.length}
-                ariaLabel="查看全部关注事项"
-                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
-              />
             </section>
 
             <section className="panel proj-issue-panel">
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="ISSUES" />
-                </div>
-                <div className="detail-card-head-copy">
-                  <div className="detail-card-head-title">
-                    <h2 className="panel-title">项目 Issue</h2>
-                    {/* 卡头入口常显：即使本项目暂无 Issue，也允许进入列表查看已闭环记录 */}
+                  <div className="detail-card-head-actions">
+                    {/* 跨页入口：离开项目详情，进入 Issue 管理页并按本项目筛选 */}
                     <Link
                       to={`/issues?project=${project.id}`}
                       className="detail-card-head-link"
@@ -2983,6 +2995,12 @@ export default function ProjectDetail() {
                     >
                       <ExternalLink size={13} aria-hidden="true" />
                     </Link>
+                  </div>
+                </div>
+                <div className="detail-card-head-copy">
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">项目 Issue</h2>
+                    <span className="detail-card-head-count">{openIssues.length}</span>
                   </div>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>
@@ -3011,7 +3029,7 @@ export default function ProjectDetail() {
                           <em className="proj-issue-due">{formatDate(issue.dueDate)}</em>
                         )}
                       </span>
-                      <ArrowRight size={13} aria-hidden="true" />
+                      <ChevronRight size={16} aria-hidden="true" />
                     </Link>
                   ))}
                 </div>
@@ -3035,8 +3053,6 @@ export default function ProjectDetail() {
                   }
                 />
               )}
-              {/* 入口已上移到卡头，footer 只保留真实计数，避免同一目标两个入口 */}
-              <OverviewListFooter total={openIssues.length} />
             </section>
           </aside>
         </div>
