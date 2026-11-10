@@ -421,6 +421,11 @@
   border-radius: 9px;
 }
 
+.project-requirement-row {
+  display: flex;
+  align-items: center;
+}
+
 .project-release-icon {
   display: inline-flex;
   align-items: center;
@@ -481,6 +486,67 @@
   white-space: nowrap;
 }
 
+/* 关联需求行：与上位机版本行同一套行盒、图标底、hover 与行尾箭头，仅内容层级按需求信息组织 */
+.project-requirement-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: var(--accent-600);
+  background: var(--accent-50);
+}
+
+.project-requirement-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.project-requirement-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-requirement-title strong {
+  color: var(--ink-900);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.project-requirement-title em {
+  color: var(--accent-700);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.project-requirement-name {
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink-700);
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-requirement-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-400);
+  font-size: 9px;
+}
+
 .risk-row {
   position: relative;
   display: flex;
@@ -531,7 +597,8 @@
 .status-current-row > svg,
 .proj-issue-row > svg,
 .recent-checkin-row > svg,
-.project-release-row > svg {
+.project-release-row > svg,
+.project-requirement-row > svg {
   position: absolute;
   top: 50%;
   right: var(--list-row-inset, 9px);
@@ -1619,7 +1686,8 @@
 .project-detail-page .project-overview-grid .proj-issue-list,
 .project-detail-page .project-overview-grid .project-doc-list,
 .project-detail-page .project-overview-grid .recent-checkin-list,
-.project-detail-page .project-overview-grid .project-release-list {
+.project-detail-page .project-overview-grid .project-release-list,
+.project-detail-page .project-overview-grid .project-requirement-list {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1631,7 +1699,8 @@
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .project-doc-row,
 .project-detail-page .project-overview-grid .recent-checkin-row,
-.project-detail-page .project-overview-grid .project-release-row {
+.project-detail-page .project-overview-grid .project-release-row,
+.project-detail-page .project-overview-grid .project-requirement-row {
   min-height: 88px;
   gap: 9px;
   padding: 11px 9px;
@@ -1670,14 +1739,16 @@
 /* 项目 Issue 行同样为行尾居中箭头预留右侧空间 */
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .recent-checkin-row,
-.project-detail-page .project-overview-grid .project-release-row {
+.project-detail-page .project-overview-grid .project-release-row,
+.project-detail-page .project-overview-grid .project-requirement-row {
   position: relative;
   padding-right: calc(var(--list-row-inset) + 22px);
 }
 
 .project-detail-page .project-overview-grid .proj-issue-row,
 .project-detail-page .project-overview-grid .project-doc-row,
-.project-detail-page .project-overview-grid .project-release-row {
+.project-detail-page .project-overview-grid .project-release-row,
+.project-detail-page .project-overview-grid .project-requirement-row {
   align-items: center;
 }
 
@@ -1685,7 +1756,8 @@
    左右内边距 5；只保留各自语义配色（warning/danger/accent/info），不改文案 */
 .project-detail-page .project-overview-grid .priority-tag,
 .project-detail-page .project-overview-grid .issue-type-tag,
-.project-detail-page .project-overview-grid .project-release-row .badge {
+.project-detail-page .project-overview-grid .project-release-row .badge,
+.project-detail-page .project-overview-grid .project-requirement-row .badge {
   min-width: 0;
   height: 18px;
   padding: 0 5px;
@@ -1828,7 +1900,8 @@
 .project-detail-page .proj-issue-row,
 .project-detail-page .recent-checkin-row,
 .project-detail-page .project-release-row,
-.project-detail-page .project-doc-row {
+.project-detail-page .project-doc-row,
+.project-detail-page .project-requirement-row {
   transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -1842,6 +1915,8 @@
 .project-detail-page .recent-checkin-row:focus-visible,
 .project-detail-page .project-release-row:hover,
 .project-detail-page .project-release-row:focus-visible,
+.project-detail-page .project-requirement-row:hover,
+.project-detail-page .project-requirement-row:focus-visible,
 .project-detail-page .project-doc-row:hover,
 .project-detail-page .project-doc-row:focus-within {
   background: var(--hover-surface);
@@ -1852,7 +1927,8 @@
 /* 行级 hover 过渡统一走共用时长，与列表行一致；任务行保持原有瞬时反馈 */
 .project-detail-page .recent-checkin-row,
 .project-detail-page .project-release-row,
-.project-detail-page .project-doc-row {
+.project-detail-page .project-doc-row,
+.project-detail-page .project-requirement-row {
   transition:
     background-color var(--hover-dur) ease,
     box-shadow var(--hover-dur) ease;

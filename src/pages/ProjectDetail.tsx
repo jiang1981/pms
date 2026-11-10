@@ -97,6 +97,7 @@ import {
   PriorityBadge,
   ProgressBar,
   ProjectStatusBadge,
+  RequirementStatusBadge,
   TaskOwnersChip,
   TaskStatusBadge
 } from '../components/ui';
@@ -1084,6 +1085,7 @@ export default function ProjectDetail() {
   const [docModalOpen, setDocModalOpen] = useState(false);
   /** 上位机版本没有独立列表页，查看全部在本卡内展开，与另外四个列表共用同一套截断 */
   const [releaseExpanded, setReleaseExpanded] = useState(false);
+  const [requirementsExpanded, setRequirementsExpanded] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
   /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区高亮与图例高亮 */
@@ -1185,6 +1187,29 @@ export default function ProjectDetail() {
   const visibleAttentionItems = attentionItems.slice(0, OVERVIEW_LIST_LIMIT);
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
+  /** 关联需求 = 转立项的主需求 + 合并立项的其它需求，主需求在前 */
+  const linkedRequirements = [
+    ...(project?.requirementId
+      ? [
+          {
+            id: project.requirementId,
+            code: project.requirementCode || '—',
+            title: project.requirementTitle || '',
+            status: project.requirementStatus ?? 'converted',
+            proposer: project.requirementProposer || '—',
+            merged: false
+          }
+        ]
+      : []),
+    ...mergedRequirements.map((item) => ({
+      id: item.id,
+      code: item.code,
+      title: item.title,
+      status: item.status,
+      proposer: item.proposer || '—',
+      merged: true
+    }))
+  ];
   const documents = data?.documents ?? [];
   const releaseVersions = data?.releaseVersions ?? [];
   const openIssues = projectIssues.filter(
@@ -2692,6 +2717,65 @@ export default function ProjectDetail() {
       {tab === 'overview' && (
         <div className="project-overview-grid">
             <div className="overview-resources">
+            <section className="panel project-requirements-panel">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
+                  <DetailKicker text="LINKED REQUIREMENTS" />
+                </div>
+                <div className="detail-card-head-copy">
+                  <h2 className="panel-title">关联需求</h2>
+                  <p>由需求转项目时自动关联，合并立项的需求一并列出</p>
+                </div>
+              </div>
+              {linkedRequirements.length ? (
+                <div className="project-requirement-list">
+                  {(requirementsExpanded
+                    ? linkedRequirements
+                    : linkedRequirements.slice(0, OVERVIEW_LIST_LIMIT)
+                  ).map((item) => (
+                    <Link
+                      className="project-requirement-row"
+                      key={`${item.merged ? 'merged' : 'main'}-${item.id}`}
+                      to={`/requirements/${item.id}`}
+                      title={`${item.code} · ${item.title}`}
+                    >
+                      <span className="project-requirement-icon">
+                        {item.merged ? <CornerDownRight size={14} /> : <FileInput size={14} />}
+                      </span>
+                      <div className="project-requirement-main">
+                        <div className="project-requirement-title">
+                          <strong>{item.code}</strong>
+                          <em>{item.merged ? '合并立项' : '转立项'}</em>
+                          <RequirementStatusBadge status={item.status} />
+                        </div>
+                        <p className="project-requirement-name" title={item.title}>
+                          {item.title}
+                        </p>
+                        <span className="project-requirement-meta">
+                          <Avatar name={item.proposer} size={14} />
+                          {item.proposer} · 提出人
+                        </span>
+                      </div>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  icon={FileInput}
+                  compact
+                  title="暂未关联需求"
+                  description="由需求转项目时会自动关联来源需求，合并立项的需求也会在这里列出。"
+                />
+              )}
+              <OverviewListFooter
+                total={linkedRequirements.length}
+                expanded={requirementsExpanded}
+                ariaLabel="查看全部关联需求"
+                onClick={() => setRequirementsExpanded((value) => !value)}
+              />
+            </section>
+
             <section className="panel project-docs-panel">
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">

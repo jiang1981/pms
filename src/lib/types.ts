@@ -348,6 +348,7 @@ export interface Project {
   requirementCode?: string | null;
   requirementTitle?: string | null;
   requirementStatus?: RequirementStatus | null;
+  requirementProposer?: string | null;
   owner: string;
   status: ProjectStatus;
   /** 服务端派生的子状态；规划中 / 终态为空 */
