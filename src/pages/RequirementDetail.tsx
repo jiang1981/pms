@@ -1123,27 +1123,29 @@ export default function RequirementDetail() {
                   <b>05</b>
                   <i>/</i>关联项目
                 </span>
-                <ul className="req-project-list">
-                  <li>
-                    <Link
-                      className="req-project-link hover-card"
-                      to={`/projects/${requirement.projectId}`}
-                      title={`${requirement.projectCode || '—'} · ${requirement.projectName || '未命名项目'}`}
-                    >
-                      <span className="req-project-icon" aria-hidden="true">
-                        <FolderKanban size={14} />
-                      </span>
-                      <span className="req-project-code">{requirement.projectCode || '—'}</span>
-                      <span className="req-project-name">{requirement.projectName || '未命名项目'}</span>
-                      {requirement.projectStatus && (
-                        <span className="req-project-status">
-                          {PROJECT_STATUS_META[requirement.projectStatus]?.label ?? requirement.projectStatus}
-                        </span>
-                      )}
-                      <ExternalLink size={11} aria-hidden="true" />
-                    </Link>
-                  </li>
-                </ul>
+                <Link
+                  className="resource-row hover-card"
+                  to={`/projects/${requirement.projectId}`}
+                  title={`${requirement.projectCode || '—'} · ${requirement.projectName || '未命名项目'}`}
+                >
+                  <span className="resource-row-icon" aria-hidden="true">
+                    <FolderKanban size={14} />
+                  </span>
+                  <span className="resource-row-copy">
+                    <strong className="resource-row-title">
+                      {requirement.projectName || '未命名项目'}
+                    </strong>
+                    <em className="resource-row-meta">{requirement.projectCode || '—'}</em>
+                  </span>
+                  <span className="resource-row-tail">
+                    {requirement.projectStatus && (
+                      <Badge tone={PROJECT_STATUS_META[requirement.projectStatus].tone}>
+                        {PROJECT_STATUS_META[requirement.projectStatus].label}
+                      </Badge>
+                    )}
+                    <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
+                  </span>
+                </Link>
               </div>
             )}
           </section>

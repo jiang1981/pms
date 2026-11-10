@@ -21,66 +21,7 @@
   color: var(--ink-400);
 }
 
-/* 立项 / 交付阶段：关联项目概览 */
-.req-stage-project-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink-700);
-  text-align: left;
-  transition: border-color 0.16s ease, background 0.16s ease;
-}
-
-.req-stage-project-main:hover {
-  border-color: var(--accent-200);
-  background: var(--accent-50);
-}
-
-.req-stage-project-main > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  background: var(--accent-100);
-  color: var(--accent-600);
-}
-
-.req-stage-project-main > div {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.req-stage-project-main em {
-  color: var(--ink-400);
-  font-size: 8.5px;
-  font-style: normal;
-}
-
-.req-stage-project-main strong {
-  overflow: hidden;
-  color: var(--ink-800);
-  font-size: 10.5px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.req-stage-project-main > svg {
-  flex: none;
-  color: var(--ink-400);
-}
-
+/* 立项阶段：项目事实项（关联项目链接已统一到需求内容「05」，此处不再重复） */
 .req-stage-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
@@ -133,72 +74,62 @@
   font-style: normal;
 }
 
-/* 交付阶段：关联上位机版本 */
-.req-stage-versions {
-  margin-top: 12px;
-  padding-top: 11px;
-  border-top: 1px dashed var(--line);
-}
-
-.req-stage-version {
+/* 交付阶段：以产出物清单为主，项目信息降级为次要信息行 */
+.req-stage-sec {
   display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  margin-top: 7px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-  text-align: left;
-  transition: border-color 0.16s ease, background 0.16s ease;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.req-stage-version:hover {
-  border-color: var(--accent-200);
-  background: var(--accent-50);
-}
-
-.req-stage-version > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  border-radius: 7px;
-  background: var(--accent-100);
-  color: var(--accent-600);
-}
-
-.req-stage-version > div {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.req-stage-version strong {
-  overflow: hidden;
-  color: var(--ink-800);
-  font-size: 10px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.req-stage-version em {
-  color: var(--accent-700);
-  font-family: var(--font-display);
-  font-size: 9.5px;
-  font-style: normal;
+.req-stage-sec-title {
+  color: var(--ink-700);
+  font-size: 10.5px;
   font-weight: 600;
 }
 
-.req-stage-version > i {
-  flex: none;
+.req-stage-sec > em {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: 9px;
   font-style: normal;
+}
+
+.req-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+/* 没有产出物时的明确空态与入口 */
+.req-stage-empty {
+  margin-top: 9px;
+  padding: 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.req-stage-empty p {
+  color: var(--ink-600);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.req-stage-empty > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+/* 立项时间 / 预计完成 / 负责人 / 完成度：一条紧凑的次要信息行 */
+.req-stage-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 10px;
+  color: var(--ink-400);
+  font-size: 9px;
+  line-height: 1.6;
 }

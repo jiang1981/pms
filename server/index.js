@@ -1144,12 +1144,17 @@ function stageReviewBrief(requirement, nodes, liveChange) {
 
 function requirementStageView(requirement, nodes, liveChange) {
   const stage = liveChange ? REQUIREMENT_STAGES.reviewing : REQUIREMENT_STAGES[requirement.status] || REQUIREMENT_STAGES.draft;
+  const projectRow = requirement.projectId
+    ? db.prepare('SELECT * FROM projects WHERE id = ?').get(requirement.projectId)
+    : null;
   return {
     ...stage,
     statusLabel: REQUIREMENT_STATUS[requirementDisplayStatus(requirement, liveChange)]?.label || requirement.status,
     review: stageReviewBrief(requirement, nodes, liveChange),
     project: stageProjectBrief(requirement.projectId),
-    versions: stageVersionRows(requirement.projectId)
+    versions: stageVersionRows(requirement.projectId),
+    // 交付产出物里的项目文档：与项目详情的文档列表同一来源（手动登记 + 合并需求随附）
+    documents: projectRow ? projectDocumentsView(projectRow, siblingsOf(requirement)).documents : []
   };
 }
 

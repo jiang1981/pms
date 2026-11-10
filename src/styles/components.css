@@ -812,6 +812,94 @@
   box-shadow: inset 0 0 0 1px var(--hover-line);
 }
 
+/* ---------- Resource row：资源链接行 ---------- */
+/* 需求详情里「05 关联项目」「交付产出物」的版本/文档共用同一刻度：
+   图标底板 + 主/辅两行文字 + 右侧「徽标 + 可选日期 + 外链/下载」组合。
+   悬停由 .hover-card 提供卡片级效果，本段只管结构与静态色值 */
+.resource-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background-color: var(--surface);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+/* 行首图标底板：尺寸/底色/圆角固定，图标本身按语义区分 */
+.resource-row-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--accent-100);
+  color: var(--accent-600);
+}
+
+.resource-row-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.resource-row-title {
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-row-meta {
+  overflow: hidden;
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-style: normal;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右侧组合：缺项（无徽标 / 无日期）由渲染层直接不输出，不占位 */
+.resource-row-tail {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.resource-row-date {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-style: normal;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.resource-row-open {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  transition: color var(--hover-dur) ease;
+}
+
+.resource-row:hover .resource-row-open,
+.resource-row:focus-visible .resource-row-open {
+  color: var(--accent-600);
+}
+
 .pager-pages {
   display: inline-flex;
   align-items: center;

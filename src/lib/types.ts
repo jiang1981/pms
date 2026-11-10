@@ -273,6 +273,8 @@ export interface RequirementStage {
   review: RequirementStageReview | null;
   project: RequirementStageProject | null;
   versions: RequirementStageVersion[];
+  /** 交付产出物里的项目文档（与项目详情文档列表同源） */
+  documents: ProjectDocument[];
 }
 
 export interface NotifyChannel {
