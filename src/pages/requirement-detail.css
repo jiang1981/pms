@@ -240,14 +240,6 @@
   font-size: 10px;
 }
 
-.detail-section-badges {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
 /* 需求流转步骤 */
 
 /*

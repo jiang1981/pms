@@ -1157,23 +1157,6 @@ export default function RequirementDetail() {
                 <h2 className="panel-title">当前状态</h2>
                 <p>需求当前所处阶段与评审进度</p>
               </div>
-              <div className="detail-section-badges">
-                {isConverted && (
-                  <Badge tone="success">
-                    <Check size={11} /> 已完成立项
-                  </Badge>
-                )}
-                {isCompleted && (
-                  <Badge tone="success">
-                    <BadgeCheck size={11} /> 需求已完成
-                  </Badge>
-                )}
-                {isWithdrawn && (
-                  <Badge tone="neutral">
-                    <Undo2 size={11} /> 已撤回
-                  </Badge>
-                )}
-              </div>
             </div>
             <div className="req-process-steps">
               <button {...stepProps('propose')}>
