@@ -69,11 +69,33 @@
   white-space: nowrap;
 }
 
-/* 已选 chip */
+/* 内容区独占伸缩，箭头固定在右内边距处：长姓名只省略/换行内容，不推挤箭头 */
+.mp-values {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mp-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-400);
+  transition: transform 0.18s ease;
+}
+
+.mp-control.is-open .mp-chevron {
+  transform: rotate(180deg);
+}
+
+/* 长姓名只省略名字本身，不撑破 chip、不推挤箭头 */
 .mp-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 2px 6px 2px 2px;
   border: 1px solid var(--accent-200, #bde0d3);
   border-radius: 999px;
@@ -82,6 +104,13 @@
   font-size: 11px;
   font-weight: 550;
   line-height: 1.4;
+}
+
+.mp-chip > span:not(.avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-chip .avatar-badge,

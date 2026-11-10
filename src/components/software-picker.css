@@ -89,7 +89,8 @@
 }
 
 .sp-chevron {
-  flex: 0 0 auto;
+  flex: none;
+  margin-left: auto;
   color: var(--ink-400);
   transition: transform 0.18s ease;
 }

@@ -1,4 +1,4 @@
-import { Check, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { employeeIdOf } from '../lib/constants';
@@ -395,44 +395,48 @@ export function MemberPicker({
         }}
         onKeyDown={handleControlKeyDown}
       >
-        {selected.map((member, idx) => {
-          const isPrimary = primary && idx === 0;
-          const account = accountOf(member);
-          const chipTitle = [member.name, account, member.role].filter(Boolean).join(' · ');
-          return (
-            <span
-              key={member.name}
-              className={`mp-chip ${isPrimary ? 'is-primary' : ''}`}
-              title={chipTitle}
-            >
-              <Avatar name={member.name} size={18} />
-              <span>{member.name}</span>
-              {isPrimary && <b className="mp-primary-badge">主责</b>}
-              <button
-                type="button"
-                className="mp-chip-remove"
-                disabled={disabled}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (disabled) return;
-                  if (isMulti) {
-                    toggle(member.name);
-                  } else {
-                    onChange('');
-                    setOpen(false);
-                    setQuery('');
-                  }
-                }}
-                aria-label={`移除 ${member.name}`}
+        {/* 内容区独占伸缩：chip / 占位可换行省略，右侧箭头固定贴住右内边距 */}
+        <span className="mp-values">
+          {selected.map((member, idx) => {
+            const isPrimary = primary && idx === 0;
+            const account = accountOf(member);
+            const chipTitle = [member.name, account, member.role].filter(Boolean).join(' · ');
+            return (
+              <span
+                key={member.name}
+                className={`mp-chip ${isPrimary ? 'is-primary' : ''}`}
+                title={chipTitle}
               >
-                <X size={12} strokeWidth={2.4} />
-              </button>
-            </span>
-          );
-        })}
+                <Avatar name={member.name} size={18} />
+                <span>{member.name}</span>
+                {isPrimary && <b className="mp-primary-badge">主责</b>}
+                <button
+                  type="button"
+                  className="mp-chip-remove"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (disabled) return;
+                    if (isMulti) {
+                      toggle(member.name);
+                    } else {
+                      onChange('');
+                      setOpen(false);
+                      setQuery('');
+                    }
+                  }}
+                  aria-label={`移除 ${member.name}`}
+                >
+                  <X size={12} strokeWidth={2.4} />
+                </button>
+              </span>
+            );
+          })}
 
-        {selected.length === 0 && <span className="mp-placeholder">{controlPlaceholder}</span>}
-        {isFull && !disabled && <span className="mp-inline-hint">已选满 {max} 位</span>}
+          {selected.length === 0 && <span className="mp-placeholder">{controlPlaceholder}</span>}
+          {isFull && !disabled && <span className="mp-inline-hint">已选满 {max} 位</span>}
+        </span>
+        <ChevronDown size={13} className="mp-chevron" aria-hidden="true" />
       </div>
 
       {dropdown}
