@@ -10,7 +10,7 @@
   width: 100%;
   height: 39px;
   padding: 0 11px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
   background: var(--surface);
   color: var(--ink-900);
@@ -22,7 +22,7 @@
 }
 
 .drp-trigger:hover:not(:disabled) {
-  border-color: #c2cbc1;
+  border-color: var(--field-line-hover);
 }
 
 .drp-trigger:focus {

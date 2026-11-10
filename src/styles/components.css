@@ -161,8 +161,12 @@
 
 /* 鼠标点击不显示聚焦环，键盘聚焦与展开态才高亮，和原生下拉的观感一致 */
 .priority-select .priority-trigger:focus {
-  border-color: var(--line-strong);
+  border-color: var(--field-line);
   box-shadow: none;
+}
+
+.priority-select .priority-trigger:hover:not(:disabled) {
+  border-color: var(--field-line-hover);
 }
 
 .priority-select .priority-trigger:focus-visible,

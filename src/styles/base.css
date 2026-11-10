@@ -14,7 +14,11 @@
   --ink-400: #97a29c;
   --ink-300: #b4bdb7;
   --line: #e3e6de;
+  --line-soft: #e9ece5;
   --line-strong: #d4dad1;
+  /* 表单控件描边：默认态在白底上 3.0:1，hover 3.9:1，focus 4.1:1 + 主色环 */
+  --field-line: #8f978e;
+  --field-line-hover: #78837a;
   --accent-900: #153e31;
   --accent-800: #194b3b;
   --accent-700: #1d5a46;
@@ -481,6 +485,7 @@ a {
 .input,
 .select,
 .textarea,
+textarea,
 select,
 input[type='date'],
 input[type='time'],
@@ -488,7 +493,7 @@ input[type='datetime-local'],
 input[type='month'],
 input[type='number'] {
   width: 100%;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
   background-color: var(--surface);
   color: var(--ink-900);
@@ -562,6 +567,8 @@ input[type='number']::-webkit-inner-spin-button {
 
 select:disabled,
 .input:disabled,
+.textarea:disabled,
+textarea:disabled,
 input[type='date']:disabled,
 input[type='number']:disabled {
   background-color: var(--surface-muted);
@@ -581,15 +588,30 @@ input[type='number']:disabled {
   color: var(--ink-300);
 }
 
+/* 三态层次：默认（可辨）→ hover（略深）→ focus（主色描边 + 3px 浅环） */
 .input:hover,
 .select:hover,
-.textarea:hover {
-  border-color: #c2cbc1;
+.textarea:hover,
+textarea:hover,
+select:hover,
+input[type='date']:hover,
+input[type='time']:hover,
+input[type='datetime-local']:hover,
+input[type='month']:hover,
+input[type='number']:hover {
+  border-color: var(--field-line-hover);
 }
 
 .input:focus,
 .select:focus,
-.textarea:focus {
+.textarea:focus,
+textarea:focus,
+select:focus,
+input[type='date']:focus,
+input[type='time']:focus,
+input[type='datetime-local']:focus,
+input[type='month']:focus,
+input[type='number']:focus {
   border-color: var(--accent-500);
   box-shadow: 0 0 0 3px rgba(60, 138, 113, 0.1);
 }

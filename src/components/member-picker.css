@@ -20,7 +20,7 @@
   width: 100%;
   min-height: 39px;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-line);
   border-radius: 9px;
   background: var(--surface);
   cursor: text;
@@ -29,7 +29,7 @@
 }
 
 .mp-control:hover {
-  border-color: #c2cbc1;
+  border-color: var(--field-line-hover);
 }
 
 .mp-control:focus-within,
@@ -45,7 +45,7 @@
 
 .mp-control.is-disabled:focus-within,
 .mp-control.is-disabled:hover {
-  border-color: var(--line-strong);
+  border-color: var(--field-line);
   box-shadow: none;
 }
 
