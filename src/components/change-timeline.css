@@ -304,6 +304,68 @@
   padding-top: 12px;
 }
 
+/* 时间轴刻度：rail 22 / 圆点 20 / 竖线 1px / 条目卡 12-14。
+   需求历程、项目历程、Issue 历程共用 JourneyList，样式必须跟着组件走，
+   不能留在某个页面的样式表里靠全局注入生效。 */
+.journey-panel .change-tl {
+  padding: 18px 22px 8px;
+}
+
+.journey-panel .change-tl::before {
+  left: 32px;
+  top: 18px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--line);
+  border-radius: 1px;
+}
+
+.journey-panel .change-tl-node {
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 13px;
+  padding-bottom: 14px;
+}
+
+.journey-panel .change-tl-dot {
+  width: 20px;
+  height: 20px;
+  margin: 2px auto 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+/* 已发生：实心圆点压在 1px 竖线上，线不会从空心圆点中间被「切断」 */
+.journey-panel .change-tl-node.is-done .change-tl-dot {
+  border-color: var(--ink-400);
+  background: var(--ink-400);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-node.is-active .change-tl-dot {
+  border-color: var(--warning-500);
+  background: var(--warning-500);
+  box-shadow: 0 0 0 4px var(--warning-50);
+  animation: none;
+}
+
+.journey-panel .change-tl-node.is-approved .change-tl-dot {
+  border-color: var(--accent-500);
+  background: var(--accent-500);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-node.is-rejected .change-tl-dot {
+  border-color: var(--danger-500);
+  background: var(--danger-500);
+  box-shadow: none;
+}
+
+.journey-panel .change-tl-body {
+  padding: 12px 14px 13px;
+  border-radius: 10px;
+}
+
 .journey-title {
   color: var(--ink-800);
   font-size: 10px;

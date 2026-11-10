@@ -50,6 +50,17 @@ export interface JourneyEvent {
 
 const JOURNEY_PAGE = 10;
 
+/**
+ * 父事件圆点状态：驳回 / 进行中 / 通过之外，neutral 与 info 都是已经发生过的留痕，
+ * 统一落到 is-done 实心态；默认空心圆点只代表「还没有结论」，不能用来承载历史事件。
+ */
+function dotStateClass(tone: Tone) {
+  if (tone === 'danger') return 'is-rejected';
+  if (tone === 'warning') return 'is-active';
+  if (tone === 'success') return 'is-approved';
+  return 'is-done';
+}
+
 function JourneyNodeItem({ node }: { node: JourneyNode }) {
   return (
     <li className={`req-node is-${node.mark}${node.mark === 'pending' ? ' is-active' : ''}`}>
@@ -167,18 +178,7 @@ export default function JourneyList({
             </>
           );
           return (
-            <li
-              key={event.key}
-              className={`change-tl-node${
-                event.tone === 'danger'
-                  ? ' is-rejected'
-                  : event.tone === 'warning'
-                    ? ' is-active'
-                    : event.tone === 'success'
-                      ? ' is-approved'
-                      : ''
-              }`}
-            >
+            <li key={event.key} className={`change-tl-node ${dotStateClass(event.tone)}`}>
               <span className="change-tl-dot" />
               <div className="change-tl-body">
                 {hasDetails ? (
