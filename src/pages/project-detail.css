@@ -3131,55 +3131,6 @@
   padding: 14px var(--overview-list-inset) 18px;
 }
 
-.project-detail-page .flow-stage-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.project-detail-page .flow-stage-kicker {
-  color: var(--ink-400);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.project-detail-page .flow-stage-main strong {
-  color: var(--ink-900);
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-/* 阶段文字色随流程状态：复用徽标语义色（badge-* 的文字色，均取 700 档），
-   在标题卡渐变底 #f7faf6 → #eef5ee 上最低 4.68:1，满足 14px 正文可读性 */
-.project-detail-page .flow-stage-main strong.tone-neutral {
-  color: var(--ink-600);
-}
-
-.project-detail-page .flow-stage-main strong.tone-info {
-  color: var(--info-700);
-}
-
-.project-detail-page .flow-stage-main strong.tone-success {
-  color: var(--accent-700);
-}
-
-.project-detail-page .flow-stage-main strong.tone-warning {
-  color: var(--warning-700);
-}
-
-.project-detail-page .flow-stage-main strong.tone-danger {
-  color: var(--danger-700);
-}
-
-/* 当前阶段状态行上移到标题区：紧跟副标题，右下徽标不动 */
-.project-detail-page .flow-header-stage {
-  margin-top: 8px;
-}
-
 .project-detail-page .flow-stage > p {
   max-width: 780px;
   margin-top: 6px;
@@ -3191,12 +3142,6 @@
 /* 状态行移走后说明段落成为首行，去掉原先为衔接状态行预留的上间距 */
 .project-detail-page .flow-stage > p:first-child {
   margin-top: 0;
-}
-
-@media (max-width: 560px) {
-  .project-detail-page .flow-header-stage {
-    margin-top: 6px;
-  }
 }
 
 .project-detail-page .flow-progress-line {
