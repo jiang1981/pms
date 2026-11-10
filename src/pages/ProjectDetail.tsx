@@ -1503,7 +1503,7 @@ export default function ProjectDetail() {
         : project.health.tone === 'warning'
           ? '需要关注'
           : '存在风险';
-  const stageMeta: { label: string; tone: Tone } = {
+  const stageMeta: { label: string } = {
     label:
       project.subStateLabel ||
       (startupConfirming
@@ -1512,18 +1512,25 @@ export default function ProjectDetail() {
           ? '进行中 · 变更审批中'
           : project.status === 'in_progress'
             ? `进行中 · ${stageHealthSuffix}`
-            : PROJECT_STATUS_META[project.status]?.label || project.status),
-    tone:
-      (project.subStateTone as Tone | undefined) ||
-      (startupConfirming || changeReviewing
-        ? 'warning'
-        : project.status === 'in_progress'
-          ? project.health.tone
-          : PROJECT_STATUS_META[project.status]?.tone || 'neutral')
+            : PROJECT_STATUS_META[project.status]?.label || project.status)
   };
-  /** 水印只取主状态短词，子状态留在徽标；色调跟随徽标 tone */
+  /**
+   * 阶段文字色只表达流程状态：
+   * 进行中恒取主状态的 info，不跟随健康度的 warning/danger，
+   * 避免「进行中 · 存在风险」与右侧健康度徽标同时为红色而撞色；
+   * 其余状态沿用子状态色（启动确认中 / 变更审批中 = warning）或主状态色。
+   */
+  const stageTone: Tone =
+    startupConfirming || changeReviewing
+      ? 'warning'
+      : project.status === 'in_progress'
+        ? PROJECT_STATUS_META.in_progress.tone
+        : (project.subStateTone as Tone | undefined) ||
+          PROJECT_STATUS_META[project.status]?.tone ||
+          'neutral';
+  /** 水印只取主状态短词，子状态留在徽标；色调与阶段文字同一套 */
   const watermarkLabel = PROJECT_STATUS_META[project.status]?.label || project.status;
-  const watermarkTone = stageMeta.tone;
+  const watermarkTone = stageTone;
   /** 启动确认文案按身份分句：待确认人 / 项目负责人 / 其他成员各一句，避免同一句话对谁都适用 */
   const startupIdentityNote = !startupConfirming
     ? ''
@@ -2245,7 +2252,7 @@ export default function ProjectDetail() {
               <p>项目当前所处阶段与可执行的操作</p>
               <div className="flow-stage-main flow-header-stage">
                 <span className="flow-stage-kicker">当前阶段</span>
-                <strong>{stageMeta.label}</strong>
+                <strong className={`tone-${stageTone}`}>{stageMeta.label}</strong>
                 {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
               </div>
             </div>
