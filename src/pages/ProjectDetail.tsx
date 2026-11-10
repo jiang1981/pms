@@ -821,6 +821,7 @@ function TaskRow({
   lockHint,
   canEdit = true,
   isProjectOwner = false,
+  canCheckinPermission = true,
   checkinAllowed = true,
   checkinDisabledTitle = '项目尚未启动，暂不能点检任务',
   actorName,
@@ -840,6 +841,8 @@ function TaskRow({
   lockHint?: string;
   canEdit?: boolean;
   isProjectOwner?: boolean;
+  /** 角色是否具备 project:checkin 权限，与后端一致；无权限的叶子行显示「—」 */
+  canCheckinPermission?: boolean;
   checkinAllowed?: boolean;
   checkinDisabledTitle?: string;
   actorName?: string;
@@ -852,7 +855,7 @@ function TaskRow({
 }) {
   const isLeaf = !task.children?.length;
   const isActorAssignee = Boolean(actorName && assigneeNames(task).includes(actorName));
-  const canCheckin = isLeaf && (isActorAssignee || isProjectOwner);
+  const canCheckin = isLeaf && canCheckinPermission && (isActorAssignee || isProjectOwner);
   const canAddChild = !isChild && (isActorAssignee || isProjectOwner) && (isLeaf ? task.progress === 0 : true);
   const editDisabled = editLocked ?? locked;
   return (
@@ -943,7 +946,12 @@ function TaskRow({
             点检
           </button>
         ) : (
-          <span className="task-checkin-none" role="note" aria-label="仅任务负责人或项目负责人可点检" title="只有任务负责人或项目负责人可以点检">
+          <span
+            className="task-checkin-none"
+            role="note"
+            aria-label="仅具备点检权限的任务负责人或项目负责人可点检"
+            title="仅具备点检权限的任务负责人或项目负责人可点检"
+          >
             —
           </span>
         ))}
@@ -1555,9 +1563,11 @@ export default function ProjectDetail() {
           : ''
       : '';
   const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
-  /** 点检入口统一判定：与任务分解表格一致，任务负责人或项目负责人，且项目处于允许点检的状态 */
+  /** 点检入口统一判定：与后端 POST /api/tasks/:id/checkins 三层校验一致——角色权限、任务责任人/项目负责人、项目状态 */
   const canCheckinTask = (task: Task) =>
-    checkinAllowed && (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
+    checkinAllowed &&
+    can('project:checkin') &&
+    (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
   /** 跳转任务列的入口只在至少有一个可点检任务时出现，避免无权限时给出无效 CTA */
   const hasCheckinTask = leaves.some(canCheckinTask);
   const canCreateChange = Boolean(
@@ -3066,6 +3076,7 @@ export default function ProjectDetail() {
                       editLocked={isClosed}
                       canDelete={isProjectOwner && !structureLocked}
                       isProjectOwner={isProjectOwner}
+                      canCheckinPermission={can('project:checkin')}
                       checkinAllowed={checkinAllowed}
                       checkinDisabledTitle={checkinBlockedReason || '项目尚未启动，暂不能点检任务'}
                       actorName={actor?.name ?? ''}
@@ -3090,6 +3101,7 @@ export default function ProjectDetail() {
                         editLocked={isClosed}
                         canDelete={isProjectOwner && !structureLocked}
                         isProjectOwner={isProjectOwner}
+                        canCheckinPermission={can('project:checkin')}
                         checkinAllowed={checkinAllowed}
                         actorName={actor?.name ?? ''}
                         onCheckin={setCheckinTask}
