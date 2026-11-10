@@ -1062,26 +1062,38 @@ export default function RequirementDetail() {
               </div>
             </div>
             <div className="paper-section">
-              <span className="paper-kicker">01 / 需求背景</span>
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>需求背景
+              </span>
               <p className={displayed.description ? 'detail-text' : 'detail-empty'}>
                 {displayed.description || '暂未填写需求背景'}
               </p>
             </div>
 
             <div className="paper-section">
-              <span className="paper-kicker">02 / 业务价值</span>
+              <span className="paper-kicker">
+                <b>02</b>
+                <i>/</i>业务价值
+              </span>
               <p className={displayed.businessValue ? 'detail-text' : 'detail-empty'}>
                 {displayed.businessValue || '暂未填写业务价值'}
               </p>
             </div>
 
             <div className="paper-section">
-              <span className="paper-kicker">03 / 验收标准</span>
+              <span className="paper-kicker">
+                <b>03</b>
+                <i>/</i>验收标准
+              </span>
               <CriteriaList value={displayed.acceptanceCriteria} />
             </div>
 
             <div className="paper-section">
-              <span className="paper-kicker">04 / 需求文档</span>
+              <span className="paper-kicker">
+                <b>04</b>
+                <i>/</i>需求文档
+              </span>
               {displayed.docStored ? (
                 <a
                   className="req-doc-link"
@@ -1107,7 +1119,10 @@ export default function RequirementDetail() {
 
             {requirement.projectId && (
               <div className="paper-section">
-                <span className="paper-kicker">05 / 关联项目</span>
+                <span className="paper-kicker">
+                  <b>05</b>
+                  <i>/</i>关联项目
+                </span>
                 <ul className="req-project-list">
                   <li>
                     <Link

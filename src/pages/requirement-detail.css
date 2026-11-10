@@ -69,12 +69,12 @@
 }
 
 /* 需求内容组卡头：与项目详情 detail-card-head 同构，嵌入同一张卡内，不另起边框；
-   左右内边距与 .paper-section 对齐，底部留 27 / 21 与段间距节奏一致 */
+   上下左右内边距与项目概览卡头（24 / 26 / 17）一致 */
 .requirement-paper .req-content-head {
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  padding: 24px 29px 27px;
+  padding: 24px 26px 17px;
 }
 
 .req-content-head .detail-card-head-row {
@@ -92,7 +92,7 @@
 
 @media (max-width: 760px) {
   .requirement-paper .req-content-head {
-    padding: 21px 19px 21px;
+    padding: 20px 20px 15px;
   }
 }
 
@@ -105,6 +105,56 @@
   border-bottom: none;
 }
 
+/*
+ * 需求内容各节按项目概览区块的节奏排布：左右内缩 26、节间留白 14 + 1px 分隔线、
+ * 首节顶 18、末节底 20，与 .project-overview-body 的内边距/间距一一对应。
+ */
+.requirement-paper > .paper-section {
+  margin: 0 26px;
+  padding: 14px 0;
+  border-bottom: none;
+}
+
+.requirement-paper > .paper-section:nth-child(2) {
+  padding-top: 18px;
+}
+
+.requirement-paper > .paper-section:last-child {
+  padding-bottom: 20px;
+}
+
+.requirement-paper > .paper-section + .paper-section {
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 760px) {
+  .requirement-paper > .paper-section {
+    margin: 0 17px;
+    padding: 14px 0;
+  }
+
+  .requirement-paper > .paper-section:nth-child(2) {
+    padding-top: 15px;
+  }
+
+  .requirement-paper > .paper-section:last-child {
+    padding-bottom: 17px;
+  }
+}
+
+/* 正文与项目概览同色（ink-700），窄屏行高同步收为 1.7 */
+.requirement-paper .detail-text,
+.requirement-paper .criteria-list li p {
+  color: var(--ink-700);
+}
+
+@media (max-width: 760px) {
+  .requirement-paper .detail-text,
+  .requirement-paper .criteria-list li p {
+    line-height: 1.7;
+  }
+}
+
 .paper-section h2 {
   margin-bottom: 12px;
   color: var(--ink-900);
@@ -115,15 +165,17 @@
 }
 
 .detail-text {
-  color: var(--ink-600);
+  color: var(--ink-700);
   font-size: 12px;
   line-height: 1.8;
   white-space: pre-line;
 }
 
+/* 空态与项目概览的次级文字同档：11.5px / 1.7 / ink-500 */
 .detail-empty {
-  color: var(--ink-400);
+  color: var(--ink-500);
   font-size: 11.5px;
+  line-height: 1.7;
   font-style: normal;
 }
 
@@ -662,10 +714,6 @@
 }
 
 @media (max-width: 760px) {
-  .paper-section {
-    padding: 21px 19px;
-  }
-
   .req-process {
     padding: 18px;
   }
