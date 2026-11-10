@@ -304,66 +304,88 @@
   padding-top: 12px;
 }
 
-/* 时间轴刻度：rail 22 / 圆点 20 / 竖线 1px / 条目卡 12-14。
-   需求历程、项目历程、Issue 历程共用 JourneyList，样式必须跟着组件走，
-   不能留在某个页面的样式表里靠全局注入生效。 */
+/* 时间轴刻度：rail 22 / 标记 20 / 竖线 1px / 条目卡 9-12。
+   标记直接复用审批节点 req-node-mark 的规格（20px 圆 / 1px 描边 / 语义色浅底 / 11px 图标），
+   需求历程、项目历程、Issue 历程共用 JourneyList，样式只能有一份。 */
 .journey-panel .change-tl {
-  padding: 18px 22px 8px;
+  padding: 12px 22px 4px;
 }
 
+/* 整列不再画一根长线，改成逐节点线段：从本节点标记圆心连到下一节点标记圆心，
+   首尾都落在圆心上，卡片再高也不会在节点之间留下「无主的空白」。 */
 .journey-panel .change-tl::before {
-  left: 32px;
-  top: 18px;
-  bottom: 14px;
-  width: 1px;
-  background: var(--line);
-  border-radius: 1px;
+  display: none;
 }
 
 .journey-panel .change-tl-node {
   grid-template-columns: 22px minmax(0, 1fr);
-  gap: 13px;
-  padding-bottom: 14px;
+  gap: 10px;
+  padding-bottom: 9px;
+}
+
+.journey-panel .change-tl-node::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 21.5px;
+  width: 1px;
+  height: calc(100% + 21.5px);
+  background: var(--line);
+}
+
+.journey-panel .change-tl-node:last-child::before {
+  display: none;
 }
 
 .journey-panel .change-tl-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 20px;
   height: 20px;
-  margin: 2px auto 0;
+  /* 与卡片首行（状态徽标 / 标题）同一水平中轴：卡片上内边距 10 + 首行半高 11.5 - 标记半高 10 */
+  margin: 11.5px auto 0;
   border: 1px solid var(--line-strong);
+  border-radius: 50%;
   background: var(--surface);
+  color: var(--ink-400);
   box-shadow: none;
 }
 
-/* 已发生：实心圆点压在 1px 竖线上，线不会从空心圆点中间被「切断」 */
+.journey-panel .change-tl-dot svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* 已完成：浅绿底 + 绿描边 + 绿勾，与 req-node-mark 完成态同一套 */
 .journey-panel .change-tl-node.is-done .change-tl-dot {
-  border-color: var(--ink-400);
-  background: var(--ink-400);
+  border-color: var(--accent-500);
+  background: var(--accent-50);
+  color: var(--accent-600);
   box-shadow: none;
 }
 
+/* 进行中：浅黄底 + 黄描边 + 时钟，去掉外扩光环以免压住竖线 */
 .journey-panel .change-tl-node.is-active .change-tl-dot {
   border-color: var(--warning-500);
-  background: var(--warning-500);
-  box-shadow: 0 0 0 4px var(--warning-50);
+  background: var(--warning-50);
+  color: var(--warning-700);
+  box-shadow: none;
   animation: none;
 }
 
-.journey-panel .change-tl-node.is-approved .change-tl-dot {
-  border-color: var(--accent-500);
-  background: var(--accent-500);
-  box-shadow: none;
-}
-
+/* 已驳回：浅红底 + 红描边 + 叉 */
 .journey-panel .change-tl-node.is-rejected .change-tl-dot {
   border-color: var(--danger-500);
-  background: var(--danger-500);
+  background: var(--danger-50);
+  color: var(--danger-700);
   box-shadow: none;
 }
 
 .journey-panel .change-tl-body {
-  padding: 12px 14px 13px;
-  border-radius: 10px;
+  padding: 9px 12px 10px;
+  border-radius: 9px;
+  gap: 5px;
 }
 
 .journey-title {

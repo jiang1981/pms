@@ -51,14 +51,30 @@ export interface JourneyEvent {
 const JOURNEY_PAGE = 10;
 
 /**
- * 父事件圆点状态：驳回 / 进行中 / 通过之外，neutral 与 info 都是已经发生过的留痕，
- * 统一落到 is-done 实心态；默认空心圆点只代表「还没有结论」，不能用来承载历史事件。
+ * 父事件圆点的三档语义：已驳回（danger）/ 进行中（warning）/ 已完成（accent）。
+ * 通过、创建、结构搭建等都已落定，统一归到「已完成」，同一历程内只有这三种形态。
  */
 function dotStateClass(tone: Tone) {
   if (tone === 'danger') return 'is-rejected';
   if (tone === 'warning') return 'is-active';
-  if (tone === 'success') return 'is-approved';
   return 'is-done';
+}
+
+/** 标记内部图标沿用审批节点 req-node-mark 的语义：通过=勾、进行中=时钟、驳回=叉 */
+function JourneyDot({ state }: { state: string }) {
+  const icon =
+    state === 'is-rejected' ? (
+      <X size={11} strokeWidth={2.4} />
+    ) : state === 'is-active' ? (
+      <Clock3 size={11} strokeWidth={2.2} />
+    ) : (
+      <Check size={11} strokeWidth={2.4} />
+    );
+  return (
+    <span className="change-tl-dot" aria-hidden="true">
+      {icon}
+    </span>
+  );
 }
 
 function JourneyNodeItem({ node }: { node: JourneyNode }) {
@@ -177,9 +193,10 @@ export default function JourneyList({
               ) : null}
             </>
           );
+          const stateClass = dotStateClass(event.tone);
           return (
-            <li key={event.key} className={`change-tl-node ${dotStateClass(event.tone)}`}>
-              <span className="change-tl-dot" />
+            <li key={event.key} className={`change-tl-node ${stateClass}`}>
+              <JourneyDot state={stateClass} />
               <div className="change-tl-body">
                 {hasDetails ? (
                   <button
