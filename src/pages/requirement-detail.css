@@ -302,12 +302,13 @@
   font-weight: 500;
 }
 
-/* 进行态：实心主色圆 + 白色圆点 + 同色系光环（box-shadow 不参与布局），标题加粗并提为主色 */
+/* 进行态：实心主色圆 + 白色圆点；整块高亮见下方 .is-tab.current */
 .process-step.current .process-dot {
   border-color: var(--accent-700);
   background: var(--accent-700);
   color: #fff;
-  box-shadow: 0 0 0 4px var(--accent-100);
+  /* 光环取 accent-200，才能在 accent-100 的当前块底色上显形 */
+  box-shadow: 0 0 0 3px var(--accent-200);
   /* 当前节点不再用勾/图标，改由 ::after 画中心白点 */
   font-size: 0;
 }
@@ -325,12 +326,12 @@
 }
 
 .process-step.current strong {
-  color: var(--accent-700);
+  color: var(--accent-900);
   font-weight: 700;
 }
 
 .process-step.current span:not(.process-dot) {
-  color: var(--accent-700);
+  color: var(--accent-800);
   font-weight: 600;
 }
 
@@ -340,36 +341,6 @@
   gap: 2px;
   min-width: 0;
   padding-top: 3px;
-}
-
-/* 标题行：步骤名与「当前」小标并排，小标高度不超过原标题行高，不撑高步骤条 */
-.process-step-title {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.process-step-title > strong {
-  min-width: 0;
-}
-
-.process-step-badge {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  height: 14px;
-  padding: 0 4px;
-  border: 1px solid var(--accent-200);
-  border-radius: 4px;
-  background: var(--accent-50);
-  color: var(--accent-700);
-  font-size: 8.5px;
-  font-style: normal;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0;
 }
 
 /* 未开始（基础态）：白底中性灰描边圆 + 灰字，无勾 */
@@ -793,9 +764,27 @@
   color: var(--ink-900);
 }
 
-/* 当前阶段即使同时是选中页签，步骤名仍保持主色，不被选中态压回深灰 */
+/*
+ * 当前阶段整块按「选中页签」提亮：浅主色底 + 1px 主色描边 + 圆角。
+ * 负外边距与边框/内边距互相抵消（纵向 -1 + 1 + 2 = 原有 2px 内衬，
+ * 横向 -5 + 1 + 4 = 原有 6px 内衬），内容位置与步骤条高度 37.8 都不变；
+ * 描边外沿比栅格列多出 5px，连线列另有 6px 内衬，因此不会顶到线端。
+ */
+.process-step.is-tab.current {
+  margin: -1px -5px;
+  padding: 2px 4px;
+  border: 1px solid var(--accent-500);
+  border-radius: 9px;
+  background: var(--accent-100);
+}
+
+.process-step.is-tab.current:hover {
+  background: var(--accent-200);
+}
+
+/* 当前步骤名与说明改用主色深色档，选中态不会把它压回深灰 */
 .process-step.is-tab.current strong {
-  color: var(--accent-700);
+  color: var(--accent-900);
 }
 
 /* 虚线分隔与上方章节头实线共用同一左右端点：border 的虚线起点会内缩半段，改用从 0 起笔的渐变虚线 */

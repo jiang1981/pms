@@ -1177,10 +1177,7 @@ export default function RequirementDetail() {
               <button {...stepProps('propose')}>
                 <span className="process-dot">{isDraft ? '1' : <Check size={12} />}</span>
                 <div>
-                  <div className="process-step-title">
-                    <strong>{isDraft ? '需求草稿' : '需求提出'}</strong>
-                    {currentStep === 'propose' && <em className="process-step-badge">当前</em>}
-                  </div>
+                  <strong>{isDraft ? '需求草稿' : '需求提出'}</strong>
                   <span>
                     {isDraft
                       ? `暂存于 ${formatDateTime(requirement.updatedAt)}`
@@ -1204,16 +1201,13 @@ export default function RequirementDetail() {
                   )}
                 </span>
                 <div>
-                  <div className="process-step-title">
-                    <strong>
-                      {isChangeChain
-                        ? activeChange
-                          ? '变更评审'
-                          : `变更评审 (${changeToShow!.statusLabel})`
-                        : '需求评审'}
-                    </strong>
-                    {currentStep === 'review' && <em className="process-step-badge">当前</em>}
-                  </div>
+                  <strong>
+                    {isChangeChain
+                      ? activeChange
+                        ? '变更评审'
+                        : `变更评审 (${changeToShow!.statusLabel})`
+                      : '需求评审'}
+                  </strong>
                   <span>
                     {isDraft
                       ? '提交评审后进入顺序评审'
@@ -1243,10 +1237,7 @@ export default function RequirementDetail() {
                   )}
                 </span>
                 <div>
-                  <div className="process-step-title">
-                    <strong>项目立项</strong>
-                    {currentStep === 'project' && <em className="process-step-badge">当前</em>}
-                  </div>
+                  <strong>项目立项</strong>
                   <span>
                     {requirement.projectName
                       ? requirement.projectName
@@ -1264,10 +1255,7 @@ export default function RequirementDetail() {
                   {isCompleted ? <Check size={12} /> : isConverted ? <BadgeCheck size={13} /> : '4'}
                 </span>
                 <div>
-                  <div className="process-step-title">
-                    <strong>交付完成</strong>
-                    {currentStep === 'delivery' && <em className="process-step-badge">当前</em>}
-                  </div>
+                  <strong>交付完成</strong>
                   <span>
                     {isCompleted
                       ? '关联项目已交付，需求关闭'
