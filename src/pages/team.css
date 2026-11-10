@@ -78,8 +78,8 @@
 }
 
 .team-add-btn:hover {
-  background: #eef5f0;
-  border-color: #2f6b5f;
+  background: var(--hover-surface);
+  border-color: var(--accent-500);
 }
 
 .team-members {
@@ -158,8 +158,8 @@
 }
 
 .team-position.is-editable:hover {
-  border-color: #cfdcd3;
-  background: #f2f7f3;
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
 }
 
 .team-position.is-editable:hover svg {

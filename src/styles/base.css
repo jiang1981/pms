@@ -27,6 +27,15 @@
   --accent-200: #c4dfd2;
   --accent-100: #e5f0e9;
   --accent-50: #f0f6f2;
+  /* 悬停分级（全站唯一取色来源，页面不再自写颜色）：
+     行级 = 整行淡主色底 + 1px 主色浅描边；
+     卡片级 = 保留原底色的 7% 主色洗 + 1px 主色浅描边；
+     整块级 = 淡主色底 + 1px 主色浅描边（无左侧状态条） */
+  --hover-surface: var(--accent-50);
+  --hover-wash: rgba(60, 138, 113, 0.07);
+  --hover-line: var(--accent-200);
+  --hover-line-strong: #a9cebd;
+  --hover-dur: 0.16s;
   --gold-700: #8f6d2c;
   --gold-600: #a9853e;
   --gold-500: #c2a064;

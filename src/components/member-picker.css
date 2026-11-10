@@ -236,7 +236,7 @@
 
 .mp-option:hover,
 .mp-option.is-active {
-  background: var(--surface-hover, #f5f7f5);
+  background: var(--hover-surface);
 }
 
 .mp-option.is-selected {

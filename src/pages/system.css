@@ -63,7 +63,7 @@
 }
 
 .role-entry:hover {
-  background: var(--surface-muted);
+  background: var(--hover-surface);
 }
 
 .role-entry.active {
@@ -218,7 +218,8 @@
 }
 
 .permission-item:hover:not(:disabled) {
-  border-color: #c3d3c8;
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
 }
 
 .permission-item:disabled {
@@ -487,7 +488,7 @@
 }
 
 .system-table tbody tr:hover {
-  background: #fbfcfa;
+  background: var(--hover-surface);
 }
 
 .system-table tr.row-disabled td {

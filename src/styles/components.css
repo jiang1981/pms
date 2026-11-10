@@ -790,6 +790,48 @@
   --row-bar: var(--ink-500);
 }
 
+/* 悬停三级规格：页面只挂类或引用变量，不再自写颜色值 */
+/* 行级：列表/表格整行，左侧状态条由 --row-bar 提供，hover 加宽到 4px */
+.hover-row {
+  transition:
+    background-color var(--hover-dur) ease,
+    box-shadow var(--hover-dur) ease;
+}
+
+.hover-row:hover,
+.hover-row:focus-visible {
+  background: var(--hover-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hover-line),
+    inset 4px 0 0 var(--row-bar, transparent);
+}
+
+/* 卡片级：卡片、时间轴条目；用 7% 主色洗叠加，保留原有语义底色 */
+.hover-card {
+  transition:
+    border-color var(--hover-dur) ease,
+    background-color var(--hover-dur) ease;
+}
+
+.hover-card:hover,
+.hover-card:focus-visible {
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
+}
+
+/* 整块级：可点击的大块区域，无左侧状态条 */
+.hover-block {
+  transition:
+    background-color var(--hover-dur) ease,
+    box-shadow var(--hover-dur) ease;
+}
+
+.hover-block:hover,
+.hover-block:focus-visible {
+  background: var(--hover-surface);
+  box-shadow: inset 0 0 0 1px var(--hover-line);
+}
+
 .pager-pages {
   display: inline-flex;
   align-items: center;

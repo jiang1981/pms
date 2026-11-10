@@ -364,8 +364,8 @@
    色条放在描边之上，避免左侧 1px 描边防住状态色 */
 .project-row:hover,
 .project-row:focus-visible {
-  background: var(--accent-50);
-  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
+  background: var(--hover-surface);
+  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--hover-line);
 }
 
 /* 弱状态色在悬停时同色系提亮；中性灰提亮到 ink-400，保证色条可辨识 */

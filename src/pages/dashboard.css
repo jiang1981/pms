@@ -39,12 +39,14 @@
   background: var(--surface-soft);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  transition:
+    border-color var(--hover-dur) ease,
+    box-shadow var(--hover-dur) ease;
 }
 
 .todo-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--line-strong);
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
   box-shadow: var(--shadow-sm);
 }
 
@@ -726,9 +728,10 @@
 .dashboard-page .verify-row:focus-visible,
 .dashboard-page .activity-row:hover,
 .dashboard-page .activity-row:focus-visible {
-  --row-bar: var(--accent-500);
-  background: var(--accent-50);
-  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
+  background: var(--hover-surface);
+  box-shadow:
+    inset 4px 0 0 var(--row-bar, var(--accent-500)),
+    inset 0 0 0 1px var(--hover-line);
 }
 
 .activity-content {
