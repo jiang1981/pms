@@ -1414,12 +1414,14 @@ export default function ProjectDetail() {
   const nearDueCount = nearDueTasks.length;
   const overdueCount = leaves.filter((task) => deadlineStates.get(task.id) === 'overdue').length;
   const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
-  const riskItems = [
-    { key: 'overdue', label: '逾期任务', count: overdueCount, icon: Clock3 },
-    { key: 'blocked', label: '阻塞任务', count: blockedCount, icon: Ban },
-    { key: 'issue', label: '未关闭 Issue', count: openIssues.length, icon: AlertTriangle },
-    { key: 'nearDue', label: '临近截止', count: nearDueCount, icon: Timer }
-  ].filter((item) => item.count > 0);
+  /** 风险条目按语义分档：逾期 / 阻塞 = danger，未关闭 Issue / 临近截止 = warning（与任务表同一口径） */
+  const allRiskItems: { key: string; label: string; count: number; icon: typeof Clock3; tone: Tone }[] = [
+    { key: 'overdue', label: '逾期任务', count: overdueCount, icon: Clock3, tone: 'danger' },
+    { key: 'blocked', label: '阻塞任务', count: blockedCount, icon: Ban, tone: 'danger' },
+    { key: 'issue', label: '未关闭 Issue', count: openIssues.length, icon: AlertTriangle, tone: 'warning' },
+    { key: 'nearDue', label: '临近截止', count: nearDueCount, icon: Timer, tone: 'warning' }
+  ];
+  const riskItems = allRiskItems.filter((item) => item.count > 0);
   /** 右侧只放 3 条，其余合并为「另 N 项」，避免页头被风险列表撑高 */
   const visibleRiskItems = riskItems.slice(0, 3);
   const riskOverflow = riskItems.length - visibleRiskItems.length;
@@ -2242,7 +2244,7 @@ export default function ProjectDetail() {
                     <li key={item.key}>
                       <button
                         type="button"
-                        className="flow-risk-item"
+                        className={`flow-risk-item is-${item.tone}`}
                         title={`${item.label} ${item.count} 项，点击查看`}
                         onClick={() => jumpFromRisk(item.key)}
                       >

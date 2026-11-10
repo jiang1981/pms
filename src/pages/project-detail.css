@@ -1380,7 +1380,14 @@
   min-width: 0;
 }
 
+/* 风险条目配色按语义走 tone 变量：逾期/阻塞 danger，临近截止/未关闭 Issue warning；
+   底色、描边、文字、图标、数字统一取同一档 token，避免只改文字 */
 .flow-risk-item {
+  --risk-border: var(--danger-100);
+  --risk-bg: var(--danger-50);
+  --risk-fg: var(--danger-700);
+  --risk-hover-border: var(--danger-500);
+  --risk-hover-bg: var(--danger-100);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1388,23 +1395,31 @@
   min-width: 0;
   height: 20px;
   padding: 0 7px;
-  border: 1px solid var(--danger-100);
+  border: 1px solid var(--risk-border);
   border-radius: 6px;
-  background: var(--danger-50);
-  color: var(--danger-700);
+  background: var(--risk-bg);
+  color: var(--risk-fg);
   font-size: 9.5px;
   line-height: 1;
   text-align: left;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
+.flow-risk-item.is-warning {
+  --risk-border: var(--warning-100);
+  --risk-bg: var(--warning-50);
+  --risk-fg: var(--warning-700);
+  --risk-hover-border: var(--warning-500);
+  --risk-hover-bg: var(--warning-100);
+}
+
 .flow-risk-item:hover {
-  border-color: var(--danger-500);
-  background: var(--danger-100);
+  border-color: var(--risk-hover-border);
+  background: var(--risk-hover-bg);
 }
 
 .flow-risk-item:focus-visible {
-  outline: 2px solid var(--danger-500);
+  outline: 2px solid var(--risk-hover-border);
   outline-offset: 1px;
 }
 
