@@ -61,86 +61,6 @@
 }
 
 /* ---------- List ---------- */
-.issue-metric-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.issue-metric {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-height: 74px;
-  padding: 13px 15px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.issue-metric-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-}
-
-.issue-icon-warning {
-  color: var(--warning-700);
-  background: var(--warning-50);
-}
-
-.issue-icon-danger {
-  color: var(--danger-700);
-  background: var(--danger-50);
-}
-
-.issue-icon-danger-soft {
-  color: #a65b52;
-  background: #fbefec;
-}
-
-.issue-icon-success {
-  color: var(--accent-600);
-  background: var(--accent-50);
-}
-
-.issue-metric > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.issue-metric > div span {
-  color: var(--ink-500);
-  font-size: 10px;
-}
-
-.issue-metric > div strong {
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.045em;
-  line-height: 1.15;
-}
-
-.issue-metric em {
-  position: absolute;
-  right: 12px;
-  top: 12px;
-  color: var(--ink-400);
-  font-size: 8.5px;
-  font-style: normal;
-}
-
 .issue-toolbar {
   display: flex;
   align-items: center;
@@ -269,6 +189,7 @@
 }
 
 .issue-row {
+  --row-bar: transparent;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 150px 130px 105px 100px 16px;
   gap: 18px;
@@ -277,24 +198,25 @@
   border-bottom: 1px solid var(--line);
   outline: none;
   cursor: pointer;
-  transition: background 0.16s ease;
+  box-shadow: inset 2px 0 0 var(--row-bar), inset 0 0 0 1px transparent;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .issue-row:last-child {
   border-bottom: none;
 }
 
+/* 悬停/键盘聚焦与项目管理列表同规格：accent-50 底 + accent-200 内描边 + 色条加宽 */
 .issue-row:hover,
 .issue-row:focus-visible {
-  background: #fafbf8;
+  --row-bar: var(--accent-500);
+  background: var(--accent-50);
+  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }
 
-.issue-row:focus-visible {
-  box-shadow: inset 3px 0 var(--accent-500);
-}
-
+/* 逾期行保留语义色：悬停时只加宽，不被悬停色覆盖 */
 .issue-row.is-overdue {
-  box-shadow: inset 2px 0 var(--danger-500);
+  --row-bar: var(--danger-500);
 }
 
 .issue-main-cell {
@@ -994,7 +916,7 @@
 }
 
 @media (max-width: 980px) {
-  .issue-metric-row {
+  .issues-page .metric-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1083,30 +1005,30 @@
 }
 
 @media (max-width: 560px) {
-  .issue-metric-row {
+  .issues-page .metric-row {
     gap: 8px;
   }
 
-  .issue-metric {
+  .issues-page .metric {
     min-height: 66px;
     padding: 10px;
     gap: 8px;
   }
 
-  .issue-metric-icon {
+  .issues-page .metric-icon {
     width: 29px;
     height: 29px;
   }
 
-  .issue-metric > div strong {
+  .issues-page .metric > div strong {
     font-size: 19px;
   }
 
-  .issue-metric > div span {
+  .issues-page .metric > div span {
     font-size: 9px;
   }
 
-  .issue-metric em {
+  .issues-page .metric em {
     display: none;
   }
 

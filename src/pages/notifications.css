@@ -94,6 +94,7 @@
 }
 
 .notification-item {
+  --row-bar: transparent;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 10px;
   align-items: start;
@@ -105,19 +106,24 @@
   background: var(--surface);
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease;
+  box-shadow: inset 2px 0 0 var(--row-bar), inset 0 0 0 1px transparent;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .notification-item:last-child {
   border-bottom: none;
 }
 
-.notification-item:hover {
+.notification-item.is-read {
   background: var(--surface-soft);
 }
 
-.notification-item.is-read {
-  background: var(--surface-soft);
+/* 悬停/键盘聚焦与项目管理列表同规格：accent-50 底 + accent-200 内描边 + 色条 */
+.notifications-page .notification-item:hover,
+.notifications-page .notification-item:focus-visible {
+  --row-bar: var(--accent-500);
+  background: var(--accent-50);
+  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }
 
 .notification-item.is-read .notification-copy strong,

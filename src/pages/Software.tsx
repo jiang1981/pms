@@ -109,9 +109,9 @@ export default function Software() {
         </p>
       ) : null}
 
-      <div className="software-metric-row">
-        <div className="software-metric">
-          <span className="software-metric-icon software-icon-neutral">
+      <div className="metric-row">
+        <div className="metric is-static">
+          <span className="metric-icon icon-neutral">
             <Cpu size={16} />
           </span>
           <div>
@@ -120,8 +120,8 @@ export default function Software() {
           </div>
           <em>{counts?.published ?? 0} 套已发布</em>
         </div>
-        <div className="software-metric">
-          <span className="software-metric-icon software-icon-warning">
+        <div className="metric is-static">
+          <span className="metric-icon icon-warning">
             <Clock3 size={16} />
           </span>
           <div>
@@ -130,8 +130,8 @@ export default function Software() {
           </div>
           <em>{counts?.trial ?? 0} 套试运行中</em>
         </div>
-        <div className="software-metric">
-          <span className="software-metric-icon software-icon-info">
+        <div className="metric is-static">
+          <span className="metric-icon icon-info">
             <GitBranch size={16} />
           </span>
           <div>
@@ -144,8 +144,8 @@ export default function Software() {
               : '评审通过后才能发布现场'}
           </em>
         </div>
-        <div className="software-metric">
-          <span className="software-metric-icon software-icon-danger">
+        <div className="metric is-static">
+          <span className="metric-icon icon-danger">
             <ShieldAlert size={16} />
           </span>
           <div>

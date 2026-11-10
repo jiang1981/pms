@@ -864,6 +864,26 @@
   transform: translateY(-1px);
 }
 
+/* 不可点击的统计卡：沿用指标卡外形，但不做悬停抬升与强调底色；
+   右上角说明保持中性小字，不套用警示胶囊 */
+.metric.is-static {
+  cursor: default;
+}
+
+.metric.is-static:hover {
+  border-color: var(--line);
+  background: var(--surface);
+  transform: none;
+}
+
+.metric.is-static em {
+  padding: 0;
+  background: none;
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-weight: 400;
+}
+
 .metric-icon {
   display: inline-flex;
   align-items: center;
@@ -892,6 +912,16 @@
 .icon-info {
   color: var(--info-600);
   background: var(--info-50);
+}
+
+.icon-danger {
+  color: var(--danger-700);
+  background: var(--danger-50);
+}
+
+.icon-danger-soft {
+  color: #a65b52;
+  background: #fbefec;
 }
 
 .metric > div {

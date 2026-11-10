@@ -134,10 +134,6 @@
   border-bottom: none;
 }
 
-.review-row:hover {
-  background: var(--surface-hover);
-}
-
 .review-main {
   flex: 1;
   min-width: 0;
@@ -228,10 +224,6 @@
 
 .project-pulse-row:last-child {
   border-bottom: none;
-}
-
-.project-pulse-row:hover {
-  background: var(--surface-hover);
 }
 
 .project-pulse-title-line {
@@ -377,10 +369,6 @@
   border-bottom: none;
 }
 
-.mytask-row:hover {
-  background: var(--surface-hover);
-}
-
 .mytask-top {
   display: flex;
   align-items: center;
@@ -440,10 +428,6 @@
 
 .issue-watch-row:last-child {
   border-bottom: none;
-}
-
-.issue-watch-row:hover {
-  background: var(--surface-hover);
 }
 
 .issue-watch-main {
@@ -511,12 +495,6 @@
 .version-row:last-child,
 .verify-row:last-child {
   border-bottom: none;
-}
-
-.submitted-row:hover,
-.version-row:hover,
-.verify-row:hover {
-  background: var(--surface-hover);
 }
 
 .submitted-top {
@@ -717,8 +695,40 @@
   border-bottom: none;
 }
 
-.activity-row:hover {
-  background: var(--surface-hover);
+/* 内嵌列表行：悬停/键盘聚焦与项目管理列表同规格
+   （accent-50 底 + accent-200 内描边 + 色条），行几何保持不变 */
+.dashboard-page .review-row,
+.dashboard-page .project-pulse-row,
+.dashboard-page .mytask-row,
+.dashboard-page .issue-watch-row,
+.dashboard-page .submitted-row,
+.dashboard-page .version-row,
+.dashboard-page .verify-row,
+.dashboard-page .activity-row {
+  --row-bar: transparent;
+  box-shadow: inset 2px 0 0 var(--row-bar), inset 0 0 0 1px transparent;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dashboard-page .review-row:hover,
+.dashboard-page .review-row:focus-visible,
+.dashboard-page .project-pulse-row:hover,
+.dashboard-page .project-pulse-row:focus-visible,
+.dashboard-page .mytask-row:hover,
+.dashboard-page .mytask-row:focus-visible,
+.dashboard-page .issue-watch-row:hover,
+.dashboard-page .issue-watch-row:focus-visible,
+.dashboard-page .submitted-row:hover,
+.dashboard-page .submitted-row:focus-visible,
+.dashboard-page .version-row:hover,
+.dashboard-page .version-row:focus-visible,
+.dashboard-page .verify-row:hover,
+.dashboard-page .verify-row:focus-visible,
+.dashboard-page .activity-row:hover,
+.dashboard-page .activity-row:focus-visible {
+  --row-bar: var(--accent-500);
+  background: var(--accent-50);
+  box-shadow: inset 4px 0 0 var(--row-bar), inset 0 0 0 1px var(--accent-200);
 }
 
 .activity-content {

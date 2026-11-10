@@ -123,9 +123,9 @@ export default function Issues() {
         </p>
       ) : null}
 
-      <div className="issue-metric-row">
-        <div className="issue-metric">
-          <span className="issue-metric-icon issue-icon-warning">
+      <div className="metric-row">
+        <div className="metric is-static">
+          <span className="metric-icon icon-warning">
             <CircleAlert size={16} />
           </span>
           <div>
@@ -134,8 +134,8 @@ export default function Issues() {
           </div>
           <em>{counts?.open ?? 0} 条待处理</em>
         </div>
-        <div className="issue-metric">
-          <span className="issue-metric-icon issue-icon-danger">
+        <div className="metric is-static">
+          <span className="metric-icon icon-danger">
             <Flame size={16} />
           </span>
           <div>
@@ -144,8 +144,8 @@ export default function Issues() {
           </div>
           <em>需要优先响应</em>
         </div>
-        <div className="issue-metric">
-          <span className="issue-metric-icon issue-icon-danger-soft">
+        <div className="metric is-static">
+          <span className="metric-icon icon-danger-soft">
             <TimerOff size={16} />
           </span>
           <div>
@@ -154,8 +154,8 @@ export default function Issues() {
           </div>
           <em>超过目标日期</em>
         </div>
-        <div className="issue-metric">
-          <span className="issue-metric-icon issue-icon-success">
+        <div className="metric is-static">
+          <span className="metric-icon icon-success">
             <CheckCircle2 size={16} />
           </span>
           <div>
