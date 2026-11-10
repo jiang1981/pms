@@ -117,13 +117,6 @@ export default function Issues() {
         }
       />
 
-      {data?.scopeNote ? (
-        <p className="scope-note">
-          <CircleAlert size={13} />
-          {data.scopeNote}
-        </p>
-      ) : null}
-
       <div className="metric-row">
         <div className="metric is-static">
           <span className="metric-icon icon-warning">
