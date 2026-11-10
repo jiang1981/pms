@@ -46,22 +46,46 @@
   color: var(--ink-300);
 }
 
+/**
+ * 触发器清除按钮：透明底 + 线性 X，与 MemberPicker 的 chip 删除按钮同一处理。
+ * 视觉 16×16，用负 inset 的伪元素把热区扩到 24×24，不改变触发器排版。
+ * 必须显式清零 padding / border：UA 默认的 2px outset 边框 + 1px 6px 内边距
+ * 会把 12px 的 X 压成 2px 竖条，只剩背景圆点。
+ */
 .sp-value-clear {
+  position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
   border-radius: 50%;
-  background: var(--line);
-  color: var(--ink-500);
-  flex: 0 0 auto;
+  background: transparent;
+  color: var(--ink-400);
+  cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
+.sp-value-clear::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
 .sp-value-clear:hover {
-  background: var(--ink-300);
-  color: var(--ink-700);
+  background: var(--danger-50);
+  color: var(--danger-700);
+}
+
+.sp-value-clear:focus-visible {
+  outline: 2px solid var(--danger-700);
+  outline-offset: 1px;
+  background: var(--danger-50);
+  color: var(--danger-700);
 }
 
 .sp-chevron {
@@ -127,6 +151,7 @@
   justify-content: center;
   width: 22px;
   height: 22px;
+  padding: 0;
   border: none;
   border-radius: 50%;
   background: var(--line);
