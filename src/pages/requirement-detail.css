@@ -302,12 +302,12 @@
   font-weight: 500;
 }
 
-/* 进行态：实心主色圆 + 白色圆点；整块高亮见下方 .is-tab.current */
+/* 进行态：实心主色圆 + 白色圆点；整块高亮只属于「正在查看」，见下方 .is-tab.is-active */
 .process-step.current .process-dot {
   border-color: var(--accent-700);
   background: var(--accent-700);
   color: #fff;
-  /* 光环取 accent-200，才能在 accent-100 的当前块底色上显形 */
+  /* 光环取 accent-200，才能在查看中的 accent-100 块底上显形 */
   box-shadow: 0 0 0 3px var(--accent-200);
   /* 当前节点不再用勾/图标，改由 ::after 画中心白点 */
   font-size: 0;
@@ -325,14 +325,26 @@
   background: #fff;
 }
 
+/* 当前步骤名加粗；说明保持常规灰字，避免与「正在查看」的整块主色层抢层级 */
 .process-step.current strong {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
   color: var(--accent-900);
   font-weight: 700;
 }
 
-.process-step.current span:not(.process-dot) {
-  color: var(--accent-800);
-  font-weight: 600;
+/* 标题下 2px 主色短线：收缩后的 strong 宽度即步骤名文字宽度；
+   绝对定位落在标题与说明之间的 2px 间隙，不参与布局，不撑高行也不影响连线 */
+.process-step.current strong::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent-500);
 }
 
 .process-step > div {
@@ -340,17 +352,17 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow: hidden;
   padding-top: 3px;
 }
 
-/* 未开始（基础态）：白底中性灰描边圆 + 灰字，无勾 */
+/* 未开始（基础态）：白底中性灰描边圆 + 灰字，无勾；
+   裁切交给外层文字列（div），strong 保持可见，当前阶段的 2px 短线才不会被裁掉 */
 .process-step strong {
   color: var(--ink-600);
   font-size: 10.5px;
   font-weight: 500;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .process-step span:not(.process-dot) {
@@ -756,21 +768,13 @@
   background: var(--surface-soft);
 }
 
-.process-step.is-tab.is-active {
-  background: var(--surface-soft);
-}
-
-.process-step.is-tab.is-active strong {
-  color: var(--ink-900);
-}
-
 /*
- * 当前阶段整块按「选中页签」提亮：浅主色底 + 1px 主色描边 + 圆角。
+ * 正在查看（selected）：整块浅主色底 + 1px 主色描边 + 9px 圆角，是最强的一层。
  * 负外边距与边框/内边距互相抵消（纵向 -1 + 1 + 2 = 原有 2px 内衬，
- * 横向 -5 + 1 + 4 = 原有 6px 内衬），内容位置与步骤条高度 37.8 都不变；
+ * 横向 -5 + 1 + 4 = 原有 6px 内衬），内容位置与步骤条 37.8px 行占位都不变；
  * 描边外沿比栅格列多出 5px，连线列另有 6px 内衬，因此不会顶到线端。
  */
-.process-step.is-tab.current {
+.process-step.is-tab.is-active {
   margin: -1px -5px;
   padding: 2px 4px;
   border: 1px solid var(--accent-500);
@@ -778,13 +782,19 @@
   background: var(--accent-100);
 }
 
-.process-step.is-tab.current:hover {
+.process-step.is-tab.is-active:hover {
   background: var(--accent-200);
 }
 
-/* 当前步骤名与说明改用主色深色档，选中态不会把它压回深灰 */
-.process-step.is-tab.current strong {
+/* 查看中的步骤名与说明用主色深色档 */
+.process-step.is-tab.is-active strong {
   color: var(--accent-900);
+  font-weight: 700;
+}
+
+.process-step.is-tab.is-active span:not(.process-dot) {
+  color: var(--accent-800);
+  font-weight: 600;
 }
 
 /* 虚线分隔与上方章节头实线共用同一左右端点：border 的虚线起点会内缩半段，改用从 0 起笔的渐变虚线 */
