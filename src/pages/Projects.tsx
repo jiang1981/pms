@@ -51,22 +51,14 @@ function isClosedStatus(status: Project['status']) {
 
 type RowBadge = { label: string; tone: Tone };
 
-const TONE_RANK: Record<Tone, number> = {
-  neutral: 0,
-  info: 1,
-  success: 2,
-  warning: 3,
-  danger: 4
-};
-
 /**
- * 只标异常、不标常态，并把状态与健康度合并为一条文案：
+ * 只标异常、不标常态；流程状态与健康度各自独立成徽标，不再用「 · 」拼成一条：
  * - 进行中（running）与健康「正常 / 待启动 / 待结项」不产出徽标；
  * - 非常态流程只保留规划中、启动确认中、变更审批中、已暂停、已中止、已完成；
- * - 健康度只保留 warning / danger，与流程文案同义时去重；
- * - 多个不同维度同时存在时用「 · 」合并，避免一条风险出现两次。
+ * - 健康度只保留 warning / danger，与流程徽标同义（含「已中止」）时去重；
+ * - 两个维度可以并存，但每个徽标只表达一件事。
  */
-function projectRowBadge(project: Project): RowBadge | null {
+function projectRowBadges(project: Project): RowBadge[] {
   const labels: RowBadge[] = [];
   const { health } = project;
 
@@ -101,13 +93,7 @@ function projectRowBadge(project: Project): RowBadge | null {
     labels.push({ label: health.label, tone: health.tone });
   }
 
-  if (labels.length === 0) return null;
-
-  const tone = labels.reduce(
-    (worst, item) => (TONE_RANK[item.tone] > TONE_RANK[worst] ? item.tone : worst),
-    labels[0].tone
-  );
-  return { label: labels.map((item) => item.label).join(' · '), tone };
+  return labels;
 }
 
 function projectTimeLabel(project: Project) {
@@ -124,7 +110,7 @@ function ProjectRow({ project }: { project: Project }) {
     project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
   // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
   const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
-  const rowBadge = projectRowBadge(project);
+  const rowBadges = projectRowBadges(project);
 
   return (
     <Link to={`/projects/${project.id}`} className={`project-row bar-${barTone}`}>
@@ -137,11 +123,13 @@ function ProjectRow({ project }: { project: Project }) {
               <span className="project-flag-text">{project.myRole}</span>
             </span>
           )}
-          {rowBadge && (
+          {rowBadges.length > 0 && (
             <span className="project-status-inline">
-              <Badge tone={rowBadge.tone} dot>
-                {rowBadge.label}
-              </Badge>
+              {rowBadges.map((badge) => (
+                <Badge key={badge.label} tone={badge.tone} dot>
+                  {badge.label}
+                </Badge>
+              ))}
             </span>
           )}
           {(project.mergedCount ?? 0) > 0 && (

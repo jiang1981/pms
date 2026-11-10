@@ -1497,14 +1497,13 @@ export default function ProjectDetail() {
   const showCurrentTasks =
     project.status === 'in_progress' && !startupConfirming && !changeReviewing && !hasReviewingChange;
   /**
-   * 状态徽标与「当前阶段」只表达流程状态：进行中 / 启动确认中 / 变更审批中 /
-   * 规划中 / 已暂停 / 已中止 / 已完成，不再拼接健康度措辞（如「· 存在风险」），
-   * 风险统一交给健康度徽标表达，同一信息只说一次。
+   * 状态徽标只保留一个非常规流程态（启动确认中 / 变更审批中 / 规划中 / 已暂停 / 已中止 / 已完成），
+   * 基础态「进行中」由标题水印表达，不再与子状态用「 · 」拼成一条；健康度由独立徽标表达。
    */
   const flowLabel = startupConfirming
-    ? `进行中 · 启动确认中`
+    ? '启动确认中'
     : changeReviewing
-      ? '进行中 · 变更审批中'
+      ? '变更审批中'
       : PROJECT_STATUS_META[project.status]?.label || project.status;
   /**
    * 标题卡状态徽标的色调只随流程状态：
