@@ -20,6 +20,8 @@ function dayText(value: string | null) {
 export default function RequirementStagePanel({ stage, requirement, step }: Props) {
   const navigate = useNavigate();
   const project = stage.project;
+  /** 交付完成节点已达成：需求关闭后不再展示立项事实项与交付产出提示 */
+  const delivered = requirement.status === 'completed';
 
   if (!project) {
     return (
@@ -50,42 +52,44 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
           <Badge tone={project.status === 'completed' ? 'success' : 'info'}>{project.statusLabel}</Badge>
           <ExternalLink size={14} />
         </button>
-        <div className="req-stage-grid">
-          <div>
-            <span className="req-stage-label">立项时间</span>
-            <strong>{dayText(project.startDate)}</strong>
-          </div>
-          <div>
-            <span className="req-stage-label">预计完成</span>
-            <strong>{dayText(project.endDate)}</strong>
-          </div>
-          <div>
-            <span className="req-stage-label">项目负责人</span>
-            <strong className="req-stage-owner">
-              <Avatar name={project.owner} size={19} />
-              {project.owner}
-              <i>{roleOf(project.owner)}</i>
-            </strong>
-          </div>
-          {step === 'delivery' && (
+        {!delivered && (
+          <div className="req-stage-grid">
             <div>
-              <span className="req-stage-label">项目发布时间</span>
-              <strong>{dayText(project.completedAt)}</strong>
+              <span className="req-stage-label">立项时间</span>
+              <strong>{dayText(project.startDate)}</strong>
             </div>
-          )}
-          <div className="req-stage-progress">
-            <span className="req-stage-label">
-              项目完成度 <b>{project.progress}%</b>
-            </span>
-            <ProgressBar value={project.progress} height={6} />
-            <em>
-              {project.taskStats.done} / {project.taskStats.total} 项任务完成
-            </em>
+            <div>
+              <span className="req-stage-label">预计完成</span>
+              <strong>{dayText(project.endDate)}</strong>
+            </div>
+            <div>
+              <span className="req-stage-label">项目负责人</span>
+              <strong className="req-stage-owner">
+                <Avatar name={project.owner} size={19} />
+                {project.owner}
+                <i>{roleOf(project.owner)}</i>
+              </strong>
+            </div>
+            {step === 'delivery' && (
+              <div>
+                <span className="req-stage-label">项目发布时间</span>
+                <strong>{dayText(project.completedAt)}</strong>
+              </div>
+            )}
+            <div className="req-stage-progress">
+              <span className="req-stage-label">
+                项目完成度 <b>{project.progress}%</b>
+              </span>
+              <ProgressBar value={project.progress} height={6} />
+              <em>
+                {project.taskStats.done} / {project.taskStats.total} 项任务完成
+              </em>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {step === 'delivery' && (
+      {step === 'delivery' && !delivered && (
         <div className="req-stage-versions">
           <span className="req-stage-label">交付产出物 · 关联上位机版本</span>
           {stage.versions.length ? (
