@@ -395,13 +395,6 @@ export default function IssueDetail() {
         )}
       </header>
 
-      {!isReporter && (
-        <p className="scope-note">
-          <ShieldCheck size={13} />
-          该 Issue 由 {issue.reporter} 提出，你只能查看；如需调整内容请联系提出人。
-        </p>
-      )}
-
       <Tabs
         ariaLabel="Issue 详情视图"
         items={[

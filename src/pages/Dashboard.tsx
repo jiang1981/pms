@@ -879,13 +879,6 @@ export default function Dashboard() {
     <div className="page dashboard-page">
       {header(`以「${actor?.roleLabel || '成员'}」身份进入，这里汇总你名下的任务、评审与版本。`)}
 
-      {data.scopeNote ? (
-        <p className="scope-note">
-          <CircleAlert size={13} />
-          {data.scopeNote}
-        </p>
-      ) : null}
-
       <div className="metric-row">{statsCards}</div>
 
       <section className="panel todo-strip">

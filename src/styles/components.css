@@ -690,26 +690,6 @@
   }
 }
 
-/* 数据范围提示：非管理者只看与自己相关的记录 */
-.scope-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 0 14px;
-  padding: 8px 11px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 9px;
-  background: var(--surface-soft);
-  font-size: 9.5px;
-  line-height: 1.6;
-  color: var(--ink-500);
-}
-
-.scope-note svg {
-  flex: none;
-  color: var(--accent-600);
-}
-
 /* ---------- Pager ---------- */
 .pager {
   display: flex;

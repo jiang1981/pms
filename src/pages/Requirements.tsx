@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
-  CircleAlert,
   Clock3,
   FileText,
   FolderKanban,
@@ -164,13 +163,6 @@ export default function Requirements() {
           </button>
         }
       />
-
-      {data?.scopeNote ? (
-        <p className="scope-note">
-          <CircleAlert size={13} />
-          {data.scopeNote}
-        </p>
-      ) : null}
 
       <div className="metric-row">
         <button

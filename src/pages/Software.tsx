@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
-  CircleAlert,
   Clock3,
   Cpu,
   GitBranch,
@@ -102,13 +101,6 @@ export default function Software() {
           </button>
         }
       />
-
-      {data?.scopeNote ? (
-        <p className="scope-note">
-          <CircleAlert size={13} />
-          {data.scopeNote}
-        </p>
-      ) : null}
 
       <div className="metric-row">
         <div className="metric is-static">
