@@ -855,7 +855,25 @@
 .req-project-link:hover,
 .req-project-link:focus-visible {
   background: var(--hover-surface);
-  box-shadow: inset 0 0 0 1px var(--hover-line);
+  box-shadow: inset 0 0 0 1px var(--hover-line), inset 4px 0 0 var(--accent-500);
+}
+
+/* 行首图标：14px 项目类图标 + 18px 浅底，与行内文字垂直居中 */
+.req-project-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--ink-500);
+  background: var(--surface-muted);
+  transition: color var(--hover-dur) ease;
+}
+
+.req-project-link:hover .req-project-icon {
+  color: var(--accent-600);
 }
 
 .req-project-code {
@@ -884,6 +902,11 @@
 .req-project-link > svg {
   flex: 0 0 auto;
   color: var(--ink-300);
+  transition: color var(--hover-dur) ease;
+}
+
+.req-project-link:hover > svg {
+  color: var(--accent-500);
 }
 
 /* --- 需求备注 --- */

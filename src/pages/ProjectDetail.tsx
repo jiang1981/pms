@@ -2208,6 +2208,9 @@ export default function ProjectDetail() {
                       to={`/requirements/${item.id}`}
                       title={`${item.code} · ${item.title}`}
                     >
+                      <span className="project-overview-requirement-icon" aria-hidden="true">
+                        <FileText size={14} />
+                      </span>
                       <span className="project-overview-requirement-code">{item.code}</span>
                       <span className="project-overview-requirement-title">{item.title}</span>
                       <span className="project-overview-requirement-kind">
@@ -2221,7 +2224,7 @@ export default function ProjectDetail() {
                           期望 {formatDate(item.expectedDate, true)}
                         </span>
                       ) : null}
-                      <ArrowRight size={11} aria-hidden="true" />
+                      <ExternalLink size={11} aria-hidden="true" />
                     </Link>
                   </li>
                 ))}

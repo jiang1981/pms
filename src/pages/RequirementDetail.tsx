@@ -1103,6 +1103,9 @@ export default function RequirementDetail() {
                       to={`/projects/${requirement.projectId}`}
                       title={`${requirement.projectCode || '—'} · ${requirement.projectName || '未命名项目'}`}
                     >
+                      <span className="req-project-icon" aria-hidden="true">
+                        <FolderKanban size={14} />
+                      </span>
                       <span className="req-project-code">{requirement.projectCode || '—'}</span>
                       <span className="req-project-name">{requirement.projectName || '未命名项目'}</span>
                       {requirement.projectStatus && (
@@ -1110,7 +1113,7 @@ export default function RequirementDetail() {
                           {PROJECT_STATUS_META[requirement.projectStatus]?.label ?? requirement.projectStatus}
                         </span>
                       )}
-                      <ArrowRight size={11} aria-hidden="true" />
+                      <ExternalLink size={11} aria-hidden="true" />
                     </Link>
                   </li>
                 </ul>

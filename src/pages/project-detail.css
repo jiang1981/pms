@@ -2315,7 +2315,25 @@
 .project-detail-page .project-overview-requirement:hover,
 .project-detail-page .project-overview-requirement:focus-visible {
   background: var(--hover-surface);
-  box-shadow: inset 0 0 0 1px var(--hover-line);
+  box-shadow: inset 0 0 0 1px var(--hover-line), inset 4px 0 0 var(--accent-500);
+}
+
+/* 行首图标：14px 文档类图标 + 18px 浅底，与行内文字垂直居中、不参与文字排版 */
+.project-detail-page .project-overview-requirement-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--ink-500);
+  background: var(--surface-muted);
+  transition: color var(--hover-dur) ease;
+}
+
+.project-detail-page .project-overview-requirement:hover .project-overview-requirement-icon {
+  color: var(--accent-600);
 }
 
 .project-detail-page .project-overview-requirement-code {
@@ -2363,6 +2381,11 @@
 .project-detail-page .project-overview-requirement > svg {
   flex: 0 0 auto;
   color: var(--ink-300);
+  transition: color var(--hover-dur) ease;
+}
+
+.project-detail-page .project-overview-requirement:hover > svg {
+  color: var(--accent-500);
 }
 
 @media (max-width: 760px) {
