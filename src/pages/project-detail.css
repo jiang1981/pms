@@ -473,7 +473,6 @@
 /* 行尾 chevron：统一为独立右列，垂直居中于整行；不随内容折行或行高变化偏移。
    绝对定位脱离 flex 行盒，行高仍由内容决定；右侧预留「箭头 + 原 gap」，内容宽度不变 */
 .risk-row > svg,
-.status-current-row > svg,
 .proj-issue-row > svg,
 .recent-checkin-row > svg,
 .project-release-row > svg {
@@ -489,8 +488,6 @@
 /* 行 hover 与项目列表同档：箭头由弱化色升到强调色 */
 .risk-row:hover > svg,
 .risk-row:focus-visible > svg,
-.status-current-row:hover > svg,
-.status-current-row:focus-visible > svg,
 .proj-issue-row:hover > svg,
 .proj-issue-row:focus-visible > svg,
 .recent-checkin-row:hover > svg,
@@ -1783,8 +1780,8 @@
   list-style: none;
 }
 
-/* 行即按钮：与「关注事项」一致，整行（含右侧箭头）点击打开该任务点检弹窗。
-   虚线不再走 border 全宽，改为 ::after 按行内边距内缩绘制，保留透明 border 占位，行高不变 */
+/* 当前任务行不再是可点区域：整行只做排版容器，动作收进右侧独立按钮。
+   虚线仍走 ::after 按行内边距内缩绘制，保留透明 border 占位，行高不变 */
 .project-detail-page .status-current-row {
   position: relative;
   display: flex;
@@ -1793,16 +1790,13 @@
   width: 100%;
   min-height: 79px;
   padding: 11px var(--list-row-inset);
-  /* 右侧为绝对定位的 chevron 预留：9 内缩 + 12 gap + 16 箭头 */
-  padding-right: calc(var(--list-row-inset) + 28px);
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  cursor: default;
 }
 
 .project-detail-page .status-current-row::after {
@@ -1819,11 +1813,15 @@
   display: none;
 }
 
+/* 行内动作按钮：行末独立 flex 列，随行盒垂直居中；高度 31px 不改变 79px 行高基线 */
+.project-detail-page .status-current-action {
+  flex: 0 0 auto;
+}
+
 /* 五处可点列表统一悬停规格：仅用背景 + 内阴影描边/左侧强调条，不改边框宽度与行高。
    卡底是 #fcfdfa→#f6faf5 渐变，原 --surface-hover #fafbf8 与之亮度差不足 1.02:1，
    因此改用 accent-50 底 + accent-200 内描边 + 3px accent-500 左条，鼠标进入即可感知 */
 .project-detail-page .risk-row,
-.project-detail-page .status-current-row,
 .project-detail-page .proj-issue-row,
 .project-detail-page .recent-checkin-row,
 .project-detail-page .project-release-row,
@@ -1833,8 +1831,6 @@
 
 .project-detail-page .risk-row:hover,
 .project-detail-page .risk-row:focus-visible,
-.project-detail-page .status-current-row:hover,
-.project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:hover,
 .project-detail-page .proj-issue-row:focus-visible,
 .project-detail-page .recent-checkin-row:hover,
@@ -1935,13 +1931,12 @@
 }
 
 @media (max-width: 760px) {
-  /* 窄屏当前任务改两行：任务名与时限标记一行，进度条与箭头一行；行高与关注事项行一致 */
+  /* 窄屏当前任务改两行：任务名与时限标记一行，进度与动作按钮一行；行高与关注事项行一致 */
   .project-detail-page .status-current-row {
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 11px var(--list-row-inset);
-    /* 窄屏 gap 6：为绝对定位 chevron 预留 9 内缩 + 6 gap + 16 箭头 */
-    padding-right: calc(var(--list-row-inset) + 22px);
+    /* 上下 10px + 主行 24px + 4px 行距 + 31px 按钮 = 79px，与单行行高一致 */
+    gap: 4px;
+    padding: 10px var(--list-row-inset);
   }
 
   .project-detail-page .status-current-main {
@@ -2902,7 +2897,6 @@
 .project-detail-page .task-action-btn:focus-visible,
 .project-detail-page .task-actions-cell .icon-button:focus-visible,
 .project-detail-page .risk-row:focus-visible,
-.project-detail-page .status-current-row:focus-visible,
 .project-detail-page .proj-issue-row:focus-visible,
 .project-detail-page .recent-checkin-row:focus-visible,
 .project-detail-page .project-release-row:focus-visible,

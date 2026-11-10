@@ -142,9 +142,9 @@ function CurrentTasksFooter({ total, onClick }: { total: number; onClick: () => 
 }
 
 /**
- * 概览里的任务行：当前任务与关注事项共用一套交互。
- * 有点检权限→打开点检弹窗；无权限→切到任务分解并定位该任务行。
- * 箭头常显且不单独绑定点击；button 原生 Enter/Space 与鼠标点击走同一入口。
+ * 概览里的任务行：当前任务与关注事项共用同一套排版，交互由 interactive 开关决定。
+ * - interactive（关注事项）：整行是按钮，有点检权限→打开点检弹窗，无权限→定位任务树；行尾 chevron。
+ * - 非 interactive（当前任务）：行本身不可点，右侧独立动作按钮由调用方提供，无 chevron。
  */
 function OverviewTaskRow({
   task,
@@ -152,7 +152,8 @@ function OverviewTaskRow({
   onCheckin,
   onLocateTask,
   className,
-  children
+  children,
+  interactive = true
 }: {
   task: Task;
   canCheckin: boolean;
@@ -160,7 +161,11 @@ function OverviewTaskRow({
   onLocateTask: (taskId: number) => void;
   className: string;
   children: ReactNode;
+  interactive?: boolean;
 }) {
+  if (!interactive) {
+    return <div className={className}>{children}</div>;
+  }
   const label = canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`;
   return (
     <button
@@ -2507,8 +2512,21 @@ export default function ProjectDetail() {
                       onCheckin={setCheckinTask}
                       onLocateTask={locateTaskInTree}
                       className="status-current-row"
+                      interactive={false}
                     >
                       {content}
+                      {/* 行本身不可点：有权限给「点检」，无权限给「查看任务」定位到任务树 */}
+                      <button
+                        type="button"
+                        className={`btn btn-sm status-current-action ${
+                          canCheckin ? 'btn-secondary' : 'btn-ghost'
+                        }`}
+                        aria-label={canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`}
+                        title={canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`}
+                        onClick={() => (canCheckin ? setCheckinTask(task) : locateTaskInTree(task.id))}
+                      >
+                        {canCheckin ? '点检' : '查看任务'}
+                      </button>
                     </OverviewTaskRow>
                   </li>
                 );
