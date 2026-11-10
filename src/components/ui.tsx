@@ -225,8 +225,27 @@ export function ProjectStatusBadge({
   );
 }
 
-export function HealthBadge({ health }: { health: Health }) {
-  return <Badge tone={health.tone}>{health.label}</Badge>;
+/**
+ * 健康度只在异常时出现：正常 / 待启动 / 待结项、以及已中止这类终态都由状态徽标表达，
+ * 避免「进行中 · 存在风险」与「有风险」同屏重复。
+ */
+export function HealthBadge({
+  health,
+  className = '',
+  dot = false
+}: {
+  health: Health;
+  className?: string;
+  dot?: boolean;
+}) {
+  const abnormal =
+    (health.tone === 'warning' || health.tone === 'danger') && health.key !== 'aborted';
+  if (!abnormal) return null;
+  return (
+    <Badge tone={health.tone} className={className} dot={dot}>
+      {health.label}
+    </Badge>
+  );
 }
 
 export function TaskStatusBadge({ status }: { status: TaskStatus }) {

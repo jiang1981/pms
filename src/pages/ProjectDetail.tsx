@@ -1494,26 +1494,16 @@ export default function ProjectDetail() {
   /** 当前任务：仅进行中且无在途审批时展示；审批中/规划中/已完成/已中止都不渲染 */
   const showCurrentTasks =
     project.status === 'in_progress' && !startupConfirming && !changeReviewing && !hasReviewingChange;
-  /** 进行中的「运行」子状态跟随健康度措辞，避免与右侧健康度徽标自相矛盾 */
-  const stageHealthSuffix =
-    project.health.key === 'healthy'
-      ? '正常推进'
-      : project.health.key === 'wrapup'
-        ? '待结项'
-        : project.health.tone === 'warning'
-          ? '需要关注'
-          : '存在风险';
-  const stageMeta: { label: string } = {
-    label:
-      project.subStateLabel ||
-      (startupConfirming
-        ? `进行中 · 启动确认中`
-        : changeReviewing
-          ? '进行中 · 变更审批中'
-          : project.status === 'in_progress'
-            ? `进行中 · ${stageHealthSuffix}`
-            : PROJECT_STATUS_META[project.status]?.label || project.status)
-  };
+  /**
+   * 状态徽标与「当前阶段」只表达流程状态：进行中 / 启动确认中 / 变更审批中 /
+   * 规划中 / 已暂停 / 已中止 / 已完成，不再拼接健康度措辞（如「· 存在风险」），
+   * 风险统一交给健康度徽标表达，同一信息只说一次。
+   */
+  const flowLabel = startupConfirming
+    ? `进行中 · 启动确认中`
+    : changeReviewing
+      ? '进行中 · 变更审批中'
+      : PROJECT_STATUS_META[project.status]?.label || project.status;
   /**
    * 阶段文字色只表达流程状态：
    * 进行中恒取主状态的 info，不跟随健康度的 warning/danger，
@@ -2108,11 +2098,7 @@ export default function ProjectDetail() {
           </span>
           <div className="detail-hero-badges">
             <span className="detail-code">{project.code}</span>
-            <ProjectStatusBadge
-              status={project.status}
-              label={project.subStateLabel}
-              tone={project.subStateTone}
-            />
+            <ProjectStatusBadge status={project.status} label={flowLabel} tone={stageTone} />
             <PriorityBadge priority={project.priority} />
             <HealthBadge health={project.health} />
           </div>
@@ -2240,9 +2226,7 @@ export default function ProjectDetail() {
                 {startupConfirming && hasReviewingChange ? (
                   <Badge tone="warning">变更审批中</Badge>
                 ) : null}
-                <Badge tone={project.health.tone} dot className="flow-health-badge">
-                  {project.health.label}
-                </Badge>
+                <HealthBadge health={project.health} className="flow-health-badge" dot />
               </div>
             </div>
           </div>
@@ -2252,7 +2236,7 @@ export default function ProjectDetail() {
               <p>项目当前所处阶段与可执行的操作</p>
               <div className="flow-stage-main flow-header-stage">
                 <span className="flow-stage-kicker">当前阶段</span>
-                <strong className={`tone-${stageTone}`}>{stageMeta.label}</strong>
+                <strong className={`tone-${stageTone}`}>{flowLabel}</strong>
                 {startupConfirming ? <Badge tone="warning">第 {startup?.round ?? 0} 轮</Badge> : null}
               </div>
             </div>
