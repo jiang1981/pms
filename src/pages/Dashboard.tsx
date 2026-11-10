@@ -530,7 +530,7 @@ export default function Dashboard() {
                   <div className="project-pulse-title-line">
                     <span className="project-code">{project.code}</span>
                     <PriorityBadge priority={project.priority} />
-                    <HealthBadge health={project.health} />
+                    {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
                     {project.myRole ? <Badge tone="neutral">{project.myRole}</Badge> : null}
                   </div>
                   <h3>{project.name}</h3>

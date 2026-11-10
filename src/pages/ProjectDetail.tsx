@@ -2111,7 +2111,8 @@ export default function ProjectDetail() {
             <span className="detail-code">{project.code}</span>
             <ProjectStatusBadge status={project.status} label={flowLabel} tone={flowTone} />
             <PriorityBadge priority={project.priority} />
-            <HealthBadge health={project.health} />
+            {/* 逾期已由下方「已逾期 N 天」表达，健康度不再重复出徽标 */}
+            {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
           </div>
           <h1 className="detail-hero-title">{project.name}</h1>
           <div className="detail-hero-meta">

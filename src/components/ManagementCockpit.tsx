@@ -270,7 +270,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
       <CockpitCard
         icon={Gauge}
         title="项目组合与完成比例"
-        description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，超期项目 ${projects.overdueProjects} 个`}
+        description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，逾期项目 ${projects.overdueProjects} 个`}
         action={{ label: '项目看板', onClick: () => navigate('/projects') }}
       >
         <div className="cockpit-row">
@@ -287,16 +287,16 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
             </p>
           </div>
         </div>
-        <div className="cockpit-subtitle">临期与超期项目</div>
+        <div className="cockpit-subtitle">临期与逾期项目</div>
         {projects.pipeline.length === 0 ? (
-          <p className="cockpit-empty">没有 14 天内到期或已超期的项目，交付节奏平稳。</p>
+          <p className="cockpit-empty">没有 14 天内到期或已逾期的项目，交付节奏平稳。</p>
         ) : (
           <div className="cockpit-project-list">
             {projects.pipeline.map((project) => (
               <button key={project.id} onClick={() => navigate(`/projects/${project.id}`)}>
                 <div className="cockpit-project-line">
                   <span className="project-code">{project.code}</span>
-                  <HealthBadge health={project.health} />
+                  {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
                 </div>
                 <strong>{project.name}</strong>
                 <div className="cockpit-project-meta">
@@ -306,7 +306,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
                     {project.daysLeft === null
                       ? '未设置截止'
                       : project.daysLeft < 0
-                        ? `已超期 ${Math.abs(project.daysLeft)} 天`
+                        ? `已逾期 ${Math.abs(project.daysLeft)} 天`
                         : `${formatDate(project.endDate)} 交付 · 剩 ${project.daysLeft} 天`}
                   </em>
                 </div>
@@ -322,7 +322,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
       <CockpitCard
         icon={Layers}
         title="Issue 数量与分布"
-        description={`未关闭 ${issues.active} 个，超期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
+        description={`未关闭 ${issues.active} 个，逾期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
         action={{ label: 'Issue 管理', onClick: () => navigate('/issues') }}
       >
         <div className="cockpit-subtitle">严重程度（未关闭）</div>
@@ -352,7 +352,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
               <li key={hotspot.key}>
                 <span>{hotspot.projectName}</span>
                 <em>
-                  {hotspot.active} 个在办{hotspot.overdue > 0 ? ` · ${hotspot.overdue} 个超期` : ''}
+                  {hotspot.active} 个在办{hotspot.overdue > 0 ? ` · ${hotspot.overdue} 个逾期` : ''}
                 </em>
                 <i>
                   <b style={{ width: `${Math.min(100, hotspot.active * 25)}%` }} />
@@ -574,22 +574,22 @@ export function TaskRiskBoard({ data }: { data: ManagementOverview }) {
           <Gauge size={15} />
         </span>
         <div>
-          <h2>任务超期与阻塞</h2>
+          <h2>任务逾期与阻塞</h2>
           <p>
-            {tasks.total} 项叶子任务 · 完成 {tasks.done} · 超期 {tasks.overdue} · 阻塞 {tasks.blocked}
+            {tasks.total} 项叶子任务 · 完成 {tasks.done} · 逾期 {tasks.overdue} · 阻塞 {tasks.blocked}
           </p>
         </div>
       </header>
       <MetricRow
         items={[
           { label: '任务完成率', value: `${tasks.completionRate}%` },
-          { label: `超期任务（${tasks.overdueRate}%）`, value: `${tasks.overdue}`, danger: tasks.overdue > 0 },
+          { label: `逾期任务（${tasks.overdueRate}%）`, value: `${tasks.overdue}`, danger: tasks.overdue > 0 },
           { label: '进行中', value: `${tasks.inProgress}` },
           { label: '未分配', value: `${tasks.unassigned}`, danger: tasks.unassigned > 0 }
         ]}
       />
       {tasks.risks.length === 0 ? (
-        <p className="cockpit-empty pad">没有超期或阻塞任务，团队按节奏推进。</p>
+        <p className="cockpit-empty pad">没有逾期或阻塞任务，团队按节奏推进。</p>
       ) : (
         <div className="cockpit-risks">
           {tasks.risks.map((task) => (
@@ -602,7 +602,7 @@ export function TaskRiskBoard({ data }: { data: ManagementOverview }) {
             >
               <div className="cockpit-risk-top">
                 <strong>{task.title}</strong>
-                {task.overdueDays > 0 ? <em className="cockpit-risk-over">超期 {task.overdueDays} 天</em> : null}
+                {task.overdueDays > 0 ? <em className="cockpit-risk-over">逾期 {task.overdueDays} 天</em> : null}
                 {task.blocker ? <em className="cockpit-risk-block">阻塞</em> : null}
               </div>
               <div className="cockpit-risk-meta">

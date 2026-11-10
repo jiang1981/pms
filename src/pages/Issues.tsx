@@ -49,7 +49,7 @@ function dueLabel(issue: Issue) {
   if (issue.status === 'resolved' || issue.status === 'closed') return '已闭环';
   if (!issue.dueDate) return '未设置目标';
   if (issue.daysLeft === null) return '';
-  if (issue.daysLeft < 0) return `逾期 ${Math.abs(issue.daysLeft)} 天`;
+  if (issue.daysLeft < 0) return `已逾期 ${Math.abs(issue.daysLeft)} 天`;
   if (issue.daysLeft === 0) return '今天到期';
   return `剩余 ${issue.daysLeft} 天`;
 }

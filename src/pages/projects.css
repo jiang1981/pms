@@ -556,6 +556,23 @@
   transform: translateX(2px);
 }
 
+/* 宽屏由进度列的「已逾期 N 天」承担；≤900 进度列隐藏后并回首行，避免重复或丢失 */
+.project-inline-overdue {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--danger-600);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .project-inline-overdue {
+    display: inline-flex;
+  }
+}
+
 /* 列表 footer 嵌在面板内，与需求列表同口径 */
 .project-table-footer {
   display: flex;

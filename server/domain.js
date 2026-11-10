@@ -239,7 +239,8 @@ export function projectHealth(project, progress, stats) {
     return { key: 'paused', label: '已暂停', tone: 'neutral' };
   }
   if (project.endDate && project.endDate < today) {
-    return { key: 'delayed', label: '已延期', tone: 'danger' };
+    // 与任务/Issue 的时限口径统一用「逾期」；计划日期确实被变更推迟的场景目前不存在
+    return { key: 'delayed', label: '已逾期', tone: 'danger' };
   }
   if (stats.blocked > 0 || stats.overdue > 0) {
     return { key: 'risk', label: '有风险', tone: 'danger' };

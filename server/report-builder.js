@@ -200,7 +200,7 @@ export function generateReportDraft(db, { weekStart, weekEnd, projectIds = [] })
       : '本周暂无待推进的开放任务。',
     risks: riskLines.length
       ? riskLines.map((line) => `• ${line}`).join('\n')
-      : '本周暂无阻塞或延期风险。',
+      : '本周暂无阻塞或逾期风险。',
     snapshot: {
       version: 2,
       generatedAt: new Date().toISOString(),

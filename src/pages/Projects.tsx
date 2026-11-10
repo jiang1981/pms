@@ -88,6 +88,8 @@ function projectRowBadges(project: Project): RowBadge[] {
   const healthNeedsAttention =
     (health.tone === 'warning' || health.tone === 'danger') &&
     health.key !== 'aborted' &&
+    // 逾期已由行内「已逾期 N 天」表达，健康度不再重复出徽标
+    health.key !== 'delayed' &&
     !labels.some((item) => item.label === health.label);
   if (healthNeedsAttention) {
     labels.push({ label: health.label, tone: health.tone });
@@ -111,6 +113,9 @@ function ProjectRow({ project }: { project: Project }) {
   // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
   const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
   const rowBadges = projectRowBadges(project);
+  // ≤900 时进度列（含「已逾期 N 天」）整列隐藏，把同一句逾期信息并回首行，保证窄屏仍有唯一信号
+  const overdueInline =
+    !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0;
 
   return (
     <Link to={`/projects/${project.id}`} className={`project-row bar-${barTone}`}>
@@ -130,6 +135,12 @@ function ProjectRow({ project }: { project: Project }) {
                   {badge.label}
                 </Badge>
               ))}
+            </span>
+          )}
+          {overdueInline && (
+            <span className="project-inline-overdue">
+              <Timer size={11} />
+              {projectTimeLabel(project)}
             </span>
           )}
           {(project.mergedCount ?? 0) > 0 && (
@@ -220,7 +231,7 @@ export default function Projects() {
   const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
 
   const counts = data?.counts;
-  // 风险项目：非终态且健康度偏离理想状态（延期、有风险、进度滞后、临近交付、已暂停）
+  // 风险项目：非终态且健康度偏离理想状态（有风险、进度滞后、临近交付、已暂停）
   const riskCount = data
     ? data.projects.filter(
         (project) =>

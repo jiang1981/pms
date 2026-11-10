@@ -219,7 +219,7 @@ export function launchCheck(project, tasks) {
   );
   if (overdue.length) {
     warnings.push(
-      `${overdue.length} 个任务在启动时已经过期：${overdue.map(labelTask).join('、')}，建议先调整任务日期或补做点检`
+      `${overdue.length} 个任务在启动时已经逾期：${overdue.map(labelTask).join('、')}，建议先调整任务日期或补做点检`
     );
   }
 
