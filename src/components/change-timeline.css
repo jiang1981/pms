@@ -376,6 +376,7 @@
   justify-content: flex-end;
   font-size: 10.5px;
   line-height: 1.4;
+  transition: color var(--hover-dur) ease;
 }
 
 /* 轴线标记：实心点，无图标、无描边。
@@ -397,7 +398,9 @@
   outline-offset: 2px;
   animation: none;
   z-index: 1;
-  transition: outline-color var(--hover-dur) ease;
+  transition:
+    background-color var(--hover-dur) ease,
+    outline-color var(--hover-dur) ease;
 }
 
 .journey-panel .change-tl-node.is-active .change-tl-dot {
@@ -430,17 +433,32 @@
 }
 
 /* 行级悬停 / 键盘聚焦：时间列、轴点、卡片任一位置进入都算命中（hover 挂在整行 li 上）。
-   圆点只在原尺寸外叠加一圈 --hover-line 光环，不改变颜色语义与尺寸；
-   该节点自己那段竖线同步换成同一取色，其余节点线段不受影响。
+   实色变化，不用浅色描边糊过去：
+   - 历史点填充 ink-300 → accent-500，光环用同色系深一档 accent-600；
+   - 当前点保持琥珀识别，填充加深到 warning-600，光环用 warning-500；
+   - 时间文字 ink-400 → accent-700（字重不变，行宽不跳）；
+   - 本节点线段 --line → accent-500，其余节点线段不受影响。
    只对可展开条目生效，纯展示条目维持「不可点、无悬停反馈」 */
 .journey-panel .change-tl-node.is-clickable:hover .change-tl-dot,
 .journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible) .change-tl-dot {
-  outline-color: var(--hover-line);
+  background: var(--accent-500);
+  outline-color: var(--accent-600);
+}
+
+.journey-panel .change-tl-node.is-active.is-clickable:hover .change-tl-dot,
+.journey-panel .change-tl-node.is-active.is-clickable:has(.journey-parent:focus-visible) .change-tl-dot {
+  background: var(--warning-600);
+  outline-color: var(--warning-500);
+}
+
+.journey-panel .change-tl-node.is-clickable:hover .change-tl-time,
+.journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible) .change-tl-time {
+  color: var(--accent-700);
 }
 
 .journey-panel .change-tl-node.is-clickable:hover::before,
 .journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible)::before {
-  background: var(--hover-line);
+  background: var(--accent-500);
 }
 
 /* 列表内容宽 ≤460px（约 390 档视口）：时间折到内容上一行，
