@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -63,11 +63,29 @@ export default function Issues() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
-  /** 项目详情「查看全部」带 ?project=<id> 进入，只保留该项目下的 Issue */
+  /** 项目详情「查看全部」带 ?project=<id>[&projectName=<名称>] 进入，只保留该项目下的 Issue */
   const [searchParams, setSearchParams] = useSearchParams();
   const projectFilter = searchParams.get('project');
+  const projectFilterId = Number(projectFilter) || null;
+  const urlProjectName = searchParams.get('projectName')?.trim() ?? '';
+  /** URL 未带名称（直接粘贴/外部链接）时按 id 回查项目，避免退化成「当前项目」这类占位 */
+  const { data: projectLookup } = useApi(
+    () => (projectFilterId ? api.getProject(projectFilterId) : Promise.resolve(null)),
+    [projectFilterId]
+  );
+  /** 名称优先级：URL 参数 → Issue 列表自带的项目名 → 接口回查 → 事实性编号兜底 */
   const projectFilterName =
-    (data?.issues ?? []).find((issue) => String(issue.projectId) === projectFilter)?.projectName ?? '当前项目';
+    urlProjectName ||
+    (data?.issues ?? []).find((issue) => String(issue.projectId) === projectFilter)?.projectName ||
+    projectLookup?.project.name ||
+    (projectFilterId ? `项目 #${projectFilterId}` : '');
+  /** 回查拿到名称后写回 URL，保证刷新、前进后退和复制链接都带得上真实项目名 */
+  useEffect(() => {
+    if (!projectFilterId || urlProjectName || !projectLookup?.project.name) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('projectName', projectLookup.project.name);
+    setSearchParams(next, { replace: true });
+  }, [projectFilterId, urlProjectName, projectLookup, searchParams, setSearchParams]);
   /** 关键词 chip 来自 URL：多个词用 | 分隔，命中条件为「与」 */
   const keywords = useMemo(
     () =>
@@ -82,8 +100,15 @@ export default function Issues() {
   /** chip 与 URL 同源：新增/删除都直接改写查询参数，刷新与前进后退可还原 */
   const applyChips = (nextKeywords: string[], project: string | null = projectFilter) => {
     const next = new URLSearchParams(searchParams);
-    if (project) next.set('project', project);
-    else next.delete('project');
+    if (project) {
+      next.set('project', project);
+      // 名称与 id 同行，删除项目 chip 时一起清掉，避免残留指向错误项目
+      if (projectFilterName) next.set('projectName', projectFilterName);
+      else next.delete('projectName');
+    } else {
+      next.delete('project');
+      next.delete('projectName');
+    }
     if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
     else next.delete('q');
     setSearchParams(next, { replace: true });

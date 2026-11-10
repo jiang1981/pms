@@ -2988,7 +2988,7 @@ export default function ProjectDetail() {
                   <div className="detail-card-head-actions">
                     {/* 跨页入口：离开项目详情，进入 Issue 管理页并按本项目筛选 */}
                     <Link
-                      to={`/issues?project=${project.id}`}
+                      to={`/issues?project=${project.id}&projectName=${encodeURIComponent(project.name)}`}
                       className="detail-card-head-link"
                       aria-label="在 Issue 管理页查看本项目 Issue"
                       title="在 Issue 管理页查看本项目 Issue"

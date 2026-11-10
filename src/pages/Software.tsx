@@ -70,6 +70,12 @@ export default function Software() {
     () => api.getSoftware(projectId ? { project: projectId } : {}),
     [projectId]
   );
+  /** 直接粘贴 ?project=<id> 且未带名称时按 id 回查，避免提示条只剩编号 */
+  const { data: projectLookup } = useApi(
+    () => (projectId ? api.getProject(projectId) : Promise.resolve(null)),
+    [projectId]
+  );
+  const scopeName = projectName || projectLookup?.project.name || '';
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
@@ -158,7 +164,7 @@ export default function Software() {
 
       {projectId ? (
         <div className="software-scope-note">
-          <span>{projectName ? `仅显示项目「${projectName}」关联的上位机` : `仅显示项目 #${projectId} 关联的上位机`}</span>
+          <span>{scopeName ? `仅显示项目「${scopeName}」关联的上位机` : `仅显示项目 #${projectId} 关联的上位机`}</span>
           <button type="button" className="link-button" onClick={() => setSearchParams({}, { replace: true })}>
             显示全部软件
           </button>
