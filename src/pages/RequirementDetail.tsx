@@ -186,29 +186,35 @@ function changeNodeToJourney(node: RequirementChangeNode, prefix: string): Journ
   };
 }
 
-/** 备注卡片（含回复展开/收起 + 回复输入 + @提及） */
+/** 备注卡片（含回复展开/收起 + 回复输入 + @提及）；展开状态由列表父级统一持有 */
 function NoteCardWithReplies({
   note,
   reqId,
-  toast
+  toast,
+  open,
+  onToggle,
+  draft,
+  onDraft
 }: {
   note: RequirementNote;
   reqId: number;
   toast: (msg: string, type?: 'success' | 'error') => void;
+  open: boolean;
+  onToggle: () => void;
+  draft: string;
+  onDraft: (value: string) => void;
 }) {
   const [replies, setReplies] = useState(note.replies || []);
-  const [expanded, setExpanded] = useState(false);
-  const [replyInput, setReplyInput] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
 
   const submitReply = async () => {
-    const content = replyInput.trim();
+    const content = draft.trim();
     if (!content) return;
     setReplyBusy(true);
     try {
       const r = await api.addRequirementNoteReply(reqId, note.id, content);
       setReplies((prev) => [...prev, r.reply]);
-      setReplyInput('');
+      onDraft('');
     } catch (e: any) {
       toast(e?.message || '回复失败');
     } finally {
@@ -228,10 +234,10 @@ function NoteCardWithReplies({
           <button
             type="button"
             className="req-note-reply-toggle"
-            onClick={() => setExpanded((v) => !v)}
+            onClick={onToggle}
           >
             <MessageCircle size={11} />
-            {expanded ? '收起' : `${note.replyCount} 条回复`}
+            {open ? '收起' : `${note.replyCount} 条回复`}
           </button>
         )}
       </header>
@@ -267,7 +273,7 @@ function NoteCardWithReplies({
       )}
 
       {/* 回复列表 + 输入（展开态） */}
-      {expanded && replies.length > 0 && (
+      {open && replies.length > 0 && (
         <div className="req-note-replies">
           {replies.map((r) => (
             <div key={r.id} className="req-note-reply">
@@ -285,22 +291,22 @@ function NoteCardWithReplies({
       )}
 
       {/* 回复输入框（展开态） */}
-      {expanded && (
+      {open && (
         <div className="req-note-reply-input">
           <textarea
-            value={replyInput}
-            onChange={(e) => setReplyInput(e.target.value.slice(0, 500))}
+            value={draft}
+            onChange={(e) => onDraft(e.target.value.slice(0, 500))}
             placeholder="回复这条备注，输入 @ 可提及成员..."
             rows={2}
             disabled={replyBusy}
           />
           <div className="req-note-reply-foot">
-            <span className="req-note-count">{replyInput.length}/500</span>
+            <span className="req-note-count">{draft.length}/500</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={submitReply}
-              disabled={replyBusy || !replyInput.trim()}
+              disabled={replyBusy || !draft.trim()}
             >
               {replyBusy ? '提交中...' : '回复'}
             </button>
@@ -308,15 +314,15 @@ function NoteCardWithReplies({
         </div>
       )}
 
-      {/* 没展开时也给一个「回复」入口，有回复时显示在 toggle 旁边也够了 */}
-      {!expanded && (
+      {/* 展开时保留一个收起入口：有回复时头部已有「收起」，无回复时靠这里关闭 */}
+      {(!open || note.replyCount === 0) && (
         <button
           type="button"
           className="req-note-reply-entry"
-          onClick={() => setExpanded(true)}
+          onClick={onToggle}
         >
           <MessageCircle size={10} />
-          回复
+          {open ? '收起' : '回复'}
         </button>
       )}
     </article>
@@ -408,6 +414,10 @@ export default function RequirementDetail() {
   const [noteAttachments, setNoteAttachments] = useState<
     { name: string; data: string; type?: string; size: number }[]
   >([]);
+  /** 回复手风琴：全列表只允许一条备注处于展开/回复状态，null 表示全部收起 */
+  const [openNoteId, setOpenNoteId] = useState<number | null>(null);
+  /** 回复草稿按备注 id 保留，切换或收起后不丢 */
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
 
   if (loading && !data) {
     return (
@@ -1469,6 +1479,12 @@ export default function RequirementDetail() {
                 note={note}
                 reqId={requirement.id}
                 toast={toast}
+                open={openNoteId === note.id}
+                onToggle={() => setOpenNoteId((prev) => (prev === note.id ? null : note.id))}
+                draft={replyDrafts[note.id] ?? ''}
+                onDraft={(value) =>
+                  setReplyDrafts((prev) => ({ ...prev, [note.id]: value }))
+                }
               />
             ))}
               </div>
