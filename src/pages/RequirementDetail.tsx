@@ -62,7 +62,6 @@ import type {
   RequirementChangeNode,
   RequirementNote,
   RequirementReviewNode,
-  RequirementStageKey,
   RequirementFlowStep,
   Tone
 } from '../lib/types';
@@ -349,12 +348,7 @@ function docLinkLabel(url: string) {
 /** 「需求流转」的四个步骤，点哪个就在下方看哪个阶段的状态信息 */
 type FlowStepKey = 'propose' | 'review' | 'project' | 'delivery';
 
-const STAGE_TO_STEP: Record<RequirementStageKey, FlowStepKey> = {
-  draft: 'propose',
-  review: 'review',
-  project: 'project',
-  delivery: 'delivery'
-};
+const FLOW_STEP_ORDER: FlowStepKey[] = ['propose', 'review', 'project', 'delivery'];
 
 export default function RequirementDetail() {
   const { id } = useParams();
@@ -899,19 +893,37 @@ export default function RequirementDetail() {
     </div>
   );
 
-  /** 四个步骤都可点击，下方只展示当前选中步骤的状态信息，默认跟着需求所处阶段走 */
-  const currentStep = STAGE_TO_STEP[data.stage.key];
+  /**
+   * 步骤条三态的唯一判定：当前阶段 / 已完成 / 未开始。
+   * 下方事实区默认展示的阶段也由它推导，确保「当前阶段」与事实区严格同源。
+   */
+  const stepState = (step: FlowStepKey): '' | 'current' | 'done' => {
+    switch (step) {
+      case 'propose':
+        return isDraft ? 'current' : 'done';
+      case 'review':
+        return isDraft ? '' : reviewSettled ? 'done' : 'current';
+      case 'project':
+        return isConverted || isCompleted ? 'done' : isApproved && !activeChange ? 'current' : '';
+      case 'delivery':
+        return isCompleted ? 'done' : isConverted ? 'current' : '';
+    }
+  };
+  /** 唯一标 current 的一步即当前阶段；全部完成时停在交付完成，评审被驳回/撤回后停在评审 */
+  const currentStep: FlowStepKey =
+    FLOW_STEP_ORDER.find((step) => stepState(step) === 'current') ?? (isCompleted ? 'delivery' : 'review');
   const activeStep = stepSel ? stepSel.step : currentStep;
   const stepOpen = stepSel ? stepSel.open : true;
   const pickStep = (step: FlowStepKey) => {
     setStepSel({ step, open: activeStep === step ? !stepOpen : true });
   };
-  const stepProps = (step: FlowStepKey, stateClass: string) => ({
+  const stepProps = (step: FlowStepKey) => ({
     type: 'button' as const,
-    className: ['process-step', 'is-tab', activeStep === step && stepOpen ? 'is-active' : '', stateClass]
+    className: ['process-step', 'is-tab', activeStep === step && stepOpen ? 'is-active' : '', stepState(step)]
       .filter(Boolean)
       .join(' '),
     'aria-expanded': activeStep === step && stepOpen,
+    'aria-current': step === currentStep ? ('step' as const) : undefined,
     onClick: () => pickStep(step)
   });
   const reviewTip = isWithdrawn
@@ -1147,7 +1159,7 @@ export default function RequirementDetail() {
               </div>
             </div>
             <div className="req-process-steps">
-              <button {...stepProps('propose', isDraft ? 'current' : 'done')}>
+              <button {...stepProps('propose')}>
                 <span className="process-dot">{isDraft ? '1' : <Check size={12} />}</span>
                 <div>
                   <strong>{isDraft ? '需求草稿' : '需求提出'}</strong>
@@ -1159,7 +1171,7 @@ export default function RequirementDetail() {
                 </div>
               </button>
               <div className={`process-connector ${!isDraft ? 'done' : ''}`} />
-              <button {...stepProps('review', isDraft ? '' : reviewSettled ? 'done' : 'current')}>
+              <button {...stepProps('review')}>
                 <span className="process-dot">
                   {isDraft ? (
                     '2'
@@ -1199,12 +1211,7 @@ export default function RequirementDetail() {
                 </div>
               </button>
               <div className={`process-connector ${reviewSettled && !isWithdrawn ? 'done' : ''}`} />
-              <button
-                {...stepProps(
-                  'project',
-                  isConverted || isCompleted ? 'done' : isApproved && !activeChange ? 'current' : ''
-                )}
-              >
+              <button {...stepProps('project')}>
                 <span className="process-dot">
                   {isConverted || isCompleted ? (
                     <Check size={12} />
@@ -1228,9 +1235,9 @@ export default function RequirementDetail() {
                 </div>
               </button>
               <div className={`process-connector ${isCompleted ? 'done' : ''}`} />
-              <button {...stepProps('delivery', isCompleted ? 'done' : isConverted ? 'current' : '')}>
+              <button {...stepProps('delivery')}>
                 <span className="process-dot">
-                  {isCompleted ? <Check size={12} /> : isConverted ? <BadgeCheck size={12} /> : '4'}
+                  {isCompleted ? <Check size={12} /> : isConverted ? <BadgeCheck size={13} /> : '4'}
                 </span>
                 <div>
                   <strong>交付完成</strong>

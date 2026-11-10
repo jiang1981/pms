@@ -1061,7 +1061,8 @@ const REQUIREMENT_STAGES = {
   withdrawn: { key: 'review', label: '需求评审', index: 2 },
   rejected: { key: 'review', label: '评审结束', index: 2 },
   approved: { key: 'project', label: '项目立项', index: 3 },
-  converted: { key: 'project', label: '项目立项', index: 3 },
+  // 已转立项的需求处于「交付推进」阶段，与步骤条把「交付完成」标为当前保持一致
+  converted: { key: 'delivery', label: '交付完成', index: 4 },
   completed: { key: 'delivery', label: '交付完成', index: 4 }
 };
 

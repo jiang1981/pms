@@ -230,26 +230,43 @@
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--surface);
-  color: var(--ink-400);
+  /* 未开始序号同样按文字对比度 ≥4.5:1 取 ink-600 */
+  color: var(--ink-600);
   font-family: var(--font-display);
   font-size: 9.5px;
   font-weight: 600;
 }
 
-/* 完成态：全站步骤条统一为浅绿底 + 绿描边圆 + 绿勾，无外环 */
+/* 完成态：浅绿底 + 绿描边圆 + 绿勾，无外环；文字比未开始深一档、不加粗 */
 .process-step.done .process-dot {
   border-color: var(--accent-500);
   background: var(--accent-50);
-  color: var(--accent-600);
+  color: var(--accent-700);
   box-shadow: none;
 }
 
-/* 进行态：深绿实心 + 白图标 + 浅绿外环，与完成态保持清晰区分 */
+.process-step.done strong {
+  color: var(--ink-800);
+  font-weight: 600;
+}
+
+/* 进行态：深绿实心 + 白色图标 + 主色外环 + 标题加粗/加深 + 说明转主色，
+   与完成态在明度（实心 vs 浅底）和字重上双重区分 */
 .process-step.current .process-dot {
-  border-color: var(--accent-500);
+  border-color: var(--accent-800);
   background: var(--accent-700);
   color: #fff;
-  box-shadow: 0 0 0 4px var(--accent-50);
+  box-shadow: 0 0 0 4px var(--accent-100);
+}
+
+.process-step.current strong {
+  color: var(--ink-950);
+  font-weight: 700;
+}
+
+.process-step.current span:not(.process-dot) {
+  color: var(--accent-700);
+  font-weight: 600;
 }
 
 .process-step > div {
@@ -260,10 +277,11 @@
   padding-top: 3px;
 }
 
+/* 未开始（基础态）：白底灰描边圆 + 灰字，文字取 ink-600 保证 ≥4.5:1 */
 .process-step strong {
-  color: var(--ink-700);
+  color: var(--ink-600);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -271,7 +289,7 @@
 
 .process-step span:not(.process-dot) {
   max-width: 140px;
-  color: var(--ink-400);
+  color: var(--ink-600);
   font-size: 9px;
   line-height: 1.45;
   overflow: hidden;
