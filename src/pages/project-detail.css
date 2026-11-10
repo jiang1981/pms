@@ -1548,10 +1548,12 @@
 }
 
 /* 概览列表 footer：左侧真实总数与截断提示，右侧查看全部；0 条时整行不渲染。
-   footer 与最后一行保持一段留白；分割线用伪元素按 footer 文字内缩绘制，不与卡片外缘齐平 */
+   footer 与最后一行保持一段留白；分割线用伪元素按 footer 文字内缩绘制，不与卡片外缘齐平。
+   计数行固定 24px（与「查看全部」按钮同高），有无链接的卡 footer 高度一致、分割线位置随之对齐 */
 .project-detail-page .overview-list-footer {
   position: relative;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1560,6 +1562,7 @@
   color: var(--ink-400);
   font-size: 9.5px;
   line-height: 1.5;
+  white-space: nowrap;
 }
 
 .project-detail-page .overview-list-footer::before {
@@ -1574,10 +1577,12 @@
 
 .project-detail-page .overview-list-count {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 2px;
   min-width: 0;
+  min-height: 24px;
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .project-detail-page .overview-list-count-hint {
@@ -1587,6 +1592,7 @@
 .project-detail-page .overview-list-footer > .section-link {
   height: 24px;
   flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* 概览网格内的五张列表卡统一到「关注事项」：列表内边距、行盒规格、字号层级与徽标高度。
@@ -1598,6 +1604,7 @@
 .project-detail-page .project-overview-grid .recent-checkin-list,
 .project-detail-page .project-overview-grid .project-release-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 0;
   padding: 6px 15px 15px;
@@ -2394,6 +2401,26 @@
 /* 右栏最后一个面板撑满剩余高度，避免左栏较长时右栏底部出现空洞 */
 .project-detail-page .overview-attention > .panel:last-child {
   flex: 1 1 auto;
+}
+
+/* 概览卡被同行邻卡拉伸时（右栏 Issue 跟随左栏等高、资料区两卡互相对齐），
+   卡片自身纵向排布，列表区 flex:1 吃掉剩余高度，footer 因此始终贴卡底；
+   多余空白只落在列表末尾，不会出现在 footer 下方 */
+.project-detail-page .project-overview-grid > .panel,
+.project-detail-page .overview-resources > .panel,
+.project-detail-page .overview-attention > .panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.project-detail-page .project-overview-grid > .panel > .panel-header,
+.project-detail-page .overview-resources > .panel > .panel-header,
+.project-detail-page .overview-attention > .panel > .panel-header {
+  flex: 0 0 auto;
+}
+
+.project-detail-page .project-overview-grid .overview-list-footer {
+  flex: 0 0 auto;
 }
 
 .project-detail-page .overview-resources {
