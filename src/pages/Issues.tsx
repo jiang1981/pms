@@ -68,21 +68,44 @@ export default function Issues() {
   const projectFilter = searchParams.get('project');
   const projectFilterName =
     (data?.issues ?? []).find((issue) => String(issue.projectId) === projectFilter)?.projectName ?? '当前项目';
-  const clearProjectFilter = () => {
+  /** 关键词 chip 来自 URL：多个词用 | 分隔，命中条件为「与」 */
+  const keywords = useMemo(
+    () =>
+      (searchParams.get('q') ?? '')
+        .split('|')
+        .map((word) => word.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const composingRef = useRef(false);
+
+  /** chip 与 URL 同源：新增/删除都直接改写查询参数，刷新与前进后退可还原 */
+  const applyChips = (nextKeywords: string[], project: string | null = projectFilter) => {
     const next = new URLSearchParams(searchParams);
-    next.delete('project');
+    if (project) next.set('project', project);
+    else next.delete('project');
+    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
+    else next.delete('q');
     setSearchParams(next, { replace: true });
+  };
+  const removeKeyword = (word: string) => applyChips(keywords.filter((item) => item !== word));
+  const clearProjectFilter = () => applyChips(keywords, null);
+  const addKeyword = () => {
+    const word = search.trim();
+    if (!word) return;
+    if (!keywords.includes(word)) applyChips([...keywords, word]);
+    setSearch('');
   };
 
   const filtered = useMemo(() => {
     if (!data) return [];
-    const term = search.trim().toLowerCase();
+    const terms = keywords.map((word) => word.toLowerCase());
     return data.issues.filter((issue) => {
       if (projectFilter && String(issue.projectId) !== projectFilter) return false;
       if (activeTab !== 'all' && issue.status !== activeTab) return false;
       if (typeFilter !== 'all' && issue.type !== typeFilter) return false;
-      if (!term) return true;
-      return [
+      if (!terms.length) return true;
+      const haystack = [
         issue.title,
         issue.code,
         issue.description,
@@ -92,13 +115,17 @@ export default function Issues() {
       ]
         .filter(Boolean)
         .join(' ')
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [data, projectFilter, activeTab, typeFilter, search]);
+  }, [data, projectFilter, activeTab, typeFilter, keywords]);
 
-  const paging = usePagination(filtered, 6, `${projectFilter ?? ''}|${activeTab}|${typeFilter}|${search}`);
-  const hasFilter = !!projectFilter || !!search || typeFilter !== 'all';
+  const paging = usePagination(
+    filtered,
+    6,
+    `${projectFilter ?? ''}|${activeTab}|${typeFilter}|${keywords.join('|')}`
+  );
+  const hasFilter = !!projectFilter || keywords.length > 0 || typeFilter !== 'all';
 
   const counts = data?.counts;
 
@@ -185,9 +212,11 @@ export default function Issues() {
             onChange={(value) => setTypeFilter(value)}
             ariaLabel="按类型筛选"
           />
-          {/* 项目条件以 token 内嵌在搜索框内，与手动关键词取交集；删除 token 即取消项目筛选 */}
+          {/* 项目条件与关键词都以 chip 内嵌在搜索框内，条件之间取交集；删除 chip 即取消该条件 */}
           <div
-            className={`input-icon-wrap issue-search ${projectFilter ? 'has-token' : ''}`}
+            className={`input-icon-wrap issue-search ${
+              projectFilter || keywords.length ? 'has-chips' : ''
+            }`}
             onClick={(event) => {
               if ((event.target as HTMLElement).closest('button')) return;
               searchRef.current?.focus();
@@ -195,27 +224,66 @@ export default function Issues() {
           >
             <Search size={15} />
             {projectFilter ? (
-              <span className="issue-search-token">
+              <span className="issue-search-token is-project">
                 <FolderKanban size={11} aria-hidden="true" />
                 <span className="issue-search-token-label">项目：{projectFilterName}</span>
                 <button type="button" onClick={clearProjectFilter} aria-label="清除项目筛选" title="清除项目筛选">
-                  <X size={10} />
+                  <X size={11} strokeWidth={2.4} />
                 </button>
               </span>
             ) : null}
+            {keywords.map((word) => (
+              <span className="issue-search-token is-keyword" key={word}>
+                <span className="issue-search-token-label">{word}</span>
+                <button
+                  type="button"
+                  onClick={() => removeKeyword(word)}
+                  aria-label={`移除关键词 ${word}`}
+                  title={`移除关键词 ${word}`}
+                >
+                  <X size={11} strokeWidth={2.4} />
+                </button>
+              </span>
+            ))}
             <input
               ref={searchRef}
               className="input"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
               onKeyDown={(event) => {
-                // 输入框已空时退格删除项目 token，与成员选择器等 chip 交互一致
-                if (event.key === 'Backspace' && !search && projectFilter) {
-                  event.preventDefault();
-                  clearProjectFilter();
+                // 输入法组合中（中文候选未上屏）不提交 chip
+                if (event.nativeEvent.isComposing || composingRef.current) return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                  if (search.trim()) {
+                    event.preventDefault();
+                    addKeyword();
+                  } else if (event.key === ' ') {
+                    event.preventDefault();
+                  }
+                  return;
+                }
+                // 输入框为空时退格：先删最后一个关键词 chip，再删项目 chip
+                if (event.key === 'Backspace' && !search) {
+                  if (keywords.length) {
+                    event.preventDefault();
+                    removeKeyword(keywords[keywords.length - 1]);
+                  } else if (projectFilter) {
+                    event.preventDefault();
+                    clearProjectFilter();
+                  }
                 }
               }}
-              placeholder={projectFilter ? '在项目中继续搜索' : '搜索 Issue、项目或负责人'}
+              placeholder={
+                projectFilter || keywords.length
+                  ? '继续搜索，回车生成标签'
+                  : '搜索 Issue、项目或负责人'
+              }
               aria-label="搜索 Issue"
             />
           </div>
@@ -245,7 +313,7 @@ export default function Issues() {
                   onClick={() => {
                     setSearch('');
                     setTypeFilter('all');
-                    clearProjectFilter();
+                    applyChips([], null);
                   }}
                 >
                   清空筛选
