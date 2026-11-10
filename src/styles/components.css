@@ -516,9 +516,28 @@
   height: 52px;
   margin-bottom: 13px;
   border-radius: 14px;
+  color: var(--accent-600);
+  background: var(--accent-50);
+  border: 1px solid var(--accent-100);
+}
+
+/* 空态语义档：默认 accent；warning/danger 用于风险与异常场景，neutral 只留灰阶 */
+.empty-tone-neutral .empty-icon {
   color: var(--ink-400);
   background: var(--surface-soft);
-  border: 1px solid var(--line);
+  border-color: var(--line);
+}
+
+.empty-tone-warning .empty-icon {
+  color: var(--warning-700);
+  background: var(--warning-50);
+  border-color: var(--warning-100);
+}
+
+.empty-tone-danger .empty-icon {
+  color: var(--danger-700);
+  background: var(--danger-50);
+  border-color: var(--danger-100);
 }
 
 .empty-state h3 {

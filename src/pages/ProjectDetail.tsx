@@ -3006,6 +3006,7 @@ export default function ProjectDetail() {
                 <EmptyState
                   compact
                   icon={AlertTriangle}
+                  tone="warning"
                   title={projectIssues.length ? '暂无未闭环 Issue' : '暂无项目 Issue'}
                   description={
                     projectIssues.length

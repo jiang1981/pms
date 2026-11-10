@@ -33,6 +33,9 @@ import {
 import { avatarInitial } from '../lib/format';
 import { Select } from './Select';
 
+/** 空态图标语义档：与徽标同一套色彩语义，中性档保留灰阶 */
+export type EmptyTone = 'neutral' | 'accent' | 'warning' | 'danger';
+
 /** 头像尺寸档位对应的首字字号，保证各档位比例一致且居中可辨 */
 export function avatarFontSize(size: number) {
   if (size >= 40) return 16;
@@ -551,16 +554,19 @@ export function EmptyState({
   title,
   description,
   action,
-  compact = false
+  compact = false,
+  tone = 'accent'
 }: {
   icon?: LucideIcon;
   title: string;
   description?: string;
   action?: ReactNode;
   compact?: boolean;
+  /** 图标语义档：默认主色，风险/异常场景显式指定 warning、danger */
+  tone?: EmptyTone;
 }) {
   return (
-    <div className={`empty-state ${compact ? 'empty-state-compact' : ''}`}>
+    <div className={`empty-state empty-tone-${tone} ${compact ? 'empty-state-compact' : ''}`}>
       <span className="empty-icon">
         <Icon size={compact ? 18 : 24} />
       </span>
