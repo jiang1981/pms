@@ -18,6 +18,7 @@ import type {
 import {
   ISSUE_STATUS_META,
   ISSUE_TYPE_META,
+  MEMBERS,
   PRIORITIES,
   PRIORITY_META,
   PROJECT_STATUS_META,
@@ -65,6 +66,28 @@ export function avatarTextColor(background: string) {
   return 1.05 / (luminance + 0.05) >= 4.5 ? '#ffffff' : '#000000';
 }
 
+/**
+ * 头像底色唯一取色入口：
+ * - 花名册成员用各自的身份色（均为深色档，首字一律白字）；
+ * - 花名册外的姓名按姓名哈希稳定落到同一组深色档，避免出现无彩灰底 + 深灰字；
+ * - 未分配用中性浅底，作为色彩体系里唯一的中性档。
+ */
+const AVATAR_NEUTRAL = '#c6ccc8';
+const AVATAR_TONES = MEMBERS.map((member) => member.color);
+
+function nameHash(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
+  return hash;
+}
+
+export function avatarBackground(name?: string | null) {
+  const clean = (name ?? '').trim();
+  if (!clean || clean === '未分配') return AVATAR_NEUTRAL;
+  const member = MEMBERS.find((item) => item.name === clean);
+  return member ? member.color : AVATAR_TONES[nameHash(clean) % AVATAR_TONES.length];
+}
+
 export function Avatar({
   name,
   size = 32,
@@ -76,7 +99,7 @@ export function Avatar({
 }) {
   const member = getMember(name);
   const role = roleOf(member.name);
-  const background = member.name === '未分配' ? '#c6ccc8' : member.color;
+  const background = avatarBackground(name);
   return (
     <span
       className={`avatar ${className}`}

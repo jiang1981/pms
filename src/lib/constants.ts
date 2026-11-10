@@ -90,7 +90,7 @@ export const MEMBERS: Member[] = [
   { name: '沈悦', color: '#a45572', employeeId: 'shenyue' },
   { name: '顾行', color: '#39748d', employeeId: 'guxing' },
   { name: '苏禾', color: '#70624d', employeeId: 'suhe' },
-  { name: '岑野', color: '#4a7fa6', employeeId: 'cenye' },
+  { name: '岑野', color: '#456f91', employeeId: 'cenye' },
   { name: '罗川', color: '#2f5f8f', employeeId: 'luochuan' },
   { name: '谭静', color: '#8d5a86', employeeId: 'tanjing' },
   { name: '吴畏', color: '#5c7a4f', employeeId: 'wuwei' },
