@@ -289,7 +289,7 @@
   font-weight: 600;
 }
 
-/* 完成态：浅绿底 + 绿描边圆 + 绿勾，无外环；文字比未开始深一档、不加粗 */
+/* 完成态：浅底圆 + 主色细描边 + 主色勾，标题常规字重，与进行态的实心圆形成对照 */
 .process-step.done .process-dot {
   border-color: var(--accent-500);
   background: var(--accent-50);
@@ -298,21 +298,34 @@
 }
 
 .process-step.done strong {
-  color: var(--ink-800);
-  font-weight: 600;
+  color: var(--ink-700);
+  font-weight: 500;
 }
 
-/* 进行态：深绿实心 + 白色图标 + 主色外环 + 标题加粗/加深 + 说明转主色，
-   与完成态在明度（实心 vs 浅底）和字重上双重区分 */
+/* 进行态：实心主色圆 + 白色圆点 + 同色系光环（box-shadow 不参与布局），标题加粗并提为主色 */
 .process-step.current .process-dot {
-  border-color: var(--accent-800);
+  border-color: var(--accent-700);
   background: var(--accent-700);
   color: #fff;
   box-shadow: 0 0 0 4px var(--accent-100);
+  /* 当前节点不再用勾/图标，改由 ::after 画中心白点 */
+  font-size: 0;
+}
+
+.process-step.current .process-dot > svg {
+  display: none;
+}
+
+.process-step.current .process-dot::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
 }
 
 .process-step.current strong {
-  color: var(--ink-950);
+  color: var(--accent-700);
   font-weight: 700;
 }
 
@@ -329,7 +342,37 @@
   padding-top: 3px;
 }
 
-/* 未开始（基础态）：白底灰描边圆 + 灰字，文字取 ink-600 保证 ≥4.5:1 */
+/* 标题行：步骤名与「当前」小标并排，小标高度不超过原标题行高，不撑高步骤条 */
+.process-step-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.process-step-title > strong {
+  min-width: 0;
+}
+
+.process-step-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
+  padding: 0 4px;
+  border: 1px solid var(--accent-200);
+  border-radius: 4px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+/* 未开始（基础态）：白底中性灰描边圆 + 灰字，无勾 */
 .process-step strong {
   color: var(--ink-600);
   font-size: 10.5px;
@@ -748,6 +791,11 @@
 
 .process-step.is-tab.is-active strong {
   color: var(--ink-900);
+}
+
+/* 当前阶段即使同时是选中页签，步骤名仍保持主色，不被选中态压回深灰 */
+.process-step.is-tab.current strong {
+  color: var(--accent-700);
 }
 
 /* 虚线分隔与上方章节头实线共用同一左右端点：border 的虚线起点会内缩半段，改用从 0 起笔的渐变虚线 */
