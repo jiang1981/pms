@@ -2723,7 +2723,7 @@ export default function ProjectDetail() {
                   title="暂无项目文档"
                   description="需求随附文档会自动汇总到这里，设计方案与评审记录可在「项目文档」页签登记。"
                   action={
-                    isProjectManager && !isClosed ? (
+                    isProjectOwner && !isClosed ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
                         登记文档
                       </button>
@@ -3264,7 +3264,7 @@ export default function ProjectDetail() {
               <div className="detail-card-head-row">
                 <DetailKicker text="DOCUMENTS" />
                 <div className="detail-card-head-actions">
-                  {documents.length && isProjectManager && !isClosed ? (
+                  {documents.length && isProjectOwner && !isClosed ? (
                     <button className="btn btn-secondary btn-sm" onClick={() => setDocModalOpen(true)}>
                       <Plus size={13} /> 登记文档
                     </button>
@@ -3286,7 +3286,7 @@ export default function ProjectDetail() {
                 title="还没有登记项目文档"
                 description="需求随附文档会自动汇总到这里，设计方案与评审记录可以手动登记。"
                 action={
-                  isProjectManager && !isClosed ? (
+                  isProjectOwner && !isClosed ? (
                     <button className="btn btn-primary btn-sm" onClick={() => setDocModalOpen(true)}>
                       登记文档
                     </button>
