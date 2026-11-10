@@ -2287,8 +2287,10 @@ export default function ProjectDetail() {
                     onReady={bindRingInteractions}
                   />
                   <strong>
-                    {actualProgress}
-                    <em>%</em>
+                    <span className="status-progress-value">
+                      {actualProgress}
+                      <em>%</em>
+                    </span>
                   </strong>
                 </div>
                 {ringTip && ringActive ? (

@@ -1972,6 +1972,9 @@
   inset: 0;
 }
 
+/* 中心数值 + 单位必须作为一个整体居中：
+   grid 会把「14」文本节点和 <em>%</em> 拆成两行各自居中，单位因此掉到数值下方偏左；
+   这里用单个行内容器包住数值与单位，整体在画盘内水平垂直居中 */
 .project-detail-page .status-progress-dial > strong {
   position: absolute;
   inset: 0;
@@ -1982,7 +1985,15 @@
   font-family: var(--font-display);
   font-size: 23px;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: -0.01em;
+}
+
+.project-detail-page .status-progress-value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .project-detail-page .status-progress-dial > strong em {
