@@ -814,7 +814,7 @@
 
 /* ---------- Resource row：资源链接行 ---------- */
 /* 需求详情里「05 关联项目」「交付产出物」的版本/文档共用同一刻度：
-   图标底板 + 主/辅两行文字 + 右侧「徽标 + 可选日期 + 外链/下载」组合。
+   图标底板 + 主/辅两行文字 + 右侧「状态徽标 → 负责人 → 可选日期 → 外链/下载」组合。
    悬停由 .hover-card 提供卡片级效果，本段只管结构与静态色值 */
 .resource-row {
   display: flex;
@@ -829,6 +829,8 @@
   color: inherit;
   text-align: left;
   text-decoration: none;
+  /* 右侧让位阈值按行实际宽度判断，而不是视口宽度 */
+  container-type: inline-size;
 }
 
 /* 行首图标底板：尺寸/底色/圆角固定，图标本身按语义区分 */
@@ -872,12 +874,44 @@
   white-space: nowrap;
 }
 
-/* 右侧组合：缺项（无徽标 / 无日期）由渲染层直接不输出，不占位 */
+.resource-row-owner {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.resource-row-owner-name {
+  overflow: hidden;
+  max-width: 96px;
+  color: var(--ink-800);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右侧空间不足时逐级让位：先收掉头像，再收掉负责人姓名，状态徽标始终保留 */
+@container (max-width: 280px) {
+  .resource-row-tail .resource-row-owner > :first-child {
+    display: none;
+  }
+}
+
+@container (max-width: 240px) {
+  .resource-row-tail .resource-row-owner {
+    display: none;
+  }
+}
+
+/* 右侧组合：缺项（无徽标 / 无日期 / 无负责人）由渲染层直接不输出，不占位 */
 .resource-row-tail {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .resource-row-date {

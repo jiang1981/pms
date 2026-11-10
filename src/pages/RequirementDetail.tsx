@@ -1143,6 +1143,12 @@ export default function RequirementDetail() {
                         {PROJECT_STATUS_META[requirement.projectStatus].label}
                       </Badge>
                     )}
+                    {requirement.projectOwner && (
+                      <span className="resource-row-owner">
+                        <Avatar name={requirement.projectOwner} size={18} />
+                        <span className="resource-row-owner-name">{requirement.projectOwner}</span>
+                      </span>
+                    )}
                     <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
                   </span>
                 </Link>

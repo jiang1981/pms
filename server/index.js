@@ -1372,6 +1372,7 @@ app.get(
     const requirement = db
       .prepare(
         `SELECT r.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
+                p.owner AS projectOwner,
                 p.createdAt AS projectCreatedAt,
                 sv.version AS softwareVersion, s.id AS softwareId, s.code AS softwareCode, s.name AS softwareName
          FROM requirements r

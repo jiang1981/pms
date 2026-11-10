@@ -2216,9 +2216,11 @@ export default function ProjectDetail() {
                       <span className="project-overview-requirement-kind">
                         {item.merged ? '合并立项' : '转立项'}
                       </span>
-                      <span className="project-overview-requirement-person">
-                        <TaskOwnersChip task={{ assignee: item.proposer }} size={18} />
-                      </span>
+                      {item.proposer ? (
+                        <span className="project-overview-requirement-person">
+                          <TaskOwnersChip task={{ assignee: item.proposer }} size={18} />
+                        </span>
+                      ) : null}
                       {item.expectedDate ? (
                         <span className="project-overview-requirement-date">
                           期望 {formatDate(item.expectedDate, true)}
