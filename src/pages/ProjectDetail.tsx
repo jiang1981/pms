@@ -904,7 +904,7 @@ function TaskRow({
               </span>
               <span className={`task-inline-date ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
                 {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '未设置截止日期'}
-                <TaskDeadlineBadge state={deadline} />
+                <TaskDeadlineBadge state={isLeaf ? deadline : null} />
               </span>
             </span>
           </div>
@@ -931,7 +931,7 @@ function TaskRow({
       </div>
       <div className={`task-due-cell ${deadline === 'overdue' ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
-        <TaskDeadlineBadge state={deadline} />
+        <TaskDeadlineBadge state={isLeaf ? deadline : null} />
       </div>
       <div className="task-actions-cell">
         {isLeaf && (canCheckin ? (
