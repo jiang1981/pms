@@ -49,6 +49,31 @@ export interface JourneyEvent {
 
 const JOURNEY_PAGE = 10;
 
+/** 条目是否有明细：摘要、说明、事实、责任人节点、结论知会、补充内容任一存在才可展开 */
+function hasJourneyDetails(event: JourneyEvent) {
+  return (
+    Boolean(event.summary) ||
+    Boolean(event.detail) ||
+    Boolean(event.nodes?.length) ||
+    Boolean(event.facts?.length) ||
+    Boolean(event.notifiers?.length) ||
+    Boolean(event.extra)
+  );
+}
+
+/** 默认展开：按事件时间取最新一条（不按数组下标），且该条必须真的有明细，否则全部折叠 */
+function latestJourneyKey(events: JourneyEvent[]) {
+  let latest: JourneyEvent | undefined;
+  let latestAt = Number.NEGATIVE_INFINITY;
+  for (const event of events) {
+    const at = Date.parse(event.time);
+    if (!Number.isFinite(at) || at <= latestAt) continue;
+    latestAt = at;
+    latest = event;
+  }
+  return latest && hasJourneyDetails(latest) ? latest.key : null;
+}
+
 /**
  * 父事件圆点的三档语义：已驳回（danger）/ 进行中（warning）/ 已完成（accent）。
  * 通过、创建、结构搭建等都已落定，统一归到「已完成」，同一历程内只有这三种形态。
@@ -136,8 +161,11 @@ export default function JourneyList({
   emptyDescription: string;
 }) {
   const [limit, setLimit] = useState(JOURNEY_PAGE);
-  // 单开手风琴：同一时间只允许一条展开，点开新的自动收起旧的；默认全部折叠
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  // 单开手风琴：同一时间只允许一条展开，点开新的自动收起旧的。
+  // 默认展开时间最新的一条（有明细时）；用户操作过之后完全以用户选择为准，收起后不再自动弹回。
+  const defaultKey = latestJourneyKey(events);
+  const [chosenKey, setChosenKey] = useState<string | null | undefined>(undefined);
+  const expandedKey = chosenKey === undefined ? defaultKey : chosenKey;
 
   if (!events.length) {
     return (
@@ -154,20 +182,17 @@ export default function JourneyList({
           const isOpen = expandedKey === event.key;
           const nodes = event.nodes ?? [];
           const facts = event.facts ?? [];
-          /* 统一规则：卡片头部只留类别 / 标题 / 状态 / 操作人；摘要、说明、事实、
+          /* 统一规则：卡片头部只留标题 / 状态 / 操作人；摘要、说明、事实、
              责任人明细、结论知会、补充内容一律进展开区，有任一项才可展开 */
-          const hasDetails =
-            Boolean(event.summary) ||
-            Boolean(event.detail) ||
-            nodes.length > 0 ||
-            facts.length > 0 ||
-            Boolean(event.notifiers?.length) ||
-            Boolean(event.extra);
+          const hasDetails = hasJourneyDetails(event);
           const childrenId = `journey-children-${event.key}`;
-          const toggleOpen = () => setExpandedKey((prev) => (prev === event.key ? null : event.key));
+          const toggleOpen = () =>
+            setChosenKey((prev) => {
+              const current = prev === undefined ? defaultKey : prev;
+              return current === event.key ? null : event.key;
+            });
           const head = (
             <>
-              <Badge tone={event.tone}>{event.category}</Badge>
               <strong className="journey-title">{event.title}</strong>
               {event.statusLabel ? (
                 <Badge tone={event.statusTone ?? 'neutral'} dot>
@@ -176,7 +201,7 @@ export default function JourneyList({
               ) : null}
               {event.actor && event.actor !== '未留痕' ? (
                 <span className="change-tl-who">
-                  <Avatar name={event.actor} size={16} /> {event.actor}
+                  <Avatar name={event.actor} size={18} /> {event.actor}
                 </span>
               ) : (
                 <span className="change-tl-who">操作人未留痕</span>

@@ -355,7 +355,8 @@
   --jt-dot-center: 21.5px;
   grid-template-columns: var(--jt-time-w) var(--jt-axis-w) minmax(0, 1fr);
   column-gap: var(--jt-col-gap);
-  padding-bottom: 9px;
+  /* 卡片间距 8px，与全站小卡/回复分组的纵向间距同档 */
+  padding-bottom: 8px;
 }
 
 /* 时间列：固定宽 + 贴轴右对齐；数字等宽，整列纵向对齐不跳动 */
@@ -366,12 +367,14 @@
   align-items: flex-start;
   align-self: start;
   justify-content: flex-end;
-  padding-top: 15px;
+  padding-top: 14px;
   text-align: right;
 }
 
+/* 时间取全站次要信息档：与备注条目的时间同字号同色 */
 .journey-panel .change-tl-timecol .change-tl-time {
   justify-content: flex-end;
+  font-size: 10.5px;
   line-height: 1.4;
 }
 
@@ -447,24 +450,45 @@
     grid-row: 2;
   }
 
-  /* 折行后轴列在最左：竖线 x = 轴列中线，圆心 y = 时间行高 12.6 + 行距 4 + 圆心偏移 */
+  /* 折行后轴列在最左：竖线 x = 轴列中线，圆心 y = 时间行高 14.7 + 行距 4 + 圆心偏移 */
   .journey-panel .change-tl-node::before {
     left: 5.5px;
-    top: calc(12.6px + 4px + var(--jt-dot-center));
+    top: calc(14.7px + 4px + var(--jt-dot-center));
   }
 }
 
+/* 条目卡与全站卡片同一套规格：白底（与页面卡同层）+ 1px --line 描边 + 9px 圆角，
+   上下内边距对称；节点状态只在轴点上表达，卡片不再按状态换底色或描边 */
 .journey-panel .change-tl-body {
-  padding: 9px 12px 10px;
+  padding: 9px 12px;
   border-radius: 9px;
   gap: 5px;
+  background: var(--surface);
+}
+
+.journey-panel .change-tl-node.is-active .change-tl-body,
+.journey-panel .change-tl-node.is-approved .change-tl-body {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+/* 头部行固定 23px（与状态徽标同高）：所有条目首行等高，轴点圆心才能逐条对齐；
+   类别文字不再单独出徽标，标题本身已含类别，避免同一行重复表达 */
+.journey-panel .change-tl-head {
+  min-height: 23px;
+  gap: 7px;
 }
 
 .journey-title {
   color: var(--ink-800);
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.45;
+}
+
+/* 操作人与时间同档，取全站次要信息字号 */
+.journey-panel .change-tl-who {
+  font-size: 10.5px;
 }
 
 /* 父记录行：整行可点击展开/收起，箭头跟随状态旋转；仅带子内容的记录使用 */
@@ -508,25 +532,31 @@
 .journey-summary {
   margin: 0;
   color: var(--ink-500);
-  font-size: 9px;
-  line-height: 1.55;
+  font-size: 10.5px;
+  line-height: 1.6;
 }
 
-/* 子节点缩进：左侧 1px 引导线 + 内边距，不额外造卡片；
-   展开区宽度锁死在卡片内，长验证项/长字段值一律在容器内换行，不裁字 */
-.journey-children {
-  margin-top: 2px;
-  padding-left: 14px;
-  border-left: 1px solid var(--line);
+/* 展开区与卡片同一套规格：通栏 1px 分隔线 + 与卡片相同的左右内边距，
+   不再另起左侧引导线，避免出现第二套缩进/圆角体系；
+   宽度锁死在卡片内，长验证项/长字段值一律在容器内换行，不裁字 */
+.journey-panel .journey-children {
+  margin: 4px -12px 0;
+  padding: 9px 12px 1px;
+  border-top: 1px solid var(--line-soft);
+  border-left: 0;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
   overflow-wrap: anywhere;
+}
+
+.journey-panel .change-tl-reason {
+  font-size: 11px;
 }
 
 .journey-node-list {
   margin: 2px 0 0;
   padding-top: 0;
-  padding-left: 6px;
+  padding-left: 0;
 }
 
 /* 节点过多（>6）时在父记录内部滚动，避免父记录无限拉长 */
@@ -549,10 +579,11 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 4px 12px;
   margin: 6px 0 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 9px 12px;
+  /* 与条目卡同一圆角刻度，展开区内部不再出现第二种圆角 */
+  border-radius: 9px;
   background: var(--surface-muted);
-  font-size: 9.5px;
+  font-size: 10.5px;
   line-height: 1.6;
 }
 
@@ -602,10 +633,6 @@
 @media (max-width: 760px) {
   .journey-more {
     padding: 0 17px 12px;
-  }
-
-  .journey-children {
-    padding-left: 10px;
   }
 
   .journey-node-list.is-scroll {
