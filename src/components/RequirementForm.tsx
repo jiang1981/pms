@@ -224,8 +224,8 @@ export default function RequirementForm({
     setClearDoc(false);
     setError('');
     if (fileRef.current) fileRef.current.value = '';
-    // 拉取软件下拉（轻量失败不阻塞表单）
-    api.getSoftwareOptions()
+    // 拉取软件下拉（轻量失败不阻塞表单）；需求录入/草稿取全量候选，变更申请沿用数据范围
+    api.getSoftwareOptions(!isChange)
       .then((res) => setSoftwareOptions(res.software))
       .catch(() => setSoftwareOptions([]));
   }, [open, requirement, isChange]);

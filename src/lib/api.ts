@@ -588,8 +588,8 @@ export const api = {
       `/api/software${suffix}`
     );
   },
-  /** 需求表单下拉专用：软件列表 + 每个软件的版本 */
-  getSoftwareOptions: () =>
+  /** 需求表单下拉专用：软件列表 + 每个软件的版本；all=true 时取全量候选（需录入需求权限） */
+  getSoftwareOptions: (all = false) =>
     request<{
       software: {
         id: number;
@@ -598,7 +598,7 @@ export const api = {
         currentVersion: string;
         versions: { id: number; version: string; status: string; releaseDate: string; releasedAt: string | null }[];
       }[];
-    }>('/api/software/options'),
+    }>(`/api/software/options${all ? '?scope=all' : ''}`),
   getSoftwareDetail: (id: number | string) =>
     request<{ software: ControlSoftware }>(`/api/software/${id}`),
   createSoftware: (input: SoftwareInput) =>

@@ -4647,8 +4647,19 @@ app.get(
 app.get(
   '/api/software/options',
   route((req, res) => {
-    const allSoftware = scopeSoftware(req, softwareRows().map(softwareView));
-    const softwareOptions = allSoftware.map((s) => {
+    // 需求录入候选需要全量软件；仅对拥有「录入需求」权限的账号放开，其它页面仍走数据范围
+    const allScope = text(req.query.scope) === 'all' && can(req.actor, 'requirement:create');
+    const source = allScope
+      ? softwareRows().map(softwareView)
+      : scopeSoftware(req, softwareRows().map(softwareView));
+    const statusRank = { pending: 0, trial: 1, published: 2, retired: 3 };
+    const sorted = [...source].sort(
+      (a, b) =>
+        (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) ||
+        (a.licenseDaysLeft ?? 99999) - (b.licenseDaysLeft ?? 99999) ||
+        a.name.localeCompare(b.name)
+    );
+    const softwareOptions = sorted.map((s) => {
       const versions = db
         .prepare(
           `SELECT v.id, v.version, v.status, v.releaseDate, v.releasedAt
