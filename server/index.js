@@ -23,6 +23,7 @@ import {
   LOCKED_PROJECT_STATUSES,
   STATUS_CHANGE_REVIEW_HINT,
   applyChangeItems,
+  assertProjectWritable,
   changeChain,
   isProjectLocked,
   isTaskStructureLocked,
@@ -3676,11 +3677,18 @@ function requireEditableProject(req) {
   return project;
 }
 
+/** 项目负责人 + 项目未进入终态，写操作统一从这里取项目 */
+function requireWritableProject(req, action) {
+  const project = requireEditableProject(req);
+  assertProjectWritable(project, action);
+  return project;
+}
+
 app.patch(
   '/api/projects/:id',
   route((req, res) => {
     assertPermission(req, 'project:settings');
-    const project = requireEditableProject(req);
+    const project = requireWritableProject(req, '修改项目设置');
     const body = req.body || {};
     if (body.status !== undefined && body.status !== project.status) {
       throw httpError(
@@ -3744,7 +3752,7 @@ app.get(
 app.post(
   '/api/projects/:id/documents',
   route((req, res) => {
-    const project = requireEditableProject(req);
+    const project = requireWritableProject(req, '登记项目文档');
     const body = req.body || {};
     const title = text(body.title);
     if (title.length < 2) throw httpError(400, '请填写文档名称');
@@ -3782,7 +3790,7 @@ app.post(
 app.delete(
   '/api/projects/:id/documents/:docId',
   route((req, res) => {
-    const project = requireEditableProject(req);
+    const project = requireWritableProject(req, '删除项目文档');
     const documents = projectDocRows(project);
     const kept = documents.filter((doc) => String(doc.id) !== req.params.docId);
     if (kept.length === documents.length) throw httpError(404, '项目文档不存在');
@@ -4037,6 +4045,7 @@ app.post(
       assertPermission(req, 'project:task');
       assertProjectOwned(req, project.id);
     }
+    assertProjectWritable(project, '新增任务');
     if (isTaskStructureLocked(project)) throw httpError(409, LOCK_PROJECT_HINT);
     const title = text(body.title);
     if (!title) throw httpError(400, '请填写任务名称');
@@ -4116,9 +4125,7 @@ app.patch(
       assertPermission(req, 'project:task');
       throw httpError(403, '只有项目负责人或任务责任人可以编辑该任务');
     }
-    if (['completed', 'aborted'].includes(taskProject.status)) {
-      throw httpError(409, '项目已完成或已中止，任务不能再编辑');
-    }
+    assertProjectWritable(taskProject, '编辑任务');
     const body = req.body || {};
     const title = body.title !== undefined ? text(body.title) : task.title;
     if (!title) throw httpError(400, '请填写任务名称');
@@ -4178,7 +4185,10 @@ app.delete(
     if (!task) throw httpError(404, '任务不存在');
     assertProjectOwned(req, task.projectId);
     const taskProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
-    if (taskProject && isTaskStructureLocked(taskProject)) throw httpError(409, LOCK_PROJECT_HINT);
+    if (taskProject) {
+      assertProjectWritable(taskProject, '删除任务');
+      if (isTaskStructureLocked(taskProject)) throw httpError(409, LOCK_PROJECT_HINT);
+    }
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
     if (children > 0) throw httpError(409, '请先删除该任务下的子任务');
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
@@ -4213,12 +4223,7 @@ app.post(
         throw httpError(409, '变更审批中，暂不能点检任务');
       }
     }
-    if (checkinProject && isProjectClosed(checkinProject.status)) {
-      throw httpError(
-        409,
-        `项目已是「${PROJECT_STATUS[checkinProject.status]?.label || checkinProject.status}」终态，不能再点检任务进度`
-      );
-    }
+    if (checkinProject) assertProjectWritable(checkinProject, '点检任务进度');
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
     if (children > 0) throw httpError(409, '父级任务进度由子任务自动汇总，请对子任务进行点检');
 

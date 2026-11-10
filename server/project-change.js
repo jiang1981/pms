@@ -80,6 +80,18 @@ export function isTaskStructureLocked(project) {
   return isProjectLocked(project);
 }
 
+/**
+ * 终态项目（已完成 / 已中止）不可再写入任何项目内数据。
+ * 唯一例外是「重启项目」变更，它走变更审批链，不经过本函数。
+ */
+export function assertProjectWritable(project, action) {
+  if (!project || !isProjectClosed(project.status)) return;
+  throw httpError(
+    409,
+    `项目已是「${PROJECT_STATUS[project.status]?.label || project.status}」终态，不能再${action}`
+  );
+}
+
 function projectStatusLabel(status) {
   return PROJECT_STATUS[status]?.label || status;
 }
