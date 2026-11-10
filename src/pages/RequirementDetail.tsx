@@ -1099,7 +1099,7 @@ export default function RequirementDetail() {
                 <ul className="req-project-list">
                   <li>
                     <Link
-                      className="req-project-link"
+                      className="req-project-link hover-card"
                       to={`/projects/${requirement.projectId}`}
                       title={`${requirement.projectCode || '—'} · ${requirement.projectName || '未命名项目'}`}
                     >

@@ -2303,19 +2303,23 @@
   /* 行高由信息行槽位固定：字段由徽标换成提出人/期望时间后，行高仍是 33px 不跳动 */
   min-height: 33px;
   margin: 0 -8px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  /* 左内边距扣掉 1px 描边，行首图标与文字起始 x 与加描边前一致 */
+  padding: 5px 8px 5px 7px;
+  /* 链接卡常态：细描边 + 卡面底色，hover 只换描边色与极淡主色洗色（见 .hover-card） */
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface);
   color: var(--ink-700);
   font-size: 11.5px;
   line-height: 1.7;
   text-decoration: none;
-  transition: background-color var(--hover-dur) ease, box-shadow var(--hover-dur) ease;
 }
 
+/* 卡片级 hover：只换描边色 + 一层极淡主色洗色，无左侧竖条/内描边 */
 .project-detail-page .project-overview-requirement:hover,
 .project-detail-page .project-overview-requirement:focus-visible {
-  background: var(--hover-surface);
-  box-shadow: inset 0 0 0 1px var(--hover-line), inset 4px 0 0 var(--accent-500);
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
 }
 
 /* 行首图标：14px 文档类图标 + 18px 浅底，与行内文字垂直居中、不参与文字排版 */

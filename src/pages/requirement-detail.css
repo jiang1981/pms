@@ -843,19 +843,22 @@
   gap: 8px;
   min-width: 0;
   margin: 0 -8px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  /* 上下 4px + 1px 描边，与改动前的 29.55px 行高一致；左侧扣 1px 保持图标/文字 x 不变 */
+  padding: 4px 8px 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface);
   color: var(--ink-700);
   font-size: 11.5px;
   line-height: 1.7;
   text-decoration: none;
-  transition: background-color var(--hover-dur) ease, box-shadow var(--hover-dur) ease;
 }
 
+/* 卡片级 hover：只换描边色 + 一层极淡主色洗色，无左侧竖条/内描边 */
 .req-project-link:hover,
 .req-project-link:focus-visible {
-  background: var(--hover-surface);
-  box-shadow: inset 0 0 0 1px var(--hover-line), inset 4px 0 0 var(--accent-500);
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
 }
 
 /* 行首图标：14px 项目类图标 + 18px 浅底，与行内文字垂直居中 */

@@ -2204,7 +2204,7 @@ export default function ProjectDetail() {
                 {linkedRequirements.map((item) => (
                   <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
                     <Link
-                      className="project-overview-requirement"
+                      className="project-overview-requirement hover-card"
                       to={`/requirements/${item.id}`}
                       title={`${item.code} · ${item.title}`}
                     >
