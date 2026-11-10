@@ -967,7 +967,7 @@ export default function RequirementDetail() {
               <>
                 <span className="meta-divider" />
                 <span>
-                  参考软件：
+                  基础软件：
                   {requirement.softwareName
                     ? <Link to={`/software/${requirement.softwareId}`} className="meta-link">{requirement.softwareName}</Link>
                     : '未指定'}

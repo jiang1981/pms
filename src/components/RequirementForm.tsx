@@ -31,6 +31,34 @@ interface SoftwareOption {
   versions: { id: number; version: string; status: string; releaseDate: string; releasedAt: string | null }[];
 }
 
+type SoftwareVersionOption = SoftwareOption['versions'][number];
+
+/** 版本号按数字段比较，避免 1.10 被字符串排序排到 1.9 前面 */
+function isNewerVersion(a: string, b: string): boolean {
+  const pa = a.split(/[^\d]+/).filter(Boolean).map(Number);
+  const pb = b.split(/[^\d]+/).filter(Boolean).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
+/**
+ * 该软件的最新版本：先比发布时刻（releasedAt，回退到计划发布日 releaseDate），
+ * 同一时间再按版本号数字段比较；无版本记录时返回 null，由界面对应提示。
+ */
+function latestVersionId(versions: SoftwareVersionOption[]): number | null {
+  if (!versions.length) return null;
+  const latest = versions.reduce((best, item) => {
+    const bestDate = best.releasedAt || best.releaseDate || '';
+    const itemDate = item.releasedAt || item.releaseDate || '';
+    if (itemDate !== bestDate) return itemDate > bestDate ? item : best;
+    return isNewerVersion(item.version, best.version) ? item : best;
+  });
+  return latest.id;
+}
+
 const EMPTY_FORM: {
   title: string;
   description: string;
@@ -67,7 +95,7 @@ const CHANGE_FIELDS: { key: ChangeFieldKey; label: string }[] = [
   { key: 'expectedDate', label: '期望完成时间' },
   { key: 'businessValue', label: '业务价值' },
   { key: 'acceptanceCriteria', label: '验收标准' },
-  { key: 'softwareVersionId' as ChangeFieldKey, label: '参考软件版本' }
+  { key: 'softwareVersionId' as ChangeFieldKey, label: '基础软件版本' }
 ];
 
 const FIELD_HINTS: Record<ChangeFieldKey, string> = {
@@ -78,7 +106,7 @@ const FIELD_HINTS: Record<ChangeFieldKey, string> = {
   expectedDate: '按业务节奏给出希望交付的日期，评审与立项会沿用。',
   businessValue: '说明解决后带来的业务收益，便于评审时评估优先级。',
   acceptanceCriteria: '建议按条目填写，评审通过后用于项目验收。',
-  softwareVersionId: '可选：需求参考的软件版本，便于追溯关联'
+  softwareVersionId: '可选：需求基于的软件版本，便于追溯关联'
 };
 
 export interface RequirementFormSubmitInput {
@@ -206,8 +234,9 @@ export default function RequirementForm({
       if (key === 'softwareId') {
         const sid = value === '' || value === null ? null : Number(value);
         next.softwareId = sid;
-        // 切换软件时清空版本
-        next.softwareVersionId = null;
+        // 切换软件时版本号重置为该软件的最新版本；该软件没有版本记录时留空
+        const software = softwareOptions.find((item) => item.id === sid);
+        next.softwareVersionId = software ? latestVersionId(software.versions) : null;
       } else if (key === 'softwareVersionId') {
         next.softwareVersionId = value === '' || value === null ? null : Number(value);
       } else {
@@ -525,9 +554,9 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
       </section>
 
       <section className="req-form-block">
-        <h3>参考软件（可选）</h3>
+        <h3>基础软件及版本号</h3>
         <div className="form-grid">
-          <FormField label="工控软件" hint="选择需求参考的工控软件。" span={softwareOptions.length ? 1 : 2}>
+          <FormField label="工控软件" hint="选择需求基于的工控软件。" span={softwareOptions.length ? 1 : 2}>
             <select
               className="select"
               value={form.softwareId ?? ''}
@@ -541,14 +570,23 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
               ))}
             </select>
           </FormField>
-          <FormField label="版本号" hint={selectedSoftware ? `该软件共 ${selectedSoftware.versions.length} 个可选版本` : '请先选择工控软件'}>
+          <FormField
+            label="版本号"
+            hint={
+              !selectedSoftware
+                ? '请先选择工控软件'
+                : selectedSoftware.versions.length
+                  ? `该软件共 ${selectedSoftware.versions.length} 个可选版本，默认选最新`
+                  : '该软件暂无版本记录'
+            }
+          >
             <select
               className="select"
               value={form.softwareVersionId ?? ''}
               onChange={(event) => update('softwareVersionId', event.target.value || null)}
               disabled={!selectedSoftware || selectedSoftware.versions.length === 0}
             >
-              <option value="">不指定</option>
+              <option value="">{selectedSoftware && !selectedSoftware.versions.length ? '该软件暂无版本记录' : '不指定'}</option>
               {selectedSoftware?.versions.map((v) => (
                 <option key={v.id} value={v.id}>
                   v{v.version}（{v.status}）
