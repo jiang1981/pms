@@ -392,8 +392,12 @@
   border-radius: 50%;
   background: var(--ink-300);
   box-shadow: none;
+  /* 悬停光环用透明 outline 预留，颜色变化不参与布局，点尺寸与轴线位置保持不动 */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   animation: none;
   z-index: 1;
+  transition: outline-color var(--hover-dur) ease;
 }
 
 .journey-panel .change-tl-node.is-active .change-tl-dot {
@@ -418,10 +422,25 @@
   width: 1px;
   height: 100%;
   background: var(--line);
+  transition: background-color var(--hover-dur) ease;
 }
 
 .journey-panel .change-tl-node:last-child::before {
   display: none;
+}
+
+/* 行级悬停 / 键盘聚焦：时间列、轴点、卡片任一位置进入都算命中（hover 挂在整行 li 上）。
+   圆点只在原尺寸外叠加一圈 --hover-line 光环，不改变颜色语义与尺寸；
+   该节点自己那段竖线同步换成同一取色，其余节点线段不受影响。
+   只对可展开条目生效，纯展示条目维持「不可点、无悬停反馈」 */
+.journey-panel .change-tl-node.is-clickable:hover .change-tl-dot,
+.journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible) .change-tl-dot {
+  outline-color: var(--hover-line);
+}
+
+.journey-panel .change-tl-node.is-clickable:hover::before,
+.journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible)::before {
+  background: var(--hover-line);
 }
 
 /* 列表内容宽 ≤460px（约 390 档视口）：时间折到内容上一行，
