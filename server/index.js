@@ -4581,10 +4581,23 @@ app.get(
     const status = text(req.query.status) || 'all';
     const category = text(req.query.category) || 'all';
     const q = text(req.query.q).toLowerCase();
+    const projectId = Number(req.query.project) || null;
     const allSoftware = scopeSoftware(req, softwareRows().map(softwareView));
-    const visibleSoftwareIds = new Set(allSoftware.map((item) => item.id));
+    // 项目详情「上位机版本」卡可带 project 直达：只保留该项目交付产生过版本的上位机
+    const projectSoftwareIds = projectId
+      ? new Set(
+          db
+            .prepare('SELECT DISTINCT softwareId FROM softwareVersions WHERE projectId = ?')
+            .all(projectId)
+            .map((row) => row.softwareId)
+        )
+      : null;
+    const scopedSoftware = projectSoftwareIds
+      ? allSoftware.filter((item) => projectSoftwareIds.has(item.id))
+      : allSoftware;
+    const visibleSoftwareIds = new Set(scopedSoftware.map((item) => item.id));
 
-    let software = allSoftware;
+    let software = scopedSoftware;
     if (status !== 'all') {
       software = software.filter((item) => item.status === status);
     }
@@ -4617,19 +4630,19 @@ app.get(
       reviewRows.reduce((sum, row) => (row.status === status ? sum + row.count : sum), 0);
 
     const counts = {
-      all: allSoftware.length,
-      pending: allSoftware.filter((item) => item.status === 'pending').length,
-      trial: allSoftware.filter((item) => item.status === 'trial').length,
-      published: allSoftware.filter((item) => item.status === 'published').length,
-      retired: allSoftware.filter((item) => item.status === 'retired').length,
+      all: scopedSoftware.length,
+      pending: scopedSoftware.filter((item) => item.status === 'pending').length,
+      trial: scopedSoftware.filter((item) => item.status === 'trial').length,
+      published: scopedSoftware.filter((item) => item.status === 'published').length,
+      retired: scopedSoftware.filter((item) => item.status === 'retired').length,
       reviewPending: reviewCountOf('pending'),
       reviewReviewing: reviewCountOf('reviewing'),
       reviewApproved: reviewCountOf('approved'),
-      licenseAlerts: allSoftware.filter(
+      licenseAlerts: scopedSoftware.filter(
         (item) => item.status !== 'retired' && (item.licenseExpired || item.licenseExpiring)
       ).length,
-      expired: allSoftware.filter((item) => item.status !== 'retired' && item.licenseExpired).length,
-      versions: allSoftware.reduce((sum, item) => sum + item.versionCount, 0)
+      expired: scopedSoftware.filter((item) => item.status !== 'retired' && item.licenseExpired).length,
+      versions: scopedSoftware.reduce((sum, item) => sum + item.versionCount, 0)
     };
 
     res.json({ software, counts, scopeNote: scopeHint(req, 'software') });

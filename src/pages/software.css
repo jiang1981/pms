@@ -31,6 +31,25 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* 项目筛选提示条：项目详情「上位机版本」卡直达 ?project= 时说明当前范围 */
+.software-scope-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 13px;
+  border: 1px solid var(--accent-200);
+  border-radius: 10px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 11px;
+}
+
+.software-scope-note .link-button {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
 .software-toolbar .segmented {
   flex-wrap: wrap;
   padding: 0;

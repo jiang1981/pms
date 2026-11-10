@@ -578,11 +578,12 @@ export const api = {
     request<{ issue: Issue }>(`/api/issues/${id}`, json('PATCH', input)),
   deleteIssue: (id: number | string) => request<{ ok: boolean }>(`/api/issues/${id}`, json('DELETE')),
 
-  getSoftware: (params: { status?: string; category?: string; q?: string } = {}) => {
+  getSoftware: (params: { status?: string; category?: string; q?: string; project?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.status && params.status !== 'all') query.set('status', params.status);
     if (params.category && params.category !== 'all') query.set('category', params.category);
     if (params.q) query.set('q', params.q);
+    if (params.project) query.set('project', String(params.project));
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return request<{ software: ControlSoftware[]; counts: SoftwareCounts; scopeNote?: string }>(
       `/api/software${suffix}`

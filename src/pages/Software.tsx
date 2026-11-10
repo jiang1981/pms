@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronRight,
   Clock3,
@@ -62,7 +62,14 @@ function licenseTone(software: ControlSoftware) {
 }
 
 export default function Software() {
-  const { data, loading, error, reload } = useApi(() => api.getSoftware(), []);
+  const [searchParams, setSearchParams] = useSearchParams();
+  /** 项目详情「上位机版本」卡直达：?project=<id> 只看该项目交付过的软件 */
+  const projectId = Number(searchParams.get('project')) || null;
+  const projectName = searchParams.get('projectName') || '';
+  const { data, loading, error, reload } = useApi(
+    () => api.getSoftware(projectId ? { project: projectId } : {}),
+    [projectId]
+  );
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
@@ -84,7 +91,7 @@ export default function Software() {
     });
   }, [data, activeTab, category, search]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${category}|${search}`);
+  const paging = usePagination(filtered, 6, `${activeTab}|${category}|${search}|${projectId ?? ''}`);
 
   const counts = data?.counts;
 
@@ -148,6 +155,15 @@ export default function Software() {
           <em>{counts?.expired ? `${counts.expired} 个已过期` : '45 天内到期'}</em>
         </div>
       </div>
+
+      {projectId ? (
+        <div className="software-scope-note">
+          <span>{projectName ? `仅显示项目「${projectName}」关联的上位机` : `仅显示项目 #${projectId} 关联的上位机`}</span>
+          <button type="button" className="link-button" onClick={() => setSearchParams({}, { replace: true })}>
+            显示全部软件
+          </button>
+        </div>
+      ) : null}
 
       <div className="software-toolbar panel">
         <div className="segmented">
