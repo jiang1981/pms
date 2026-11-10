@@ -145,7 +145,10 @@ export default function JourneyList({
   emptyDescription: string;
 }) {
   const [limit, setLimit] = useState(JOURNEY_PAGE);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // 单开手风琴：同一时间只允许一条展开，点开新的自动收起旧的
+  const [expandedKey, setExpandedKey] = useState<string | null>(
+    () => events.find((event) => event.defaultOpen)?.key ?? null
+  );
 
   if (!events.length) {
     return (
@@ -159,12 +162,12 @@ export default function JourneyList({
     <div className="journey-body">
       <ul className="change-tl journey-list">
         {events.slice(0, limit).map((event) => {
-          const isOpen = expanded[event.key] ?? Boolean(event.defaultOpen);
+          const isOpen = expandedKey === event.key;
           const nodes = event.nodes ?? [];
           const facts = event.facts ?? [];
           const hasDetails = nodes.length > 0 || facts.length > 0 || Boolean(event.extra);
           const childrenId = `journey-children-${event.key}`;
-          const toggleOpen = () => setExpanded((prev) => ({ ...prev, [event.key]: !isOpen }));
+          const toggleOpen = () => setExpandedKey((prev) => (prev === event.key ? null : event.key));
           const head = (
             <>
               <Badge tone={event.tone}>{event.category}</Badge>
@@ -195,7 +198,7 @@ export default function JourneyList({
           );
           const stateClass = dotStateClass(event.tone);
           return (
-            <li key={event.key} className={`change-tl-node ${stateClass}`}>
+            <li key={event.key} className={`change-tl-node ${stateClass}${hasDetails ? ' is-clickable' : ''}${isOpen ? ' is-open' : ''}`}>
               <JourneyDot state={stateClass} />
               <div className="change-tl-body">
                 {hasDetails ? (

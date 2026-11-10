@@ -153,6 +153,32 @@
   border-color: var(--accent-100);
 }
 
+/*
+ * 历程条目行 hover：卡片级规格（7% 主色洗 + 1px 主色浅描边），
+ * 只加在 background-image 上，不覆盖进行中/已完成/已驳回的语义底色；
+ * 展开态用左侧 2px 主色条常驻，与 hover 的整卡洗色可同时辨认。
+ */
+.change-tl-node.is-clickable .change-tl-body {
+  transition:
+    border-color var(--hover-dur) ease,
+    background-color var(--hover-dur) ease;
+}
+
+.change-tl-node.is-clickable:hover .change-tl-body,
+.change-tl-node.is-clickable:has(.journey-parent:focus-visible) .change-tl-body {
+  border-color: var(--hover-line);
+  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
+}
+
+.change-tl-node.is-clickable.is-open .change-tl-body {
+  box-shadow: inset 2px 0 0 var(--accent-500);
+}
+
+/* 纯展示条目没有展开内容，不给指针与 hover，避免「看起来能点」 */
+.change-tl-node:not(.is-clickable) .journey-parent {
+  cursor: default;
+}
+
 .change-tl-head {
   display: flex;
   align-items: center;

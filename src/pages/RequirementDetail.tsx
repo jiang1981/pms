@@ -698,8 +698,7 @@ export default function RequirementDetail() {
             </span>
           ) : null}
         </div>
-      ),
-      defaultOpen: true
+      )
     });
   }
 
@@ -716,13 +715,7 @@ export default function RequirementDetail() {
     });
   });
 
-  // 同类里最新一条带子内容的记录默认展开（创建详情与概览重复，默认折叠）
-  ['需求评审', '需求变更'].forEach((category) => {
-    const latest = journeyEvents
-      .filter((event) => event.category === category)
-      .sort((a, b) => b.time.localeCompare(a.time))[0];
-    if (latest) latest.defaultOpen = true;
-  });
+  // 需求历程默认全部折叠：展开只由用户点击触发，避免刷新后自动冒出某一条
   const journeySorted = [...journeyEvents].sort(
     (a, b) => b.time.localeCompare(a.time) || a.key.localeCompare(b.key)
   );
