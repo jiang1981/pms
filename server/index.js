@@ -3726,7 +3726,6 @@ app.get(
 app.post(
   '/api/projects/:id/documents',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
     const project = requireEditableProject(req);
     const body = req.body || {};
     const title = text(body.title);
@@ -3765,7 +3764,6 @@ app.post(
 app.delete(
   '/api/projects/:id/documents/:docId',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
     const project = requireEditableProject(req);
     const documents = projectDocRows(project);
     const kept = documents.filter((doc) => String(doc.id) !== req.params.docId);
