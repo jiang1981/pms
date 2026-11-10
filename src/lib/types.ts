@@ -349,6 +349,8 @@ export interface Project {
   requirementTitle?: string | null;
   requirementStatus?: RequirementStatus | null;
   requirementProposer?: string | null;
+  /** 主需求提出人填写的期望完成时间（YYYY-MM-DD），存量数据可能为空 */
+  requirementExpectedDate?: string | null;
   owner: string;
   status: ProjectStatus;
   /** 服务端派生的子状态；规划中 / 终态为空 */

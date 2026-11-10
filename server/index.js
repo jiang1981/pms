@@ -3185,7 +3185,7 @@ function projectPayload(req, projectId) {
   const project = db
     .prepare(
       `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
-              r.proposer AS requirementProposer
+              r.proposer AS requirementProposer, r.expectedDate AS requirementExpectedDate
        FROM projects p LEFT JOIN requirements r ON r.id = p.requirementId WHERE p.id = ?`
     )
     .get(projectId);

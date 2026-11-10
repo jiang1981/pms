@@ -2300,6 +2300,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  /* 行高由信息行槽位固定：字段由徽标换成提出人/期望时间后，行高仍是 33px 不跳动 */
+  min-height: 33px;
   margin: 0 -8px;
   padding: 5px 8px;
   border-radius: 6px;
@@ -2337,6 +2339,25 @@
   flex: 0 0 auto;
   color: var(--ink-400);
   font-size: 10px;
+}
+
+/* 辅助信息：提出人（头像+姓名，与上位机版本行同款 owner-chip）与期望完成时间 */
+.project-detail-page .project-overview-requirement-person {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.project-detail-page .project-overview-requirement-person .owner-chip {
+  font-size: 10px;
+}
+
+.project-detail-page .project-overview-requirement-date {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .project-detail-page .project-overview-requirement > svg {

@@ -96,7 +96,6 @@ import {
   PriorityBadge,
   ProgressBar,
   ProjectStatusBadge,
-  RequirementStatusBadge,
   TaskOwnersChip,
   TaskStatusBadge
 } from '../components/ui';
@@ -1193,8 +1192,9 @@ export default function ProjectDetail() {
             id: project.requirementId,
             code: project.requirementCode || '—',
             title: project.requirementTitle || '',
-            status: project.requirementStatus ?? 'converted',
-            merged: false
+            merged: false,
+            proposer: project.requirementProposer ?? '',
+            expectedDate: project.requirementExpectedDate ?? ''
           }
         ]
       : []),
@@ -1202,8 +1202,9 @@ export default function ProjectDetail() {
       id: item.id,
       code: item.code,
       title: item.title,
-      status: item.status,
-      merged: true
+      merged: true,
+      proposer: item.proposer,
+      expectedDate: item.expectedDate
     }))
   ];
   const documents = data?.documents ?? [];
@@ -2212,7 +2213,14 @@ export default function ProjectDetail() {
                       <span className="project-overview-requirement-kind">
                         {item.merged ? '合并立项' : '转立项'}
                       </span>
-                      <RequirementStatusBadge status={item.status} />
+                      <span className="project-overview-requirement-person">
+                        <TaskOwnersChip task={{ assignee: item.proposer }} size={18} />
+                      </span>
+                      {item.expectedDate ? (
+                        <span className="project-overview-requirement-date">
+                          期望 {formatDate(item.expectedDate, true)}
+                        </span>
+                      ) : null}
                       <ArrowRight size={11} aria-hidden="true" />
                     </Link>
                   </li>
