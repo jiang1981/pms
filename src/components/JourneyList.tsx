@@ -45,7 +45,6 @@ export interface JourneyEvent {
   facts?: { label: string; value: string }[];
   /** 变更对比、关联项目/合并需求等页面内补充内容 */
   extra?: ReactNode;
-  defaultOpen?: boolean;
 }
 
 const JOURNEY_PAGE = 10;
@@ -62,7 +61,7 @@ function dotStateClass(tone: Tone) {
 
 /**
  * 轴线标记只用一个实心点表达状态，不再放图标：
- * 当前节点（进行中）用主强调色、稍大；历史节点统一灰点。
+ * 当前节点（进行中）用琥珀色、稍大；历史节点统一灰点。
  * 具体颜色与尺寸在 change-timeline.css 里定义，这里只给状态类。
  */
 function JourneyDot() {
@@ -137,10 +136,8 @@ export default function JourneyList({
   emptyDescription: string;
 }) {
   const [limit, setLimit] = useState(JOURNEY_PAGE);
-  // 单开手风琴：同一时间只允许一条展开，点开新的自动收起旧的
-  const [expandedKey, setExpandedKey] = useState<string | null>(
-    () => events.find((event) => event.defaultOpen)?.key ?? null
-  );
+  // 单开手风琴：同一时间只允许一条展开，点开新的自动收起旧的；默认全部折叠
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   if (!events.length) {
     return (
@@ -157,7 +154,15 @@ export default function JourneyList({
           const isOpen = expandedKey === event.key;
           const nodes = event.nodes ?? [];
           const facts = event.facts ?? [];
-          const hasDetails = nodes.length > 0 || facts.length > 0 || Boolean(event.extra);
+          /* 统一规则：卡片头部只留类别 / 标题 / 状态 / 操作人；摘要、说明、事实、
+             责任人明细、结论知会、补充内容一律进展开区，有任一项才可展开 */
+          const hasDetails =
+            Boolean(event.summary) ||
+            Boolean(event.detail) ||
+            nodes.length > 0 ||
+            facts.length > 0 ||
+            Boolean(event.notifiers?.length) ||
+            Boolean(event.extra);
           const childrenId = `journey-children-${event.key}`;
           const toggleOpen = () => setExpandedKey((prev) => (prev === event.key ? null : event.key));
           const head = (
@@ -208,10 +213,10 @@ export default function JourneyList({
                 ) : (
                   <div className="change-tl-head">{head}</div>
                 )}
-                {event.summary ? <p className="journey-summary">{event.summary}</p> : null}
-                {event.detail ? <p className="change-tl-reason">{event.detail}</p> : null}
                 {hasDetails ? (
                   <div id={childrenId} className="journey-children" hidden={!isOpen}>
+                    {event.summary ? <p className="journey-summary">{event.summary}</p> : null}
+                    {event.detail ? <p className="change-tl-reason">{event.detail}</p> : null}
                     {facts.length ? (
                       <dl className="journey-facts">
                         {facts.map((fact) => (

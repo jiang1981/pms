@@ -215,9 +215,6 @@ const docIcon = (kind: ProjectDocument['kind']) =>
 
 type FlowRecordNode = JourneyNode;
 
-/** 同一类里最新一条带节点的记录默认展开，其余折叠 */
-const JOURNEY_PARENT_CATEGORIES = ['启动确认', '项目变更', '需求评审'];
-
 /** 任务清单使用 11/05 这类紧凑日期，缺省时如实标注 */
 function formatMonthDay(value?: string | null) {
   return value ? `${value.slice(5, 7)}/${value.slice(8, 10)}` : '日期未设';
@@ -1807,14 +1804,6 @@ export default function ProjectDetail() {
       ],
       notifiers: change.notifierMembers.map((member) => member.name)
     });
-  });
-
-  /** 同类里最新一条带节点的记录默认展开；历史轮次/历史变更保持折叠 */
-  JOURNEY_PARENT_CATEGORIES.forEach((category) => {
-    const latest = journeyEvents
-      .filter((event) => event.category === category && event.nodes?.length)
-      .sort((a, b) => b.time.localeCompare(a.time))[0];
-    if (latest) latest.defaultOpen = true;
   });
 
   const journeySorted = [...journeyEvents].sort((a, b) => {

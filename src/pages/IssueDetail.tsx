@@ -163,8 +163,7 @@ export default function IssueDetail() {
         查看关联项目：{issue.projectCode} · {issue.projectName}
         <ArrowRight size={12} />
       </Link>
-    ) : undefined,
-    defaultOpen: false
+    ) : undefined
   });
 
   events.forEach((event) => {
