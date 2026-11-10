@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { api, requirementDocUrl } from '../lib/api';
 import type { RequirementFlowStartInput } from '../lib/api';
-import { MEMBERS, CHANGE_DECISION_META, CHANGE_STATUS_META, REQUIREMENT_STATUS_META, REVIEW_NODE_META, roleOf } from '../lib/constants';
+import { MEMBERS, CHANGE_DECISION_META, CHANGE_STATUS_META, PROJECT_STATUS_META, REQUIREMENT_STATUS_META, REVIEW_NODE_META, roleOf } from '../lib/constants';
 import { formatDate, formatDateTime, formatShortDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
@@ -920,6 +920,10 @@ export default function RequirementDetail() {
       ? '评审已在某个节点被驳回，本次流转结束，驳回意见见上方节点链路。'
       : null;
 
+  // 标题卡右侧操作列只在有按钮时存在：无按钮时不再保留 120px 空档
+  const showHeroActions =
+    (isDraft && canEditDraft) || canWithdraw || Boolean(requirement.canChange) || Boolean(requirement.canConvert);
+
   const submitWithdraw = async () => {
     setWithdrawBusy(true);
     try {
@@ -940,7 +944,7 @@ export default function RequirementDetail() {
         <ArrowLeft size={14} /> 返回需求池
       </Link>
 
-      <section className="detail-hero detail-title-card">
+      <section className={`detail-hero detail-title-card${showHeroActions ? '' : ' is-rail-less'}`}>
         <div className="detail-hero-main">
           <span className={`title-watermark tone-${watermarkMeta.tone}`} aria-hidden="true">
             {watermarkMeta.label}
@@ -983,12 +987,8 @@ export default function RequirementDetail() {
             </div>
           )}
         </div>
-        <aside className="detail-hero-rail">
-          {((isDraft && canEditDraft) ||
-            canWithdraw ||
-            requirement.canChange ||
-            Boolean(requirement.projectId) ||
-            requirement.canConvert) && (
+        {showHeroActions && (
+          <aside className="detail-hero-rail">
             <div className="detail-hero-actions">
               {isDraft && canEditDraft && (
                 <button className="btn btn-primary" onClick={() => openForm('draft')}>
@@ -1008,12 +1008,6 @@ export default function RequirementDetail() {
                   发起需求变更
                 </button>
               )}
-              {requirement.projectId && (
-                <button className="btn btn-secondary" onClick={() => navigate(`/projects/${requirement.projectId}`)}>
-                  <FolderKanban size={15} />
-                  查看关联项目
-                </button>
-              )}
               {requirement.canConvert && (
                 <button className="btn btn-primary" onClick={goCreateProject}>
                   <CornerDownRight size={15} />
@@ -1021,8 +1015,8 @@ export default function RequirementDetail() {
                 </button>
               )}
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </section>
 
       <Tabs
@@ -1098,6 +1092,30 @@ export default function RequirementDetail() {
                 <p className="detail-empty">未上传需求文档，可直接在描述中说明</p>
               )}
             </div>
+
+            {requirement.projectId && (
+              <div className="paper-section">
+                <span className="paper-kicker">05 / 关联项目</span>
+                <ul className="req-project-list">
+                  <li>
+                    <Link
+                      className="req-project-link"
+                      to={`/projects/${requirement.projectId}`}
+                      title={`${requirement.projectCode || '—'} · ${requirement.projectName || '未命名项目'}`}
+                    >
+                      <span className="req-project-code">{requirement.projectCode || '—'}</span>
+                      <span className="req-project-name">{requirement.projectName || '未命名项目'}</span>
+                      {requirement.projectStatus && (
+                        <span className="req-project-status">
+                          {PROJECT_STATUS_META[requirement.projectStatus]?.label ?? requirement.projectStatus}
+                        </span>
+                      )}
+                      <ArrowRight size={11} aria-hidden="true" />
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+            )}
           </section>
 
           <section className="req-process panel">

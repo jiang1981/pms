@@ -863,6 +863,11 @@ input[type='number']:focus {
   margin-bottom: 14px;
 }
 
+/* 无操作按钮时不再保留 120px 操作列，标题区不留空档 */
+.detail-title-card.is-rail-less {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .detail-hero-rail {
   position: relative;
   z-index: 2;

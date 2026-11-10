@@ -827,6 +827,65 @@
   font-style: normal;
 }
 
+/* 05 关联项目：沿用本组内容刻度（11.5px/1.7 与 hover 描边），不放卡片边框 */
+.req-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.req-project-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 -8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--ink-700);
+  font-size: 11.5px;
+  line-height: 1.7;
+  text-decoration: none;
+  transition: background-color var(--hover-dur) ease, box-shadow var(--hover-dur) ease;
+}
+
+.req-project-link:hover,
+.req-project-link:focus-visible {
+  background: var(--hover-surface);
+  box-shadow: inset 0 0 0 1px var(--hover-line);
+}
+
+.req-project-code {
+  flex: 0 0 auto;
+  color: var(--ink-500);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.req-project-name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--ink-800);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-project-status {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 10px;
+}
+
+.req-project-link > svg {
+  flex: 0 0 auto;
+  color: var(--ink-300);
+}
+
 /* --- 需求备注 --- */
 .req-notes {
   margin-top: 16px;
