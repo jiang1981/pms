@@ -71,10 +71,12 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
             <span className="req-stage-label">
               项目完成度 <b>{project.progress}%</b>
             </span>
-            <ProgressBar value={project.progress} height={6} />
-            <em>
-              {project.taskStats.done} / {project.taskStats.total} 项任务完成
-            </em>
+            <span className="req-stage-progress-value">
+              <ProgressBar value={project.progress} height={6} />
+              <em>
+                {project.taskStats.done} / {project.taskStats.total} 项
+              </em>
+            </span>
           </div>
         </div>
       )}

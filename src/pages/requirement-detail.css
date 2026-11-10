@@ -819,14 +819,6 @@
   margin-top: 0;
 }
 
-/* 卡片内容不足 4 列时直接落到 2 列（与项目详情页 .detail-facts 的 4 → 2 口径一致），
-   避免 4 项排成 3 + 1，让「需求文档」单独占一行并空出两格 */
-@container (max-width: 660px) {
-  .req-process-body > .req-stage-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .req-process-review-note {
   margin-bottom: 11px;
   color: var(--ink-400);

@@ -21,10 +21,12 @@
   color: var(--ink-400);
 }
 
-/* 立项阶段：项目事实项（关联项目链接已统一到需求内容「05」，此处不再重复） */
+/* 立项阶段：项目事实项（关联项目链接已统一到需求内容「05」，此处不再重复）。
+   宽档单行等宽分栏：三项各 1fr、完成度占 2fr 容纳进度条；760 及以下折成 2×2，
+   行内各项由 grid 拉伸等高，纯文字项与带头像项的最小值高一致，避免头像把整行压高 */
 .req-stage-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 2fr);
   gap: 11px 14px;
   margin-top: 12px;
 }
@@ -37,6 +39,9 @@
 }
 
 .req-stage-grid strong {
+  display: flex;
+  align-items: center;
+  min-height: 19px;
   color: var(--ink-800);
   font-size: 10.5px;
   font-weight: 500;
@@ -54,8 +59,25 @@
   font-style: normal;
 }
 
-.req-stage-progress {
-  grid-column: 1 / -1;
+/* 完成度并入同一行：标签在上，进度条与任务计数并排在下，与纯文字项同高 */
+.req-stage-progress-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 19px;
+}
+
+.req-stage-progress-value .progress-track {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.req-stage-progress-value em {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+  font-size: 8.5px;
+  font-style: normal;
+  white-space: nowrap;
 }
 
 .req-stage-progress .req-stage-label b {
@@ -64,14 +86,10 @@
   font-weight: 600;
 }
 
-.req-stage-progress .progress-track {
-  margin-top: 1px;
-}
-
-.req-stage-progress em {
-  color: var(--ink-400);
-  font-size: 8.5px;
-  font-style: normal;
+@media (max-width: 760px) {
+  .req-stage-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* 交付阶段：以产出物清单为主，项目信息降级为次要信息行 */
