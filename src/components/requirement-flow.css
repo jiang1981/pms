@@ -691,8 +691,10 @@
   gap: 8px;
 }
 
+/* 分段控件按内容自然收拢，不再保留固定宽度造成的空白轨道；
+   父级是 grid，需自己取消拉伸，只占两段内容宽度 */
 .requirement-doc-toggle {
-  width: 190px;
+  justify-self: start;
 }
 
 .input.requirement-doc-file {
