@@ -184,9 +184,6 @@ export default function JourneyList({
               ) : (
                 <span className="change-tl-who">操作人未留痕</span>
               )}
-              <span className="change-tl-time">
-                <Clock3 size={10} /> {formatShortDateTime(event.time)}
-              </span>
               {hasDetails ? (
                 <ChevronDown
                   size={12}
@@ -200,6 +197,11 @@ export default function JourneyList({
           return (
             <li key={event.key} className={`change-tl-node ${stateClass}${hasDetails ? ' is-clickable' : ''}${isOpen ? ' is-open' : ''}`}>
               <JourneyDot state={stateClass} />
+              <div className="change-tl-timecol">
+                <time className="change-tl-time" dateTime={event.time}>
+                  <Clock3 size={10} /> {formatShortDateTime(event.time)}
+                </time>
+              </div>
               <div className="change-tl-body">
                 {hasDetails ? (
                   <button

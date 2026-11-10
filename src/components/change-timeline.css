@@ -203,9 +203,10 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: auto;
   color: var(--ink-400);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .change-tl-reason {
@@ -335,6 +336,8 @@
    需求历程、项目历程、Issue 历程共用 JourneyList，样式只能有一份。 */
 .journey-panel .change-tl {
   padding: 12px 22px 4px;
+  /* 两栏（时间 / 内容）切换按列表自身宽度判断，不跟随视口：侧边栏里的历程也能正确折行 */
+  container: journey / inline-size;
 }
 
 /* 整列不再画一根长线，改成逐节点线段：从本节点标记圆心连到下一节点标记圆心，
@@ -344,9 +347,57 @@
 }
 
 .journey-panel .change-tl-node {
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 10px;
+  /* 三列：语义圆点 / 固定宽时间栏 / 内容卡；时间栏与内容卡之间留 10px 槽 */
+  grid-template-columns: 22px 80px minmax(0, 1fr);
+  column-gap: 10px;
   padding-bottom: 9px;
+}
+
+/* 左侧时间栏：固定宽 + 右对齐贴住内容卡，数字等宽保证整列纵向对齐 */
+.journey-panel .change-tl-timecol {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: flex-start;
+  align-self: start;
+  justify-content: flex-end;
+  padding-top: 14px;
+  text-align: right;
+}
+
+.journey-panel .change-tl-timecol .change-tl-time {
+  justify-content: flex-end;
+  line-height: 1.4;
+}
+
+.journey-panel .change-tl-dot {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.journey-panel .change-tl-body {
+  grid-column: 3;
+}
+
+/* 列表内容宽 ≤460px（约 390 档视口）：时间折到内容上一行，圆点与竖线仍在最左 */
+@container journey (max-width: 460px) {
+  .journey-panel .change-tl-node {
+    grid-template-columns: 22px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .journey-panel .change-tl-timecol {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-start;
+    padding-top: 0;
+    text-align: left;
+  }
+
+  .journey-panel .change-tl-body {
+    grid-column: 2;
+    grid-row: 2;
+  }
 }
 
 .journey-panel .change-tl-node::before {
@@ -448,6 +499,11 @@
   flex: 0 0 auto;
   color: var(--ink-400);
   transition: transform 0.16s ease;
+}
+
+/* 时间移出后，展开箭头接管行尾，保证右侧操作位不空 */
+.journey-panel .change-tl-head .journey-caret {
+  margin-left: auto;
 }
 
 .journey-caret.is-open {
