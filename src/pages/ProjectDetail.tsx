@@ -38,7 +38,7 @@ import {
   Undo2,
   X
 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, projectDocUrl, requirementDocUrl } from '../lib/api';
 import {
   CHANGE_DECISION_META,
   PROJECT_STATUS_META,
@@ -1877,8 +1877,8 @@ export default function ProjectDetail() {
     const Icon = docIcon(doc.kind);
     const href = doc.docStored
       ? doc.source === 'requirement'
-        ? `/api/requirements/attachments/${doc.docStored}`
-        : `/api/projects/attachments/${doc.docStored}`
+        ? requirementDocUrl(doc.docStored)
+        : projectDocUrl(doc.docStored)
       : doc.url;
     return (
       <div className={`project-doc-row ${doc.source === 'project' ? 'is-manual' : ''}`} key={doc.id}>

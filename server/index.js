@@ -170,6 +170,17 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+/**
+ * 附件下载是浏览器直接打开链接，不会携带 x-pms-user。
+ * 链接上用 ?user= 声明当前身份（与身份切换器同级别的客户端声明，不是新增信任来源），
+ * 仅附件下载路由使用；带该参数时按声明身份做可见性校验。
+ */
+function withAttachmentViewer(req) {
+  const claimed = text(req.query.user);
+  if (!claimed) return req;
+  return { actorName: claimed, actor: actorView(db, claimed) };
+}
+
 function assertPermission(req, permission) {
   if (can(req.actor, permission)) return;
   const label = PERMISSION_META[permission]?.label || permission;
@@ -1515,8 +1526,10 @@ app.get(
   route((req, res, next) => {
     const storedName = text(req.params.storedName);
     if (!/^[A-Za-z0-9._-]+$/.test(storedName)) throw httpError(400, '需求文档标识不合法');
-    const record = db.prepare('SELECT docName FROM requirements WHERE docStored = ?').get(storedName);
+    const record = db.prepare('SELECT id, docName FROM requirements WHERE docStored = ?').get(storedName);
     if (!record) throw httpError(404, '需求文档不存在');
+    // 凭存储名反查需求后按需求可见性校验（参与该需求，或该需求所属项目可见）
+    assertRequirementVisible(withAttachmentViewer(req), record.id);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始需求文档已不在服务器上');
     res.download(file, record.docName || storedName, (error) => {
@@ -3709,15 +3722,20 @@ app.get(
   route((req, res, next) => {
     const storedName = text(req.params.storedName);
     if (!/^[A-Za-z0-9._-]+$/.test(storedName)) throw httpError(400, '项目文档标识不合法');
-    const doc = db
-      .prepare('SELECT documents FROM projects')
+    // 凭存储名反查所属项目，再按项目可见性校验；不依赖存储名不可猜
+    const target = db
+      .prepare('SELECT id, documents FROM projects')
       .all()
-      .flatMap((row) => projectDocRows({ documents: row.documents }))
-      .find((item) => item.docStored === storedName);
-    if (!doc) throw httpError(404, '项目文档不存在');
+      .map((row) => ({
+        projectId: row.id,
+        doc: projectDocRows({ documents: row.documents }).find((item) => item.docStored === storedName)
+      }))
+      .find((entry) => entry.doc);
+    if (!target) throw httpError(404, '项目文档不存在');
+    assertProjectVisible(withAttachmentViewer(req), target.projectId);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始项目文档已不在服务器上');
-    res.download(file, text(doc.docName) || storedName, (error) => {
+    res.download(file, text(target.doc.docName) || storedName, (error) => {
       if (error) next(error);
     });
   })

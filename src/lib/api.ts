@@ -708,8 +708,18 @@ export function attachmentUrl(storedName: string) {
   return `/api/software/attachments/${encodeURIComponent(storedName)}`;
 }
 
+/** 下载链接由浏览器直接打开，不会带 x-pms-user，用 user 参数声明当前身份 */
+function viewerQuery() {
+  const identity = getIdentity();
+  return identity ? `?user=${encodeURIComponent(identity)}` : '';
+}
+
 export function requirementDocUrl(storedName: string) {
-  return `/api/requirements/attachments/${encodeURIComponent(storedName)}`;
+  return `/api/requirements/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+}
+
+export function projectDocUrl(storedName: string) {
+  return `/api/projects/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
 }
 
 export type { RequirementStatus };
