@@ -376,7 +376,9 @@
   justify-content: flex-end;
   font-size: 10.5px;
   line-height: 1.4;
-  transition: color var(--hover-dur) ease;
+  transition:
+    color var(--hover-dur) ease,
+    font-weight var(--hover-dur) ease;
 }
 
 /* 轴线标记：实心点，无图标、无描边。
@@ -451,9 +453,12 @@
   outline-color: var(--warning-500);
 }
 
+/* 时间文字：颜色提到主色文字档，同时加粗到全站强调字重；字号/行高不变，
+   右对齐由 flex-end 固定右缘，加粗只向左长，不挤压轴线列 */
 .journey-panel .change-tl-node.is-clickable:hover .change-tl-time,
 .journey-panel .change-tl-node.is-clickable:has(.journey-parent:focus-visible) .change-tl-time {
   color: var(--accent-700);
+  font-weight: 600;
 }
 
 .journey-panel .change-tl-node.is-clickable:hover::before,
