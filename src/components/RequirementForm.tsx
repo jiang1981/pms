@@ -557,10 +557,11 @@ function CreateDraftLayout({ form, update, docMode, setDocMode, attachment, exis
         </div>
       </section>
 
-      <section className="req-form-block">
+      <section className="req-form-block req-form-software">
         <h3>基础软件及版本号</h3>
         <div className="form-grid">
-          <FormField label="工控软件" hint="选择需求基于的工控软件。" span={softwareOptions.length ? 1 : 2}>
+          {/* 两列等宽：工控软件有无选项都占一列，版本号紧随其后，不再独占半行 */}
+          <FormField label="工控软件" hint="选择需求基于的工控软件。">
             <Select
               value={form.softwareId ? String(form.softwareId) : ''}
               options={[

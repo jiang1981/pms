@@ -1063,6 +1063,11 @@
   letter-spacing: 0.02em;
 }
 
+/* 基础软件 / 版本号：同一行两列等宽，提示行固定一行高，两列下沿始终对齐 */
+.req-form-software .field-hint {
+  min-height: 16px;
+}
+
 .req-form-flow-section {
   display: grid;
   gap: 8px;
