@@ -2289,108 +2289,13 @@
 .project-detail-page .project-overview-requirements {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 6px 0 0;
+  gap: 7px;
+  margin: 9px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.project-detail-page .project-overview-requirement {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  /* 行高由信息行槽位固定：字段由徽标换成提出人/期望时间后，行高仍是 33px 不跳动 */
-  min-height: 33px;
-  margin: 0 -8px;
-  /* 左内边距扣掉 1px 描边，行首图标与文字起始 x 与加描边前一致 */
-  padding: 5px 8px 5px 7px;
-  /* 链接卡常态：细描边 + 卡面底色，hover 只换描边色与极淡主色洗色（见 .hover-card） */
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background-color: var(--surface);
-  color: var(--ink-700);
-  font-size: 11.5px;
-  line-height: 1.7;
-  text-decoration: none;
-}
-
-/* 卡片级 hover：只换描边色 + 一层极淡主色洗色，无左侧竖条/内描边 */
-.project-detail-page .project-overview-requirement:hover,
-.project-detail-page .project-overview-requirement:focus-visible {
-  border-color: var(--hover-line);
-  background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
-}
-
-/* 行首图标：14px 文档类图标 + 18px 浅底，与行内文字垂直居中、不参与文字排版 */
-.project-detail-page .project-overview-requirement-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  color: var(--ink-500);
-  background: var(--surface-muted);
-  transition: color var(--hover-dur) ease;
-}
-
-.project-detail-page .project-overview-requirement:hover .project-overview-requirement-icon {
-  color: var(--accent-600);
-}
-
-.project-detail-page .project-overview-requirement-code {
-  flex: 0 0 auto;
-  color: var(--ink-500);
-  font-family: var(--font-display);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.project-detail-page .project-overview-requirement-title {
-  overflow: hidden;
-  min-width: 0;
-  flex: 1 1 auto;
-  color: var(--ink-800);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.project-detail-page .project-overview-requirement-kind {
-  flex: 0 0 auto;
-  color: var(--ink-400);
-  font-size: 10px;
-}
-
-/* 辅助信息：提出人（头像+姓名，与上位机版本行同款 owner-chip）与期望完成时间 */
-.project-detail-page .project-overview-requirement-person {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  min-width: 0;
-}
-
-.project-detail-page .project-overview-requirement-person .owner-chip {
-  font-size: 10px;
-}
-
-.project-detail-page .project-overview-requirement-date {
-  flex: 0 0 auto;
-  color: var(--ink-400);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.project-detail-page .project-overview-requirement > svg {
-  flex: 0 0 auto;
-  color: var(--ink-300);
-  transition: color var(--hover-dur) ease;
-}
-
-.project-detail-page .project-overview-requirement:hover > svg {
-  color: var(--accent-500);
-}
+/* 关联需求行沿用共享 .resource-row 规格（见 styles/components.css） */
 
 @media (max-width: 760px) {
   .project-detail-page .project-overview-body {

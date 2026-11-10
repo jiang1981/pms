@@ -2204,29 +2204,34 @@ export default function ProjectDetail() {
                 {linkedRequirements.map((item) => (
                   <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
                     <Link
-                      className="project-overview-requirement hover-card"
+                      className="resource-row hover-card"
                       to={`/requirements/${item.id}`}
                       title={`${item.code} · ${item.title}`}
                     >
-                      <span className="project-overview-requirement-icon" aria-hidden="true">
+                      <span className="resource-row-icon" aria-hidden="true">
                         <FileText size={14} />
                       </span>
-                      <span className="project-overview-requirement-code">{item.code}</span>
-                      <span className="project-overview-requirement-title">{item.title}</span>
-                      <span className="project-overview-requirement-kind">
-                        {item.merged ? '合并立项' : '转立项'}
+                      <span className="resource-row-copy">
+                        <strong className="resource-row-title">{item.title}</strong>
+                        <em className="resource-row-meta">{item.code}</em>
                       </span>
-                      {item.proposer ? (
-                        <span className="project-overview-requirement-person">
-                          <TaskOwnersChip task={{ assignee: item.proposer }} size={18} />
-                        </span>
-                      ) : null}
-                      {item.expectedDate ? (
-                        <span className="project-overview-requirement-date">
-                          期望 {formatDate(item.expectedDate, true)}
-                        </span>
-                      ) : null}
-                      <ExternalLink size={11} aria-hidden="true" />
+                      <span className="resource-row-tail">
+                        <Badge tone={item.merged ? 'info' : 'success'}>
+                          {item.merged ? '合并立项' : '转立项'}
+                        </Badge>
+                        {item.proposer ? (
+                          <span className="resource-row-owner">
+                            <Avatar name={item.proposer} size={18} />
+                            <span className="resource-row-owner-name">{item.proposer}</span>
+                          </span>
+                        ) : null}
+                        {item.expectedDate ? (
+                          <i className="resource-row-date">
+                            期望 {formatDate(item.expectedDate, true)}
+                          </i>
+                        ) : null}
+                        <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
+                      </span>
                     </Link>
                   </li>
                 ))}
