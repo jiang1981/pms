@@ -331,37 +331,42 @@
   padding-top: 12px;
 }
 
-/* 时间轴刻度：rail 22 / 标记 20 / 竖线 1px / 条目卡 9-12。
-   标记直接复用审批节点 req-node-mark 的规格（20px 圆 / 1px 描边 / 语义色浅底 / 11px 图标），
-   需求历程、项目历程、Issue 历程共用 JourneyList，样式只能有一份。 */
+/* 三栏：时间 / 轴线（点 + 竖线）/ 内容卡。
+   时间在轴左侧并靠轴右对齐；轴线列只放一个实心点，
+   状态只用两色区分：当前节点（进行中）与历史节点。 */
 .journey-panel .change-tl {
   padding: 12px 22px 4px;
-  /* 两栏（时间 / 内容）切换按列表自身宽度判断，不跟随视口：侧边栏里的历程也能正确折行 */
+  /* 三栏 → 上下折叠的断点按列表自身宽度判断，不跟随视口：侧边栏里的历程也能正确折行 */
   container: journey / inline-size;
 }
 
-/* 整列不再画一根长线，改成逐节点线段：从本节点标记圆心连到下一节点标记圆心，
+/* 整列不再画一根长线，改成逐节点线段：从本节点圆心连到下一节点圆心，
    首尾都落在圆心上，卡片再高也不会在节点之间留下「无主的空白」。 */
 .journey-panel .change-tl::before {
   display: none;
 }
 
 .journey-panel .change-tl-node {
-  /* 三列：语义圆点 / 固定宽时间栏 / 内容卡；时间栏与内容卡之间留 10px 槽 */
-  grid-template-columns: 22px 80px minmax(0, 1fr);
-  column-gap: 10px;
+  --jt-time-w: 76px;
+  --jt-axis-w: 12px;
+  --jt-col-gap: 10px;
+  /* 圆心距节点顶部：与内容卡首行（标题 / 状态徽标）同一水平中轴，
+     卡片上内边距 9 + 1px 边框 + 首行高 23 的一半 */
+  --jt-dot-center: 21.5px;
+  grid-template-columns: var(--jt-time-w) var(--jt-axis-w) minmax(0, 1fr);
+  column-gap: var(--jt-col-gap);
   padding-bottom: 9px;
 }
 
-/* 左侧时间栏：固定宽 + 右对齐贴住内容卡，数字等宽保证整列纵向对齐 */
+/* 时间列：固定宽 + 贴轴右对齐；数字等宽，整列纵向对齐不跳动 */
 .journey-panel .change-tl-timecol {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   display: flex;
   align-items: flex-start;
   align-self: start;
   justify-content: flex-end;
-  padding-top: 14px;
+  padding-top: 15px;
   text-align: right;
 }
 
@@ -370,19 +375,57 @@
   line-height: 1.4;
 }
 
+/* 轴线标记：实心点，无图标、无描边。
+   历史节点统一灰点 7px；当前节点（进行中）用琥珀色 10px，靠大小 + 颜色拉开层级 */
 .journey-panel .change-tl-dot {
-  grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  align-self: start;
+  width: 7px;
+  height: 7px;
+  margin-top: calc(var(--jt-dot-center) - 3.5px);
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-300);
+  box-shadow: none;
+  animation: none;
+  z-index: 1;
+}
+
+.journey-panel .change-tl-node.is-active .change-tl-dot {
+  width: 10px;
+  height: 10px;
+  margin-top: calc(var(--jt-dot-center) - 5px);
+  background: var(--warning-500);
 }
 
 .journey-panel .change-tl-body {
   grid-column: 3;
 }
 
-/* 列表内容宽 ≤460px（约 390 档视口）：时间折到内容上一行，圆点与竖线仍在最左 */
+/* 逐节点竖线：从本节点圆心到下一节点圆心（相邻圆心距 = 本节点高度），
+   1px 落在轴线列正中，线头由不透明的点盖住 */
+.journey-panel .change-tl-node::before {
+  content: '';
+  position: absolute;
+  /* 轴线列 12px → 中线 6px，1px 线再左移 0.5px 才是像素中心 */
+  left: calc(var(--jt-time-w) + var(--jt-col-gap) + 5.5px);
+  top: var(--jt-dot-center);
+  width: 1px;
+  height: 100%;
+  background: var(--line);
+}
+
+.journey-panel .change-tl-node:last-child::before {
+  display: none;
+}
+
+/* 列表内容宽 ≤460px（约 390 档视口）：时间折到内容上一行，
+   轴线列与内容卡仍在轴下方成列，点与竖线不脱离内容卡 */
 @container journey (max-width: 460px) {
   .journey-panel .change-tl-node {
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: var(--jt-axis-w) minmax(0, 1fr);
     row-gap: 4px;
   }
 
@@ -394,69 +437,21 @@
     text-align: left;
   }
 
+  .journey-panel .change-tl-dot {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
   .journey-panel .change-tl-body {
     grid-column: 2;
     grid-row: 2;
   }
-}
 
-.journey-panel .change-tl-node::before {
-  content: '';
-  position: absolute;
-  left: 10px;
-  top: 21.5px;
-  width: 1px;
-  height: calc(100% + 21.5px);
-  background: var(--line);
-}
-
-.journey-panel .change-tl-node:last-child::before {
-  display: none;
-}
-
-.journey-panel .change-tl-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  /* 与卡片首行（状态徽标 / 标题）同一水平中轴：卡片上内边距 10 + 首行半高 11.5 - 标记半高 10 */
-  margin: 11.5px auto 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--ink-400);
-  box-shadow: none;
-}
-
-.journey-panel .change-tl-dot svg {
-  width: 11px;
-  height: 11px;
-}
-
-/* 已完成：浅绿底 + 绿描边 + 绿勾，与 req-node-mark 完成态同一套 */
-.journey-panel .change-tl-node.is-done .change-tl-dot {
-  border-color: var(--accent-500);
-  background: var(--accent-50);
-  color: var(--accent-600);
-  box-shadow: none;
-}
-
-/* 进行中：浅黄底 + 黄描边 + 时钟，去掉外扩光环以免压住竖线 */
-.journey-panel .change-tl-node.is-active .change-tl-dot {
-  border-color: var(--warning-500);
-  background: var(--warning-50);
-  color: var(--warning-700);
-  box-shadow: none;
-  animation: none;
-}
-
-/* 已驳回：浅红底 + 红描边 + 叉 */
-.journey-panel .change-tl-node.is-rejected .change-tl-dot {
-  border-color: var(--danger-500);
-  background: var(--danger-50);
-  color: var(--danger-700);
-  box-shadow: none;
+  /* 折行后轴列在最左：竖线 x = 轴列中线，圆心 y = 时间行高 12.6 + 行距 4 + 圆心偏移 */
+  .journey-panel .change-tl-node::before {
+    left: 5.5px;
+    top: calc(12.6px + 4px + var(--jt-dot-center));
+  }
 }
 
 .journey-panel .change-tl-body {

@@ -60,21 +60,13 @@ function dotStateClass(tone: Tone) {
   return 'is-done';
 }
 
-/** 标记内部图标沿用审批节点 req-node-mark 的语义：通过=勾、进行中=时钟、驳回=叉 */
-function JourneyDot({ state }: { state: string }) {
-  const icon =
-    state === 'is-rejected' ? (
-      <X size={11} strokeWidth={2.4} />
-    ) : state === 'is-active' ? (
-      <Clock3 size={11} strokeWidth={2.2} />
-    ) : (
-      <Check size={11} strokeWidth={2.4} />
-    );
-  return (
-    <span className="change-tl-dot" aria-hidden="true">
-      {icon}
-    </span>
-  );
+/**
+ * 轴线标记只用一个实心点表达状态，不再放图标：
+ * 当前节点（进行中）用主强调色、稍大；历史节点统一灰点。
+ * 具体颜色与尺寸在 change-timeline.css 里定义，这里只给状态类。
+ */
+function JourneyDot() {
+  return <span className="change-tl-dot" aria-hidden="true" />;
 }
 
 function JourneyNodeItem({ node }: { node: JourneyNode }) {
@@ -196,12 +188,12 @@ export default function JourneyList({
           const stateClass = dotStateClass(event.tone);
           return (
             <li key={event.key} className={`change-tl-node ${stateClass}${hasDetails ? ' is-clickable' : ''}${isOpen ? ' is-open' : ''}`}>
-              <JourneyDot state={stateClass} />
               <div className="change-tl-timecol">
                 <time className="change-tl-time" dateTime={event.time}>
                   <Clock3 size={10} /> {formatShortDateTime(event.time)}
                 </time>
               </div>
+              <JourneyDot />
               <div className="change-tl-body">
                 {hasDetails ? (
                   <button
