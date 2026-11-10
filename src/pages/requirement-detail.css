@@ -170,9 +170,18 @@
 
 /* 需求流转步骤 */
 
+/*
+ * 四步 + 三条连线交替成 7 列栅格：步骤各占 1fr、连线各占固定列宽。
+ * 连线的长度因此恒等，节点到连线的间距也按列边界统一，不再随步骤文字长短伸缩。
+ */
 .req-process-steps {
-  display: flex;
-  align-items: flex-start;
+  /* 连线列宽（含左右各 6px 内衬），随卡片宽度收缩，三条线恒等长 */
+  --step-link: clamp(36px, 8cqi, 80px);
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) var(--step-link) minmax(0, 1fr) var(--step-link)
+    minmax(0, 1fr) var(--step-link) minmax(0, 1fr);
+  align-items: start;
 }
 
 .process-step {
@@ -180,10 +189,9 @@
   align-items: flex-start;
   gap: 9px;
   min-width: 0;
-  flex: 0 1 auto;
 }
 
-/* 节点尺寸与项目详情页时间轴节点 .req-node-mark 同为 20px，连接线取节点中线 10px */
+/* 节点尺寸与项目详情页时间轴节点 .req-node-mark 同为 20px，连接线取节点圆心轴 */
 .process-dot {
   display: inline-flex;
   align-items: center;
@@ -229,6 +237,8 @@
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .process-step span:not(.process-dot) {
@@ -241,11 +251,12 @@
   white-space: nowrap;
 }
 
+/* 连线独占栅格列：左右各留 6px 内衬（与步骤按钮的负外边距等宽），
+   1px 线落在圆点圆心轴上——圆点 20px、按钮上内衬 2px，圆心距行顶 12px */
 .process-connector {
-  flex: 1;
-  min-width: 18px;
+  align-self: start;
   height: 1px;
-  margin: 10px 11px 0;
+  margin: 11.5px 6px 0;
   background: var(--line-strong);
 }
 
@@ -255,10 +266,8 @@
 
 /* 链路跟随卡片宽度自适应，窄容器内不再裁掉步骤控件 */
 @container (max-width: 720px) {
-  .process-connector {
-    flex: 1 1 18px;
-    min-width: 12px;
-    margin: 10px 6px 0;
+  .req-process-steps {
+    --step-link: clamp(30px, 7cqi, 48px);
   }
 
   .process-step span:not(.process-dot) {
@@ -272,10 +281,11 @@
   }
 }
 
+/* 窄屏转竖排：连线改为竖线，长度恒等，落在圆点圆心轴上且只占两行之间的空隙 */
 @container (max-width: 520px) {
   .req-process-steps {
-    flex-direction: column;
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
   }
 
   .process-step {
@@ -289,10 +299,8 @@
   }
 
   .process-connector {
-    flex: none;
     width: 1px;
     height: 16px;
-    min-width: 0;
     margin: 3px 0 3px 9px;
   }
 }
@@ -623,8 +631,8 @@
 
 /* 「需求流转」四个步骤均可点击，下方只展示选中步骤的状态信息 */
 .process-step.is-tab {
-  /* 内衬用负外边距抵消，保证圆点与其他步骤、连接线严格对齐 */
-  margin: -2px -6px;
+  /* 左右内衬用负外边距抵消，保证圆点与连接线严格对齐；纵向不再偏移，圆心固定在行顶 +12px */
+  margin: 0 -6px;
   padding: 2px 6px;
   border: none;
   border-radius: 9px;
