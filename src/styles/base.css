@@ -845,6 +845,19 @@ input[type='number']:focus {
   line-height: 1.7;
 }
 
+/* 标题卡元信息：图标 + 文案按同一基线排列，四个详情页共用 */
+.detail-title-card .detail-hero-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meta-divider {
+  width: 1px;
+  height: 11px;
+  background: var(--line-strong);
+}
+
 /* B1 标题卡：左侧内容独占，右侧固定 120px 操作栏；水印作为卡片背景层 */
 .detail-title-card {
   position: relative;

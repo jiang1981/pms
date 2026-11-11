@@ -388,7 +388,7 @@ export default function IssueDetail() {
       </Link>
 
       <header
-        className={`detail-hero detail-title-card issue-title-card${
+        className={`detail-hero detail-title-card${
           canCollaborate || isReporter ? '' : ' is-rail-less'
         }`}
       >

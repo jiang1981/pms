@@ -3,12 +3,6 @@
   margin-bottom: 18px;
 }
 
-.project-detail-page .project-title-card .detail-hero-meta > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 /* 移除「项目目标」行后，用三段纵向留白补回原卡高：徽标→标题、标题→元信息为主，
    ≤760 时少量分给元信息→操作区；标题上方增量小于下方，保持标题居中节奏；
   不加大底部内边距、不使用空占位 */

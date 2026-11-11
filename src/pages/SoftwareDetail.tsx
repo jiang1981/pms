@@ -3,17 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Building2,
-  CalendarClock,
   Check,
-  Clock3,
   Cpu,
-  KeyRound,
   MapPin,
   Pencil,
   Rocket,
   Route,
-  ShieldAlert,
-  ShieldCheck,
   Send,
   Trash2,
   Undo2
@@ -107,44 +102,31 @@ export default function SoftwareDetail() {
   const decisionNode =
     decisionVersion?.review?.nodes.find((node) => node.id === decisionTarget?.nodeId) ?? null;
 
-  const licenseTone = isRetired
-    ? 'neutral'
-    : software.licenseExpired
-      ? 'danger'
-      : software.licenseExpiring
-        ? 'warning'
-        : 'success';
-
-  const licenseCopy = (() => {
+  const licenseState = (() => {
     if (isRetired) {
-      return {
-        title: '软件已停用',
-        note: '该软件已退出运行，台账信息仅作历史留存。'
-      };
+      return { label: '已停用', tone: 'neutral' };
     }
     if (software.licenseExpired) {
       return {
-        title: '授权已过期',
-        note: `已过期 ${Math.abs(software.licenseDaysLeft ?? 0)} 天，请尽快完成续期，避免影响现场使用。`
+        label: `已过期 ${Math.abs(software.licenseDaysLeft ?? 0)} 天`,
+        tone: 'danger'
       };
     }
     if (software.licenseExpiring) {
-      return {
-        title: '授权即将到期',
-        note: `剩余 ${software.licenseDaysLeft} 天，建议在下个维护窗口完成续期。`
-      };
+      return { label: `临期 · 剩余 ${software.licenseDaysLeft} 天`, tone: 'warning' };
     }
     if (!software.licenseExpiry) {
-      return {
-        title: '长期授权',
-        note: '当前授权长期有效，无需定期续期。'
-      };
+      return { label: '长期有效', tone: 'success' };
     }
-    return {
-      title: '授权有效',
-      note: '授权在有效期内，到期前 45 天会进入临期提醒。'
-    };
+    return { label: `有效 · ${formatDate(software.licenseExpiry, true)}`, tone: 'success' };
   })();
+
+  const licenseToneClass =
+    licenseState.tone === 'danger'
+      ? 'text-danger'
+      : licenseState.tone === 'warning'
+        ? 'text-warning'
+        : '';
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -182,35 +164,37 @@ export default function SoftwareDetail() {
         <ArrowLeft size={14} /> 返回工控软件台账
       </Link>
 
-      <header className="detail-hero detail-title-card software-title-card">
+      <section className="detail-hero detail-title-card">
         <div className="detail-hero-main">
           <span className={`title-watermark tone-${software.statusMeta.tone}`} aria-hidden="true">
             {software.statusMeta.label}
           </span>
           <div className="detail-hero-badges">
             <span className="detail-code">{software.code}</span>
-            <span className="tag">{software.category}</span>
             <SoftwareStatusBadge status={software.status} />
+            <span className="tag">{software.category}</span>
             {!isRetired && software.licenseExpired && (
               <span className="issue-overdue-tag">授权已过期</span>
             )}
           </div>
           <h1 className="detail-hero-title">{software.name}</h1>
           <div className="detail-hero-meta">
-            <span className="meta-item">
-              <Building2 size={13} /> {software.vendor || '供应商未填写'}
-            </span>
-            <span className="meta-divider" />
             <span className="owner-chip">
               <Avatar name={software.owner} size={23} />
               {software.owner} · 负责人
             </span>
             <span className="meta-divider" />
             <span className="meta-item">
-              <MapPin size={13} /> {software.location || '部署位置未设置'}
+              <Building2 size={12} /> {software.vendor || '供应商未填写'}
+            </span>
+            <span className="meta-divider" />
+            <span className="meta-item">
+              <MapPin size={12} /> {software.location || '部署位置未设置'}
             </span>
             <span className="meta-divider" />
             <span>登记于 {formatDate(software.createdAt.slice(0, 10), true)}</span>
+            <span className="meta-divider" />
+            <span>更新于 {formatDateTime(software.updatedAt)}</span>
           </div>
           <div className="detail-facts">
             <div>
@@ -226,46 +210,33 @@ export default function SoftwareDetail() {
               <strong>{inReview.length} 个</strong>
             </div>
             <div>
-              <span>授权到期日</span>
-              <strong
-                className={
-                  !isRetired && (software.licenseExpired || software.licenseExpiring)
-                    ? software.licenseExpired
-                      ? 'text-danger'
-                      : 'text-warning'
-                    : ''
-                }
-              >
-                {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
-              </strong>
+              <span>授权状态</span>
+              <strong className={licenseToneClass}>{licenseState.label}</strong>
             </div>
           </div>
         </div>
         <aside className="detail-hero-rail">
           <div className="detail-hero-actions">
-            <button className="btn btn-secondary" onClick={() => setEditOpen(true)}>
-              <Pencil size={15} />
-              编辑信息
-            </button>
             <button
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={() => setVersionOpen(true)}
               disabled={isRetired}
               title={isRetired ? '已停用的软件不再提交新版本' : undefined}
             >
-              <Send size={15} />
+              <Send size={13} />
               提交新版本
             </button>
-            <button
-              className="icon-button software-delete"
-              aria-label="删除软件记录"
-              onClick={() => setDeleteOpen(true)}
-            >
-              <Trash2 size={15} />
+            <button className="btn btn-secondary btn-sm" onClick={() => setEditOpen(true)}>
+              <Pencil size={13} />
+              编辑信息
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => setDeleteOpen(true)}>
+              <Trash2 size={13} />
+              删除
             </button>
           </div>
         </aside>
-      </header>
+      </section>
 
       <div className="req-detail-grid">
         <div className="req-detail-main">
@@ -533,95 +504,6 @@ export default function SoftwareDetail() {
             </div>
           </section>
         </div>
-
-        <aside className="req-detail-side">
-          <section className={`panel software-license-card is-${licenseTone}`}>
-            <div className="software-license-head">
-              <span className="software-license-icon">
-                {licenseTone === 'danger' || licenseTone === 'warning' ? (
-                  <ShieldAlert size={19} />
-                ) : licenseTone === 'neutral' ? (
-                  <CalendarClock size={19} />
-                ) : (
-                  <ShieldCheck size={19} />
-                )}
-              </span>
-              <div>
-                <span className="software-license-kicker">授权状态</span>
-                <h2>{licenseCopy.title}</h2>
-              </div>
-            </div>
-            <strong className="software-license-date">
-              {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
-            </strong>
-            <div className="software-license-meta">
-              <span>
-                <KeyRound size={12} />
-                {software.licenseType}
-              </span>
-              {software.licenseDaysLeft !== null && !isRetired && (
-                <span>
-                  <CalendarClock size={12} />
-                  {software.licenseDaysLeft < 0
-                    ? `已逾期 ${Math.abs(software.licenseDaysLeft)} 天`
-                    : `剩余 ${software.licenseDaysLeft} 天`}
-                </span>
-              )}
-            </div>
-            <p>{licenseCopy.note}</p>
-          </section>
-
-          <section className="panel software-info-card">
-            <h2>发布信息</h2>
-            <div className="software-info-list">
-              <div>
-                <span>发布状态</span>
-                <SoftwareStatusBadge status={software.status} />
-              </div>
-              <div>
-                <span>负责人</span>
-                <span className="info-member">
-                  <Avatar name={software.owner} size={20} />
-                  {software.owner}
-                </span>
-              </div>
-              <div>
-                <span>部署位置</span>
-                <strong>{software.location || '未设置'}</strong>
-              </div>
-              <div>
-                <span>软件编号</span>
-                <strong>{software.code}</strong>
-              </div>
-              <div>
-                <span>软件类别</span>
-                <strong>{software.category}</strong>
-              </div>
-              <div>
-                <span>登记时间</span>
-                <strong>{formatDate(software.createdAt.slice(0, 10), true)}</strong>
-              </div>
-              <div>
-                <span>最近更新</span>
-                <strong>{formatDateTime(software.updatedAt)}</strong>
-              </div>
-            </div>
-          </section>
-
-          <section className="software-tip-card">
-            <span className="software-tip-icon">
-              <Clock3 size={15} />
-            </span>
-            <div>
-              <h3>版本发布需多角色顺序评审</h3>
-              <p>
-                发起评审时按角色选定评审人（可多选、可跳过）与下发通知人，节点按顺序流转；
-                测试工程师通过需上传系统测试报告，工艺设计部产品工艺人员通过需提交试流结论，
-                任意节点驳回都会通知发起人，全部通过后通知下发人并安排现场发布。
-              </p>
-            </div>
-          </section>
-        </aside>
       </div>
 
       <SoftwareFormModal
