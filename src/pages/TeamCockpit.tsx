@@ -34,7 +34,7 @@ export default function TeamCockpit() {
       <PageHeader
         eyebrow={todayLabel()}
         title="团队驾驶舱"
-        description={`共 ${scope.teamCount} 个团队 / ${scope.memberCount} 名成员，需求、项目、任务与周报只统计团队成员名下的数据。`}
+        description={`共 ${scope.teamCount} 个团队 / ${scope.memberCount} 名成员，需求、项目、任务与日报只统计团队成员名下的数据。`}
       />
       <ManagementCockpit data={management} />
       <TaskRiskBoard data={management} />

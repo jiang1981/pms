@@ -3205,6 +3205,81 @@ export default function ProjectDetail() {
               )}
             </section>
 
+            <section className="panel daily-coverage-panel overview-activity">
+              <div className="panel-header detail-section-head detail-card-head">
+                <div className="detail-card-head-row">
+                  <DetailKicker text="DAILY REPORTS" />
+                  <div className="detail-card-head-actions">
+                    <Link
+                      to="/daily-reports"
+                      className="detail-card-head-link"
+                      aria-label="进入日报中心"
+                      title="进入日报中心"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+                <div className="detail-card-head-copy">
+                  <div className="detail-card-head-title">
+                    <h2 className="panel-title">日报覆盖</h2>
+                    <span className="detail-card-head-count">
+                      近 {data.dailyCoverage.days.length} 天
+                    </span>
+                  </div>
+                  <p>项目应报人按天提交情况，缺报与迟报集中呈现</p>
+                </div>
+              </div>
+
+              <div className="daily-coverage-summary">
+                <span>
+                  <strong>{data.dailyCoverage.summary.expected}</strong> 应报人
+                </span>
+                <span className="is-success">
+                  <strong>{data.dailyCoverage.summary.submittedToday}</strong> 今日已报
+                </span>
+                <span className="is-warning">
+                  <strong>{data.dailyCoverage.summary.missingToday}</strong> 今日待提交
+                </span>
+                <span className="is-danger">
+                  <strong>{data.dailyCoverage.summary.lateToday}</strong> 今日迟报
+                </span>
+              </div>
+
+              <div className="daily-coverage-days">
+                {[...data.dailyCoverage.days].reverse().map((day) => (
+                  <div
+                    className={`daily-coverage-day ${
+                      day.complete ? 'is-complete' : day.missing.length ? 'is-missing' : ''
+                    }`}
+                    key={day.date}
+                  >
+                    <span className="coverage-date">
+                      {formatDate(day.date)} {new Date(`${day.date}T00:00:00`).getDay() === 0 ? '周日' : `周${'一二三四五六'[new Date(`${day.date}T00:00:00`).getDay() - 1]}`}
+                    </span>
+                    <span className="coverage-state">
+                      {day.submitted.length}/{day.expected.length} 已报
+                      {day.late.length > 0 && ` · 迟报 ${day.late.length}`}
+                    </span>
+                    <div className="coverage-names">
+                      {day.submitted.map((entry) => (
+                        <span className={`coverage-chip ${entry.late ? 'is-late' : 'is-done'}`} key={entry.author}>
+                          <Avatar name={entry.author} size={16} /> {entry.author}
+                          {entry.late ? ' · 迟报' : ''}
+                        </span>
+                      ))}
+                      {day.missing.map((name) => (
+                        <span className="coverage-chip is-missing" key={name}>
+                          <Avatar name={name} size={16} /> {name} · {day.pending ? '待提交' : '缺报'}
+                        </span>
+                      ))}
+                      {!day.expected.length && <span className="coverage-empty">暂无应报人</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
           <aside className="overview-attention">
             <section className={`panel risk-panel ${attentionItems.length ? 'has-risk' : ''}`}>
               <div className="panel-header detail-section-head detail-card-head">

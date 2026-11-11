@@ -1,6 +1,7 @@
 import { db } from './db.js';
-import { daysBetween, isoWeekNumber, shiftWeek, toDateStr } from './date.js';
+import { daysBetween, toDateStr } from './date.js';
 import { assigneesOf, leafTasks, safeJson } from './domain.js';
+import { dailyWriterNames, isLateReport, localDateOf } from './daily-report.js';
 import { nextPendingNode, orderedNodes } from './review-flow.js';
 
 const REQUIREMENT_ORDER = ['draft', 'reviewing', 'approved', 'converted', 'completed', 'rejected', 'withdrawn'];
@@ -455,50 +456,45 @@ function finishedApprovals(actorName, today) {
   return rows;
 }
 
-/** 周报提交率：有 report:write 权限的账号应当每人一篇 */
-function reportBlock(weekStart, weekEnd) {
-  const rows = db
-    .prepare(
-      `SELECT u.name AS name, r.permissions AS permissions, u.extraPermissions AS extraPermissions
-       FROM systemUsers u
-       JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.status = 'active'`
-    )
+/** 日报提交率：有 daily:write 权限的账号应当每天一篇 */
+function reportBlock(today = toDateStr()) {
+  const writers = [...dailyWriterNames()];
+  const reports = db
+    .prepare("SELECT id, reportDate, author, status, submittedAt FROM dailyReports")
     .all();
-  const writers = rows
-    .filter(
-      (row) =>
-        safeJson(row.permissions, []).includes('report:write') ||
-        safeJson(row.extraPermissions, []).includes('report:write')
-    )
-    .map((row) => row.name);
-
-  const thisWeek = db
-    .prepare('SELECT author, status FROM weeklyReports WHERE weekStart = ?')
-    .all(weekStart);
-  const published = thisWeek.filter((row) => row.status === 'published');
+  const submittedToday = reports.filter(
+    (row) => row.reportDate === today && row.status === 'submitted'
+  );
+  const draftsToday = reports.filter(
+    (row) => row.reportDate === today && row.status === 'draft'
+  );
+  const submittedNames = new Set(submittedToday.map((row) => row.author));
   const series = [];
-  for (let offset = 5; offset >= 0; offset -= 1) {
-    const start = shiftWeek(weekStart, -offset);
-    const rowsOfWeek = db.prepare('SELECT author, status FROM weeklyReports WHERE weekStart = ?').all(start);
-    const publishedNames = rowsOfWeek.filter((row) => row.status === 'published').map((row) => row.author);
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const cursor = new Date(`${today}T00:00:00`);
+    cursor.setDate(cursor.getDate() - offset);
+    const date = toDateStr(cursor);
+    const dayReports = reports.filter((row) => row.reportDate === date);
+    const daySubmitted = dayReports.filter((row) => row.status === 'submitted');
+    const submittedAuthors = new Set(daySubmitted.map((row) => row.author));
     series.push({
-      weekStart: start,
-      label: `W${isoWeekNumber(start)}`,
-      published: publishedNames.length,
-      drafts: rowsOfWeek.length - publishedNames.length,
-      coverage: rate(publishedNames.length, writers.length)
+      date,
+      label: date.slice(5),
+      submitted: submittedAuthors.size,
+      drafts: dayReports.filter((row) => row.status === 'draft').length,
+      late: daySubmitted.filter((row) => localDateOf(row.submittedAt) > date).length,
+      coverage: rate(submittedAuthors.size, writers.length)
     });
   }
 
   return {
-    weekStart,
-    weekEnd,
+    date: today,
     writers: writers.length,
-    published: published.length,
-    drafts: thisWeek.length - published.length,
-    coverage: rate(published.length, writers.length),
-    missing: writers.filter((name) => !published.some((row) => row.author === name)),
+    submitted: submittedToday.length,
+    drafts: draftsToday.length,
+    coverage: rate(submittedNames.size, writers.length),
+    late: submittedToday.filter((row) => isLateReport(row)).length,
+    missing: writers.filter((name) => !submittedNames.has(name)),
     series
   };
 }
@@ -557,7 +553,7 @@ export function managementOverview({
     projects: projectBlock(projects, today),
     tasks: taskBlock(tasks, projects, today),
     issues: issueBlock(issues, weekStart),
-    reports: reportBlock(weekStart, weekEnd),
+    reports: reportBlock(today),
     software: softwareBlock(visibleSoftware),
     delivery: deliveryBlock(checkins, today)
   };

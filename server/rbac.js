@@ -45,12 +45,12 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
-    key: 'report',
-    label: '周报管理',
-    hint: '周报草稿、提交与团队汇总',
+    key: 'daily',
+    label: '日报管理',
+    hint: '日报草稿、提交与团队汇总',
     permissions: [
-      { key: 'report:write', label: '编写周报', hint: '生成草稿并关联项目任务点检' },
-      { key: 'report:viewAll', label: '查看团队周报', hint: '查看他人周报与整体汇总' }
+      { key: 'daily:write', label: '编写日报', hint: '生成草稿并关联项目任务进展' },
+      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' }
     ]
   },
   {
@@ -58,7 +58,7 @@ export const PERMISSION_GROUPS = [
     label: '团队管理',
     hint: '部门驾驶舱与团队成员维护',
     permissions: [
-      { key: 'team:view', label: '查看经营驾驶舱', hint: '按团队成员口径统计需求、项目、任务与周报' },
+      { key: 'team:view', label: '查看经营驾驶舱', hint: '按团队成员口径统计需求、项目、任务与日报' },
       { key: 'team:members', label: '维护团队成员', hint: '在自己所属部门内建立团队、增减成员并设定岗位' }
     ]
   },
@@ -96,7 +96,7 @@ export function normalizeDataScope(input, fallback = DEFAULT_DATA_SCOPE) {
 }
 
 /** 全局可见权限由内置角色承载，不在可勾选权限清单中展示 */
-export const GLOBAL_SCOPE_PERMISSIONS = ['project:viewAll', 'report:viewAll'];
+export const GLOBAL_SCOPE_PERMISSIONS = ['project:viewAll', 'daily:viewAll'];
 export const GLOBAL_SCOPE_ROLE_KEYS = ['teamManager'];
 
 /** 只能由角色承载、不再允许单独授予个人的附加权限 */
@@ -172,8 +172,8 @@ export const BUILTIN_ROLES = [
       'software:version',
       'software:review',
       'software:release',
-      'report:write',
-      'report:viewAll',
+      'daily:write',
+      'daily:viewAll',
       'team:view',
       'team:members'
     ]
@@ -194,7 +194,7 @@ export const BUILTIN_ROLES = [
       'issue:update',
       'software:version',
       'software:review',
-      'report:write'
+      'daily:write'
     ]
   },
   {
@@ -210,14 +210,14 @@ export const BUILTIN_ROLES = [
       'issue:create',
       'issue:update',
       'software:review',
-      'report:write'
+      'daily:write'
     ]
   },
   {
     key: 'guest',
     label: '游客',
     dataScope: 'involved',
-    description: '只读浏览与自己相关的需求、项目、Issue 与周报，可登记 Issue、录入需求。',
+    description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
     permissions: ['requirement:create', 'issue:create']
   },
   {

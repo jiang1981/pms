@@ -934,7 +934,7 @@ export default function ProjectCreate() {
               <FormField
                 label="项目负责人"
                 required
-                hint="默认当前登录用户，可手动调整；负责人可拆解任务、点检进度并提交周报。"
+                hint="默认当前登录用户，可手动调整；负责人可拆解任务、点检进度并提交日报。"
               >
                 <MemberPicker
                   members={ownerOptions}

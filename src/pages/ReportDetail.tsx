@@ -18,14 +18,8 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { ReportProjectSection } from '../lib/types';
-import {
-  formatDate,
-  formatDateRange,
-  formatDateTime,
-  formatShortDateTime,
-  weekLabel
-} from '../lib/format';
+import type { DailyReportDetailSection } from '../lib/types';
+import { formatDate, formatDateTime, formatShortDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import {
   Avatar,
@@ -34,21 +28,15 @@ import {
   LoadingBlock,
   ProgressBar,
   ProjectStatusBadge,
-  ReportStatusBadge,
-  TaskOwnersChip
+  ReportStatusBadge
 } from '../components/ui';
 import { useToast } from '../components/Toast';
 import './reports.css';
 
-function ProjectBlock({ section }: { section: ReportProjectSection }) {
-  const risks = section.blockers.length + section.overdueTasks.length;
-  const sectionTasks = section.tasks ?? [];
-  const checkins = sectionTasks.flatMap((task) =>
-    task.checkin ? [{ task, checkin: task.checkin }] : []
-  );
-  const uncheckedWorking = sectionTasks.filter(
-    (task) => task.status === 'in_progress' && !task.checkin
-  ).length;
+function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
+  const taskItems = section.items.filter((item) => item.taskId);
+  const completed = taskItems.filter((item) => item.completed).length;
+  const risks = section.items.filter((item) => item.blocker).length;
   return (
     <section className="report-project-block">
       <header className="report-project-head">
@@ -72,127 +60,48 @@ function ProjectBlock({ section }: { section: ReportProjectSection }) {
           <span>
             {section.stats.done}/{section.stats.total} 项任务完成
           </span>
-          <span>{section.checkinCount} 条进度点检</span>
-          {sectionTasks.length > 0 && (
-            <span>
-              任务点检 {checkins.length}/{sectionTasks.length}
-            </span>
-          )}
-          {uncheckedWorking > 0 && (
-            <span className="report-checkin-miss">{uncheckedWorking} 项进行中任务未点检</span>
-          )}
-          {section.pendingCount > 0 && <span>{section.pendingCount} 项待开始</span>}
+          <span>{taskItems.length} 条当日进展</span>
+          {completed > 0 && <span>{completed} 项本次完成</span>}
+          {risks > 0 && <span className="report-checkin-miss">{risks} 项带阻塞</span>}
         </div>
         <ProgressBar value={section.progress} height={6} />
       </div>
 
-      <p className="report-project-summary">{section.summary}</p>
-
-      <div className="report-project-columns">
-        <div className="report-project-col">
-          <h4>
-            <CheckCircle2 size={13} /> 本周完成
-            <span>{section.completedTasks.length}</span>
-          </h4>
-          {section.completedTasks.length ? (
-            <ul>
-              {section.completedTasks.map((task) => (
-                <li key={task.id}>
-                  <CheckCircle2 size={13} />
-                  <span>{task.title}</span>
-                  <TaskOwnersChip task={task} size={19} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="report-col-empty">本周暂无完成项</p>
-          )}
-        </div>
-
-        <div className="report-project-col">
-          <h4>
-            <TrendingUp size={13} /> 持续推进
-            <span>{section.ongoingTasks.length}</span>
-          </h4>
-          {section.ongoingTasks.length ? (
-            <ul>
-              {section.ongoingTasks.map((task) => (
-                <li key={task.id} className="report-ongoing-item">
-                  <span className="report-ongoing-title">
-                    <span>{task.title}</span>
-                    <TaskOwnersChip task={task} size={19} />
-                  </span>
-                  <span className="report-ongoing-bar">
-                    <ProgressBar value={task.progress} height={4} />
-                    <em>{task.progress}%</em>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="report-col-empty">暂无进行中的任务</p>
-          )}
-        </div>
-
-        <div className={`report-project-col report-risk-col ${risks ? 'has-risk' : ''}`}>
-          <h4>
-            <CircleAlert size={13} /> 风险关注
-            <span>{risks}</span>
-          </h4>
-          {risks ? (
-            <ul>
-              {section.blockers.map((blocker) => (
-                <li key={blocker.id} className="report-risk-item">
-                  <span>{blocker.title}</span>
-                  <em>{blocker.note}</em>
-                </li>
-              ))}
-              {section.overdueTasks.map((title) => (
-                <li key={title} className="report-risk-item">
-                  <span>{title}</span>
-                  <em>已超过计划完成时间</em>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="report-col-empty">没有阻塞与逾期任务</p>
-          )}
-        </div>
-      </div>
-
-      {checkins.length > 0 && (
+      {section.items.length ? (
         <div className="report-project-checkins">
           <h4>
-            <ClipboardCheck size={13} /> 本周任务点检
-            <span>{checkins.length} 项</span>
+            <ClipboardCheck size={13} /> 当日任务进展
+            <span>{section.items.length} 条</span>
           </h4>
           <div className="report-checkin-list">
-            {checkins.map(({ task, checkin }) => (
+            {section.items.map((item) => (
               <div
-                className={`report-checkin-item ${task.status === 'done' ? 'is-done' : ''}`}
-                key={task.id}
+                className={`report-checkin-item ${item.completed ? 'is-done' : ''}`}
+                key={item.id}
               >
                 <div className="report-checkin-head">
-                  <strong>{task.title}</strong>
-                  <span className="report-checkin-delta">
-                    {checkin.previousProgress}% <i>→</i> {checkin.progress}%
-                  </span>
-                  <span className="report-checkin-owner">
-                    <Avatar name={checkin.author} size={18} />
-                    {checkin.author}
-                  </span>
-                  <em>{formatShortDateTime(checkin.createdAt)}</em>
+                  <strong>{item.taskTitle}</strong>
+                  {item.taskId ? (
+                    <span className="report-checkin-delta">
+                      {item.progressBefore}% <i>→</i> {item.progressAfter}%
+                    </span>
+                  ) : (
+                    <span className="report-checkin-delta">项目级进展</span>
+                  )}
+                  <em>{item.applied ? '已写回项目进度' : '保存于日报'}</em>
                 </div>
-                <p className="report-checkin-note">{checkin.note}</p>
-                {checkin.blocker && (
+                {item.note && <p className="report-checkin-note">{item.note}</p>}
+                {item.blocker && (
                   <p className="report-checkin-blocker">
-                    <CircleAlert size={12} /> {checkin.blocker}
+                    <CircleAlert size={12} /> {item.blocker}
                   </p>
                 )}
               </div>
             ))}
           </div>
         </div>
+      ) : (
+        <p className="report-col-empty">该日报未填写项目任务进展。</p>
       )}
     </section>
   );
@@ -201,23 +110,30 @@ function ProjectBlock({ section }: { section: ReportProjectSection }) {
 export default function ReportDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { data, loading, error, reload } = useApi(() => api.getReport(id!), [id]);
+  const { data, loading, error, reload } = useApi(() => api.getDailyReport(id!), [id]);
   const { toast } = useToast();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
-  const [publishing, setPublishing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handlePublish = async () => {
+  const handleSubmit = async () => {
     if (!data) return;
-    setPublishing(true);
+    setSubmitting(true);
     try {
-      await api.publishReport(data.report.id);
-      toast('周报已发布，内容与数据快照已归档');
+      const result = await api.submitDailyReport(data.report.id);
+      const changes = result.effects.filter((effect) => effect.changed);
+      toast(
+        changes.length
+          ? `日报已提交，${changes
+              .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
+              .join('，')}`
+          : '日报已提交，任务进度已同步到项目'
+      );
       reload();
     } catch (requestError) {
       toast((requestError as Error).message, 'error');
     } finally {
-      setPublishing(false);
+      setSubmitting(false);
     }
   };
 
@@ -225,9 +141,9 @@ export default function ReportDetail() {
     if (!data) return;
     setDeleteLoading(true);
     try {
-      await api.deleteReport(data.report.id);
-      toast('周报已删除');
-      navigate('/reports');
+      await api.deleteDailyReport(data.report.id);
+      toast('日报草稿已删除');
+      navigate('/daily-reports');
     } catch (requestError) {
       toast((requestError as Error).message, 'error');
       setDeleteLoading(false);
@@ -238,12 +154,12 @@ export default function ReportDetail() {
     return (
       <div className="page report-detail-page">
         <div className="report-detail-loading">
-          <Link to="/reports" className="report-back">
-            <ArrowLeft size={14} /> 返回周报中心
+          <Link to="/daily-reports" className="report-back">
+            <ArrowLeft size={14} /> 返回日报中心
           </Link>
         </div>
         <div className="panel">
-          <LoadingBlock label="正在打开周报…" />
+          <LoadingBlock label="正在打开日报…" />
         </div>
       </div>
     );
@@ -253,27 +169,30 @@ export default function ReportDetail() {
     return (
       <div className="page report-detail-page">
         <div className="report-detail-loading">
-          <Link to="/reports" className="report-back">
-            <ArrowLeft size={14} /> 返回周报中心
+          <Link to="/daily-reports" className="report-back">
+            <ArrowLeft size={14} /> 返回日报中心
           </Link>
         </div>
-        <ErrorBlock message={error || '周报不存在'} onRetry={reload} />
+        <ErrorBlock message={error || '日报不存在'} onRetry={reload} />
       </div>
     );
   }
 
-  const { report } = data;
-  const snapshot = report.snapshot;
-  const metrics = snapshot?.metrics;
-  const sections = snapshot?.projects ?? [];
+  const { report, projects: sections } = data;
   const isDraft = report.status === 'draft';
-  const riskCount = (metrics?.blockedCount ?? 0) + (metrics?.overdueCount ?? 0);
+  const allItems = sections.flatMap((section) => section.items);
+  const taskItems = allItems.filter((item) => item.taskId);
+  const completedCount = taskItems.filter((item) => item.completed).length;
+  const riskCount = allItems.filter((item) => item.blocker).length;
+  const averageProgress = sections.length
+    ? Math.round(sections.reduce((sum, section) => sum + section.progress, 0) / sections.length)
+    : 0;
 
   return (
     <div className="page report-detail-page">
       <div className="report-detail-topbar">
-        <Link to="/reports" className="report-back">
-          <ArrowLeft size={14} /> 返回周报中心
+        <Link to="/daily-reports" className="report-back">
+          <ArrowLeft size={14} /> 返回日报中心
         </Link>
         <div className="report-detail-actions">
           {isDraft ? (
@@ -281,13 +200,13 @@ export default function ReportDetail() {
               <button className="btn btn-ghost btn-sm" onClick={() => setDeleteOpen(true)}>
                 <Trash2 size={14} /> 删除
               </button>
-              <button className="btn btn-secondary btn-sm" onClick={handlePublish} disabled={publishing}>
-                {publishing ? <SpinnerInline /> : <Send size={14} />}
-                发布周报
+              <button className="btn btn-secondary btn-sm" onClick={handleSubmit} disabled={submitting}>
+                {submitting ? <SpinnerInline /> : <Send size={14} />}
+                提交日报
               </button>
               <button
                 className="btn btn-primary btn-sm"
-                onClick={() => navigate(`/reports/${report.id}/edit`)}
+                onClick={() => navigate(`/daily-reports/${report.id}/edit`)}
               >
                 <Pencil size={14} /> 继续编辑
               </button>
@@ -295,13 +214,10 @@ export default function ReportDetail() {
           ) : (
             <>
               <span className="report-published-note">
-                <CheckCircle2 size={14} /> 已发布归档
+                <CheckCircle2 size={14} /> 已提交{report.late ? ' · 迟报' : ''}
               </span>
               <button className="btn btn-secondary btn-sm" onClick={() => window.print()}>
                 <FileText size={14} /> 打印 / 导出
-              </button>
-              <button className="btn btn-secondary btn-sm" onClick={() => setDeleteOpen(true)}>
-                <Trash2 size={14} /> 删除
               </button>
             </>
           )}
@@ -313,16 +229,18 @@ export default function ReportDetail() {
           <header className="report-masthead">
             <div className="report-masthead-top">
               <span className="report-brandline">
-                航序 · PROJECT OS <i /> WEEKLY REPORT
+                航序 · PROJECT OS <i /> DAILY REPORT
               </span>
               <ReportStatusBadge status={report.status} />
             </div>
-            <span className="report-week-no">{weekLabel(report.weekStart)}</span>
-            <h1>{report.title}</h1>
+            <span className="report-week-no">{formatDate(report.reportDate, true)}</span>
+            <h1>
+              {formatDate(report.reportDate, true)} · {report.author}的日报
+            </h1>
             <div className="report-masthead-meta">
               <span>
                 <CalendarDays size={13} />
-                {formatDateRange(report.weekStart, report.weekEnd)}
+                报告日期 {formatDate(report.reportDate, true)}
               </span>
               <span>
                 <Avatar name={report.author} size={21} />
@@ -330,7 +248,9 @@ export default function ReportDetail() {
               </span>
               <span>
                 <Clock3 size={13} />
-                {snapshot ? `${formatDateTime(snapshot.generatedAt)} 生成` : '未生成数据快照'}
+                {report.submittedAt
+                  ? `${formatDateTime(report.submittedAt)} 提交${report.late ? '（迟报）' : ''}`
+                  : '尚未提交'}
               </span>
               <span>
                 <FileText size={13} />
@@ -339,48 +259,46 @@ export default function ReportDetail() {
             </div>
           </header>
 
-          {snapshot && metrics ? (
-            <div className="report-metrics-band">
-              <div>
-                <span className="report-metric-label">
-                  <Layers size={12} /> 覆盖项目
-                </span>
-                <strong>{metrics.projects}</strong>
-              </div>
-              <div>
-                <span className="report-metric-label">
-                  <CheckCircle2 size={12} /> 完成任务
-                </span>
-                <strong>{metrics.tasksCompleted}</strong>
-              </div>
-              <div>
-                <span className="report-metric-label">
-                  <ClipboardCheck size={12} /> 进度点检
-                </span>
-                <strong>{metrics.checkins}</strong>
-              </div>
-              <div>
-                <span className="report-metric-label">
-                  <TrendingUp size={12} /> 平均进度
-                </span>
-                <strong>{metrics.averageProgress}%</strong>
-              </div>
-              <div className={riskCount ? 'report-metric-risk' : ''}>
-                <span className="report-metric-label">
-                  <CircleAlert size={12} /> 风险项
-                </span>
-                <strong>{riskCount}</strong>
-              </div>
+          <div className="report-metrics-band">
+            <div>
+              <span className="report-metric-label">
+                <Layers size={12} /> 覆盖项目
+              </span>
+              <strong>{sections.length}</strong>
             </div>
-          ) : null}
+            <div>
+              <span className="report-metric-label">
+                <ClipboardCheck size={12} /> 任务进展
+              </span>
+              <strong>{taskItems.length}</strong>
+            </div>
+            <div>
+              <span className="report-metric-label">
+                <CheckCircle2 size={12} /> 本次完成
+              </span>
+              <strong>{completedCount}</strong>
+            </div>
+            <div>
+              <span className="report-metric-label">
+                <TrendingUp size={12} /> 平均项目进度
+              </span>
+              <strong>{averageProgress}%</strong>
+            </div>
+            <div className={riskCount ? 'report-metric-risk' : ''}>
+              <span className="report-metric-label">
+                <CircleAlert size={12} /> 风险项
+              </span>
+              <strong>{riskCount}</strong>
+            </div>
+          </div>
 
           <div className="report-doc-body">
             <section className="report-section">
               <header className="report-section-head">
                 <span className="report-section-no">01</span>
                 <div>
-                  <h2>本周综述</h2>
-                  <p>团队本周的整体推进情况与关键结论</p>
+                  <h2>当日进展</h2>
+                  <p>今天推进的项目与任务整体情况</p>
                 </div>
               </header>
               <div className="report-prose pre-line">{report.summary}</div>
@@ -391,7 +309,7 @@ export default function ReportDetail() {
                 <span className="report-section-no">02</span>
                 <div>
                   <h2>项目进展</h2>
-                  <p>按项目拆解本周完成、持续推进与风险事项</p>
+                  <p>按项目拆解当日任务进展、完成与阻塞</p>
                 </div>
               </header>
 
@@ -405,13 +323,13 @@ export default function ReportDetail() {
                 <div className="report-empty-snapshot">
                   <FolderKanban size={20} />
                   <div>
-                    <strong>这份周报没有项目数据快照</strong>
-                    <p>可以进入编辑页重新选择项目并生成自动汇总。</p>
+                    <strong>这份日报还没有关联项目</strong>
+                    <p>进入编辑页选择项目并填写当日进展。</p>
                   </div>
                   {isDraft && (
                     <button
                       className="btn btn-secondary btn-sm"
-                      onClick={() => navigate(`/reports/${report.id}/edit`)}
+                      onClick={() => navigate(`/daily-reports/${report.id}/edit`)}
                     >
                       去完善
                     </button>
@@ -424,24 +342,35 @@ export default function ReportDetail() {
               <header className="report-section-head">
                 <span className="report-section-no">03</span>
                 <div>
-                  <h2>下周计划</h2>
-                  <p>下一阶段优先推进的关键任务</p>
+                  <h2>完成情况</h2>
+                  <p>今天收尾的任务与阶段性成果</p>
                 </div>
               </header>
-              <div className="report-prose pre-line">{report.nextPlan}</div>
+              <div className="report-prose pre-line">{report.completed || '今日暂无完成项。'}</div>
+            </section>
+
+            <section className="report-section">
+              <header className="report-section-head">
+                <span className="report-section-no">04</span>
+                <div>
+                  <h2>阻塞与风险</h2>
+                  <p>需要团队协同或管理者支持的事项</p>
+                </div>
+              </header>
+              <div className={`report-prose report-risk-prose pre-line ${report.blockers ? 'is-risk' : ''}`}>
+                {report.blockers || '今日暂无阻塞或风险。'}
+              </div>
             </section>
 
             <section className="report-section report-section-last">
               <header className="report-section-head">
-                <span className="report-section-no">04</span>
+                <span className="report-section-no">05</span>
                 <div>
-                  <h2>风险与关注</h2>
-                  <p>需要团队协同或管理者支持的事项</p>
+                  <h2>次日计划</h2>
+                  <p>明天优先推进的关键任务</p>
                 </div>
               </header>
-              <div className={`report-prose report-risk-prose pre-line ${riskCount ? 'is-risk' : ''}`}>
-                {report.risks}
-              </div>
+              <div className="report-prose pre-line">{report.nextPlan}</div>
             </section>
           </div>
 
@@ -450,12 +379,9 @@ export default function ReportDetail() {
               <Sparkles size={13} /> 航序 PROJECT OS · 让交付有迹可循
             </span>
             <span>
-              {snapshot
-                ? `数据快照 v${snapshot.version} · ${formatDate(report.weekStart, true)} - ${formatDate(
-                    report.weekEnd,
-                    true
-                  )}`
-                : `生成于 ${formatDate(report.createdAt.slice(0, 10), true)}`}
+              {report.submittedAt
+                ? `提交于 ${formatShortDateTime(report.submittedAt)} · 已同步任务进度`
+                : '日报草稿 · 提交后同步任务与项目进度'}
             </span>
           </footer>
         </article>
@@ -495,8 +421,8 @@ export default function ReportDetail() {
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
-        title="删除这份周报？"
-        description={`「${report.title}」及其数据快照将被永久删除，删除后无法恢复。`}
+        title="删除这份日报草稿？"
+        description={`「${formatDate(report.reportDate, true)} 的日报」将被永久删除，删除后无法恢复。`}
         loading={deleteLoading}
       />
     </div>

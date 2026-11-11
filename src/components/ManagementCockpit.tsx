@@ -365,25 +365,25 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
 
       <CockpitCard
         icon={Activity}
-        title="周报覆盖与交付节奏"
-        description={`本周 ${reports.published}/${reports.writers} 份已发布，近 7 天 ${delivery.weekCheckins} 条点检`}
-        action={{ label: '周报中心', onClick: () => navigate('/reports') }}
+        title="日报覆盖与交付节奏"
+        description={`今日 ${reports.submitted}/${reports.writers} 人已提交，近 7 天 ${delivery.weekCheckins} 条点检`}
+        action={{ label: '日报中心', onClick: () => navigate('/daily-reports') }}
       >
-        <div className="cockpit-subtitle">近 6 周周报发布</div>
+        <div className="cockpit-subtitle">近 7 天日报提交</div>
         <MiniBars
-          items={reports.series.map((week) => ({
-            label: week.label,
-            value: week.published,
-            secondary: week.drafts,
-            title: `${week.label} · 发布 ${week.published} 份 / 草稿 ${week.drafts} 份 · 覆盖率 ${week.coverage}%`
+          items={reports.series.map((day) => ({
+            label: day.label,
+            value: day.submitted,
+            secondary: day.drafts,
+            title: `${day.label} · 已提交 ${day.submitted} 份 / 草稿 ${day.drafts} 份 / 迟报 ${day.late} 份 · 覆盖率 ${day.coverage}%`
           }))}
         />
         <MetricRow
           items={[
-            { label: '本周覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
-            { label: '本周草稿', value: `${reports.drafts}` },
-            { label: '本周完成任务', value: `${delivery.weekCompleted}` },
-            { label: '本周点检人数', value: `${delivery.activeAuthors}` }
+            { label: '今日覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
+            { label: '今日草稿', value: `${reports.drafts}` },
+            { label: '今日迟报', value: `${reports.late}`, danger: reports.late > 0 },
+            { label: '本周完成任务', value: `${delivery.weekCompleted}` }
           ]}
         />
         <div className="cockpit-subtitle">近 7 天点检</div>
@@ -397,8 +397,8 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
         />
         <p className="cockpit-note">
           {reports.missing.length
-            ? `${reports.missing.length} 人本周还未发布周报：${reports.missing.join('、')}`
-            : '全员本周周报已发布。'}
+            ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}`
+            : '全员今日日报已提交。'}
         </p>
       </CockpitCard>
 

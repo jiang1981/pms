@@ -1,305 +1,198 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
-  ArrowUpRight,
-  BookOpenText,
   CalendarDays,
   CheckCircle2,
-  ClipboardCheck,
   Clock3,
   FileText,
-  Pencil,
   Plus,
-  Send,
-  Sparkles,
-  Trash2
+  Search,
+  TrendingUp,
+  Users
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Project, ProjectStatus, WeeklyReport } from '../lib/types';
-import { PROJECT_STATUS_META } from '../lib/constants';
-import {
-  formatDateRange,
-  timeAgo,
-  weekLabel
-} from '../lib/format';
+import type { DailyReport } from '../lib/types';
+import { formatDate, formatDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
-import { usePagination } from '../lib/usePagination';
-import { Pager } from '../components/Pager';
-import SearchChips, { type SearchToken } from '../components/SearchChips';
 import {
   Avatar,
-  ConfirmDialog,
   EmptyState,
   ErrorBlock,
   LoadingBlock,
   PageHeader,
-  ProgressBar,
-  ProjectStatusBadge,
   ReportStatusBadge
 } from '../components/ui';
 import { Select } from '../components/Select';
-import { useToast } from '../components/Toast';
 import './reports.css';
 
-type ReportTab = 'all' | 'draft' | 'published';
+type Tab = 'all' | 'draft' | 'submitted';
+type GroupMode = 'date' | 'project' | 'owner' | 'status';
 
-type ReportGroupMode = 'week' | 'project' | 'owner' | 'status';
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-type ReportGroup = {
-  key: string;
-  title: string;
-  owner?: string;
-  status?: ProjectStatus;
-  reports: WeeklyReport[];
-  projects: Project[];
-};
+function weekdayOf(date: string) {
+  return WEEKDAYS[new Date(`${date}T00:00:00`).getDay()] ?? '';
+}
 
-const tabs: { key: ReportTab; label: string }[] = [
-  { key: 'all', label: '全部周报' },
-  { key: 'draft', label: '草稿' },
-  { key: 'published', label: '已发布' }
-];
+function shortDate(date: string) {
+  const parsed = new Date(`${date}T00:00:00`);
+  return `${parsed.getMonth() + 1}/${parsed.getDate()}`;
+}
 
-const GROUP_MODES: { key: ReportGroupMode; label: string }[] = [
-  { key: 'week', label: '按统计周期' },
-  { key: 'project', label: '按项目名称' },
-  { key: 'owner', label: '按负责人' },
-  { key: 'status', label: '按项目状态' }
-];
+function dateTitle(date: string) {
+  return `${formatDate(date, true)} ${weekdayOf(date)}`;
+}
 
-const STATUS_ORDER: ProjectStatus[] = ['planning', 'in_progress', 'on_hold', 'aborted', 'completed'];
-
-const UNKNOWN_GROUP_KEY = 'unknown-project';
-
-function dateParts(value: string) {
-  const date = new Date(`${value}T00:00:00`);
-  return {
-    month: `${date.getMonth() + 1} 月`,
-    day: String(date.getDate()).padStart(2, '0'),
-    week: weekLabel(value).replace(/^\d+\s*年\s*/, '')
-  };
+function projectNames(report: DailyReport, projectMap: Map<number, string>) {
+  return report.projectIds.map((id) => projectMap.get(id) || `项目 #${id}`);
 }
 
 export default function Reports() {
-  const { data, loading, error, reload } = useApi(() => api.getReports(), []);
-  const { data: projectData } = useApi(() => api.getProjects(), []);
-  const [activeTab, setActiveTab] = useState<ReportTab>('all');
-  const [groupMode, setGroupMode] = useState<ReportGroupMode>('week');
-  const [search, setSearch] = useState('');
-  const [searchParams, setSearchParams] = useSearchParams();
-  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
-  const keywords = useMemo(
-    () =>
-      (searchParams.get('q') ?? '')
-        .split('|')
-        .map((word) => word.trim())
-        .filter(Boolean),
-    [searchParams]
-  );
-  const applyKeywords = (nextKeywords: string[]) => {
-    const next = new URLSearchParams(searchParams);
-    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
-    else next.delete('q');
-    setSearchParams(next);
-  };
-  const removeKeyword = (word: string) => applyKeywords(keywords.filter((item) => item !== word));
-  const addKeyword = () => {
-    const word = search.trim();
-    if (!word) return;
-    if (!keywords.includes(word)) applyKeywords([...keywords, word]);
-    setSearch('');
-  };
-  const clearSearch = () => {
-    setSearch('');
-    applyKeywords([]);
-  };
-  const searchTokens: SearchToken[] = keywords.map((word) => ({
-    key: `keyword:${word}`,
-    label: word,
-    removeLabel: `移除关键词 ${word}`,
-    onRemove: () => removeKeyword(word)
-  }));
-  const [deleting, setDeleting] = useState<WeeklyReport | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
   const navigate = useNavigate();
-  const { toast } = useToast();
+  const { data, loading, error, reload } = useApi(() => api.getDailyReports(), []);
+  const { data: projectData } = useApi(() => api.getProjects(), []);
+  const [tab, setTab] = useState<Tab>('all');
+  const [groupMode, setGroupMode] = useState<GroupMode>('date');
+  const [keyword, setKeyword] = useState('');
+  const [searchInput, setSearchInput] = useState('');
 
-  const reports = data?.reports ?? [];
-  const current = data?.currentWeekReport ?? null;
-  const projects = useMemo(() => projectData?.projects ?? [], [projectData]);
-  const projectById = useMemo(
-    () => new Map(projects.map((project) => [project.id, project])),
-    [projects]
-  );
-  const relatedProjects = (report: WeeklyReport) =>
-    report.projectIds
-      .map((id) => projectById.get(id))
-      .filter((project): project is Project => Boolean(project));
+  const projectMap = useMemo(() => {
+    const map = new Map<number, string>();
+    (projectData?.projects ?? []).forEach((project) => map.set(project.id, project.name));
+    return map;
+  }, [projectData]);
 
-  const filtered = useMemo(() => {
-    const terms = keywords.map((word) => word.toLowerCase());
-    return reports.filter((report) => {
-      if (activeTab !== 'all' && report.status !== activeTab) return false;
-      if (!terms.length) return true;
-      const related = report.projectIds
-        .map((id) => projectById.get(id))
-        .map((project) => (project ? `${project.name} ${project.code} ${project.owner}` : ''))
-        .join(' ');
+  const reports = useMemo(() => {
+    const list = data?.reports ?? [];
+    return list.filter((report) => {
+      if (tab !== 'all' && report.status !== tab) return false;
+      if (!keyword) return true;
       const haystack = [
-        report.title,
+        report.author,
         report.summary,
-        weekLabel(report.weekStart),
-        report.weekStart,
-        related
+        report.completed,
+        report.blockers,
+        report.nextPlan,
+        ...projectNames(report, projectMap)
       ]
         .join(' ')
         .toLowerCase();
-      return terms.every((term) => haystack.includes(term));
+      return haystack.includes(keyword.toLowerCase());
     });
-  }, [reports, activeTab, keywords, projectById]);
+  }, [data, tab, keyword, projectMap]);
 
   const groups = useMemo(() => {
-    if (groupMode === 'week') return [];
-    const bucket = new Map<string, ReportGroup>();
-    const push = (key: string, seed: Omit<ReportGroup, 'reports' | 'projects'>, report: WeeklyReport, project?: Project) => {
-      let group = bucket.get(key);
-      if (!group) {
-        group = { ...seed, reports: [], projects: [] };
-        bucket.set(key, group);
-      }
-      if (!group.reports.some((item) => item.id === report.id)) group.reports.push(report);
-      if (project && !group.projects.some((item) => item.id === project.id)) group.projects.push(project);
-    };
-    const unknown = (report: WeeklyReport) =>
-      push(UNKNOWN_GROUP_KEY, { key: UNKNOWN_GROUP_KEY, title: '未关联可见项目' }, report);
-
-    for (const report of filtered) {
-      const related = relatedProjects(report);
-      if (!related.length) {
-        unknown(report);
-        continue;
-      }
+    const map = new Map<string, { key: string; label: string; sub: string; reports: DailyReport[] }>();
+    reports.forEach((report) => {
+      const keys: string[] = [];
+      if (groupMode === 'date') keys.push(report.reportDate);
+      if (groupMode === 'owner') keys.push(report.author);
+      if (groupMode === 'status') keys.push(report.status);
       if (groupMode === 'project') {
-        for (const project of related) {
-          push(`project-${project.id}`, {
-            key: `project-${project.id}`,
-            title: project.name,
-            owner: project.owner,
-            status: project.status
-          }, report, project);
-        }
-      } else if (groupMode === 'owner') {
-        for (const project of related) {
-          push(`owner-${project.owner}`, {
-            key: `owner-${project.owner}`,
-            title: project.owner,
-            owner: project.owner
-          }, report, project);
-        }
-      } else {
-        for (const project of related) {
-          push(`status-${project.status}`, {
-            key: `status-${project.status}`,
-            title: PROJECT_STATUS_META[project.status].label,
-            status: project.status
-          }, report, project);
-        }
+        (report.projectIds.length ? report.projectIds : [0]).forEach((id) =>
+          keys.push(String(id))
+        );
       }
-    }
-
-    const list = [...bucket.values()];
-    const statusRank = (status?: ProjectStatus) =>
-      status ? STATUS_ORDER.indexOf(status) : STATUS_ORDER.length;
-    list.sort((a, b) => {
-      if (groupMode === 'owner') return b.reports.length - a.reports.length || a.title.localeCompare(b.title, 'zh');
-      const rank = statusRank(a.status) - statusRank(b.status);
-      if (groupMode === 'status') return rank || b.reports.length - a.reports.length;
-      return (
-        rank ||
-        a.title.localeCompare(b.title, 'zh') ||
-        (a.key === UNKNOWN_GROUP_KEY ? 1 : b.key === UNKNOWN_GROUP_KEY ? -1 : 0)
-      );
+      keys.forEach((key) => {
+        if (!map.has(key)) {
+          let label = key;
+          let sub = '';
+          if (groupMode === 'date') {
+            label = dateTitle(report.reportDate);
+            sub = report.reportDate === new Date().toISOString().slice(0, 10) ? '今天' : '';
+          } else if (groupMode === 'owner') {
+            label = report.author;
+            sub = '提交人';
+          } else if (groupMode === 'status') {
+            label = report.status === 'submitted' ? '已提交' : '草稿';
+            sub = report.status === 'submitted' ? '已同步进度' : '未同步进度';
+          } else {
+            label = key === '0' ? '未关联项目' : projectMap.get(Number(key)) || `项目 #${key}`;
+            sub = '项目维度';
+          }
+          map.set(key, { key, label, sub, reports: [] });
+        }
+        map.get(key)!.reports.push(report);
+      });
     });
-    return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered, groupMode, projectById]);
+    return [...map.values()].sort((a, b) => {
+      if (groupMode === 'date') return b.key.localeCompare(a.key);
+      return a.label.localeCompare(b.label, 'zh-Hans-CN');
+    });
+  }, [reports, groupMode, projectMap]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${search}|${groupMode}`);
+  const counts = data?.counts;
+  const coverage = data?.coverage;
+  const current = data?.currentDayReport;
 
-  const publishedCount = data?.counts.published ?? 0;
-  const totalCount = data?.counts.all ?? 0;
-  const publishRate = totalCount ? Math.round((publishedCount / totalCount) * 100) : 0;
-
-  const handleDelete = async () => {
-    if (!deleting) return;
-    setDeleteLoading(true);
-    try {
-      await api.deleteReport(deleting.id);
-      toast('周报已删除');
-      setDeleting(null);
-      reload();
-    } catch (requestError) {
-      toast((requestError as Error).message, 'error');
-    } finally {
-      setDeleteLoading(false);
-    }
+  const createToday = () => navigate('/daily-reports/new');
+  const openReport = (report: DailyReport) => {
+    navigate(report.status === 'draft' ? `/daily-reports/${report.id}/edit` : `/daily-reports/${report.id}`);
   };
 
   return (
     <div className="page reports-page">
       <PageHeader
-        eyebrow="周报中心"
-        title="周报管理"
-        description="用数字讲清本周进展，把阻塞与需要的支持写明白，下周计划落到可交付结果。"
+        eyebrow={
+          <>
+            <CalendarDays size={13} /> DAILY DELIVERY
+          </>
+        }
+        title="日报管理"
+        description="按天记录项目与任务进展；提交后自动写回任务进度，影响项目进度、健康度与燃尽图。"
         actions={
-          <button className="btn btn-primary" onClick={() => navigate('/reports/new')}>
-            <Plus size={16} />
-            编写周报
+          <button className="btn btn-primary" onClick={createToday}>
+            <Plus size={15} /> 写今日日报
           </button>
         }
       />
 
       <div className="report-metric-row">
         <div className="report-metric">
-          <span className="report-metric-icon metric-neutral">
-            <BookOpenText size={16} />
+          <span className="report-metric-icon metric-success">
+            <CheckCircle2 size={17} />
           </span>
           <div>
-            <span>全部周报</span>
-            <strong>{totalCount}</strong>
+            <span>今日已提交</span>
+            <strong>{coverage?.submitted ?? 0}</strong>
           </div>
+          <em>应报 {coverage?.expected ?? 0} 人</em>
         </div>
         <div className="report-metric">
-          <span className="report-metric-icon metric-success">
-            <Send size={16} />
+          <span className="report-metric-icon metric-neutral">
+            <FileText size={17} />
           </span>
           <div>
-            <span>已发布</span>
-            <strong>{publishedCount}</strong>
+            <span>草稿</span>
+            <strong>{counts?.draft ?? 0}</strong>
           </div>
-          <em>同步团队</em>
+          <em>待提交</em>
         </div>
         <div className="report-metric">
           <span className="report-metric-icon metric-warning">
-            <Pencil size={16} />
+            <Clock3 size={17} />
           </span>
           <div>
-            <span>草稿待完善</span>
-            <strong>{data?.counts.draft ?? 0}</strong>
+            <span>{coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}</span>
+            <strong>
+              {coverage?.date === new Date().toISOString().slice(0, 10)
+                ? coverage?.pending ?? 0
+                : coverage?.missing ?? 0}
+            </strong>
           </div>
+          <em>{coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}</em>
         </div>
         <div className="report-metric">
           <span className="report-metric-icon metric-info">
-            <CheckCircle2 size={16} />
+            <AlertTriangle size={17} />
           </span>
           <div>
-            <span>发布率</span>
-            <strong>{publishRate}%</strong>
+            <span>迟报</span>
+            <strong>{coverage?.late ?? 0}</strong>
           </div>
-          <em>
-            {publishedCount}/{totalCount} 已发布
-          </em>
+          <em>当日 24:00 后提交</em>
         </div>
       </div>
 
@@ -307,60 +200,57 @@ export default function Reports() {
         <span className="report-current-accent" />
         <div className="report-current-main">
           <span className="report-current-kicker">
-            <Sparkles size={13} /> 本周聚焦 · {weekLabel(new Date().toISOString().slice(0, 10))}
+            <CalendarDays size={12} /> {dateTitle(new Date().toISOString().slice(0, 10))}
           </span>
-          {current ? (
-            <>
-              <div className="report-current-title-line">
-                <h2>{current.title}</h2>
-                <ReportStatusBadge status={current.status} />
-              </div>
-              <p className="report-current-summary">{current.summary}</p>
-              <div className="report-current-meta">
-                <span>
-                  <CalendarDays size={12} />
-                  {formatDateRange(current.weekStart, current.weekEnd)}
-                </span>
-                <span>
-                  <Avatar name={current.author} size={20} />
-                  {current.author}
-                </span>
-                <span>
-                  <Clock3 size={12} />
-                  {timeAgo(current.updatedAt)}更新
-                </span>
-              </div>
-            </>
-          ) : (
-            <>
-              <h2>本周的项目沉淀，还差一份周报</h2>
-              <p className="report-current-summary">
-                选择统计周期与项目，系统会自动汇总本周完成的任务、进度点检与风险，再补充你的判断即可。
-              </p>
-            </>
-          )}
+          <div className="report-current-title-line">
+            <h2>
+              {current
+                ? current.status === 'submitted'
+                  ? '今天的日报已提交'
+                  : '今天的日报还是草稿'
+                : '今天还没有日报'}
+            </h2>
+            {current && <ReportStatusBadge status={current.status} />}
+            {current?.late && <span className="report-late-badge">迟报</span>}
+          </div>
+          <p className="report-current-summary">
+            {current
+              ? current.summary || '已创建草稿，补充任务进展后提交即可同步项目进度。'
+              : '写一份日报，把今天的任务进展、完成情况、阻塞风险和次日计划记录到项目上。'}
+          </p>
+          <div className="report-current-meta">
+            <span>
+              <Avatar name={current?.author || '陈晨'} size={20} />
+              {current?.author || '我'}
+            </span>
+            <span>
+              <CalendarDays size={12} /> {formatDate(current?.reportDate || new Date().toISOString().slice(0, 10), true)}
+            </span>
+            <span>
+              <Clock3 size={12} />
+              {current?.submittedAt
+                ? `${formatDateTime(current.submittedAt)} 提交`
+                : '提交后自动写回任务进度'}
+            </span>
+          </div>
         </div>
         <div className="report-current-side">
-          {current?.snapshot && (
+          {current && (
             <div className="report-current-stats">
               <div>
-                <strong>{current.snapshot.metrics.tasksCompleted}</strong>
-                <span>完成任务</span>
+                <strong>{current.projectIds.length}</strong>
+                <span>项目</span>
               </div>
               <div>
-                <strong>
-                  {current.snapshot.metrics.tasksTotal
-                    ? `${current.snapshot.metrics.tasksCheckedIn ?? 0}/${
-                        current.snapshot.metrics.tasksTotal
-                      }`
-                    : current.snapshot.metrics.checkins}
-                </strong>
-                <span>
-                  {current.snapshot.metrics.tasksTotal ? '任务点检' : '点检记录'}
-                </span>
+                <strong>{current.itemCount}</strong>
+                <span>任务进展</span>
               </div>
               <div>
-                <strong>{current.snapshot.metrics.averageProgress}%</strong>
+                <strong>{current.completedCount}</strong>
+                <span>完成项</span>
+              </div>
+              <div>
+                <strong>{current.averageProgress || 0}%</strong>
                 <span>平均进度</span>
               </div>
             </div>
@@ -368,285 +258,196 @@ export default function Reports() {
           <button
             className="btn btn-dark"
             onClick={() =>
-              navigate(
-                current
-                  ? current.status === 'draft'
-                    ? `/reports/${current.id}/edit`
-                    : `/reports/${current.id}`
-                  : '/reports/new'
-              )
+              current
+                ? openReport(current)
+                : createToday()
             }
           >
-            {current ? (current.status === 'draft' ? '继续完善' : '查看本周周报') : '生成本周周报'}
+            {current ? (current.status === 'draft' ? '继续编辑' : '查看日报') : '写今日日报'}
             <ArrowRight size={14} />
           </button>
         </div>
       </section>
 
-      <div className="reports-layout">
-        <div className="reports-main">
-          <div className="panel reports-toolbar">
-            <div className="segmented">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  className={activeTab === tab.key ? 'active' : ''}
-                  onClick={() => setActiveTab(tab.key)}
-                >
-                  {tab.label}
-                  <span className="count">{data?.counts[tab.key] ?? 0}</span>
-                </button>
-              ))}
-            </div>
-            {/* 关键词以标签内嵌在搜索框内；展示维度下拉保留在原位 */}
-            <SearchChips
-              className="report-search"
-              tokens={searchTokens}
-              value={search}
-              onChange={setSearch}
-              onCommit={addKeyword}
-              placeholder={keywords.length ? '继续搜索，回车生成标签' : '搜索标题、内容或项目'}
-              ariaLabel="搜索周报"
-            />
-            <Select
-              className="reports-group-select"
-              value={groupMode}
-              options={GROUP_MODES.map((mode) => ({ value: mode.key, label: mode.label }))}
-              onChange={(value) => setGroupMode(value)}
-              ariaLabel="周报展示维度"
-            />
+      {coverage && coverage.missingNames.length > 0 && (
+        <div className="report-coverage-note">
+          <span>
+            <Users size={13} />
+            {coverage.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '本日缺报'}
+          </span>
+          <div>
+            {coverage.missingNames.map((name) => (
+              <span className="report-coverage-chip" key={name}>
+                <Avatar name={name} size={18} /> {name}
+              </span>
+            ))}
           </div>
+          {coverage.lateNames.length > 0 && (
+            <em>迟报：{coverage.lateNames.join('、')}</em>
+          )}
+        </div>
+      )}
 
-          {loading && !data ? (
-            <div className="panel">
-              <LoadingBlock label="正在加载周报档案…" />
-            </div>
-          ) : error ? (
-            <ErrorBlock message={error} onRetry={reload} />
-          ) : filtered.length === 0 ? (
-            <div className="panel">
-              <EmptyState
-                icon={FileText}
-                title={keywords.length ? '没有找到匹配的周报' : '这个分类下还没有周报'}
-                description={
-                  keywords.length
-                    ? '换一个关键词，或切换到全部周报查看。'
-                    : '从本周开始沉淀团队进展，把过程变成可复用的经验。'
-                }
-                action={
-                  keywords.length ? (
-                    <button className="btn btn-secondary btn-sm" onClick={clearSearch}>
-                      清空搜索
-                    </button>
-                  ) : (
-                    <button
-                      className="btn btn-primary btn-sm"
-                      onClick={() => navigate('/reports/new')}
-                    >
-                      <Plus size={14} /> 编写周报
-                    </button>
-                  )
-                }
-              />
-            </div>
-          ) : groupMode === 'week' ? (
-            <div className="panel report-list-panel">
-              <div className="report-list-head">
-                <span>统计周期</span>
-                <span>周报内容</span>
-                <span>数据快照</span>
-                <span />
-              </div>
-              <div className="report-list">
-                {paging.items.map((report) => {
-                  const parts = dateParts(report.weekStart);
-                  const isCurrent = current?.id === report.id;
-                  return (
-                    <div
-                      key={report.id}
-                      className={`report-row row-bar-${report.status === 'published' ? 'success' : 'warning'}`}
-                      role="link"
-                      tabIndex={0}
-                      onClick={() => navigate(`/reports/${report.id}`)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') navigate(`/reports/${report.id}`);
-                      }}
-                    >
-                      <div className="report-date-block">
-                        <span>{parts.month}</span>
-                        <strong>{parts.day}</strong>
-                        <em>{parts.week}</em>
-                        {isCurrent && <i>本周</i>}
-                      </div>
-                      <div className="report-row-main">
-                        <div className="report-row-top">
-                          <ReportStatusBadge status={report.status} />
-                          <span className="report-range">
-                            {formatDateRange(report.weekStart, report.weekEnd)}
-                          </span>
-                        </div>
-                        <h3>{report.title}</h3>
-                        <p>{report.summary}</p>
-                        <div className="report-row-meta">
-                          <span className="owner-chip">
-                            <Avatar name={report.author} size={20} />
-                            {report.author}
-                          </span>
-                          <span>
-                            <CheckCircle2 size={11} />
-                            {report.snapshot?.metrics.tasksCompleted ?? 0} 项完成
-                          </span>
-                          <span>
-                            <ClipboardCheck size={11} />
-                            {report.snapshot?.metrics.checkins ?? 0} 条点检
-                          </span>
-                          <span className="report-updated">{timeAgo(report.updatedAt)}更新</span>
-                        </div>
-                      </div>
-                      <div className="report-row-side">
-                        <div className="report-row-progress">
-                          <strong>{report.snapshot?.metrics.averageProgress ?? 0}%</strong>
-                          <span>平均进度</span>
-                          <ProgressBar
-                            value={report.snapshot?.metrics.averageProgress ?? 0}
-                            height={4}
-                          />
-                        </div>
-                        <div
-                          className="report-row-actions"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <button
-                            className="link-button"
-                            onClick={() =>
-                              navigate(
-                                report.status === 'draft'
-                                  ? `/reports/${report.id}/edit`
-                                  : `/reports/${report.id}`
-                              )
-                            }
-                          >
-                            {report.status === 'draft' ? '继续编辑' : '查看周报'}
-                            <ArrowUpRight size={12} />
-                          </button>
-                          <button
-                            className="icon-button report-delete"
-                            aria-label="删除周报"
-                            onClick={() => setDeleting(report)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="report-list-footer">
-                <span>每一次复盘，都是下一次交付的起点</span>
-                <Pager state={paging} unit="份周报" sizes={[6, 12, 24]} />
-              </div>
-            </div>
-          ) : (
-            <div className="panel report-group-panel">
-              {groups.map((group) => (
-                <section className="report-group" key={group.key}>
-                  <header className="report-group-title">
-                    {group.owner && groupMode !== 'status' ? <Avatar name={group.owner} size={22} /> : null}
-                    {groupMode === 'status' && group.status ? (
-                      <span className={`report-group-dot tone-${group.status}`} />
-                    ) : null}
-                    <h3>{group.title}</h3>
-                    {group.status && groupMode === 'project' ? (
-                      <ProjectStatusBadge status={group.status} />
-                    ) : null}
-                    <span className="report-group-count">
-                      {group.projects.length ? `${group.projects.length} 个项目 · ` : ''}
-                      {group.reports.length} 份周报
-                    </span>
-                  </header>
-                  <div className="report-group-list">
-                    {group.reports.map((report) => {
-                      const parts = dateParts(report.weekStart);
-                      const related = relatedProjects(report);
-                      const scoped = group.projects.filter((project) =>
-                        report.projectIds.includes(project.id)
-                      );
-                      return (
-                        <div
-                          className="report-group-row"
-                          key={`${group.key}-${report.id}`}
-                          role="link"
-                          tabIndex={0}
-                          onClick={() => navigate(`/reports/${report.id}`)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') navigate(`/reports/${report.id}`);
-                          }}
-                        >
-                          <div className="report-group-week">
-                            <strong>
-                              {parts.month} {parts.day}
-                            </strong>
-                            <span>{parts.week}</span>
-                          </div>
-                          <div className="report-group-main">
-                            <h4>{report.title}</h4>
-                            <p>{report.summary}</p>
-                            <div className="report-group-projects">
-                              {groupMode === 'project' ? (
-                                <span className="project-tag is-count">
-                                  共 {Math.max(related.length, 1)} 个关联项目
-                                </span>
-                              ) : scoped.length ? (
-                                scoped.map((project) => (
-                                  <span
-                                    className={`project-tag tone-${project.status}`}
-                                    key={project.id}
-                                  >
-                                    {project.name}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="project-tag is-unknown">未关联可见项目</span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="report-group-right">
-                            <ReportStatusBadge status={report.status} />
-                            <span className="owner-chip">
-                              <Avatar name={report.author} size={20} />
-                              {report.author}
-                            </span>
-                            <strong className="report-group-progress">
-                              {report.snapshot?.metrics.averageProgress ?? 0}%
-                            </strong>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-              <p className="report-group-note">
-                {GROUP_MODES.find((mode) => mode.key === groupMode)?.label} · 同一份周报覆盖多个项目时，会同时出现在相关分组中。
-              </p>
-            </div>
+      <div className="reports-toolbar panel">
+        <div className="segmented">
+          {(
+            [
+              ['all', `全部 ${counts?.all ?? 0}`],
+              ['draft', `草稿 ${counts?.draft ?? 0}`],
+              ['submitted', `已提交 ${counts?.submitted ?? 0}`]
+            ] as [Tab, string][]
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              className={tab === value ? 'active' : ''}
+              onClick={() => setTab(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Select
+          className="reports-group-select"
+          value={groupMode}
+          ariaLabel="分组方式"
+          options={[
+            { value: 'date', label: '按日期' },
+            { value: 'project', label: '按项目' },
+            { value: 'owner', label: '按提交人' },
+            { value: 'status', label: '按状态' }
+          ]}
+          onChange={(value) => setGroupMode(value as GroupMode)}
+        />
+        <div className="search-field report-search">
+          <Search size={14} />
+          <input
+            value={searchInput}
+            placeholder="搜索日报内容或项目…"
+            aria-label="搜索日报"
+            onChange={(event) => setSearchInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') setKeyword(searchInput.trim());
+            }}
+          />
+          {searchInput && (
+            <button
+              className="icon-btn"
+              aria-label="清空搜索"
+              onClick={() => {
+                setSearchInput('');
+                setKeyword('');
+              }}
+            >
+              ×
+            </button>
           )}
         </div>
       </div>
 
-      <ConfirmDialog
-        open={Boolean(deleting)}
-        onClose={() => setDeleting(null)}
-        onConfirm={handleDelete}
-        title="删除这份周报？"
-        description={
-          deleting
-            ? `「${deleting.title}」及其数据快照将被永久删除，删除后无法恢复。`
-            : ''
-        }
-        loading={deleteLoading}
-      />
+      {loading && !data ? (
+        <div className="panel">
+          <LoadingBlock label="正在加载日报…" />
+        </div>
+      ) : error ? (
+        <ErrorBlock message={error} onRetry={reload} />
+      ) : reports.length === 0 ? (
+        <div className="panel">
+          <EmptyState
+            icon={FileText}
+            title={keyword ? '没有匹配的日报' : '还没有日报'}
+            description={keyword ? '换个关键词试试，或清空搜索。' : '从今天的日报开始，把任务进展沉淀到项目上。'}
+            action={
+              !keyword && (
+                <button className="btn btn-primary btn-sm" onClick={createToday}>
+                  <Plus size={14} /> 写今日日报
+                </button>
+              )
+            }
+          />
+        </div>
+      ) : (
+        <div className="panel report-group-panel">
+          {groups.map((group) => (
+            <section className="report-group" key={group.key}>
+              <header className="report-group-title">
+                {groupMode === 'owner' ? (
+                  <Avatar name={group.label} size={24} />
+                ) : groupMode === 'status' ? (
+                  <span className={`report-group-dot tone-${group.key === 'submitted' ? 'completed' : 'planning'}`} />
+                ) : null}
+                <h3>{group.label}</h3>
+                <span className="report-group-count">
+                  {group.sub ? `${group.sub} · ` : ''}
+                  {group.reports.length} 份
+                </span>
+              </header>
+              <div className="report-group-list">
+                {group.reports.map((report) => (
+                  <div
+                    className="report-group-row"
+                    key={`${group.key}-${report.id}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => navigate(`/daily-reports/${report.id}`)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') navigate(`/daily-reports/${report.id}`);
+                    }}
+                  >
+                    <div className="report-group-week">
+                      <strong>{shortDate(report.reportDate)}</strong>
+                      <span>{weekdayOf(report.reportDate)}</span>
+                      <span>{report.author}</span>
+                    </div>
+                    <div className="report-group-main">
+                      <h4>
+                        {report.summary || '未填写当日进展'}
+                      </h4>
+                      <p>
+                        {report.itemCount} 项任务进展 · 完成 {report.completedCount} 项 · 平均进度{' '}
+                        {report.averageProgress || 0}%
+                      </p>
+                      <div className="report-group-projects">
+                        {projectNames(report, projectMap).slice(0, 3).map((name) => (
+                          <span className="project-tag" key={name}>
+                            {name}
+                          </span>
+                        ))}
+                        {report.projectIds.length > 3 && (
+                          <span className="project-tag is-count">
+                            +{report.projectIds.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="report-group-right">
+                      <span className="report-group-progress">{report.averageProgress || 0}%</span>
+                      <div className="report-row-actions">
+                        <ReportStatusBadge status={report.status} />
+                        {report.late && <span className="report-late-badge">迟报</span>}
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openReport(report);
+                          }}
+                        >
+                          {report.status === 'draft' ? '继续编辑' : '查看'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+          <div className="report-list-footer">
+            <span>
+              <TrendingUp size={12} /> 提交日报会把任务进展写回项目，项目进度、健康度与燃尽图随之更新
+            </span>
+            <span>{reports.length} 份日报</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

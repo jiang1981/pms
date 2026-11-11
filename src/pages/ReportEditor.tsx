@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertCircle,
   ArrowLeft,
   CalendarDays,
   Check,
@@ -10,459 +9,433 @@ import {
   ChevronRight,
   CircleAlert,
   ClipboardCheck,
-  FileLock2,
-  Layers,
-  RefreshCw,
+  FileText,
+  FolderKanban,
+  ListChecks,
+  Loader2,
   Save,
   Send,
   Sparkles,
+  Trash2,
   TrendingUp
 } from 'lucide-react';
 import { api } from '../lib/api';
-import type { ReportProjectSection, ReportSectionTask, ReportSnapshot } from '../lib/types';
-import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
-import { getIdentity } from '../lib/identity';
+import type {
+  DailyReport,
+  DailyReportDraft,
+  DailyReportProjectSection,
+  DailyReportTask
+} from '../lib/types';
+import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
-import {
-  addDays,
-  endOfWeek,
-  formatDateRange,
-  startOfWeek,
-  timeAgo,
-  toDateInput,
-  weekLabel
-} from '../lib/format';
 import { useApi } from '../hooks/useApi';
-import {
-  Avatar,
-  ErrorBlock,
-  FormField,
-  LoadingBlock,
-  PageHeader,
-  ProgressBar,
-  ProjectStatusBadge,
-  ReportStatusBadge,
-  Spinner
-} from '../components/ui';
-import ReportCheckinPanel from '../components/ReportCheckinPanel';
-import DateRangePicker from '../components/DateRangePicker';
-import { MemberPicker } from '../components/MemberPicker';
+import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProgressBar, ProjectStatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import './reports.css';
 
-interface EditorForm {
-  title: string;
-  weekStart: string;
-  weekEnd: string;
-  author: string;
-  projectIds: number[];
-  summary: string;
-  nextPlan: string;
-  risks: string;
+type StagedItem = {
+  projectId: number;
+  taskId: number;
+  progressAfter: number;
+  note: string;
+  blocker: string;
+};
+
+const today = new Date().toISOString().slice(0, 10);
+
+function shiftDate(date: string, offset: number) {
+  const parsed = new Date(`${date}T00:00:00`);
+  parsed.setDate(parsed.getDate() + offset);
+  return parsed.toISOString().slice(0, 10);
 }
 
-interface AutoDraft {
-  summary: string;
-  nextPlan: string;
-  risks: string;
-}
-
-function createInitialForm(): EditorForm {
-  return {
-    title: '',
-    weekStart: startOfWeek(),
-    weekEnd: endOfWeek(),
-    author: getIdentity() || CURRENT_USER.name,
-    projectIds: [],
-    summary: '',
-    nextPlan: '',
-    risks: ''
-  };
+function assigneeNames(task: DailyReportTask) {
+  return task.assignees?.length ? task.assignees : task.assignee ? [task.assignee] : [];
 }
 
 export default function ReportEditor() {
   const { id } = useParams();
-  const isEditing = Boolean(id);
   const navigate = useNavigate();
-  const { toast } = useToast();
   const { actor, can } = useSession();
+  const { toast } = useToast();
+  const { data: projectData, loading: projectsLoading } = useApi(() => api.getProjects(), []);
+  const [reportId, setReportId] = useState<number | null>(id ? Number(id) : null);
+  const [reportDate, setReportDate] = useState(today);
+  const [projectIds, setProjectIds] = useState<number[]>([]);
+  const [draft, setDraft] = useState<DailyReportDraft | null>(null);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [form, setForm] = useState({ summary: '', completed: '', blockers: '', nextPlan: '' });
+  const [formTouched, setFormTouched] = useState(Boolean(id));
+  const [items, setItems] = useState<Record<number, StagedItem>>({});
+  const [editingTask, setEditingTask] = useState<number | null>(null);
+  const [inline, setInline] = useState({ progressAfter: 0, note: '', blocker: '' });
+  const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadedExisting = useRef(false);
 
-  const reportQuery = useApi(
-    () => (id ? api.getReport(id) : Promise.resolve(null)),
-    [id]
-  );
-  const projectQuery = useApi(() => api.getProjects(), []);
-
-  const [form, setForm] = useState<EditorForm>(createInitialForm);
-  const [snapshot, setSnapshot] = useState<ReportSnapshot | null>(null);
-  const [autoDraft, setAutoDraft] = useState<AutoDraft | null>(null);
-  const [initialized, setInitialized] = useState(false);
-  const [snapshotStale, setSnapshotStale] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
-  const [saving, setSaving] = useState<'draft' | 'publish' | null>(null);
-  const [error, setError] = useState('');
-  const autoPreviewRequested = useRef(false);
-  const autoTitleRef = useRef('');
-
-  const report = reportQuery.data?.report ?? null;
-  const projects = projectQuery.data?.projects ?? [];
-  const isPublished = report?.status === 'published';
-  const loading = (!initialized && isEditing && reportQuery.loading) || projectQuery.loading;
+  const projects = projectData?.projects ?? [];
+  const projectMap = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
+  const isGlobal = actor?.dataScope === 'all';
 
   useEffect(() => {
-    if (!isEditing || initialized || !report) return;
-    setForm({
-      title: report.title,
-      weekStart: report.weekStart,
-      weekEnd: report.weekEnd,
-      author: report.author,
-      projectIds: report.projectIds,
-      summary: report.summary,
-      nextPlan: report.nextPlan,
-      risks: report.risks
-    });
-    setSnapshot(report.snapshot);
-    setInitialized(true);
-  }, [isEditing, initialized, report]);
+    if (id) {
+      let cancelled = false;
+      api
+        .getDailyReport(id)
+        .then(({ report }) => {
+          if (cancelled) return;
+          if (report.status === 'submitted') {
+            navigate(`/daily-reports/${report.id}`, { replace: true });
+            return;
+          }
+          loadedExisting.current = true;
+          setReportId(report.id);
+          setReportDate(report.reportDate);
+          setProjectIds(report.projectIds);
+          setForm({
+            summary: report.summary,
+            completed: report.completed,
+            blockers: report.blockers,
+            nextPlan: report.nextPlan
+          });
+          const staged: Record<number, StagedItem> = {};
+          (report.items ?? []).forEach((item) => {
+            if (!item.taskId) return;
+            staged[item.taskId] = {
+              projectId: item.projectId,
+              taskId: item.taskId,
+              progressAfter: item.progressAfter,
+              note: item.note,
+              blocker: item.blocker
+            };
+          });
+          setItems(staged);
+        })
+        .catch((requestError: Error) => setLoadError(requestError.message));
+      return () => {
+        cancelled = true;
+      };
+    }
+    let cancelled = false;
+    api
+      .getDailyReports()
+      .then(({ reports }) => {
+        if (cancelled || !actor) return;
+        const mine = reports.find(
+          (report) => report.author === actor.name && report.reportDate === today
+        );
+        if (mine) {
+          navigate(`/daily-reports/${mine.id}/edit`, { replace: true });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [id, actor, navigate]);
 
-  async function requestPreview(
-    projectIds: number[],
-    weekStart: string,
-    weekEnd: string,
-    initial = false,
-    doneLabel?: string
-  ) {
+  useEffect(() => {
+    if (id || projectIds.length || !projects.length || !actor) return;
+    const owned = projects
+      .filter((project) => project.owner === actor.name && project.status !== 'completed')
+      .map((project) => project.id);
+    if (owned.length) setProjectIds(owned.slice(0, 4));
+  }, [id, projects, projectIds.length, actor]);
+
+  useEffect(() => {
     if (!projectIds.length) {
-      setError('请至少选择一个项目后再汇总数据');
+      setDraft({ reportDate, summary: '', completed: '', blockers: '', nextPlan: '', sections: [] });
       return;
     }
-    setPreviewing(true);
-    setError('');
-    try {
-      const draft = await api.previewReport({ weekStart, weekEnd, projectIds });
-      setSnapshot(draft.snapshot);
-      setAutoDraft({
-        summary: draft.summary,
-        nextPlan: draft.nextPlan,
-        risks: draft.risks
+    let cancelled = false;
+    setDraftLoading(true);
+    api
+      .previewDailyReport({ reportDate, projectIds })
+      .then((result) => {
+        if (cancelled) return;
+        setDraft(result);
+        if (!formTouched && !loadedExisting.current) {
+          setForm({
+            summary: result.summary,
+            completed: result.completed,
+            blockers: result.blockers,
+            nextPlan: result.nextPlan
+          });
+        }
+      })
+      .catch((requestError: Error) => {
+        if (!cancelled) toast(requestError.message, 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setDraftLoading(false);
       });
-      const nextTitle = draft.defaultTitle || `${weekLabel(weekStart)} · 项目周报`;
-      const previousAutoTitle = autoTitleRef.current;
-      autoTitleRef.current = nextTitle;
-      setForm((prev) => {
-        const titleUntouched =
-          !prev.title.trim() || Boolean(previousAutoTitle && prev.title === previousAutoTitle);
-        const summaryUntouched = !prev.summary.trim() || prev.summary === autoDraft?.summary;
-        const nextPlanUntouched = !prev.nextPlan.trim() || prev.nextPlan === autoDraft?.nextPlan;
-        const risksUntouched = !prev.risks.trim() || prev.risks === autoDraft?.risks;
-        return {
-          ...prev,
-          title: titleUntouched ? nextTitle : prev.title,
-          summary: initial || summaryUntouched ? draft.summary : prev.summary,
-          nextPlan: initial || nextPlanUntouched ? draft.nextPlan : prev.nextPlan,
-          risks: initial || risksUntouched ? draft.risks : prev.risks
-        };
-      });
-      setSnapshotStale(false);
-      toast(doneLabel ?? (initial ? '已根据项目数据生成周报草稿' : '数据快照已重新汇总'));
-    } catch (requestError) {
-      setError((requestError as Error).message);
-    } finally {
-      setPreviewing(false);
-    }
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [reportDate, projectIds, formTouched, toast]);
 
-  useEffect(() => {
-    if (isEditing || !projectQuery.data || autoPreviewRequested.current) return;
-    const available = projectQuery.data.projects;
-    const active = available.filter(
-      (project) => project.status === 'in_progress' || project.status === 'planning'
-    );
-    const ids = (active.length ? active : available).map((project) => project.id);
-    if (!ids.length) return;
-    autoPreviewRequested.current = true;
-    setForm((prev) => ({ ...prev, projectIds: ids }));
-    void requestPreview(ids, form.weekStart, form.weekEnd, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditing, projectQuery.data]);
+  const sections: DailyReportProjectSection[] = draft?.sections ?? [];
 
-  const updateForm = (patch: Partial<EditorForm>) => {
-    setForm((prev) => ({ ...prev, ...patch }));
-  };
-
-  const updateScope = (patch: Partial<EditorForm>) => {
-    setForm((prev) => ({ ...prev, ...patch }));
-    setSnapshotStale(true);
-  };
-
-  const shiftWeek = (offset: number) => {
-    updateScope({
-      weekStart: toDateInput(addDays(form.weekStart, offset * 7)),
-      weekEnd: toDateInput(addDays(form.weekEnd, offset * 7))
-    });
-  };
-
-  const resetWeek = () => {
-    updateScope({ weekStart: startOfWeek(), weekEnd: endOfWeek() });
+  const allowedTask = (task: DailyReportTask, projectId: number) => {
+    if (isGlobal) return true;
+    if (!actor) return false;
+    const owner = projectMap.get(projectId)?.owner;
+    return assigneeNames(task).includes(actor.name) || owner === actor.name;
   };
 
   const toggleProject = (projectId: number) => {
-    const selected = form.projectIds.includes(projectId);
-    updateScope({
-      projectIds: selected
-        ? form.projectIds.filter((item) => item !== projectId)
-        : [...form.projectIds, projectId]
+    setFormTouched(true);
+    setProjectIds((current) => {
+      if (current.includes(projectId)) {
+        setItems((existing) => {
+          const next = { ...existing };
+          Object.values(next).forEach((item) => {
+            if (item.projectId === projectId) delete next[item.taskId];
+          });
+          return next;
+        });
+        return current.filter((value) => value !== projectId);
+      }
+      return [...current, projectId];
     });
   };
 
-  const selectAllProjects = () => {
-    updateScope({ projectIds: projects.map((project) => project.id) });
+  const openInline = (task: DailyReportTask) => {
+    const staged = items[task.id];
+    setEditingTask(task.id);
+    setInline({
+      progressAfter: staged?.progressAfter ?? task.progress,
+      note: staged?.note ?? '',
+      blocker: staged?.blocker ?? task.blocker ?? ''
+    });
   };
 
-  const applyAutoDraft = () => {
-    if (!autoDraft) return;
-    setForm((prev) => ({ ...prev, ...autoDraft }));
-    toast('已填入自动汇总文案');
-  };
-
-  const handleCheckedIn = (task: ReportSectionTask) => {
-    void requestPreview(
-      form.projectIds,
-      form.weekStart,
-      form.weekEnd,
-      false,
-      `已记录「${task.title}」的进度点检`
-    );
-  };
-
-  const validate = (forPublish: boolean) => {
-    if (!form.weekStart || !form.weekEnd) return '请选择完整的统计周期';
-    if (form.weekEnd < form.weekStart) return '结束日期不能早于开始日期';
-    if (!form.projectIds.length) return '请至少选择一个项目';
-    if (!form.summary.trim()) return '请填写本周综述，或先自动汇总数据';
-    if (forPublish && !form.nextPlan.trim()) return '发布前请先完善下周计划';
-    return '';
-  };
-
-  const handleSubmit = async (publish: boolean) => {
-    const problem = validate(publish);
-    if (problem) {
-      setError(problem);
+  const saveInline = (task: DailyReportTask) => {
+    if (inline.progressAfter < task.progress) {
+      toast(`进度不能低于当前 ${task.progress}%`, 'error');
       return;
     }
-    setSaving(publish ? 'publish' : 'draft');
-    setError('');
+    setItems((current) => ({
+      ...current,
+      [task.id]: {
+        projectId: task.projectId,
+        taskId: task.id,
+        progressAfter: inline.progressAfter,
+        note: inline.note.trim() || `进度更新至 ${inline.progressAfter}%`,
+        blocker: inline.blocker.trim()
+      }
+    }));
+    setEditingTask(null);
+    setFormTouched(true);
+  };
+
+  const removeItem = (taskId: number) => {
+    setItems((current) => {
+      const next = { ...current };
+      delete next[taskId];
+      return next;
+    });
+  };
+
+  const updateForm = (key: keyof typeof form, value: string) => {
+    setFormTouched(true);
+    setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  const validate = () => {
+    if (!projectIds.length) return '请至少选择一个项目';
+    if (!form.summary.trim()) return '请填写当日进展';
+    if (!form.nextPlan.trim()) return '请填写次日计划';
+    return null;
+  };
+
+  const persist = async (mode: 'draft' | 'submit') => {
+    const message = validate();
+    if (message) {
+      toast(message, 'error');
+      return;
+    }
+    setSaving(mode);
     try {
       const payload = {
-        title: form.title.trim() || `${weekLabel(form.weekStart)} · 项目周报`,
-        weekStart: form.weekStart,
-        weekEnd: form.weekEnd,
-        summary: form.summary,
-        nextPlan: form.nextPlan,
-        risks: form.risks,
-        projectIds: form.projectIds,
-        author: form.author
+        reportDate,
+        summary: form.summary.trim(),
+        completed: form.completed.trim(),
+        blockers: form.blockers.trim(),
+        nextPlan: form.nextPlan.trim(),
+        projectIds,
+        items: Object.values(items).map((item) => ({
+          projectId: item.projectId,
+          taskId: item.taskId,
+          progressAfter: item.progressAfter,
+          note: item.note,
+          blocker: item.blocker
+        }))
       };
-      const saved = isEditing
-        ? (await api.updateReport(id!, payload)).report
-        : (await api.createReport(payload)).report;
-      if (publish) {
-        await api.publishReport(saved.id);
-        toast('周报已发布，内容与数据快照已归档');
+      let saved: DailyReport;
+      if (reportId) {
+        const result = await api.updateDailyReport(reportId, payload);
+        saved = result.report;
       } else {
-        toast('周报草稿已保存');
+        const result = await api.createDailyReport(payload);
+        saved = result.report;
+        setReportId(saved.id);
       }
-      navigate(`/reports/${saved.id}`);
+      if (mode === 'submit') {
+        const result = await api.submitDailyReport(saved.id);
+        const changes = result.effects.filter((effect) => effect.changed);
+        toast(
+          changes.length
+            ? `日报已提交，${changes
+                .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
+                .join('，')}`
+            : '日报已提交，任务进度已同步到项目'
+        );
+        navigate(`/daily-reports/${saved.id}`);
+      } else {
+        toast('日报草稿已保存');
+        navigate(`/daily-reports/${saved.id}`);
+      }
     } catch (requestError) {
-      setError((requestError as Error).message);
+      toast((requestError as Error).message, 'error');
+    } finally {
       setSaving(null);
     }
   };
 
-  const currentWeek = weekLabel(form.weekStart);
-  const coveredProjects = projects.filter((project) => form.projectIds.includes(project.id));
-  // 撰写人候选与后端数据范围一致：非「全部」档位只能以自己的名义编写
-  const selfName = actor?.name ?? CURRENT_USER.name;
-  const roster = actor?.dataScope === 'all'
-    ? MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }))
-    : [{ name: selfName, role: roleOf(selfName) }];
-  // 兼容历史周报撰写人不在候选中的情况
-  const authorOptions =
-    form.author && !roster.some((member) => member.name === form.author)
-      ? [{ name: form.author, role: roleOf(form.author) }, ...roster]
-      : roster;
+  const stagedList = Object.values(items);
+  const stagedDone = stagedList.filter((item) => item.progressAfter >= 100).length;
+  const averageProgress = sections.length
+    ? Math.round(sections.reduce((sum, section) => sum + section.progress, 0) / sections.length)
+    : 0;
 
-  if (loading) {
+  if (loadError) {
     return (
       <div className="page report-editor-page">
-        <div className="report-editor-loading">
-          <Link to="/reports" className="report-back">
-            <ArrowLeft size={14} /> 返回周报中心
-          </Link>
-        </div>
+        <ErrorBlock message={loadError} onRetry={() => navigate('/daily-reports')} />
+      </div>
+    );
+  }
+
+  if (projectsLoading) {
+    return (
+      <div className="page report-editor-page">
         <div className="panel">
-          <LoadingBlock label="正在准备周报编辑环境…" />
+          <LoadingBlock label="正在加载项目与任务…" />
         </div>
-      </div>
-    );
-  }
-
-  if (reportQuery.error || projectQuery.error) {
-    return (
-      <div className="page report-editor-page">
-        <div className="report-editor-loading">
-          <Link to="/reports" className="report-back">
-            <ArrowLeft size={14} /> 返回周报中心
-          </Link>
-        </div>
-        <ErrorBlock
-          message={reportQuery.error || projectQuery.error || '加载失败'}
-          onRetry={() => {
-            reportQuery.reload();
-            projectQuery.reload();
-          }}
-        />
-      </div>
-    );
-  }
-
-  if (isEditing && isPublished) {
-    return (
-      <div className="page report-editor-page">
-        <div className="report-editor-loading">
-          <Link to="/reports" className="report-back">
-            <ArrowLeft size={14} /> 返回周报中心
-          </Link>
-        </div>
-        <section className="panel report-locked">
-          <span className="report-locked-icon">
-            <FileLock2 size={24} />
-          </span>
-          <h2>这份周报已经发布</h2>
-          <p>已发布的周报内容与数据快照已锁定，无法继续编辑。你仍然可以查看或删除它。</p>
-          <div>
-            <Link to="/reports" className="btn btn-secondary">
-              返回列表
-            </Link>
-            <Link to={`/reports/${report?.id}`} className="btn btn-primary">
-              查看周报
-            </Link>
-          </div>
-        </section>
       </div>
     );
   }
 
   return (
     <div className="page report-editor-page">
-      <div className="report-editor-loading">
-        <Link to={isEditing ? `/reports/${id}` : '/reports'} className="report-back">
-          <ArrowLeft size={14} /> {isEditing ? '返回周报详情' : '返回周报中心'}
-        </Link>
-      </div>
-
       <PageHeader
-        eyebrow={isEditing ? '编辑周报' : '新建周报'}
-        title={isEditing ? '完善本周周报' : '撰写项目周报'}
-        description="先圈定统计范围并点检细分任务进度，再补充判断、计划与风险，形成一份有结论的周报。"
+        eyebrow={
+          <>
+            <CalendarDays size={13} /> DAILY REPORT
+          </>
+        }
+        title={reportId ? '编辑日报' : '写今日日报'}
+        description={
+          isGlobal
+            ? '以团队负责人身份记录当日进展；提交后同步任务进度、项目健康度与燃尽图。'
+            : '记录你今天负责的项目与任务进展；提交后自动写回任务，草稿不会改动任何进度。'
+        }
         actions={
           <>
+            <Link to="/daily-reports" className="btn btn-ghost">
+              <ArrowLeft size={14} /> 返回日报中心
+            </Link>
             <button
               className="btn btn-secondary"
-              onClick={() => handleSubmit(false)}
-              disabled={Boolean(saving)}
+              onClick={() => persist('draft')}
+              disabled={saving !== null}
             >
-              {saving === 'draft' ? <Spinner /> : <Save size={15} />}
+              {saving === 'draft' ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
               保存草稿
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => handleSubmit(true)}
-              disabled={Boolean(saving)}
+              onClick={() => persist('submit')}
+              disabled={saving !== null}
             >
-              {saving === 'publish' ? <Spinner /> : <Send size={15} />}
-              保存并发布
+              {saving === 'submit' ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+              提交日报
             </button>
           </>
         }
       />
 
-      {error && (
-        <div className="form-error report-editor-error">
-          <AlertCircle size={14} /> {error}
-        </div>
-      )}
-
       <div className="report-editor-layout">
         <div className="report-editor-main">
           <section className="panel editor-card">
-            <div className="editor-card-head">
+            <header className="editor-card-head">
               <span className="editor-card-no">01</span>
               <div>
-                <h2>统计范围</h2>
-                <p>周报的数据快照将从所选周期与项目中自动提取</p>
+                <h2>报告日期与项目范围</h2>
+                <p>按天记录；选择今天实际推进的项目</p>
               </div>
-            </div>
+            </header>
             <div className="editor-card-body">
               <div className="week-scope">
-                <div className="week-nav">
-                  <button type="button" onClick={() => shiftWeek(-1)} aria-label="上一周">
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button type="button" className="week-nav-current" onClick={resetWeek}>
-                    本周
-                  </button>
-                  <button type="button" onClick={() => shiftWeek(1)} aria-label="下一周">
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
                 <div className="week-scope-copy">
-                  <strong>{currentWeek}</strong>
+                  <strong>{formatDate(reportDate, true)}</strong>
                   <span>
-                    <CalendarDays size={12} /> {formatDateRange(form.weekStart, form.weekEnd)}
+                    <CalendarDays size={12} /> {reportDate === today ? '今天' : '历史日报'}
                   </span>
                 </div>
-              </div>
-
-              <div className="form-grid week-date-grid">
-                <FormField
-                  label="统计周期"
-                  required
-                  span={2}
-                  hint="通常为周一至周日，可按实际汇报周期调整。"
-                >
-                  <DateRangePicker
-                    startDate={form.weekStart}
-                    endDate={form.weekEnd}
-                    shortcuts="week"
-                    onChange={(weekStart, weekEnd) => updateScope({ weekStart, weekEnd })}
-                    ariaLabel="周报统计周期"
-                  />
-                </FormField>
+                <div className="week-nav">
+                  <button type="button" aria-label="前一天" onClick={() => setReportDate(shiftDate(reportDate, -1))}>
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={reportDate === today ? 'week-nav-current' : ''}
+                    onClick={() => setReportDate(today)}
+                  >
+                    今天
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="后一天"
+                    disabled={reportDate >= today}
+                    onClick={() => setReportDate(shiftDate(reportDate, 1))}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
               </div>
 
               <div className="scope-projects">
                 <div className="scope-projects-head">
                   <div>
-                    <span className="field-label">参与项目</span>
-                    <span className="scope-count">
-                      已选 {form.projectIds.length} / {projects.length}
-                    </span>
+                    <strong>关联项目</strong>
+                    <span className="scope-count">已选 {projectIds.length} 个</span>
                   </div>
                   <div className="scope-project-tools">
-                    <button type="button" onClick={selectAllProjects}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProjectIds(
+                          projects
+                            .filter((project) => project.status !== 'completed')
+                            .map((project) => project.id)
+                        )
+                      }
+                    >
                       全选
                     </button>
                     <span />
-                    <button type="button" onClick={() => updateScope({ projectIds: [] })}>
+                    <button type="button" onClick={() => setProjectIds([])}>
                       清空
                     </button>
                   </div>
                 </div>
-                {projects.length ? (
-                  <div className="scope-project-grid">
-                    {projects.map((project) => {
-                      const selected = form.projectIds.includes(project.id);
+                <div className="scope-project-grid">
+                  {projects
+                    .filter((project) => project.status !== 'completed')
+                    .map((project) => {
+                      const selected = projectIds.includes(project.id);
                       return (
                         <label
                           key={project.id}
@@ -474,172 +447,296 @@ export default function ReportEditor() {
                             onChange={() => toggleProject(project.id)}
                           />
                           <span className="scope-check">{selected && <Check size={11} />}</span>
-                          <div className="scope-project-copy">
+                          <span className="scope-project-copy">
                             <span className="scope-project-top">
                               <span className="scope-project-code">{project.code}</span>
                               <ProjectStatusBadge status={project.status} />
                             </span>
                             <strong>{project.name}</strong>
                             <span className="scope-project-meta">
-                              <Avatar name={project.owner} size={17} />
-                              {project.owner} · 当前 {project.progress}%
+                              <Avatar name={project.owner} size={14} /> {project.owner} · {project.progress}%
                             </span>
-                          </div>
+                          </span>
                         </label>
+                      );
+                    })}
+                </div>
+                {!projects.length && (
+                  <div className="scope-empty">当前还没有可关联的项目。</div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section className="panel editor-card">
+            <header className="editor-card-head">
+              <span className="editor-card-no">02</span>
+              <div>
+                <h2>当日任务进展</h2>
+                <p>暂存在日报里；点击「提交日报」后才写回任务与项目进度</p>
+              </div>
+            </header>
+            <div className="editor-card-body">
+              <div className="editor-checkin">
+                <div className="editor-checkin-bar">
+                  <span className="editor-checkin-icon">
+                    <ClipboardCheck size={15} />
+                  </span>
+                  <div className="editor-checkin-count">
+                    <strong>
+                      已记录 {stagedList.length} 项任务进展
+                      {stagedDone > 0 ? ` · ${stagedDone} 项完成` : ''}
+                    </strong>
+                    <p>
+                      {draftLoading
+                        ? '正在读取项目任务…'
+                        : '只有任务负责人或项目负责人可以写回该任务；提交前可随时修改。'}
+                    </p>
+                  </div>
+                  <span className="checkin-group-count is-full">{stagedList.length} 条</span>
+                </div>
+
+                {draftLoading && !sections.length ? (
+                  <LoadingBlock label="正在加载任务…" />
+                ) : sections.length ? (
+                  <div className="editor-checkin-groups">
+                    {sections.map((section) => {
+                      const tasks = section.tasks.filter((task) => allowedTask(task, section.projectId));
+                      return (
+                        <div className="checkin-group" key={section.projectId}>
+                          <header className="checkin-group-head">
+                            <span className="scope-project-code">{section.code}</span>
+                            <div className="checkin-group-title">
+                              <strong>{section.name}</strong>
+                              <span>
+                                <Avatar name={section.owner} size={13} /> {section.owner} · 项目{' '}
+                                {section.progress}%
+                              </span>
+                            </div>
+                            <span className="checkin-group-count">
+                              {tasks.filter((task) => items[task.id]).length}/{tasks.length}
+                            </span>
+                          </header>
+                          {tasks.length ? (
+                            <div className="checkin-task-list">
+                              {tasks.map((task) => {
+                                const staged = items[task.id];
+                                const editing = editingTask === task.id;
+                                const done = (staged?.progressAfter ?? task.progress) >= 100;
+                                return (
+                                  <div
+                                    key={task.id}
+                                    className={`checkin-task ${staged ? 'is-checked' : ''} ${
+                                      task.blocked ? 'is-blocked' : ''
+                                    }`}
+                                  >
+                                    <div className="checkin-task-main">
+                                      <span className="checkin-task-mark">
+                                        {staged ? <Check size={12} /> : null}
+                                      </span>
+                                      <div className="checkin-task-copy">
+                                        <div className="checkin-task-top">
+                                          <strong>{task.title}</strong>
+                                          <span className="checkin-task-tags">
+                                            <span className="checkin-chip">{task.priority}</span>
+                                            {task.blocked && <span className="checkin-chip is-risk">阻塞</span>}
+                                            {task.isOverdue && <span className="checkin-chip is-warn">逾期</span>}
+                                          </span>
+                                        </div>
+                                        <div className="checkin-task-meta">
+                                          <span className="checkin-task-owner">
+                                            <Avatar name={assigneeNames(task)[0] || '未分配'} size={13} />
+                                            {assigneeNames(task).join('、') || '未分配'}
+                                          </span>
+                                          <span className="checkin-task-progress">
+                                            当前 {task.progress}%
+                                            {staged && staged.progressAfter !== task.progress
+                                              ? ` → ${staged.progressAfter}%`
+                                              : ''}
+                                            {done ? ' · 完成' : ''}
+                                          </span>
+                                        </div>
+                                        {staged ? (
+                                          <p className="checkin-task-note">{staged.note}</p>
+                                        ) : (
+                                          <p className="checkin-task-note checkin-task-pending">
+                                            {task.checkin
+                                              ? `今天已由 ${task.checkin.author} 记录：${task.checkin.note}`
+                                              : '未记录今日进展'}
+                                          </p>
+                                        )}
+                                      </div>
+                                      {staged && (
+                                        <button
+                                          type="button"
+                                          className="icon-btn"
+                                          aria-label="移除进展"
+                                          onClick={() => removeItem(task.id)}
+                                        >
+                                          <Trash2 size={13} />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => (editing ? setEditingTask(null) : openInline(task))}
+                                      >
+                                        {editing ? '收起' : staged ? '修改' : '记录进展'}
+                                      </button>
+                                    </div>
+
+                                    {editing && (
+                                      <div className="checkin-inline-form">
+                                        <div className="checkin-inline-grid">
+                                          <div className="checkin-inline-fields">
+                                            <label className="field">
+                                              <span>进度（{task.progress}% → {inline.progressAfter}%）</span>
+                                              <input
+                                                type="range"
+                                                min={task.progress}
+                                                max={100}
+                                                step={5}
+                                                value={inline.progressAfter}
+                                                onChange={(event) =>
+                                                  setInline((current) => ({
+                                                    ...current,
+                                                    progressAfter: Number(event.target.value)
+                                                  }))
+                                                }
+                                              />
+                                              <ProgressBar value={inline.progressAfter} height={5} />
+                                            </label>
+                                            <label className="field">
+                                              <span>阻塞 / 风险（可选）</span>
+                                              <input
+                                                className="input"
+                                                value={inline.blocker}
+                                                placeholder="需要谁支持、卡在哪里"
+                                                onChange={(event) =>
+                                                  setInline((current) => ({
+                                                    ...current,
+                                                    blocker: event.target.value
+                                                  }))
+                                                }
+                                              />
+                                            </label>
+                                          </div>
+                                          <label className="field">
+                                            <span>今日进展说明</span>
+                                            <textarea
+                                              className="textarea"
+                                              rows={3}
+                                              value={inline.note}
+                                              placeholder="完成了什么、推进到哪一步"
+                                              onChange={(event) =>
+                                                setInline((current) => ({
+                                                  ...current,
+                                                  note: event.target.value
+                                                }))
+                                              }
+                                            />
+                                          </label>
+                                        </div>
+                                        <div className="checkin-inline-actions">
+                                          <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={() => setEditingTask(null)}
+                                          >
+                                            取消
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            onClick={() => saveInline(task)}
+                                          >
+                                            <CheckCircle2 size={13} /> 记录到日报
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="checkin-group-empty">
+                              你当前不是该项目任何任务的责任人，暂无可填写的任务进展。
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="scope-empty">还没有可统计的项目，请先创建项目并拆解任务。</div>
+                  <div className="scope-empty">先选择关联项目，任务进展会自动带入。</div>
                 )}
               </div>
-
-              <div className="scope-preview-bar">
-                <div className="scope-preview-copy">
-                  <span className="scope-preview-icon">
-                    <Sparkles size={15} />
-                  </span>
-                  <div>
-                    <strong>{snapshot ? '数据快照已生成' : '自动汇总项目数据'}</strong>
-                    <p>
-                      {snapshot
-                        ? '统计范围变更后请重新汇总，保存时会再次生成最新快照。'
-                        : '提取周期内的点检、完成任务与风险，自动起草综述和下周计划。'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-dark btn-sm"
-                  onClick={() => requestPreview(form.projectIds, form.weekStart, form.weekEnd)}
-                  disabled={previewing || !form.projectIds.length}
-                >
-                  {previewing ? <Spinner /> : <RefreshCw size={14} />}
-                  {snapshot ? '重新汇总' : '生成周报草稿'}
-                </button>
-              </div>
-              {snapshotStale && (
-                <div className="scope-stale">
-                  <CircleAlert size={13} />
-                  统计周期或项目选择已变化，建议重新汇总后再保存。
-                </div>
-              )}
             </div>
           </section>
 
           <section className="panel editor-card">
-            <div className="editor-card-head">
-              <span className="editor-card-no">02</span>
-              <div>
-                <h2>任务进度点检</h2>
-                <p>逐项确认细分任务的最新进展，点检会写回任务台账并同步刷新数据快照</p>
-              </div>
-            </div>
-            <div className="editor-card-body">
-              <ReportCheckinPanel
-                sections={snapshot?.projects ?? []}
-                stale={snapshotStale}
-                refreshing={previewing}
-                onRefresh={() => requestPreview(form.projectIds, form.weekStart, form.weekEnd)}
-                onCheckedIn={handleCheckedIn}
-              />
-            </div>
-          </section>
-
-          <section className="panel editor-card">
-            <div className="editor-card-head">
+            <header className="editor-card-head">
               <span className="editor-card-no">03</span>
               <div>
-                <h2>周报正文</h2>
-                <p>数据自动汇总之后，用你的判断补上结论与下一步</p>
+                <h2>日报正文</h2>
+                <p>当日进展、完成情况、阻塞风险与次日计划</p>
               </div>
-            </div>
+            </header>
             <div className="editor-card-body">
               <div className="form-grid">
-                <FormField label="周报标题" required span={2} hint="留空时会自动使用「年份 · 第 N 周 · 项目周报」。">
-                  <input
-                    className="input"
-                    value={form.title}
-                    onChange={(event) => updateForm({ title: event.target.value })}
-                    placeholder={`${currentWeek} · 项目周报`}
+                <label className="field field-span-2">
+                  <span>当日进展</span>
+                  <textarea
+                    className="textarea"
+                    rows={4}
+                    value={form.summary}
+                    onChange={(event) => updateForm('summary', event.target.value)}
+                    placeholder="今天推进了什么、整体节奏如何"
                   />
-                </FormField>
-                <FormField label="撰写人">
-                  <MemberPicker
-                    members={authorOptions}
-                    value={form.author}
-                    onChange={(value) => updateForm({ author: value as string })}
-                    mode="single"
-                    placeholder="输入姓名或角色搜索撰写人…"
+                </label>
+                <label className="field">
+                  <span>完成情况</span>
+                  <textarea
+                    className="textarea"
+                    rows={4}
+                    value={form.completed}
+                    onChange={(event) => updateForm('completed', event.target.value)}
+                    placeholder="今天收尾的任务与阶段性成果"
                   />
-                </FormField>
-                <div className="form-field">
-                  <span className="field-label">自动汇总</span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm editor-apply-btn"
-                    onClick={applyAutoDraft}
-                    disabled={!autoDraft}
-                  >
-                    <Sparkles size={13} /> 填入自动生成文案
-                  </button>
-                </div>
-                <FormField label="本周综述" required span={2}>
-                  <div className="editor-textarea">
-                    <textarea
-                      className="textarea"
-                      rows={5}
-                      value={form.summary}
-                      onChange={(event) => updateForm({ summary: event.target.value })}
-                      placeholder="总结本周的整体推进、关键结果与结论…"
-                    />
-                    <span>{form.summary.length} 字</span>
-                  </div>
-                </FormField>
-                <FormField label="下周计划" required span={2}>
-                  <div className="editor-textarea">
-                    <textarea
-                      className="textarea"
-                      rows={5}
-                      value={form.nextPlan}
-                      onChange={(event) => updateForm({ nextPlan: event.target.value })}
-                      placeholder="列出下周优先推进的关键任务与目标…"
-                    />
-                    <span>{form.nextPlan.length} 字</span>
-                  </div>
-                </FormField>
-                <FormField label="风险与关注" span={2} hint="写明阻塞原因、影响范围与需要的支持。">
-                  <div className="editor-textarea">
-                    <textarea
-                      className="textarea"
-                      rows={4}
-                      value={form.risks}
-                      onChange={(event) => updateForm({ risks: event.target.value })}
-                      placeholder="本周暂无明显风险，或补充需要协同的事项…"
-                    />
-                    <span>{form.risks.length} 字</span>
-                  </div>
-                </FormField>
+                </label>
+                <label className="field">
+                  <span>阻塞与风险</span>
+                  <textarea
+                    className="textarea"
+                    rows={4}
+                    value={form.blockers}
+                    onChange={(event) => updateForm('blockers', event.target.value)}
+                    placeholder="需要团队协同或管理者支持的事项"
+                  />
+                </label>
+                <label className="field field-span-2">
+                  <span>次日计划</span>
+                  <textarea
+                    className="textarea"
+                    rows={3}
+                    value={form.nextPlan}
+                    onChange={(event) => updateForm('nextPlan', event.target.value)}
+                    placeholder="明天优先推进的关键任务"
+                  />
+                </label>
               </div>
             </div>
             <div className="editor-card-foot">
               <span>
-                保存草稿不会通知团队，发布后内容与快照将被锁定。
+                <Sparkles size={12} /> 提交后写入任务点检，项目进度、健康度与燃尽图自动更新
               </span>
               <div>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleSubmit(false)}
-                  disabled={Boolean(saving)}
-                >
-                  {saving === 'draft' ? <Spinner /> : <Save size={14} />} 保存草稿
+                <button className="btn btn-secondary btn-sm" onClick={() => persist('draft')} disabled={saving !== null}>
+                  <Save size={13} /> 保存草稿
                 </button>
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => handleSubmit(true)}
-                  disabled={Boolean(saving)}
-                >
-                  {saving === 'publish' ? <Spinner /> : <Send size={14} />} 保存并发布
+                <button className="btn btn-primary btn-sm" onClick={() => persist('submit')} disabled={saving !== null}>
+                  <Send size={13} /> 提交日报
                 </button>
               </div>
             </div>
@@ -651,113 +748,81 @@ export default function ReportEditor() {
             <div className="snapshot-card-head">
               <div>
                 <span className="snapshot-kicker">
-                  <Layers size={12} /> 数据快照
+                  <TrendingUp size={11} /> LIVE SNAPSHOT
                 </span>
-                <h2>本期自动汇总</h2>
+                <h2>今日进展概览</h2>
               </div>
-              {report ? <ReportStatusBadge status={report.status} /> : <span className="snapshot-new">未保存</span>}
+              <FileText size={16} />
             </div>
-
-            {previewing ? (
-              <div className="snapshot-loading">
-                <Spinner size={18} />
-                <span>正在汇总项目数据…</span>
-              </div>
-            ) : snapshot ? (
-              <>
-                <div className="snapshot-meeting">
-                  <span>
-                    {weekLabel(form.weekStart)} · {formatDateRange(form.weekStart, form.weekEnd)}
+            <div className="editor-card-body">
+              <div className="report-metric-row snapshot-metrics">
+                <div className="report-metric">
+                  <span className="report-metric-icon metric-success">
+                    <FolderKanban size={16} />
                   </span>
-                  <em>{timeAgo(snapshot.generatedAt)}生成</em>
-                </div>
-                <div className="snapshot-metrics">
                   <div>
-                    <span>
-                      <Layers size={12} /> 项目
-                    </span>
-                    <strong>{snapshot.metrics.projects}</strong>
-                  </div>
-                  <div>
-                    <span>
-                      <CheckCircle2 size={12} /> 完成
-                    </span>
-                    <strong>{snapshot.metrics.tasksCompleted}</strong>
-                  </div>
-                  <div>
-                    <span>
-                      <ClipboardCheck size={12} /> 任务点检
-                    </span>
-                    <strong>
-                      {snapshot.metrics.tasksCheckedIn ?? 0}/{snapshot.metrics.tasksTotal ?? 0}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>
-                      <TrendingUp size={12} /> 均进度
-                    </span>
-                    <strong>{snapshot.metrics.averageProgress}%</strong>
+                    <span>关联项目</span>
+                    <strong>{projectIds.length}</strong>
                   </div>
                 </div>
-                {(snapshot.metrics.blockedCount > 0 || snapshot.metrics.overdueCount > 0) && (
-                  <div className="snapshot-risk">
-                    <CircleAlert size={13} />
-                    {snapshot.metrics.blockedCount} 项阻塞 · {snapshot.metrics.overdueCount} 项逾期
+                <div className="report-metric">
+                  <span className="report-metric-icon metric-info">
+                    <ListChecks size={16} />
+                  </span>
+                  <div>
+                    <span>任务进展</span>
+                    <strong>{stagedList.length}</strong>
                   </div>
-                )}
-                <div className="snapshot-projects">
-                  {snapshot.projects.map((section: ReportProjectSection) => (
-                    <div className="snapshot-project" key={section.projectId}>
-                      <div className="snapshot-project-head">
-                        <span>{section.code}</span>
-                        <strong>{section.name}</strong>
-                        <em>{section.progress}%</em>
-                      </div>
-                      <ProgressBar value={section.progress} height={4} />
-                      <div className="snapshot-project-tags">
-                        <span>完成 {section.completedTasks.length}</span>
-                        <span>
-                          点检 {section.checkedTasks ?? 0}/{section.tasks?.length ?? 0}
-                        </span>
-                        {section.blockers.length > 0 && (
-                          <span className="snapshot-tag-risk">阻塞 {section.blockers.length}</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
                 </div>
-                <div className="snapshot-footnote">
-                  保存时会按当前统计范围重新生成快照，确保周报数据可回溯。
+                <div className="report-metric">
+                  <span className="report-metric-icon metric-neutral">
+                    <CheckCircle2 size={16} />
+                  </span>
+                  <div>
+                    <span>完成项</span>
+                    <strong>{stagedDone}</strong>
+                  </div>
                 </div>
-              </>
-            ) : (
-              <div className="snapshot-empty">
-                <span className="snapshot-empty-icon">
-                  <Sparkles size={19} />
-                </span>
-                <h3>还没有数据快照</h3>
-                <p>选择统计周期和项目后，点击「生成周报草稿」自动汇总。</p>
-                <button
-                  type="button"
-                  className="btn btn-soft btn-sm"
-                  onClick={() => requestPreview(form.projectIds, form.weekStart, form.weekEnd)}
-                  disabled={!form.projectIds.length || previewing}
-                >
-                  <RefreshCw size={13} /> 立即汇总
-                </button>
+                <div className="report-metric">
+                  <span className="report-metric-icon metric-warning">
+                    <TrendingUp size={16} />
+                  </span>
+                  <div>
+                    <span>平均进度</span>
+                    <strong>{averageProgress}%</strong>
+                  </div>
+                </div>
               </div>
-            )}
+              <div className="snapshot-tip">
+                <CircleAlert size={13} />
+                <p>
+                  草稿只保存文字与暂存进展；点击「提交日报」才会把任务进度写回项目。
+                </p>
+              </div>
+            </div>
           </section>
 
-          {coveredProjects.length > 0 && (
-            <section className="snapshot-covered">
-              <span>本期覆盖 · {coveredProjects.length} 个项目</span>
-              <div>
-                {coveredProjects.map((project) => (
-                  <span key={project.id} className="covered-chip">
-                    <Avatar name={project.owner} size={17} />
-                    {project.name}
+          {sections.length > 0 && (
+            <section className="panel snapshot-card">
+              <div className="snapshot-card-head">
+                <div>
+                  <span className="snapshot-kicker">
+                    <FolderKanban size={11} /> PROJECTS
                   </span>
+                  <h2>项目实时进度</h2>
+                </div>
+              </div>
+              <div className="editor-card-body snapshot-projects">
+                {sections.map((section) => (
+                  <div key={section.projectId} className="snapshot-project-row">
+                    <div>
+                      <strong>{section.name}</strong>
+                      <span>
+                        {section.stats.done}/{section.stats.total} 项完成
+                      </span>
+                    </div>
+                    <em>{section.progress}%</em>
+                  </div>
                 ))}
               </div>
             </section>

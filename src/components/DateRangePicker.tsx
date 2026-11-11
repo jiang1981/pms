@@ -62,7 +62,7 @@ interface DateRangePickerProps {
   className?: string;
   ariaLabel?: string;
   placeholder?: string;
-  /** 快捷项口径：项目/任务用 本周·本月·未来 30 天；周报用 上周·本周（单日期模式不展示快捷项） */
+  /** 快捷项口径：项目/任务用 本周·本月·未来 30 天；日报用 上周·本周（单日期模式不展示快捷项） */
   shortcuts?: 'project' | 'week';
 }
 

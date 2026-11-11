@@ -128,7 +128,7 @@ const navigation: NavEntry[] = [
   { to: '/projects', label: '项目管理', icon: FolderKanban },
   { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
   { to: '/software', label: '工控软件', icon: Cpu },
-  { to: '/reports', label: '周报管理', icon: BookOpenText },
+  { to: '/daily-reports', label: '日报管理', icon: BookOpenText },
   { to: '/notifications', label: '通知中心', icon: Bell }
 ];
 
@@ -484,7 +484,7 @@ export default function Layout() {
               label={item.label}
               icon={item.icon}
               end={item.end}
-              dot={item.to === '/reports'}
+              dot={false}
               badge={item.to === '/notifications' ? unread : undefined}
             />
           ))}
@@ -513,7 +513,7 @@ export default function Layout() {
             <Sparkles size={15} />
           </span>
           <strong>让交付有迹可循</strong>
-          <p>从需求评审、任务拆解到周报沉淀，一个工作台完成。</p>
+          <p>从需求评审、任务拆解到日报沉淀，一个工作台完成。</p>
           <button onClick={() => navigate('/projects')}>
             查看项目进展 <ArrowUpRight size={13} />
           </button>

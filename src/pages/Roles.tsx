@@ -147,7 +147,7 @@ export default function Roles() {
         key: form.key.trim() || undefined,
         label: form.label.trim(),
         description: form.description.trim(),
-        permissions: ['report:write']
+        permissions: ['daily:write']
       });
       setData(result);
       const created = result.role;
@@ -408,7 +408,7 @@ export default function Roles() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="新建自定义角色"
-        subtitle="自定义角色默认只拥有「编写周报」，创建后请在矩阵中补齐所需权限。"
+        subtitle="自定义角色默认只拥有「编写日报」，创建后请在矩阵中补齐所需权限。"
         width={560}
         footer={
           <>

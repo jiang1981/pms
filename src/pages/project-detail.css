@@ -3358,3 +3358,125 @@
   }
 }
 
+/* 日报覆盖 */
+.daily-coverage-panel {
+  margin-top: 14px;
+}
+
+.daily-coverage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 10px var(--overview-list-inset, 18px);
+  border-bottom: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.daily-coverage-summary strong {
+  margin-right: 2px;
+  color: var(--ink-800);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.daily-coverage-summary .is-success strong {
+  color: var(--green-700, #2f6b4f);
+}
+
+.daily-coverage-summary .is-warning strong {
+  color: var(--gold-700, #8c6725);
+}
+
+.daily-coverage-summary .is-danger strong {
+  color: var(--danger-600, #b64b32);
+}
+
+.daily-coverage-days {
+  display: flex;
+  flex-direction: column;
+}
+
+.daily-coverage-day {
+  display: grid;
+  grid-template-columns: 92px 82px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px var(--overview-list-inset, 18px);
+  border-bottom: 1px solid var(--line);
+}
+
+.daily-coverage-day:last-child {
+  border-bottom: none;
+}
+
+.daily-coverage-day.is-missing {
+  background: rgba(190, 88, 60, 0.025);
+}
+
+.coverage-date {
+  color: var(--ink-700);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.coverage-state {
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.daily-coverage-day.is-complete .coverage-state {
+  color: var(--green-700, #2f6b4f);
+}
+
+.coverage-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.coverage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-600);
+  font-size: 9.5px;
+}
+
+.coverage-chip.is-done {
+  border-color: rgba(85, 142, 111, 0.25);
+  background: rgba(85, 142, 111, 0.06);
+}
+
+.coverage-chip.is-late {
+  border-color: rgba(176, 128, 48, 0.28);
+  background: rgba(176, 128, 48, 0.08);
+  color: var(--gold-700, #8c6725);
+}
+
+.coverage-chip.is-missing {
+  border-color: rgba(190, 88, 60, 0.24);
+  background: rgba(190, 88, 60, 0.06);
+  color: var(--danger-600, #b64b32);
+}
+
+.coverage-empty {
+  color: var(--ink-300);
+  font-size: 9.5px;
+}
+
+@media (max-width: 900px) {
+  .daily-coverage-day {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .coverage-names {
+    grid-column: 1 / -1;
+  }
+}
+

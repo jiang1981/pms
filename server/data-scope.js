@@ -108,10 +108,10 @@ export function isProjectOwner(req, projectId) {
   return project.owner === req.actorName;
 }
 
-/** 责任人只负责执行：任务分解的增删改仍限项目负责人，点检与周报另行放开。 */
+/** 责任人只负责执行：任务分解的增删改仍限项目负责人，点检与日报另行放开。 */
 export function assertProjectOwned(req, projectId) {
   if (isProjectOwner(req, projectId)) return;
-  throw httpError(403, '项目结构与任务分解由项目负责人维护，你可以点检自己承担的任务并填写项目周报');
+  throw httpError(403, '项目结构与任务分解由项目负责人维护，你可以点检自己承担的任务并填写项目日报');
 }
 
 /** 我提交、我评审（含流程中被点名的节点）、或知会我的需求；self 档位只保留我提交的需求 */

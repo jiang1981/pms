@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
@@ -73,10 +73,12 @@ export default function App() {
         <Route path="software" element={<Software />} />
         <Route path="software/:id" element={<SoftwareDetail />} />
         <Route path="notifications" element={<Notifications />} />
-        <Route path="reports" element={<Reports />} />
-        <Route path="reports/new" element={<ReportEditor />} />
-        <Route path="reports/:id" element={<ReportDetail />} />
-        <Route path="reports/:id/edit" element={<ReportEditor />} />
+        <Route path="daily-reports" element={<Reports />} />
+        <Route path="daily-reports/new" element={<ReportEditor />} />
+        <Route path="daily-reports/:id" element={<ReportDetail />} />
+        <Route path="daily-reports/:id/edit" element={<ReportEditor />} />
+        <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
+        <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route
           path="team/cockpit"
           element={

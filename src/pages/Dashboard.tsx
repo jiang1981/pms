@@ -20,11 +20,9 @@ import { api } from '../lib/api';
 import { REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META, TASK_STATUS_META, roleOf } from '../lib/constants';
 import {
   formatDate,
-  formatDateRange,
   greeting,
   timeAgo,
-  todayLabel,
-  weekLabel
+  todayLabel
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
@@ -208,7 +206,7 @@ function MyTasksPanel({
   );
 }
 
-/** 左栏放个人事务，右栏放项目 / 评审 / 周报，避免自动均分把新块挤到不相关的位置 */
+/** 左栏放个人事务，右栏放项目 / 评审 / 日报，避免自动均分把新块挤到不相关的位置 */
 const LEFT_SECTIONS = ['myrequirements', 'mytasks', 'approval', 'myversions', 'verification'];
 const RIGHT_SECTIONS = ['project', 'requirement', 'risk', 'report'];
 
@@ -291,15 +289,15 @@ function buildTodos(data: OverviewData, navigate: (path: string) => void): TodoI
     });
   }
 
-  if (mine.reportDue) {
+  if (mine.dailyDue) {
     items.push({
-      key: 'report-due',
+      key: 'daily-due',
       icon: BookOpenText,
-      label: '本周周报还没提交',
-      detail: '可自动汇总本周项目进度、完成任务与风险点检',
-      action: '去写周报',
+      label: '今天的日报还没提交',
+      detail: '写日报时自动带入今日任务进展，提交后同步项目进度',
+      action: '去写日报',
       tone: 'normal',
-      onClick: () => navigate('/reports/new')
+      onClick: () => navigate('/daily-reports/new')
     });
   }
 
@@ -402,10 +400,10 @@ export default function Dashboard() {
       description={description}
       actions={
         <>
-          {can('report:write') ? (
-            <button className="btn btn-secondary" onClick={() => navigate('/reports')}>
+          {can('daily:write') ? (
+            <button className="btn btn-secondary" onClick={() => navigate('/daily-reports')}>
               <CalendarClock size={15} />
-              本周周报
+              今日日报
             </button>
           ) : null}
           {can('requirement:create') ? (
@@ -445,15 +443,14 @@ export default function Dashboard() {
     reviewQueue,
     recentCheckins,
     dueSoon,
-    currentWeekReport,
+    currentDayReport,
     mine,
     myStats,
     approvals
   } = data;
-  const weekMetrics = currentWeekReport?.snapshot?.metrics;
   const maxTrend = Math.max(1, ...data.trend.map((day) => day.count));
   const todos = buildTodos(data, navigate);
-  const canWriteReport = can('report:write');
+  const canWriteReport = can('daily:write');
 
   const sections: Record<string, () => React.ReactNode> = {
     approval: () => (approvals ? <ApprovalLedger key="approval" approvals={approvals} /> : null),
@@ -793,35 +790,38 @@ export default function Dashboard() {
       <section className="panel weekly-report" key="report">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">本周周报</h2>
+            <h2 className="panel-title">今日日报</h2>
             <p>
-              {currentWeekReport
-                ? `${weekLabel(currentWeekReport.weekStart)} · ${formatDateRange(currentWeekReport.weekStart, currentWeekReport.weekEnd)}`
-                : `${weekLabel(new Date().toISOString().slice(0, 10))} · 尚未创建`}
+              {currentDayReport
+                ? `${formatDate(currentDayReport.reportDate, true)} · ${currentDayReport.author}`
+                : `${todayLabel()} · 尚未创建`}
             </p>
           </div>
-          {currentWeekReport ? (
-            <ReportStatusBadge status={currentWeekReport.status} />
+          {currentDayReport ? (
+            <ReportStatusBadge status={currentDayReport.status} />
           ) : (
             <Badge tone="neutral">未创建</Badge>
           )}
         </div>
         <div className="weekly-body">
-          {currentWeekReport ? (
+          {currentDayReport ? (
             <>
-              <h3>{currentWeekReport.title}</h3>
-              <p className="weekly-summary">{currentWeekReport.summary}</p>
+              <h3>
+                {formatDate(currentDayReport.reportDate, true)} · {currentDayReport.author}的日报
+                {currentDayReport.late && <span className="report-late-badge">迟报</span>}
+              </h3>
+              <p className="weekly-summary">{currentDayReport.summary}</p>
               <div className="weekly-metrics">
                 <div>
-                  <strong>{weekMetrics?.tasksCompleted ?? 0}</strong>
-                  <span>完成任务</span>
+                  <strong>{currentDayReport.itemCount}</strong>
+                  <span>任务进展</span>
                 </div>
                 <div>
-                  <strong>{weekMetrics?.checkins ?? 0}</strong>
-                  <span>点检记录</span>
+                  <strong>{currentDayReport.completedCount}</strong>
+                  <span>完成项</span>
                 </div>
                 <div>
-                  <strong>{weekMetrics?.averageProgress ?? 0}%</strong>
+                  <strong>{currentDayReport.averageProgress || 0}%</strong>
                   <span>平均进度</span>
                 </div>
               </div>
@@ -830,36 +830,36 @@ export default function Dashboard() {
                   className="btn btn-primary btn-sm"
                   onClick={() =>
                     navigate(
-                      currentWeekReport.status === 'draft'
-                        ? `/reports/${currentWeekReport.id}/edit`
-                        : `/reports/${currentWeekReport.id}`
+                      currentDayReport.status === 'draft'
+                        ? `/daily-reports/${currentDayReport.id}/edit`
+                        : `/daily-reports/${currentDayReport.id}`
                     )
                   }
                 >
-                  {currentWeekReport.status === 'draft' ? '继续完善' : '查看周报'}
+                  {currentDayReport.status === 'draft' ? '继续完善' : '查看日报'}
                   <ArrowRight size={13} />
                 </button>
-                <Link to="/reports" className="link-button">
-                  周报中心 <ArrowUpRight size={12} />
+                <Link to="/daily-reports" className="link-button">
+                  日报中心 <ArrowUpRight size={12} />
                 </Link>
               </div>
             </>
           ) : (
             <>
-              <h3>{canWriteReport ? '本周的项目沉淀，还差一份周报' : '本周还没有新的周报'}</h3>
+              <h3>{canWriteReport ? '今天的项目进展，还差一份日报' : '今天还没有新的日报'}</h3>
               <p className="weekly-summary">
                 {canWriteReport
-                  ? '自动汇总各项目进度、完成任务与风险，用更少时间完成本周复盘。'
-                  : '周报由项目负责人与室主任撰写，可以在周报中心查看团队本周的复盘结论。'}
+                  ? '自动带入今日任务进展、完成情况与风险，提交后直接写回项目进度。'
+                  : '日报由项目负责人与任务负责人撰写，可以在日报中心查看团队今天的工作进展。'}
               </p>
               <div className="weekly-actions">
                 {canWriteReport ? (
-                  <button className="btn btn-primary btn-sm" onClick={() => navigate('/reports/new')}>
-                    生成本周周报 <ArrowRight size={13} />
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate('/daily-reports/new')}>
+                    写今日日报 <ArrowRight size={13} />
                   </button>
                 ) : (
-                  <Link to="/reports" className="link-button">
-                    周报中心 <ArrowUpRight size={13} />
+                  <Link to="/daily-reports" className="link-button">
+                    日报中心 <ArrowUpRight size={13} />
                   </Link>
                 )}
               </div>
@@ -910,7 +910,7 @@ export default function Dashboard() {
             compact
             icon={ListTodo}
             title="当前没有待办，节奏很好"
-            description="逾期任务、Issue、周报与未读通知都不在你名下时，这里会保持空白；审批结论见下方「审批台账」。"
+            description="逾期任务、Issue、日报与未读通知都不在你名下时，这里会保持空白；审批结论见下方「审批台账」。"
           />
         )}
       </section>

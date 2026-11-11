@@ -55,7 +55,7 @@ export const DATA_SCOPE_OPTIONS: {
   {
     key: 'all',
     label: '全部',
-    description: '所有项目及其下属的需求、任务、Issue、变更与周报。',
+    description: '所有项目及其下属的需求、任务、Issue、变更与日报。',
     impact: '可见全公司业务数据'
   },
   {
@@ -73,7 +73,7 @@ export const DATA_SCOPE_OPTIONS: {
   {
     key: 'self',
     label: '仅本人相关',
-    description: '我负责或承担任务的项目；需求只看我提交的，Issue 只看我登记的，周报只看本人。',
+    description: '我负责或承担任务的项目；需求只看我提交的，Issue 只看我登记的，日报只看本人。',
     impact: '最窄的个人范围'
   }
 ];

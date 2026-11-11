@@ -61,7 +61,7 @@ const KIND_ICON: Record<string, typeof BellRing> = {
   task_assigned: ClipboardCheck,
   issue_assigned: CircleAlert,
   issue_resolved: CheckCheck,
-  report_published: BookOpenText
+  daily_report_published: BookOpenText
 };
 
 function linkLabel(link?: string) {
@@ -70,7 +70,7 @@ function linkLabel(link?: string) {
   if (link.startsWith('/requirements')) return '查看需求';
   if (link.startsWith('/projects')) return '查看项目';
   if (link.startsWith('/issues')) return '查看 Issue';
-  if (link.startsWith('/reports')) return '查看周报';
+  if (link.startsWith('/daily-reports')) return '查看日报';
   return '查看详情';
 }
 
@@ -153,7 +153,7 @@ export default function Notifications() {
           </span>
         }
         title="通知中心"
-        description="需求评审、版本发布、项目变更、任务分配、Issue 指派与周报发布的消息都会在这里留痕，点击通知可直达对应台账。"
+        description="需求评审、版本发布、项目变更、任务分配、Issue 指派与日报提交的消息都会在这里留痕，点击通知可直达对应台账。"
         actions={
           <button className="btn btn-secondary" onClick={markAll} disabled={busyId === -1 || data.unread === 0}>
             <CheckCheck size={15} />

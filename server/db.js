@@ -3,15 +3,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import {
-  endOfWeek,
-  isoWeekNumber,
   offsetDate,
   offsetIso,
-  shiftWeek,
-  startOfWeek,
   toDateStr
 } from './date.js';
-import { generateReportDraft } from './report-builder.js';
 import {
   defaultSteps,
   migrateDefaultFlowChains,
@@ -127,20 +122,42 @@ db.exec(`
     createdAt TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS weeklyReports (
+  /** 日报：按人按天一份，可覆盖多个项目；提交后才把任务进展写回任务台账 */
+  CREATE TABLE IF NOT EXISTS dailyReports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    weekStart TEXT NOT NULL,
-    weekEnd TEXT NOT NULL,
+    reportDate TEXT NOT NULL,
     author TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft',
     summary TEXT NOT NULL DEFAULT '',
+    completed TEXT NOT NULL DEFAULT '',
+    blockers TEXT NOT NULL DEFAULT '',
     nextPlan TEXT NOT NULL DEFAULT '',
-    risks TEXT NOT NULL DEFAULT '',
-    projectIds TEXT NOT NULL DEFAULT '[]',
-    snapshot TEXT,
+    submittedAt TEXT,
     createdAt TEXT NOT NULL,
-    updatedAt TEXT NOT NULL
+    updatedAt TEXT NOT NULL,
+    UNIQUE(author, reportDate)
+  );
+
+  CREATE TABLE IF NOT EXISTS dailyReportProjects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reportId INTEGER NOT NULL REFERENCES dailyReports(id) ON DELETE CASCADE,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    UNIQUE(reportId, projectId)
+  );
+
+  /** 日报中的任务进展条目；taskId 为空表示只记录项目级进展 */
+  CREATE TABLE IF NOT EXISTS dailyReportItems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reportId INTEGER NOT NULL REFERENCES dailyReports(id) ON DELETE CASCADE,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    taskId INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    progressBefore INTEGER NOT NULL DEFAULT 0,
+    progressAfter INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    blocker TEXT NOT NULL DEFAULT '',
+    completed INTEGER NOT NULL DEFAULT 0,
+    applied INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS issues (
@@ -505,7 +522,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId);
   CREATE INDEX IF NOT EXISTS idx_checkins_task ON checkins(taskId);
   CREATE INDEX IF NOT EXISTS idx_project_startup ON projectStartupConfirmations(projectId, round, status);
-  CREATE INDEX IF NOT EXISTS idx_reports_week ON weeklyReports(weekStart);
+  CREATE INDEX IF NOT EXISTS idx_daily_reports_date ON dailyReports(reportDate, author);
+  CREATE INDEX IF NOT EXISTS idx_daily_report_projects ON dailyReportProjects(projectId, reportId);
+  CREATE INDEX IF NOT EXISTS idx_daily_report_items ON dailyReportItems(reportId, projectId);
+  CREATE INDEX IF NOT EXISTS idx_daily_report_items_task ON dailyReportItems(taskId);
   CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);
   CREATE INDEX IF NOT EXISTS idx_issues_project ON issues(projectId);
   CREATE INDEX IF NOT EXISTS idx_software_status ON controlSoftware(status);
@@ -1260,58 +1280,7 @@ function seedDatabase() {
       sortOrder: 4
     });
 
-    // 周报数据
-    const currentWeekStart = startOfWeek();
-    const currentWeekEnd = endOfWeek();
-    const previousWeekStart = shiftWeek(currentWeekStart, -1);
-    const previousWeekEnd = shiftWeek(currentWeekEnd, -1);
-    const activeProjectIds = [projectIds[1], projectIds[2], projectIds[3]];
-
-    const insertReport = db.prepare(`
-      INSERT INTO weeklyReports
-      (title, weekStart, weekEnd, author, status, summary, nextPlan, risks, projectIds, snapshot, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    const previousDraft = generateReportDraft(db, {
-      weekStart: previousWeekStart,
-      weekEnd: previousWeekEnd,
-      projectIds: activeProjectIds
-    });
-    insertReport.run(
-      `${new Date(`${previousWeekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(previousWeekStart)} 周 · 项目周报`,
-      previousWeekStart,
-      previousWeekEnd,
-      '陈晨',
-      'published',
-      previousDraft.summary,
-      previousDraft.nextPlan,
-      previousDraft.risks,
-      JSON.stringify(activeProjectIds),
-      JSON.stringify(previousDraft.snapshot),
-      offsetIso(-1, 18, 30),
-      offsetIso(-1, 18, 30)
-    );
-
-    const currentDraft = generateReportDraft(db, {
-      weekStart: currentWeekStart,
-      weekEnd: currentWeekEnd,
-      projectIds: activeProjectIds
-    });
-    insertReport.run(
-      `${new Date(`${currentWeekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(currentWeekStart)} 周 · 项目周报`,
-      currentWeekStart,
-      currentWeekEnd,
-      '陈晨',
-      'draft',
-      currentDraft.summary,
-      currentDraft.nextPlan,
-      currentDraft.risks,
-      JSON.stringify(activeProjectIds),
-      JSON.stringify(currentDraft.snapshot),
-      now,
-      now
-    );
+    // 日报示例数据由 seedDailyReports 统一生成
 
     db.exec('COMMIT');
   } catch (error) {
@@ -1938,6 +1907,65 @@ function seedVersionReviewFlow() {
   });
 }
 
+/** 日报迁移：补齐点检来源字段，清理旧周报表，并改写历史周报通知。 */
+function migrateDailyReports() {
+  ensureColumn('checkins', 'source', "TEXT NOT NULL DEFAULT 'project'");
+  ensureColumn('checkins', 'dailyReportId', 'INTEGER');
+
+  const hasWeekly = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weeklyReports'")
+    .get();
+  if (hasWeekly) {
+    const rowCount = db.prepare('SELECT COUNT(*) AS count FROM weeklyReports').get().count;
+    const indexRows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'weeklyReports'")
+      .all()
+      .map((row) => row.name);
+    db.exec('DROP INDEX IF EXISTS idx_reports_week');
+    db.exec('DROP TABLE weeklyReports');
+    console.log(`[migrate] 已删除旧周报表 weeklyReports：${rowCount} 行，索引 ${indexRows.join(', ') || '无'}`);
+  }
+
+  const legacyNotifications = db
+    .prepare("SELECT COUNT(*) AS count FROM notifications WHERE kind = 'report_published'")
+    .get().count;
+  if (legacyNotifications) {
+    db.prepare(
+      `UPDATE notifications
+       SET kind = 'daily_report_published',
+           link = '/daily-reports',
+           title = REPLACE(title, '周报', '日报'),
+           body = REPLACE(body, '周报', '日报')
+       WHERE kind = 'report_published'`
+    ).run();
+    console.log(`[migrate] 已改写旧周报通知：${legacyNotifications} 条`);
+  }
+}
+
+/** 开发环境示例：为当前用户准备一份当天日报草稿，便于直接进入日报流程。 */
+function seedDailyReports() {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM dailyReports').get().count;
+  if (count > 0) return;
+  const projects = db
+    .prepare(
+      "SELECT id, name FROM projects WHERE status IN ('in_progress', 'on_hold', 'planning') ORDER BY id LIMIT 4"
+    )
+    .all();
+  if (!projects.length) return;
+  const now = new Date().toISOString();
+  const reportDate = toDateStr();
+  const result = db
+    .prepare(
+      `INSERT INTO dailyReports (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt)
+       VALUES (?, ?, 'draft', ?, '', '', '', NULL, ?, ?)`
+    )
+    .run(reportDate, CURRENT_USER.name, '今日项目进展待补充。', now, now);
+  const insertProject = db.prepare(
+    'INSERT OR IGNORE INTO dailyReportProjects (reportId, projectId) VALUES (?, ?)'
+  );
+  projects.forEach((project) => insertProject.run(result.lastInsertRowid, project.id));
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -1968,7 +1996,7 @@ ensureColumn('requirementChangeNodes', 'checklist', "TEXT NOT NULL DEFAULT '[]'"
 backfillProjectCompletedAt();
 ensureColumn('systemUsers', 'extraPermissions', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('tasks', 'assignees', "TEXT NOT NULL DEFAULT '[]'");
-// 老库升级：启动确认表补齐轮次与拒绝说明字段（新库由上面的 CREATE TABLE 直接建好）
+// 启动确认表补齐轮次与拒绝说明字段（新库由上面的 CREATE TABLE 直接建好）
 ensureColumn('projectStartupConfirmations', 'round', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('projectStartupConfirmations', 'comment', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('projectStartupConfirmations', 'decidedAt', 'TEXT');
@@ -1983,8 +2011,10 @@ ensureColumn('softwareReviewNodes', 'nodeType', "TEXT NOT NULL DEFAULT 'approval
 migrateDefaultReviewersColumn(db);
 migrateRosterRoleColumns(db);
 dropMemberRoleColumn(db);
+migrateDailyReports();
 seedDatabase();
 seedOperationsDatabase();
+seedDailyReports();
 seedFlowSteps(db);
 seedVersionReviewFlow();
 // 角色数据范围档位：仅首次建列时执行一次映射，后续以角色设置为准

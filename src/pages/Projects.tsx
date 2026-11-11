@@ -12,7 +12,8 @@ import {
   GitMerge,
   ListChecks,
   Plus,
-  Timer
+  Timer,
+  Users
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Project, Tone } from '../lib/types';
@@ -147,6 +148,21 @@ function ProjectRow({ project }: { project: Project }) {
             <span className="project-merge-flag" title={`由 ${project.mergedCount! + 1} 条需求合并立项`}>
               <GitMerge size={11} />
               <span className="project-flag-text">合并 {project.mergedCount! + 1} 条需求</span>
+            </span>
+          )}
+          {!isClosedStatus(project.status) && (project.dailyCoverage?.missing ?? 0) > 0 && (
+            <span
+              className="project-daily-flag is-missing"
+              title={`今日应报 ${project.dailyCoverage!.expected} 人，未提交：${project.dailyCoverage!.missingNames.join('、')}`}
+            >
+              <Users size={11} />
+              <span className="project-flag-text">今日缺报 {project.dailyCoverage!.missing}</span>
+            </span>
+          )}
+          {!isClosedStatus(project.status) && (project.dailyCoverage?.late ?? 0) > 0 && (
+            <span className="project-daily-flag is-late" title="今日存在迟报日报">
+              <Timer size={11} />
+              <span className="project-flag-text">迟报 {project.dailyCoverage!.late}</span>
             </span>
           )}
         </div>

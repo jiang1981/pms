@@ -717,3 +717,24 @@
   }
 }
 
+.project-daily-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.project-daily-flag.is-missing {
+  background: rgba(190, 88, 60, 0.1);
+  color: var(--danger-600, #b64b32);
+}
+
+.project-daily-flag.is-late {
+  background: rgba(176, 128, 48, 0.12);
+  color: var(--gold-700, #8c6725);
+}
+

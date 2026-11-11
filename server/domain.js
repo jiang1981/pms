@@ -290,14 +290,6 @@ export function taskView(task) {
   };
 }
 
-export function reportView(report) {
-  return {
-    ...report,
-    projectIds: safeJson(report.projectIds, []),
-    snapshot: safeJson(report.snapshot, null)
-  };
-}
-
 export function safeJson(value, fallback) {
   if (value == null) return fallback;
   if (typeof value !== 'string') return value;

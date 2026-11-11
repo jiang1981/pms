@@ -3,7 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, nextCode, notify, uploadsDir } from './db.js';
-import { generateReportDraft } from './report-builder.js';
+import {
+  dailyCoverageSummary,
+  dailyReportDetail,
+  dailyReportView,
+  generateDailyDraft,
+  listDailyReports,
+  localDateOf,
+  projectCoverageMap,
+  projectDailyCoverage
+} from './daily-report.js';
 import { NOTIFY_CHANNELS, channelSummary, dispatchNotification } from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
@@ -123,9 +132,9 @@ import {
   isTaskAssignee,
   leafTasks,
   memberOf,
+  projectProgress,
   recalcProjectDates,
   recalcTaskDatesForProject,
-  reportView,
   requirementDisplayStatus,
   safeJson,
   taskView,
@@ -136,7 +145,7 @@ import {
   dateRangeLabel,
   daysBetween,
   endOfWeek,
-  isoWeekNumber,
+  offsetDate,
   startOfWeek,
   toDateStr
 } from './date.js';
@@ -486,14 +495,6 @@ function recentCheckins(limit = 8, projectId = null) {
     ? db.prepare(sql).all(projectId, limit)
     : db.prepare(sql).all(limit);
   return rows.map(enrichCheckin);
-}
-
-function currentWeekReport() {
-  const weekStart = startOfWeek();
-  const row = db
-    .prepare('SELECT * FROM weeklyReports WHERE weekStart = ? ORDER BY id DESC LIMIT 1')
-    .get(weekStart);
-  return row ? reportView(row) : null;
 }
 
 function projectWithContext(project, tasks = allTasks()) {
@@ -888,11 +889,11 @@ app.get(
         };
       });
 
-    const myReportDue =
-      can(req.actor, 'report:write') &&
-      !db
-        .prepare('SELECT id FROM weeklyReports WHERE weekStart = ? AND author = ?')
-        .get(weekStart, actorName);
+    const dailyToday = toDateStr();
+    const myDailyReport = db
+      .prepare('SELECT * FROM dailyReports WHERE reportDate = ? AND author = ? ORDER BY id DESC LIMIT 1')
+      .get(dailyToday, actorName);
+    const myReportDue = can(req.actor, 'daily:write') && !myDailyReport;
 
     const myLeaves = myOpenLeaves;
     const myWeekCheckins = weekCheckins.filter((checkin) => checkin.author === actorName);
@@ -934,6 +935,7 @@ app.get(
         verifyQueue,
         myRequirements,
         reportDue: Boolean(myReportDue),
+        dailyDue: Boolean(myReportDue),
         unreadNotifications: db
           .prepare('SELECT COUNT(*) AS count FROM notifications WHERE read = 0 AND recipient = ?')
           .get(actorName).count
@@ -970,17 +972,30 @@ app.get(
       issues: highlightedIssues,
       teamLoad,
       trend,
-      currentWeekReport: hasGlobalScope(req)
-        ? currentWeekReport()
-        : (() => {
-            const mine = db
-              .prepare('SELECT * FROM weeklyReports WHERE weekStart = ? AND author = ? ORDER BY id DESC LIMIT 1')
-              .get(weekStart, actorName);
-            return mine ? reportView(mine) : null;
-          })(),
+      currentDayReport: (() => {
+        const row = hasGlobalScope(req)
+          ? db
+              .prepare(
+                'SELECT * FROM dailyReports WHERE reportDate = ? ORDER BY (author = ?) DESC, id DESC LIMIT 1'
+              )
+              .get(dailyToday, actorName) || null
+          : myDailyReport || null;
+        if (!row) return null;
+        const view = dailyReportView(row);
+        const taskItems = view.items.filter((item) => item.taskId);
+        return {
+          ...view,
+          averageProgress: taskItems.length
+            ? Math.round(
+                taskItems.reduce((sum, item) => sum + Number(item.progressAfter || 0), 0) /
+                  taskItems.length
+              )
+            : 0
+        };
+      })(),
       scopeNote: hasGlobalScope(req)
         ? ''
-        : '工作台只统计与你相关的需求、项目、任务、Issue 与周报，待你评审或审批的条目会始终可见。',
+        : '工作台只统计与你相关的需求、项目、任务、Issue 与日报，待你评审或审批的条目会始终可见。',
       approvals: approvalBlock(actorName, today),
       generatedAt: new Date().toISOString()
     });
@@ -2713,6 +2728,11 @@ app.get(
     if (status && status !== 'all') {
       projects = projects.filter((project) => project.status === status);
     }
+    const coverage = projectCoverageMap(projects, toDateStr());
+    projects = projects.map((project) => ({
+      ...project,
+      dailyCoverage: coverage.get(project.id) ?? null
+    }));
     const counts = { all: projects.length };
     for (const key of Object.keys(PROJECT_STATUS)) {
       counts[key] = projects.filter((project) => project.status === key).length;
@@ -3222,6 +3242,7 @@ function projectPayload(req, projectId) {
       changeGuard: projectChangeGuard(project.id)
     },
     checkins: recentCheckins(100, project.id),
+    dailyCoverage: projectDailyCoverage(project.id, offsetDate(-6), toDateStr()),
     issues: projectIssues(req, project.id),
     releaseVersions: stageVersionRows(project.id),
     changes,
@@ -5289,7 +5310,7 @@ const NOTIFICATION_KIND = {
   task_assigned: { label: '任务分配', tone: 'info' },
   issue_assigned: { label: 'Issue 指派', tone: 'warning' },
   issue_resolved: { label: 'Issue 已解决', tone: 'success' },
-  report_published: { label: '周报发布', tone: 'success' }
+  daily_report_published: { label: '日报提交', tone: 'success' }
 };
 
 function notificationView(row) {
@@ -5600,208 +5621,430 @@ app.delete(
   })
 );
 
-// ---------------- Weekly reports ----------------
+// ---------------- Daily reports ----------------
+function parseReportDate(value) {
+  const reportDate = parseDateInput(value, '日报日期');
+  if (!reportDate) throw httpError(400, '请选择日报日期');
+  if (reportDate > toDateStr()) throw httpError(400, '日报日期不能晚于今天');
+  return reportDate;
+}
+
+function normalizeDailyItems(rawItems, projectIds, authorName, allowDelegated = false) {
+  if (rawItems == null) return [];
+  if (!Array.isArray(rawItems)) throw httpError(400, '任务进展格式不正确');
+  if (rawItems.length > 80) throw httpError(400, '单份日报最多填写 80 条任务进展');
+  const projectSet = new Set(projectIds);
+  const seenTasks = new Set();
+  const items = [];
+  rawItems.forEach((raw, index) => {
+    const projectId = Number(raw?.projectId);
+    if (!projectSet.has(projectId)) throw httpError(400, '任务进展必须属于所选项目');
+    const taskId = raw?.taskId == null || raw.taskId === '' ? null : Number(raw.taskId);
+    const note = text(raw?.note);
+    const blocker = text(raw?.blocker);
+    if (!taskId) {
+      if (!note) throw httpError(400, `第 ${index + 1} 条项目进展请填写说明`);
+      items.push({
+        projectId,
+        taskId: null,
+        progressBefore: 0,
+        progressAfter: 0,
+        note,
+        blocker,
+        completed: 0
+      });
+      return;
+    }
+    if (seenTasks.has(taskId)) throw httpError(400, '同一任务只能填写一条日报进展');
+    seenTasks.add(taskId);
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+    if (!task) throw httpError(404, '任务不存在');
+    if (task.projectId !== projectId) throw httpError(400, '任务与项目不匹配');
+    const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
+    if (children > 0) throw httpError(409, '父级任务进度由子任务自动汇总，请填写子任务进展');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+    if (!project) throw httpError(404, '项目不存在');
+    if (!allowDelegated && !isTaskAssignee(task, authorName) && project.owner !== authorName) {
+      throw httpError(403, '只有任务负责人或项目负责人可以填写该任务进展');
+    }
+    const progressAfter = Math.round(Number(raw?.progressAfter));
+    if (!Number.isFinite(progressAfter) || progressAfter < 0 || progressAfter > 100) {
+      throw httpError(400, '任务进展需为 0-100 的整数');
+    }
+    const progressBefore = Number(task.progress) || 0;
+    if (progressAfter < progressBefore) {
+      throw httpError(400, `任务「${task.title}」进度不能低于当前 ${progressBefore}%`);
+    }
+    items.push({
+      projectId,
+      taskId,
+      progressBefore,
+      progressAfter,
+      note: note || `日报提交：进度更新至 ${progressAfter}%`,
+      blocker,
+      completed: progressAfter >= 100 ? 1 : 0
+    });
+  });
+  return items;
+}
+
+function replaceDailyReportItems(reportId, items) {
+  db.prepare('DELETE FROM dailyReportItems WHERE reportId = ?').run(reportId);
+  const insert = db.prepare(
+    `INSERT INTO dailyReportItems
+     (reportId, projectId, taskId, progressBefore, progressAfter, note, blocker, completed, applied, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  );
+  const now = new Date().toISOString();
+  items.forEach((item) => {
+    insert.run(
+      reportId,
+      item.projectId,
+      item.taskId,
+      item.progressBefore,
+      item.progressAfter,
+      item.note,
+      item.blocker,
+      item.completed,
+      now
+    );
+  });
+}
+
+function replaceDailyReportProjects(reportId, projectIds) {
+  db.prepare('DELETE FROM dailyReportProjects WHERE reportId = ?').run(reportId);
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO dailyReportProjects (reportId, projectId) VALUES (?, ?)'
+  );
+  projectIds.forEach((projectId) => insert.run(reportId, projectId));
+}
+
+function assertDailyReportProjectAccess(req, projectIds) {
+  projectIds.forEach((projectId) => {
+    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId)) {
+      throw httpError(404, '项目不存在');
+    }
+    assertProjectVisible(req, projectId);
+  });
+}
+
 app.get(
-  '/api/reports',
+  '/api/daily-reports',
   route((req, res) => {
-    const all = db
-      .prepare('SELECT * FROM weeklyReports ORDER BY weekStart DESC, id DESC')
-      .all()
-      .map(reportView);
-    const canSeeAll = hasGlobalScope(req);
-    const reports = canSeeAll ? all : all.filter((report) => report.author === req.actorName);
-    const weekStart = startOfWeek();
-    const current = reports.find((report) => report.weekStart === weekStart) || null;
+    const canViewAll = hasGlobalScope(req) || can(req.actor, 'daily:viewAll');
+    const reports = listDailyReports({ actorName: req.actorName, canViewAll });
+    const today = toDateStr();
+    const currentDayReport =
+      reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
+    const projects = scopeProjects(req, projectRows());
     res.json({
       reports,
-      currentWeekReport: current,
-      canViewAll: canSeeAll,
+      currentDayReport,
+      canViewAll,
+      coverage: dailyCoverageSummary(today, projects),
       counts: {
         all: reports.length,
         draft: reports.filter((report) => report.status === 'draft').length,
-        published: reports.filter((report) => report.status === 'published').length
+        submitted: reports.filter((report) => report.status === 'submitted').length,
+        today: reports.filter((report) => report.reportDate === today).length
       }
     });
   })
 );
 
-app.post(
-  '/api/reports/preview',
+app.get(
+  '/api/daily-reports/coverage',
   route((req, res) => {
-    assertPermission(req, 'report:write');
-    const weekStart = parseDateInput(req.body?.weekStart, '周开始日期');
-    const weekEnd = parseDateInput(req.body?.weekEnd, '周结束日期');
-    if (!weekStart || !weekEnd) throw httpError(400, '请选择周报统计周期');
-    requireDateRange(weekStart, weekEnd);
+    const projectId = Number(req.query.projectId);
+    if (!projectId) throw httpError(400, '请选择项目');
+    assertProjectVisible(req, projectId);
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-6);
+    requireDateRange(from, to);
+    const coverage = projectDailyCoverage(projectId, from, to);
+    if (!coverage) throw httpError(404, '项目不存在');
+    res.json(coverage);
+  })
+);
+
+app.post(
+  '/api/daily-reports/preview',
+  route((req, res) => {
+    assertPermission(req, 'daily:write');
+    const reportDate = parseReportDate(req.body?.reportDate);
     const projectIds = Array.isArray(req.body?.projectIds)
       ? req.body.projectIds.map(Number).filter(Number.isFinite)
       : [];
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
-    for (const projectId of projectIds) assertProjectVisible(req, projectId);
-
-    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
-    res.json({
-      ...draft,
-      defaultTitle: `${new Date(`${weekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(weekStart)} 周 · 项目周报`
-    });
+    assertDailyReportProjectAccess(req, projectIds);
+    res.json(generateDailyDraft({ reportDate, projectIds }));
   })
 );
 
 app.post(
-  '/api/reports',
+  '/api/daily-reports',
   route((req, res) => {
-    assertPermission(req, 'report:write');
+    assertPermission(req, 'daily:write');
     const body = req.body || {};
     const author = text(body.author) || req.actorName;
     if (author !== req.actorName && !hasGlobalScope(req)) {
-      throw httpError(403, `角色「${req.actor.roleLabel}」只能以自己的名义编写周报`);
+      throw httpError(403, `角色「${req.actor.roleLabel}」只能以自己的名义编写日报`);
     }
-    const weekStart = parseDateInput(body.weekStart, '周开始日期');
-    const weekEnd = parseDateInput(body.weekEnd, '周结束日期');
-    if (!weekStart || !weekEnd) throw httpError(400, '请选择周报统计周期');
-    requireDateRange(weekStart, weekEnd);
+    const reportDate = parseReportDate(body.reportDate);
+    const existing = db
+      .prepare('SELECT * FROM dailyReports WHERE author = ? AND reportDate = ?')
+      .get(author, reportDate);
+    if (existing) {
+      throw httpError(409, `该日期已有日报（ID ${existing.id}），请直接编辑`);
+    }
     const projectIds = Array.isArray(body.projectIds)
       ? body.projectIds.map(Number).filter(Number.isFinite)
       : [];
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
-    for (const projectId of projectIds) assertProjectVisible(req, projectId);
-
-    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
-    const title =
-      text(body.title) ||
-      `${new Date(`${weekStart}T00:00:00`).getFullYear()} 年第 ${isoWeekNumber(weekStart)} 周 · 项目周报`;
+    assertDailyReportProjectAccess(req, projectIds);
+    const draft = generateDailyDraft({ reportDate, projectIds });
+    const items = normalizeDailyItems(
+      body.items,
+      projectIds,
+      author,
+      author !== req.actorName && hasGlobalScope(req)
+    );
     const now = new Date().toISOString();
     const result = db
       .prepare(
-        `INSERT INTO weeklyReports
-         (title, weekStart, weekEnd, author, status, summary, nextPlan, risks, projectIds, snapshot, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO dailyReports
+         (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt)
+         VALUES (?, ?, 'draft', ?, ?, ?, ?, NULL, ?, ?)`
       )
       .run(
-        title,
-        weekStart,
-        weekEnd,
+        reportDate,
         author,
         text(body.summary) || draft.summary,
+        text(body.completed) || draft.completed,
+        text(body.blockers) || draft.blockers,
         text(body.nextPlan) || draft.nextPlan,
-        text(body.risks) || draft.risks,
-        JSON.stringify(projectIds),
-        JSON.stringify(draft.snapshot),
         now,
         now
       );
-    const report = reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(result.lastInsertRowid));
-    res.status(201).json({ report });
+    const reportId = Number(result.lastInsertRowid);
+    replaceDailyReportProjects(reportId, projectIds);
+    replaceDailyReportItems(reportId, items);
+    res.status(201).json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(reportId)) });
   })
 );
 
 app.get(
-  '/api/reports/:id',
+  '/api/daily-reports/:id',
   route((req, res) => {
-    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
-    if (!report) throw httpError(404, '周报不存在');
-    if (report.author !== req.actorName && !hasGlobalScope(req)) {
-      throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人周报`);
+    const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '日报不存在');
+    if (report.author !== req.actorName && !hasGlobalScope(req) && !can(req.actor, 'daily:viewAll')) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人日报`);
     }
-    const projects = projectRows();
-    const tasks = allTasks();
-    const projectDetail = reportView(report).projectIds.map((projectId) => {
-      const project = projects.find((item) => item.id === projectId);
-      return project ? viewProject(project, tasks.filter((task) => task.projectId === project.id)) : null;
-    }).filter(Boolean);
-    res.json({ report: reportView(report), projects: projectDetail });
+    res.json(dailyReportDetail(report.id));
   })
 );
 
 app.patch(
-  '/api/reports/:id',
+  '/api/daily-reports/:id',
   route((req, res) => {
-    assertPermission(req, 'report:write');
-    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
-    if (!report) throw httpError(404, '周报不存在');
-    if (report.author !== req.actorName) {
-      throw httpError(403, '只能编辑自己的周报');
-    }
-    if (report.status === 'published') throw httpError(409, '已发布的周报不可编辑');
-
+    assertPermission(req, 'daily:write');
+    const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '日报不存在');
+    if (report.author !== req.actorName) throw httpError(403, '只能编辑自己的日报');
+    if (report.status === 'submitted') throw httpError(409, '已提交的日报不可编辑');
     const body = req.body || {};
-    const weekStart = parseDateInput(body.weekStart, '周开始日期') ?? report.weekStart;
-    const weekEnd = parseDateInput(body.weekEnd, '周结束日期') ?? report.weekEnd;
-    requireDateRange(weekStart, weekEnd);
+    const reportDate = body.reportDate ? parseReportDate(body.reportDate) : report.reportDate;
+    if (reportDate !== report.reportDate) {
+      const duplicate = db
+        .prepare('SELECT id FROM dailyReports WHERE author = ? AND reportDate = ? AND id <> ?')
+        .get(report.author, reportDate, report.id);
+      if (duplicate) throw httpError(409, `该日期已有日报（ID ${duplicate.id}）`);
+    }
     const projectsProvided = Array.isArray(body.projectIds);
+    const currentProjectIds = db
+      .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ? ORDER BY projectId')
+      .all(report.id)
+      .map((row) => row.projectId);
     const projectIds = projectsProvided
       ? body.projectIds.map(Number).filter(Number.isFinite)
-      : reportView(report).projectIds;
+      : currentProjectIds;
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
-    if (projectsProvided) {
-      for (const projectId of projectIds) assertProjectVisible(req, projectId);
-    }
-
-    const draft = generateReportDraft(db, { weekStart, weekEnd, projectIds });
+    if (projectsProvided) assertDailyReportProjectAccess(req, projectIds);
+    const itemsProvided = Array.isArray(body.items);
+    const items = itemsProvided
+      ? normalizeDailyItems(body.items, projectIds, report.author, hasGlobalScope(req))
+      : null;
     const now = new Date().toISOString();
     db.prepare(
-      `UPDATE weeklyReports SET title = ?, weekStart = ?, weekEnd = ?, summary = ?, nextPlan = ?, risks = ?,
-       projectIds = ?, snapshot = ?, updatedAt = ? WHERE id = ?`
+      `UPDATE dailyReports
+       SET reportDate = ?, summary = ?, completed = ?, blockers = ?, nextPlan = ?, updatedAt = ?
+       WHERE id = ?`
     ).run(
-      text(body.title) || report.title,
-      weekStart,
-      weekEnd,
-      text(body.summary) || draft.summary,
-      text(body.nextPlan) || draft.nextPlan,
-      text(body.risks) || draft.risks,
-      JSON.stringify(projectIds),
-      JSON.stringify(draft.snapshot),
+      reportDate,
+      body.summary !== undefined ? text(body.summary) : report.summary,
+      body.completed !== undefined ? text(body.completed) : report.completed,
+      body.blockers !== undefined ? text(body.blockers) : report.blockers,
+      body.nextPlan !== undefined ? text(body.nextPlan) : report.nextPlan,
       now,
       report.id
     );
-    res.json({ report: reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(report.id)) });
+    if (projectsProvided) replaceDailyReportProjects(report.id, projectIds);
+    if (items) replaceDailyReportItems(report.id, items);
+    res.json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)) });
   })
 );
 
 app.post(
-  '/api/reports/:id/publish',
+  '/api/daily-reports/:id/submit',
   route((req, res) => {
-    assertPermission(req, 'report:write');
-    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
-    if (!report) throw httpError(404, '周报不存在');
-    if (report.author !== req.actorName) {
-      throw httpError(403, '只能发布自己的周报');
-    }
-    if (report.status === 'published') {
-      return res.json({ report: reportView(report) });
+    assertPermission(req, 'daily:write');
+    const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '日报不存在');
+    if (report.author !== req.actorName) throw httpError(403, '只能提交自己的日报');
+    if (report.status === 'submitted') {
+      return res.json({ report: dailyReportView(report), effects: [], autoCompleted: null });
     }
     if (!text(report.summary) || !text(report.nextPlan)) {
-      throw httpError(409, '请先完成周报总结和下周计划');
+      throw httpError(409, '请先填写当日进展和次日计划');
     }
-    db.prepare(`UPDATE weeklyReports SET status = 'published', updatedAt = ? WHERE id = ?`).run(
-      new Date().toISOString(),
-      report.id
-    );
-    const snapshotSections = safeJson(report.snapshot, []);
+    const projectIds = db
+      .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
+      .all(report.id)
+      .map((row) => row.projectId);
+    if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
+    const items = db.prepare('SELECT * FROM dailyReportItems WHERE reportId = ? ORDER BY id').all(report.id);
+    const now = new Date().toISOString();
+    const projectBeforeMap = new Map();
+    projectIds.forEach((projectId) => {
+      const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+      if (!project) return;
+      const projectTasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
+      projectBeforeMap.set(projectId, projectProgress(projectTasks));
+    });
+    const autoCompleted = [];
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      items.forEach((item) => {
+        if (!item.taskId) {
+          db.prepare('UPDATE dailyReportItems SET applied = 1 WHERE id = ?').run(item.id);
+          return;
+        }
+        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(item.taskId);
+        if (!task) {
+          db.prepare('UPDATE dailyReportItems SET applied = 1 WHERE id = ?').run(item.id);
+          return;
+        }
+        const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+        if (project?.status === 'planning') throw httpError(409, '项目尚未启动，暂不能写回任务进展');
+        if (project?.status === 'in_progress') {
+          const subState = deriveProjectSubState(project).subState;
+          if (subState === 'startup_confirming') throw httpError(409, '启动确认未完成，暂不能写回任务进展');
+          if (subState === 'change_reviewing') throw httpError(409, '变更审批中，暂不能写回任务进展');
+        }
+        if (project) assertProjectWritable(project, '提交日报进度');
+        if (!hasGlobalScope(req) && !isTaskAssignee(task, report.author) && project?.owner !== report.author) {
+          throw httpError(403, `任务「${task.title}」只能由负责人或项目负责人写回进度`);
+        }
+        const progress = Math.min(100, Math.max(Number(task.progress) || 0, Number(item.progressAfter) || 0));
+        const blocker = text(item.blocker);
+        const changed = progress !== Number(task.progress) || blocker !== text(task.blocker);
+        if (changed) {
+          db.prepare(
+            `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt, source, dailyReportId)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'daily_report', ?)`
+          ).run(
+            task.id,
+            progress,
+            Number(task.progress) || 0,
+            text(item.note) || `日报提交：进度更新至 ${progress}%`,
+            blocker,
+            report.author,
+            now,
+            report.id
+          );
+          db.prepare(
+            'UPDATE tasks SET progress = ?, status = ?, blocked = ?, blocker = ?, updatedAt = ? WHERE id = ?'
+          ).run(
+            progress,
+            progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo',
+            progress >= 100 ? 0 : blocker ? 1 : 0,
+            progress >= 100 ? '' : blocker,
+            now,
+            task.id
+          );
+          db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
+        }
+        db.prepare(
+          'UPDATE dailyReportItems SET progressBefore = ?, progressAfter = ?, completed = ?, applied = 1 WHERE id = ?'
+        ).run(Number(task.progress) || 0, progress, progress >= 100 ? 1 : 0, item.id);
+        if (progress >= 100) {
+          const auto = syncProjectAutoComplete(task.projectId, req.actorName);
+          if (auto) autoCompleted.push(auto);
+        }
+      });
+      db.prepare("UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ? WHERE id = ?").run(
+        now,
+        now,
+        report.id
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    const effects = projectIds.map((projectId) => {
+      const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+      if (!project) return null;
+      const projectTasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
+      const before = projectBeforeMap.get(projectId) ?? 0;
+      const after = projectProgress(projectTasks);
+      return {
+        projectId,
+        projectName: project.name,
+        progressBefore: before,
+        progressAfter: after,
+        changed: before !== after
+      };
+    }).filter(Boolean);
+
+    const projects = projectIds
+      .map((projectId) => db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId))
+      .filter(Boolean);
     notifyTeam(
-      snapshotSections.map((section) => section?.owner).filter(Boolean),
+      projects.map((project) => project.owner).filter(Boolean),
       {
-        kind: 'report_published',
-        title: `周报已发布：${report.author} · ${report.title}`,
-        body: `${report.author} 发布了本周周报，涉及你负责的项目「${snapshotSections.map((s) => s?.name).filter(Boolean).join('、')}」，可在周报详情查看点检与风险。`,
+        kind: 'daily_report_published',
+        title: `日报已提交：${report.author} · ${report.reportDate}`,
+        body: `${report.author} 提交了 ${report.reportDate} 的日报，涉及项目「${projects
+          .map((project) => project.name)
+          .join('、')}」，进度已同步到任务与项目看板。`,
         sender: req.actorName,
-        link: `/reports/${report.id}`
+        link: `/daily-reports/${report.id}`
       }
     );
-    res.json({ report: reportView(db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(report.id)) });
+    res.json({
+      report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
+      effects,
+      autoCompleted: autoCompleted.map((item) => ({
+        projectId: item.project.id,
+        projectName: item.project.name,
+        releaseHint: item.releaseHint
+      }))
+    });
   })
 );
 
 app.delete(
-  '/api/reports/:id',
+  '/api/daily-reports/:id',
   route((req, res) => {
-    assertPermission(req, 'report:write');
-    const report = db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(req.params.id);
-    if (!report) throw httpError(404, '周报不存在');
-    if (report.author !== req.actorName) {
-      throw httpError(403, '只能删除自己的周报');
-    }
-    db.prepare('DELETE FROM weeklyReports WHERE id = ?').run(report.id);
+    assertPermission(req, 'daily:write');
+    const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
+    if (!report) throw httpError(404, '日报不存在');
+    if (report.author !== req.actorName) throw httpError(403, '只能删除自己的日报');
+    if (report.status === 'submitted') throw httpError(409, '已提交的日报不可删除');
+    db.prepare('DELETE FROM dailyReports WHERE id = ?').run(report.id);
     res.json({ ok: true });
   })
 );
@@ -6361,7 +6604,7 @@ app.get(
       )
       .get(recipient, `%${recipient}%`, today).count;
     const myDraftReports = db
-      .prepare("SELECT COUNT(*) AS count FROM weeklyReports WHERE author = ? AND status = 'draft'")
+      .prepare("SELECT COUNT(*) AS count FROM dailyReports WHERE author = ? AND status = 'draft'")
       .get(recipient).count;
 
     const groupCount = (prefixes) =>
@@ -6374,14 +6617,14 @@ app.get(
         { key: 'approval', label: '评审与审批', count: groupCount(['review_', 'req_', 'change_']), link: '/notifications?filter=unread' },
         { key: 'delivery', label: '项目与任务', count: groupCount(['project_', 'task_']), link: '/projects' },
         { key: 'issue', label: 'Issue', count: groupCount(['issue_']), link: '/issues' },
-        { key: 'report', label: '周报', count: groupCount(['report_']), link: '/reports' }
+        { key: 'daily', label: '日报', count: groupCount(['daily_report_']), link: '/daily-reports' }
       ],
       todos: [
         { key: 'requirement', label: '待我评审需求', count: requirementTodos, link: '/requirements' },
         { key: 'change', label: '待我审批变更', count: changeTodos, link: '/projects' },
         { key: 'version', label: '待我评审版本', count: versionTodos, link: '/software' },
         { key: 'task', label: '我负责的逾期任务', count: myTasks, link: '/' },
-        { key: 'report', label: '我的草稿周报', count: myDraftReports, link: '/reports' }
+        { key: 'daily', label: '我的草稿日报', count: myDraftReports, link: '/daily-reports' }
       ],
       latest: notificationRows.slice(0, 5).map(notificationView)
     });

@@ -390,6 +390,15 @@ export interface Project {
   mergedRequirementIds?: number[];
   mergedCount?: number;
   mergedRequirements?: RequirementBrief[];
+  dailyCoverage?: {
+    date: string;
+    expected: number;
+    submitted: number;
+    missing: number;
+    missingNames: string[];
+    late: number;
+    pending: boolean;
+  } | null;
 }
 
 export interface LaunchCheck {
@@ -719,34 +728,44 @@ export interface TrendDay {
   count: number;
 }
 
-export interface WeeklyReport {
+export interface DailyReportItem {
   id: number;
-  title: string;
-  weekStart: string;
-  weekEnd: string;
-  author: string;
-  status: 'draft' | 'published';
-  summary: string;
-  nextPlan: string;
-  risks: string;
-  projectIds: number[];
-  snapshot: ReportSnapshot | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ReportSectionCheckin {
-  id: number;
-  progress: number;
-  previousProgress: number;
+  reportId: number;
+  projectId: number;
+  taskId: number | null;
+  progressBefore: number;
+  progressAfter: number;
   note: string;
   blocker: string;
-  author: string;
+  completed: boolean;
+  applied: boolean;
   createdAt: string;
+  taskTitle?: string;
 }
 
-export interface ReportSectionTask {
+export interface DailyReport {
   id: number;
+  reportDate: string;
+  author: string;
+  status: 'draft' | 'submitted';
+  summary: string;
+  completed: string;
+  blockers: string;
+  nextPlan: string;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  projectIds: number[];
+  items?: DailyReportItem[];
+  itemCount: number;
+  completedCount: number;
+  averageProgress: number;
+  late: boolean;
+}
+
+export interface DailyReportTask {
+  id: number;
+  projectId: number;
   title: string;
   assignee: string | null;
   assignees?: string[] | null;
@@ -758,19 +777,37 @@ export interface ReportSectionTask {
   blocked: boolean;
   blocker: string;
   isOverdue: boolean;
-  checkin: ReportSectionCheckin | null;
+  checkin: {
+    id: number;
+    progress: number;
+    previousProgress: number;
+    note: string;
+    blocker: string;
+    author: string;
+    createdAt: string;
+  } | null;
 }
 
-export interface ReportProjectSection {
+export interface DailyReportProjectSection {
   projectId: number;
   code: string;
   name: string;
   owner: string;
   status: ProjectStatus;
   progress: number;
-  checkinCount: number;
   checkedTasks?: number;
-  tasks?: ReportSectionTask[];
+  stats: TaskStats;
+  tasks: DailyReportTask[];
+  items: {
+    taskId: number | null;
+    projectId: number;
+    taskTitle?: string;
+    progressBefore: number;
+    progressAfter: number;
+    note: string;
+    blocker: string;
+    completed: boolean;
+  }[];
   completedTasks: { id: number; title: string; assignee: string | null; assignees?: string[] | null }[];
   ongoingTasks: {
     id: number;
@@ -782,24 +819,69 @@ export interface ReportProjectSection {
   pendingCount: number;
   blockers: { id: number; title: string; note: string }[];
   overdueTasks: string[];
-  stats: TaskStats;
   summary: string;
 }
 
-export interface ReportSnapshot {
-  version: number;
-  generatedAt: string;
-  metrics: {
-    projects: number;
-    tasksCompleted: number;
-    checkins: number;
-    averageProgress: number;
-    blockedCount: number;
-    overdueCount: number;
-    tasksTotal?: number;
-    tasksCheckedIn?: number;
+export interface DailyReportDetailSection {
+  projectId: number;
+  code: string;
+  name: string;
+  owner: string;
+  status: ProjectStatus;
+  progress: number;
+  stats: TaskStats;
+  items: DailyReportItem[];
+}
+
+export interface DailyReportDraft {
+  reportDate: string;
+  summary: string;
+  completed: string;
+  blockers: string;
+  nextPlan: string;
+  sections: DailyReportProjectSection[];
+}
+
+export interface DailyCoverageEntry {
+  reportId: number;
+  author: string;
+  late: boolean;
+}
+
+export interface DailyCoverageDay {
+  date: string;
+  expected: string[];
+  submitted: DailyCoverageEntry[];
+  missing: string[];
+  late: string[];
+  pending: boolean;
+  complete: boolean;
+}
+
+export interface DailyCoverage {
+  projectId: number;
+  from: string;
+  to: string;
+  expected: string[];
+  days: DailyCoverageDay[];
+  summary: {
+    expected: number;
+    submittedToday: number;
+    missingToday: number;
+    lateToday: number;
   };
-  projects: ReportProjectSection[];
+}
+
+export interface DailyCoverageSummary {
+  date: string;
+  expected: number;
+  submitted: number;
+  pending: number;
+  missing: number;
+  late: number;
+  expectedNames: string[];
+  missingNames: string[];
+  lateNames: string[];
 }
 
 export interface ChartSlice {
@@ -953,18 +1035,19 @@ export interface CockpitApprovalBlock {
 }
 
 export interface CockpitReportBlock {
-  weekStart: string;
-  weekEnd: string;
+  date: string;
   writers: number;
-  published: number;
+  submitted: number;
   drafts: number;
   coverage: number;
+  late: number;
   missing: string[];
   series: {
-    weekStart: string;
+    date: string;
     label: string;
-    published: number;
+    submitted: number;
     drafts: number;
+    late: number;
     coverage: number;
   }[];
 }
@@ -1011,7 +1094,7 @@ export interface OverviewData {
   teamLoad: TeamLoad[];
   issues: Issue[];
   trend: TrendDay[];
-  currentWeekReport: WeeklyReport | null;
+  currentDayReport: DailyReport | null;
   generatedAt: string;
   actor?: Actor;
   canViewAllProjects?: boolean;
@@ -1104,7 +1187,7 @@ export interface MyWorkbench {
   }[];
   issues: Issue[];
   verifyQueue: Issue[];
-  reportDue: boolean;
+  dailyDue: boolean;
   unreadNotifications: number;
 }
 
@@ -1122,16 +1205,6 @@ export interface MyStats {
   activeSubmittedRequirements: number;
   projectsOwned: number;
   averageOwnProgress: number;
-}
-
-export interface ReportDraft {
-  weekStart: string;
-  weekEnd: string;
-  summary: string;
-  nextPlan: string;
-  risks: string;
-  snapshot: ReportSnapshot;
-  defaultTitle?: string;
 }
 
 export interface RequirementCounts {
@@ -1314,6 +1387,7 @@ export interface PendingRequirementChange {
 export interface ProjectDetailData {
   project: Project;
   checkins: Checkin[];
+  dailyCoverage: DailyCoverage;
   issues: Issue[];
   changes: ProjectChange[];
   changeRoles: ChangeRoleConfig[];

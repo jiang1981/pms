@@ -2422,7 +2422,7 @@
     align-items: start;
   }
 
-  /* 周报详情删卡后侧栏只剩关联项目，单列铺满 */
+  /* 日报详情删卡后侧栏只剩关联项目，单列铺满 */
   .report-detail-aside {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2987,5 +2987,167 @@
     align-items: center;
     justify-items: start;
     gap: 10px;
+  }
+}
+
+/* 日报：迟报、覆盖提示与新增编辑器细节 */
+.report-late-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(190, 88, 60, 0.1);
+  color: var(--danger-600, #b64b32);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.report-coverage-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -8px 0 18px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-strong, var(--line));
+  border-radius: 12px;
+  background: var(--surface-soft);
+  font-size: 10.5px;
+  color: var(--ink-500);
+}
+
+.report-coverage-note > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--ink-700);
+}
+
+.report-coverage-note > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.report-coverage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 9.5px;
+}
+
+.report-coverage-note em {
+  margin-left: auto;
+  color: var(--danger-600, #b64b32);
+  font-style: normal;
+  font-size: 9.5px;
+}
+
+.report-list-footer {
+  border-top: 1px solid var(--line);
+}
+
+.report-list-footer > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.snapshot-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--ink-500);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.snapshot-tip svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--gold-600, #9c7a3c);
+}
+
+.snapshot-projects {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snapshot-project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.snapshot-project-row:last-child {
+  border-bottom: none;
+}
+
+.snapshot-project-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.snapshot-project-row strong {
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snapshot-project-row span {
+  color: var(--ink-400);
+  font-size: 9.5px;
+}
+
+.snapshot-project-row em {
+  color: var(--green-700, #2f6b4f);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.editor-card-foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.checkin-task-main > .btn {
+  flex-shrink: 0;
+}
+
+.checkin-task-main > .icon-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .report-coverage-note {
+    align-items: flex-start;
+  }
+
+  .report-coverage-note em {
+    margin-left: 0;
   }
 }

@@ -16,13 +16,17 @@ import type {
   NotifyChannelResult,
   OverviewData,
   DataScope,
+  DailyCoverage,
+  DailyCoverageSummary,
+  DailyReport,
+  DailyReportDetailSection,
+  DailyReportDraft,
   Project,
   ProjectDetailData,
   ProjectDocument,
   ProjectStartupState,
   ProjectStatus,
   Priority,
-  ReportDraft,
   Requirement,
   RequirementBrief,
   RequirementChange,
@@ -44,7 +48,6 @@ import type {
   TeamCockpitData,
   TeamData,
   Tone,
-  WeeklyReport,
   Workspace
 } from './types';
 
@@ -146,14 +149,22 @@ export interface CheckinInput {
   blocker: string;
 }
 
-export interface ReportInput {
-  title: string;
-  weekStart: string;
-  weekEnd: string;
+export interface DailyReportItemInput {
+  projectId: number;
+  taskId?: number | null;
+  progressAfter: number;
+  note: string;
+  blocker?: string;
+}
+
+export interface DailyReportInput {
+  reportDate: string;
   summary: string;
+  completed: string;
+  blockers: string;
   nextPlan: string;
-  risks: string;
   projectIds: number[];
+  items?: DailyReportItemInput[];
   author?: string;
 }
 
@@ -628,25 +639,47 @@ export const api = {
   deleteSoftware: (id: number | string) =>
     request<{ ok: boolean }>(`/api/software/${id}`, json('DELETE')),
 
-  getReports: () =>
+  getDailyReports: () =>
     request<{
-      reports: WeeklyReport[];
-      currentWeekReport: WeeklyReport | null;
-      counts: { all: number; draft: number; published: number };
+      reports: DailyReport[];
+      currentDayReport: DailyReport | null;
+      counts: { all: number; draft: number; submitted: number; today: number };
+      coverage: DailyCoverageSummary;
       canViewAll: boolean;
-    }>('/api/reports'),
-  getReport: (id: number | string) =>
-    request<{ report: WeeklyReport; projects: Project[] }>(`/api/reports/${id}`),
-  previewReport: (input: { weekStart: string; weekEnd: string; projectIds: number[] }) =>
-    request<ReportDraft>('/api/reports/preview', json('POST', input)),
-  createReport: (input: ReportInput) =>
-    request<{ report: WeeklyReport }>('/api/reports', json('POST', input)),
-  updateReport: (id: number | string, input: ReportInput) =>
-    request<{ report: WeeklyReport }>(`/api/reports/${id}`, json('PATCH', input)),
-  publishReport: (id: number | string) =>
-    request<{ report: WeeklyReport }>(`/api/reports/${id}/publish`, json('POST')),
-  deleteReport: (id: number | string) =>
-    request<{ ok: boolean }>(`/api/reports/${id}`, json('DELETE')),
+    }>('/api/daily-reports'),
+  getDailyReport: (id: number | string) =>
+    request<{ report: DailyReport; projects: DailyReportDetailSection[] }>(
+      `/api/daily-reports/${id}`
+    ),
+  previewDailyReport: (input: { reportDate: string; projectIds: number[] }) =>
+    request<DailyReportDraft>('/api/daily-reports/preview', json('POST', input)),
+  createDailyReport: (input: DailyReportInput) =>
+    request<{ report: DailyReport }>('/api/daily-reports', json('POST', input)),
+  updateDailyReport: (id: number | string, input: DailyReportInput) =>
+    request<{ report: DailyReport }>(`/api/daily-reports/${id}`, json('PATCH', input)),
+  submitDailyReport: (id: number | string) =>
+    request<{
+      report: DailyReport;
+      effects: {
+        projectId: number;
+        projectName: string;
+        progressBefore: number;
+        progressAfter: number;
+        changed: boolean;
+      }[];
+      autoCompleted: { projectId: number; projectName: string; releaseHint: string }[] | null;
+    }>(`/api/daily-reports/${id}/submit`, json('POST')),
+  deleteDailyReport: (id: number | string) =>
+    request<{ ok: boolean }>(`/api/daily-reports/${id}`, json('DELETE')),
+  getProjectDailyCoverage: (
+    projectId: number | string,
+    params: { from?: string; to?: string } = {}
+  ) => {
+    const query = new URLSearchParams({ projectId: String(projectId) });
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    return request<DailyCoverage>(`/api/daily-reports/coverage?${query.toString()}`);
+  },
 
   getNotifications: (params: { recipient?: string; unread?: boolean; limit?: number } = {}) => {
     const query = new URLSearchParams();
