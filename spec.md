@@ -183,3 +183,114 @@ appConfig(key PRIMARY KEY, value TEXT, updatedAt)
 - 风险：日报结构变化影响历史草稿 → 兼容读取，旧条目按 remaining 解释，缺字段取默认值。
 - 风险：BAC 回填改变权重口径 → 采用 `MAX(1,estimateDays)` 与旧权重一致，验证项目进度与迁移前一致。
 - 回退：保留数据库备份；接口层保留 `tasks.progress` 镜像，前端可回退展示。
+
+---
+
+# 阶段三规格：五维健康度、管理视图、工作日历与集成
+
+> 依据设计文档第六、七章 3/4 节与第十章阶段三。约束：增量迁移、阶段一/二行为不回退、阈值权重全部走 `appConfig`、视觉沿用现有风格、健康度必须可解释可下钻。
+
+## 11. 目标与非目标
+### 11.1 目标
+- 健康度改为五维加权评分，替换原 `projectHealth` 启发式规则；项目列表、驾驶舱、团队视图统一使用新分数。
+- 健康度可解释：分数 → 维度 → 扣分项 → 任务/成员/日报三级下钻；规则、权重、阈值在页面可见。
+- 管理视图：团队健康矩阵、资源负荷热力图、工时投向、变更与风险、数据质量。
+- 工作日历：节假日/调休与成员请假，驱动可用工时、资源负荷与预计完工排程。
+- 集成：证据链接自动识别类型（仅识别归类，不拉取外部平台）；移动端日报快速填报。
+
+### 11.2 非目标
+- 不调用 GitLab/飞书/Confluence 等外部 API，不校验外链有效性。
+- 不重写阶段二挣值、预警、审阅、变更已有规则；只读取其结果参与评分。
+- 不改变任务/日报的既有写入口径。
+
+## 12. 数据模型与迁移（server/db.js）
+新增表（`CREATE TABLE IF NOT EXISTS`，随主 `db.exec` 建表）：
+- `projectHealthHistories(id, projectId, date, rawLevel, finalLevel, score, rawScore, dimensions TEXT, reasons TEXT, forced TEXT, createdAt, UNIQUE(projectId,date))`
+- `projectHealthNotes(projectId PK, deviation, mitigation, updatedBy, updatedAt)`
+- `workCalendarDays(date PK, type TEXT 'holiday'|'workday', note, updatedBy, updatedAt)`
+- `memberLeaves(id, userName, startDate, endDate, availableHours REAL, reason, createdBy, createdAt)`
+
+新增 `migrateStage3Health()`：marker `.work-health-v1`，首次执行备份数据库；调用 `seedWorkProgressConfig()` 补配置键；无存量回填（历史为空时首日按当日原始等级引导）。迁移幂等，可重复启动。
+
+`appConfig` 新增键（`WORK_PROGRESS_CONFIG`）：
+`healthWeightSchedule=30`、`healthWeightMilestone=25`、`healthWeightCost=15`、`healthWeightRisk=15`、`healthWeightData=15`、`healthScores=[100,70,40,0]`、`healthScheduleBands=[1,0.9,0.8]`、`healthMilestoneBands=[3,5,10]`、`healthCostBands=[1,0.9,0.8]`、`healthRiskBands=[2,5,8]`、`healthDataBands=[0.9,0.7,0.5]`、`healthGreenThreshold=80`、`healthYellowThreshold=60`、`healthStabilizeWorkdays=2`、`healthMilestoneRedDays=5`、`healthCriticalBlockDays=3`、`healthReportWindowDays=5`、`healthReportLowRate=0.7`、`healthAcceptanceTimelyDays=3`、`loadIdleRatio=0.7`、`loadHighRatio=1.0`、`loadOverloadRatio=1.2`、`dailyAvailableHours=8`。
+
+## 13. 健康度算法（server/health.js）
+`computeProjectHealth(projectId,{date,record=false})` 返回视图；`recordHealth(projectId,date)` UPSERT 当日历史。
+
+### 13.1 五维与四档
+权重：进度 SPI 30%、里程碑 25%、成本 CPI 15%、风险 15%、数据可信度 15%。单项分值 `[100,70,40,0]`，区间左闭右开：
+- SPI（越高越好，`healthScheduleBands`）：`>=1.0→100`、`[0.9,1.0)→70`、`[0.8,0.9)→40`、`<0.8→0`。
+- 里程碑延期工作日（越低越好，`healthMilestoneBands`）：`<3→100`、`[3,5)→70`、`[5,10)→40`、`>=10→0`。延期 = `forecastFinishDate` 对比 `baselineFinishDate`，无基线时对比 `project.endDate`，按工作日计。
+- CPI（越高越好，`healthCostBands`）：同 SPI 档位；`AC=0` 时记 100 并标注「尚无实际工时」。
+- 风险（越低越好，`healthRiskBands`）：风险暴露值 = 未关闭 Issue（P0=4/P1=3/P2=2/P3=1）+ 阻塞中关键任务×3 + 逾期关键任务×2；`<2→100`、`[2,5)→70`、`[5,8)→40`、`>=8→0`。
+- 数据可信度：近 `healthReportWindowDays` 个工作日项目责任人日报提交率（60%）+ 验收及时率（40%）；两项各自按 `[0.9,0.7,0.5]` 四档，加权后四舍五入到四档之一。
+
+### 13.2 合成与颜色
+- 合成分 = `Σ(维度分×有效权重)/100`，保留 1 位小数；`>=80` 绿、`60–79` 黄、`<60` 红（阈值走配置）。
+- `PV < BAC×10%`（复用 `pvScoreFloor`）时 SPI 与 CPI 不参与评分：两维 `enabled=false`，剩余三维权重按比例放大到合计 100%，页面显式说明。
+- 强制规则（在合成色之上生效）：
+  1. 里程碑预计延期 > `healthMilestoneRedDays` 个工作日 → 直接红。
+  2. 关键路径任务阻塞 > `healthCriticalBlockDays` 个工作日 → 至少黄。
+  3. 近 5 个工作日日报提交率 < `healthReportLowRate` → 数据可信度加注「低」，不直接改色。
+- 防抖动：当日原始等级与上一工作日历史最终等级不同时，只有上一工作日原始等级也等于当日原始等级（连续 2 个工作日满足）才变色；否则维持上一工作日最终色，并返回 `pendingChange` 说明。历史为空时首日按原始等级引导。
+- 趋势：返回最近 10 条历史 `{date, score, finalLevel}`。
+- 颜色映射保留既有语义键：绿 `healthy/进展正常/success`，黄 `risk/需关注/warning`，红 `risk/高风险/danger`；`completed/aborted/paused/wrapup` 仍按生命周期返回。
+
+### 13.3 解释与下钻
+`dimensions[]` 每项含 `key/label/weight/effectiveWeight/score/enabled/value/valueLabel/reason/drill[]`；`drill` 元素 `{type:'task'|'member'|'report'|'project', id, title, detail, link}`，链接分别到项目任务、团队成员、对应日期日报/审阅页。`deductions[]` 按失分 `有效权重×(100-分)/100` 倒序取前 3，含原因与下钻。`forcedRules[]` 返回是否触发、级别、说明。`rules` 返回权重、阈值、档位、防抖天数、配置键清单，供页面展示。
+
+### 13.4 偏差说明
+黄/红项目 `notesRequired=true`。`PUT /api/projects/:id/health-note` 保存 `deviation/mitigation/updatedBy`；黄红项目缺失时在总览标红提示。
+
+## 14. 工作日历（server/calendar.js）
+- `isCalendarWorkday(date)`：`workCalendarDays` 的 `holiday/workday` 覆盖周末规则，带进程内缓存，CRUD 后失效。
+- 修改 `server/earned-value.js` 的 `isWorkday/addWorkdays/workdayCount` 改用 `isCalendarWorkday`，使预计完工与预警工作日口径跟随日历（无覆盖数据时与现状完全一致）。
+- `availableHours(userName,date)`：命中请假区间取 `availableHours`（默认 0，可半天），否则 `dailyAvailableHours`。
+- `weekCapacity(userName, weekStart)`：7 天可用工时合计。
+- 路由：`GET /api/calendar?from&to`、`PUT /api/calendar/day`、`POST /api/calendar/leaves`、`DELETE /api/calendar/leaves/:id`、`GET /api/calendar/capacity?from&to`；写操作需 `team:view` 或 `system:audit`。
+
+## 15. 管理视图（server/management-view.js + 路由）
+- `GET /api/management/overview?date=`：项目健康矩阵（按最终等级红置顶、同色按分数升序）、`score/level/rawLevel/pendingChange/dimensions 摘要/notes`；黄红缺说明计数；变更与风险（待审批基线变更、未关闭红色/黄色预警、P0/P1 Issue）；数据质量（提交率、验收及时率、按成员明细）。
+- `GET /api/management/resources?from&to`：人员×周热力图。计划工时 = 任务剩余工时按 `max(today,startDate)~dueDate` 的日历工作日均摊到周；可用工时 = `weekCapacity` 扣除请假；`ratio=计划/可用`，四档 `<0.7 空闲`、`[0.7,1.0) 正常`、`[1.0,1.2) 偏高`、`>=1.2 过载`；单元格含任务构成明细。
+- `GET /api/management/effort-mix?from&to`：项目工作（有任务工时的日报条目）、非项目工作（`dailyReportNonProject` 非计划外分类）、计划外工作（分类=计划外工作）占比与按成员明细。
+- 权限：`team:view`，项目级数据再叠加 `assertProjectVisible`。
+
+## 16. 集成
+### 16.1 证据自动识别（server/evidence.js）
+`classifyEvidence(url,{type})` → `{kind:'commit'|'doc'|'design'|'issue'|'test'|'attachment'|'other', provider, label}`：
+- `github/gitlab/gitee/bitbucket` 的 `/commit/`、`/-/commit/`、`/commits/` → `commit`
+- 飞书 `docx/wiki/sheets/slides`、Confluence、Notion、语雀 → `doc`
+- Figma/Axure/MasterGo → `design`；Jira/禅道/GitHub issue → `issue`；本地附件/上传 → `attachment`
+- 其它 http(s) → `other`。在 `dailyReportView` 证据与验收证据上附加 `classification`，仅识别不拉取，边界在页面标注。
+
+### 16.2 移动端日报快速填报
+- `src/pages/QuickReport.tsx`（路由 `/daily-reports/quick`）：按项目折叠卡片，展开后仅保留「工时 / 剩余 / 状态」三个输入；提交复用现有日报保存/提交接口；桌面端保持同一页面可用。
+- `GET /api/reports/quick?date=` 返回当前用户当日草稿、项目与任务默认剩余，避免前端另起口径。
+
+## 17. 前端改动
+| 文件 | 改动 |
+| --- | --- |
+| `src/components/HealthScoreCard.tsx` | 分数、等级、趋势、维度/扣分项/强制规则/配置展开，下钻链接，偏差说明表单 |
+| `src/pages/TeamHealth.tsx`（`/team/health`） | 团队健康矩阵（红置顶、按分排序、应对措施）、资源负荷热力图（单元格展开）、工时投向、变更与风险、数据质量 |
+| `src/pages/WorkCalendar.tsx`（`/team/calendar`） | 月历编辑节假日/调休、请假登记、每日可用工时 |
+| `src/pages/QuickReport.tsx`（`/daily-reports/quick`） | 移动端快速填报 |
+| `src/pages/ProjectCockpit.tsx` | 驾驶舱顶部接入 `HealthScoreCard` |
+| `src/components/Layout.tsx` / `src/App.tsx` | 导航「健康与负荷」「工作日历」「快速日报」与路由 |
+| `src/lib/types.ts` / `api.ts` / `pages/stage3.css` | 类型、接口、沿用既有 token 的样式 |
+
+## 18. 验证与验收
+1. 迁移：复制主库到 `.verify-stage3\data`，连续启动两次；表/配置齐全、阶段一/二数据行数不变、marker 幂等。
+2. 真实项目：输出至少 3 个项目的健康分、五维拆解、强制规则、趋势；记录迁移前旧健康色与迁移后新色对照。
+3. 防抖：构造「前一日黄、当日原始红」→ 保持黄并给出 `pendingChange`；再补前一日原始红 → 当日变红。
+4. 强制规则：里程碑延期 >5 工作日 → 红；关键任务阻塞 >3 工作日 → 至少黄；提交率 <70% → 数据可信度低标注。
+5. PV<10%：确认 SPI/CPI 标记不参与、剩余权重合计 100%、合成分可复算。
+6. 资源负荷：输出人员×周计划/可用/比值实测数值，抽查单元格任务构成合计等于计划工时；请假后可用工时为 0 且比值变化。
+7. 工时投向：三类占比合计 100%，与日报明细抽查一致。
+8. 界面回归：阶段一/二页面（项目、日报、审阅、验收、变更、预警、驾驶舱）无报错；新页面在 1280 与 390 宽度可用。
+9. `npm run build` 通过；清理临时脚本；提交并输出提交号、页面清单、实测数据。
+
+## 19. 风险与回退
+- 健康度口径变化会影响项目列表颜色 → 首日历史为空时按原始等级引导，并在汇报中给出前后对照；保留 `legacyProjectHealth` 供比对，不回退数据。
+- 日历覆盖若误配会导致排程偏移 → 仅 `team:view/system:audit` 可写，写操作审计；无覆盖时行为与现状一致。
+- 资源负荷依赖任务计划日期 → 缺日期时按项目周期/本周兜底并在单元格标注「估算」。

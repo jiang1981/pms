@@ -6,6 +6,7 @@ import {
   BellRing,
   BookOpenText,
   Building2,
+  CalendarDays,
   Check,
   ChevronUp,
   CircleAlert,
@@ -16,10 +17,12 @@ import {
   FolderKanban,
   Gauge,
   GitBranch,
+  HeartPulse,
   Inbox,
   LayoutDashboard,
   Menu,
   Settings,
+  Smartphone,
   Sparkles,
   Users,
   UsersRound,
@@ -132,7 +135,8 @@ const navigation: NavEntry[] = [
   { to: '/projects', label: '项目管理', icon: FolderKanban },
   { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
   { to: '/software', label: '工控软件', icon: Cpu },
-  { to: '/daily-reports', label: '日报管理', icon: BookOpenText },
+  { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
+  { to: '/daily-reports/quick', label: '快速日报', icon: Smartphone },
   { to: '/reviews', label: '日报审阅', icon: ClipboardCheck },
   { to: '/acceptances', label: '验收审核', icon: FileCheck2 },
   { to: '/changes', label: '变更中心', icon: FileDiff },
@@ -149,6 +153,8 @@ const systemNavigation = [
 
 const teamNavigation = [
   { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permission: 'team:view' },
+  { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permission: 'team:view' },
+  { to: '/team/calendar', label: '工作日历', icon: CalendarDays, permission: 'team:view' },
   { to: '/team/members', label: '团队成员', icon: UsersRound, permission: 'team:members' }
 ];
 

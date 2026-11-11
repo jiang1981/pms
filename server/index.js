@@ -131,6 +131,25 @@ import {
   scopeSoftware
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
+import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
+import { classifyRows } from './evidence.js';
+import {
+  capacityRange,
+  createLeave,
+  deleteLeave,
+  listCalendarDays,
+  listLeaves,
+  removeCalendarDay,
+  upsertCalendarDay
+} from './calendar.js';
+import {
+  changesAndRisks,
+  dataQuality,
+  effortMix,
+  managementOverview as managementViewOverview,
+  resourceLoad,
+  teamHealthOverview
+} from './management-view.js';
 import {
   FLOW_META,
   flowChain,
@@ -662,9 +681,11 @@ function recentCheckins(limit = 8, projectId = null) {
 }
 
 function projectWithContext(project, tasks = allTasks()) {
+  const health = computeProjectHealth(project.id);
   const viewed = viewProject(
     project,
-    tasks.filter((task) => task.projectId === project.id)
+    tasks.filter((task) => task.projectId === project.id),
+    { health }
   );
   const locked = isProjectLocked(project);
   const state = healthAlignedState(deriveProjectSubState(project), viewed.health);
@@ -687,6 +708,259 @@ function projectWithContext(project, tasks = allTasks()) {
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, time: new Date().toISOString() });
 });
+
+function dayParam(value) {
+  const raw = String(value || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : toDateStr();
+}
+
+function shiftDay(value, days) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + Number(days || 0));
+  return date.toISOString().slice(0, 10);
+}
+
+function assertTeamReader(req) {
+  if (can(req.actor, 'team:view') || can(req.actor, 'system:audit')) return;
+  throw httpError(403, `角色「${req.actor.roleLabel}」没有「查看经营驾驶舱」权限`);
+}
+
+/** 阶段三：团队健康矩阵（红置顶、按分数排序） */
+app.get(
+  '/api/health/overview',
+  route((req, res) => {
+    assertTeamReader(req);
+    const date = dayParam(req.query.date);
+    res.json({ ...teamHealthOverview(date), date });
+  })
+);
+
+/** 阶段三：单项目健康度解释，含维度、扣分项、强制规则、趋势与配置 */
+app.get(
+  '/api/projects/:id/health',
+  route((req, res) => {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, project.id);
+    const date = dayParam(req.query.date);
+    res.json({ health: computeProjectHealth(project.id, { date }) });
+  })
+);
+
+/** 阶段三：重算并记录某日健康历史，用于快照补录与防抖验证 */
+app.post(
+  '/api/health/run',
+  route((req, res) => {
+    assertPermission(req, 'system:audit');
+    const date = dayParam(req.body?.date);
+    const results = recordAllHealth(date);
+    audit(req.actor, 'health-run', date, `重算 ${results.length} 个项目`);
+    res.json({ date, count: results.length, results });
+  })
+);
+
+/** 阶段三：黄/红项目偏差说明与应对措施 */
+app.put(
+  '/api/projects/:id/health-note',
+  route((req, res) => {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在');
+    if (!isProjectOwner(req, project) && !can(req.actor, 'project:settings')) {
+      throw httpError(403, '只有项目负责人或具备项目设置权限的角色可以填写偏差说明');
+    }
+    const body = req.body || {};
+    const note = saveHealthNote(project.id, {
+      deviation: text(body.deviation),
+      mitigation: text(body.mitigation),
+      operator: req.actorName
+    });
+    audit(req.actor, 'health-note', `project:${project.id}`, '保存偏差说明与应对措施');
+    res.json({ note, health: computeProjectHealth(project.id) });
+  })
+);
+
+/** 阶段三：管理视图聚合（健康矩阵 + 数据质量 + 变更风险） */
+app.get(
+  '/api/management/overview',
+  route((req, res) => {
+    assertTeamReader(req);
+    const date = dayParam(req.query.date);
+    res.json({ ...managementViewOverview(date), date });
+  })
+);
+
+app.get(
+  '/api/management/resources',
+  route((req, res) => {
+    assertTeamReader(req);
+    const from = dayParam(req.query.from);
+    const to = dayParam(req.query.to || shiftDay(from, 27));
+    res.json(resourceLoad({ from, to }));
+  })
+);
+
+app.get(
+  '/api/management/effort-mix',
+  route((req, res) => {
+    assertTeamReader(req);
+    const to = dayParam(req.query.to);
+    const from = dayParam(req.query.from || shiftDay(to, -29));
+    res.json(effortMix({ from, to }));
+  })
+);
+
+app.get(
+  '/api/management/data-quality',
+  route((req, res) => {
+    assertTeamReader(req);
+    res.json(dataQuality(dayParam(req.query.date)));
+  })
+);
+
+app.get(
+  '/api/management/changes-risks',
+  route((req, res) => {
+    assertTeamReader(req);
+    res.json(changesAndRisks());
+  })
+);
+
+/** 阶段三：工作日历（节假日/调休 + 请假 + 每日可用工时） */
+app.get(
+  '/api/calendar',
+  route((req, res) => {
+    assertTeamReader(req);
+    const from = dayParam(req.query.from);
+    const to = dayParam(req.query.to || shiftDay(from, 41));
+    res.json({
+      from,
+      to,
+      days: listCalendarDays(from, to),
+      leaves: listLeaves({ from, to })
+    });
+  })
+);
+
+app.put(
+  '/api/calendar/day',
+  route((req, res) => {
+    assertTeamReader(req);
+    const body = req.body || {};
+    try {
+      const day = upsertCalendarDay({
+        date: dayParam(body.date),
+        type: body.type === 'workday' ? 'workday' : 'holiday',
+        note: text(body.note),
+        operator: req.actorName
+      });
+      audit(req.actor, 'calendar-day', day.date, `${day.overrideType} ${day.note}`.trim());
+      res.json({ day });
+    } catch (error) {
+      throw httpError(400, error.message);
+    }
+  })
+);
+
+app.delete(
+  '/api/calendar/day/:date',
+  route((req, res) => {
+    assertTeamReader(req);
+    const result = removeCalendarDay(req.params.date, req.actorName);
+    audit(req.actor, 'calendar-day-remove', result.date, '恢复默认周末规则');
+    res.json(result);
+  })
+);
+
+app.post(
+  '/api/calendar/leaves',
+  route((req, res) => {
+    assertTeamReader(req);
+    try {
+      const leave = createLeave({ ...req.body, operator: req.actorName });
+      audit(req.actor, 'calendar-leave', `leave:${leave.id}`, `${leave.userName} ${leave.startDate}~${leave.endDate}`);
+      res.status(201).json({ leave });
+    } catch (error) {
+      throw httpError(400, error.message);
+    }
+  })
+);
+
+app.delete(
+  '/api/calendar/leaves/:id',
+  route((req, res) => {
+    assertTeamReader(req);
+    const result = deleteLeave(req.params.id);
+    audit(req.actor, 'calendar-leave-remove', `leave:${result.id}`, '删除请假');
+    res.json(result);
+  })
+);
+
+app.get(
+  '/api/calendar/capacity',
+  route((req, res) => {
+    assertTeamReader(req);
+    const from = dayParam(req.query.from);
+    const to = dayParam(req.query.to || shiftDay(from, 6));
+    res.json({ from, to, members: capacityRange(from, to) });
+  })
+);
+
+/** 阶段三：移动端快速填报数据（当前用户当日草稿 + 我的任务剩余） */
+app.get(
+  '/api/reports/quick',
+  route((req, res) => {
+    const date = dayParam(req.query.date);
+    const report = db
+      .prepare('SELECT * FROM dailyReports WHERE author = ? AND reportDate = ?')
+      .get(req.actorName, date);
+    const visibleProjects = scopeProjects(req, projectRows()).filter((project) =>
+      ['planning', 'in_progress', 'on_hold'].includes(project.status)
+    );
+    const visibleIds = new Set(visibleProjects.map((project) => project.id));
+    const tasks = db
+      .prepare(
+        `SELECT t.*, p.code AS projectCode, p.name AS projectName
+         FROM tasks t
+         JOIN projects p ON p.id = t.projectId
+         WHERE p.status IN ('planning', 'in_progress', 'on_hold')
+           AND (t.assignee = ? OR EXISTS (SELECT 1 FROM taskAssignees ta WHERE ta.taskId = t.id AND ta.userName = ?))
+           AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parentId = t.id)
+         ORDER BY p.id, t.sortOrder, t.id`
+      )
+      .all(req.actorName, req.actorName)
+      .filter((task) => visibleIds.has(task.projectId));
+    const projects = visibleProjects
+      .map((project) => ({
+        id: project.id,
+        code: project.code,
+        name: project.name,
+        owner: project.owner,
+        status: project.status,
+        tasks: tasks
+          .filter((task) => task.projectId === project.id)
+          .map((task) => ({
+            id: task.id,
+            title: task.title,
+            measureMethod: task.measureMethod || 'remaining',
+            remainingHours:
+              task.remainingHours == null
+                ? Math.max(0, Number(task.bacHours) - Number(task.acHours))
+                : Number(task.remainingHours),
+            bacHours: Number(task.bacHours),
+            acHours: Number(task.acHours),
+            confirmedProgress: Number(task.confirmedProgress),
+            entryStatus: 'in_progress'
+          }))
+      }))
+      .filter((project) => project.tasks.length);
+    res.json({
+      date,
+      author: req.actorName,
+      report: report ? dailyReportView(report) : null,
+      projects
+    });
+  })
+);
 
 app.get('/api/meta', (req, res) => {
   res.json({
@@ -1250,7 +1524,7 @@ function stageProjectBrief(projectId) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
   if (!project) return null;
   const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
-  const view = viewProject(project, tasks);
+  const view = viewProject(project, tasks, { health: computeProjectHealth(project.id) });
   return {
     id: project.id,
     code: project.code,
@@ -3115,7 +3389,7 @@ app.post(
     const merged = mergedRequirementRows(project);
     res.status(201).json({
       project: {
-        ...viewProject(project, [], { withTree: true }),
+        ...viewProject(project, [], { withTree: true, health: computeProjectHealth(project.id) }),
         mergedRequirementIds: merged.map((row) => row.id),
         mergedCount: merged.length,
         mergedRequirements: merged
@@ -3431,7 +3705,7 @@ function projectPayload(req, projectId) {
   const changes = projectChangeRows(req, project.id);
   const activeChange = changes.find((change) => change.status === 'reviewing') ?? null;
   const locked = isProjectLocked(project);
-  const viewed = viewProject(project, tasks, { withTree: true });
+  const viewed = viewProject(project, tasks, { withTree: true, health: computeProjectHealth(project.id) });
   const state = healthAlignedState(deriveProjectSubState(project), viewed.health);
   const mergedRequirements = mergedRequirementRows(project);
   const docs = projectDocumentsView(project, mergedRequirements);
@@ -3447,7 +3721,7 @@ function projectPayload(req, projectId) {
     .filter((row) => row.result === 'pending')
     .map((row) => ({
       ...row,
-      evidence: safeJson(row.evidence, []),
+      evidence: classifyRows(safeJson(row.evidence, [])),
       applicantMember: memberOf(row.applicant)
     }));
   return {
@@ -4082,7 +4356,7 @@ app.get(
       acceptances: visible
         .map((row) => {
           const checklist = checklistStmt.all(row.taskId);
-          const evidence = safeJson(row.evidence, []);
+          const evidence = classifyRows(safeJson(row.evidence, []));
           return {
             ...row,
             evidence,
@@ -4125,7 +4399,7 @@ app.post(
       evidence
     });
     res.status(201).json({
-      acceptance: { ...acceptance, evidence: safeJson(acceptance.evidence, []) },
+      acceptance: { ...acceptance, evidence: classifyRows(safeJson(acceptance.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id))
     });
   })
@@ -4155,7 +4429,7 @@ app.post(
       if (auto) autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
     }
     res.json({
-      acceptance: { ...decided, evidence: safeJson(decided.evidence, []) },
+      acceptance: { ...decided, evidence: classifyRows(safeJson(decided.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
       autoCompleted
     });
@@ -4300,7 +4574,7 @@ app.get(
     teamMap.forEach((entry) => teamToday.push({ ...entry, remainingHours: Math.round(entry.remainingHours * 10) / 10 }));
     teamToday.sort((a, b) => b.taskCount - a.taskCount || a.name.localeCompare(b.name));
     const series = projectSeries(project.id, offsetDate(-29), date);
-    const projectView = viewProject(project, tasks);
+    const projectView = viewProject(project, tasks, { health: computeProjectHealth(project.id) });
     res.json({
       project: projectView,
       date,
@@ -4591,7 +4865,11 @@ app.patch(
     // 日期由任务派生，统一重算（忽略 body.startDate/endDate）
     recalcProjectDates(project.id);
     const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
-    res.json({ project: viewProject(updated, allTasks().filter((task) => task.projectId === updated.id)) });
+    res.json({
+      project: viewProject(updated, allTasks().filter((task) => task.projectId === updated.id), {
+        health: computeProjectHealth(updated.id)
+      })
+    });
   })
 );
 

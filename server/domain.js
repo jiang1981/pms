@@ -224,7 +224,8 @@ function expectedProgress(project, today) {
   return Math.round((elapsed / total) * 100);
 }
 
-export function projectHealth(project, progress, stats) {
+/** 阶段一/二健康度启发式规则，阶段三保留用于迁移前后颜色对照 */
+export function legacyProjectHealth(project, progress, stats) {
   const today = toDateStr();
   if (project.status === 'completed') {
     return { key: 'completed', label: '已完成', tone: 'success' };
@@ -258,10 +259,12 @@ export function projectHealth(project, progress, stats) {
   return { key: 'healthy', label: '进展正常', tone: 'success' };
 }
 
+export const projectHealth = legacyProjectHealth;
+
 export function viewProject(project, tasks, options = {}) {
   const stats = taskStats(tasks);
   const progress = project.status === 'completed' && stats.total === 0 ? 100 : projectProgress(tasks);
-  const health = projectHealth(project, progress, stats);
+  const health = options.health || legacyProjectHealth(project, progress, stats);
   const today = toDateStr();
   const daysLeft = project.endDate ? daysBetween(today, project.endDate) : null;
   const result = {

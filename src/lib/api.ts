@@ -65,7 +65,16 @@ import type {
   TeamData,
   TempTask,
   Tone,
-  Workspace
+  Workspace,
+  HealthOverview,
+  ProjectHealth,
+  ResourceLoadData,
+  EffortMixData,
+  DataQualityData,
+  ChangesRisksData,
+  WorkCalendarData,
+  WorkCalendarLeave,
+  QuickReportData
 } from './types';
 
 export class ApiError extends Error {
@@ -899,6 +908,57 @@ export const api = {
     request<TeamData>(`/api/team/departments/${id}`, json('PATCH', input)),
   deleteDepartment: (id: number) => request<TeamData>(`/api/team/departments/${id}`, json('DELETE')),
   getTeamCockpit: () => request<TeamCockpitData>('/api/team/cockpit'),
+
+  /* ---------- 阶段三：健康度 / 管理视图 / 工作日历 / 快速日报 ---------- */
+  getHealthOverview: (date?: string) =>
+    request<HealthOverview>(`/api/health/overview${date ? `?date=${date}` : ''}`),
+  getProjectHealth: (projectId: number | string, date?: string) =>
+    request<{ health: ProjectHealth }>(
+      `/api/projects/${projectId}/health${date ? `?date=${date}` : ''}`
+    ),
+  runHealth: (date: string) =>
+    request<{ date: string; count: number; results: unknown[] }>('/api/health/run', json('POST', { date })),
+  saveHealthNote: (projectId: number | string, input: { deviation: string; mitigation: string }) =>
+    request<{ note: unknown; health: ProjectHealth }>(
+      `/api/projects/${projectId}/health-note`,
+      json('PUT', input)
+    ),
+  getManagementOverview: (date?: string) =>
+    request<{ date: string; health: HealthOverview; dataQuality: DataQualityData; changes: ChangesRisksData }>(
+      `/api/management/overview${date ? `?date=${date}` : ''}`
+    ),
+  getResourceLoad: (params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    return request<ResourceLoadData>(`/api/management/resources${query.toString() ? `?${query.toString()}` : ''}`);
+  },
+  getEffortMix: (params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    return request<EffortMixData>(`/api/management/effort-mix${query.toString() ? `?${query.toString()}` : ''}`);
+  },
+  getDataQuality: (date?: string) =>
+    request<DataQualityData>(`/api/management/data-quality${date ? `?date=${date}` : ''}`),
+  getChangesRisks: () => request<ChangesRisksData>('/api/management/changes-risks'),
+  getWorkCalendar: (from: string, to: string) =>
+    request<WorkCalendarData>(`/api/calendar?from=${from}&to=${to}`),
+  setCalendarDay: (input: { date: string; type: 'holiday' | 'workday'; note?: string }) =>
+    request<{ day: unknown }>('/api/calendar/day', json('PUT', input)),
+  removeCalendarDay: (date: string) =>
+    request<{ date: string; removed: boolean }>(`/api/calendar/day/${date}`, json('DELETE')),
+  createLeave: (input: {
+    userName: string;
+    startDate: string;
+    endDate: string;
+    availableHours: number;
+    reason?: string;
+  }) => request<{ leave: WorkCalendarLeave }>('/api/calendar/leaves', json('POST', input)),
+  deleteLeave: (id: number) =>
+    request<{ id: number; removed: boolean }>(`/api/calendar/leaves/${id}`, json('DELETE')),
+  getQuickReport: (date?: string) =>
+    request<QuickReportData>(`/api/reports/quick${date ? `?date=${date}` : ''}`),
 
   getFlows: () => request<FlowsData>('/api/system/flows'),
   updateFlow: (flowKey: string, steps: FlowStepInput[]) =>

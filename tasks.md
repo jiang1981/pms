@@ -61,3 +61,51 @@
 - [x] `npm run build`；服务端启动无异常。
 - [x] 生成差异说明与提交（提交信息：`feat: 阶段一 WBS 执行与结构化日报`）。
 - 验证：提交号、实测截图/数值写入阶段汇报。
+
+---
+
+# 阶段三实现任务清单
+
+> 对应 [spec.md](file:///e:/projects/pms/spec.md) 第 11–19 节。增量执行，每个节点自测后再进入下一项。
+
+## S1 迁移与配置（server/db.js）
+- [x] 新增 `projectHealthHistories`、`projectHealthNotes`、`workCalendarDays`、`memberLeaves` 四表与索引。
+- [x] `WORK_PROGRESS_CONFIG` 补健康度权重/档位/阈值、负荷四档、每日可用工时键。
+- [x] 新增 `migrateStage3Health()`：备份、marker `.work-health-v1`、`seedWorkProgressConfig()`，在主迁移链末尾调用。
+- 验证：连续启动两次无报错；`appConfig` 键齐全；阶段一/二表行数不变。
+
+## S2 五维健康度（server/health.js）
+- [x] `computeProjectHealth` / `recordHealth`：五维四档评分、权重分摊、强制规则、防抖、趋势、解释与下钻。
+- [x] 生命周期态（completed/aborted/paused/wrapup）保留旧语义；绿/黄/红映射既有 `key/tone`。
+- [x] `/api/health/overview`、`/api/projects/:id/health`、`POST /api/health/run`、`PUT /api/projects/:id/health-note`。
+- [x] `snapshotDay` 记录健康历史；`viewProject` 支持 `options.health`，项目/团队/驾驶舱统一新色。
+- 验证：真实项目五维可复算；PV<10% 权重合计 100%；防抖与三条强制规则可复现。
+
+## S3 工作日历（server/calendar.js）
+- [x] 日历覆盖 + 成员请假 + 可用工时/周容量；缓存失效。
+- [x] `earned-value.js` 工作日函数接入日历，默认行为不变。
+- [x] 日历 CRUD 路由与权限（team:view / system:audit）、审计。
+- 验证：新增节假日/调休后预计完工与预警工作日随之变化；请假后可用工时为 0。
+
+## S4 管理视图（server/management-view.js）
+- [x] `GET /api/management/overview`：健康矩阵（红置顶、按分排序）、说明缺失、变更与风险、数据质量。
+- [x] `GET /api/management/resources`：人员×周计划/可用/比值四档、任务构成、请假扣减。
+- [x] `GET /api/management/effort-mix`：项目/非项目/计划外三类占比与成员明细。
+- 验证：负荷单元格任务合计=计划工时；三类占比合计 100%。
+
+## S5 证据识别与快速日报
+- [x] `server/evidence.js` 分类器；日报与验收证据附加 `classification`。
+- [x] `GET /api/reports/quick`；`src/pages/QuickReport.tsx` 仅工时/剩余/状态，复用现有保存提交。
+- 验证：commit/doc/design/issue 链接分类正确；移动端提交后任务与日报数据一致。
+
+## S6 前端页面与入口
+- [x] `HealthScoreCard`：分数、维度、扣分项、强制规则、配置、趋势、下钻、偏差说明。
+- [x] `TeamHealth`（/team/health）：矩阵、热力图（单元格展开）、工时投向、变更风险、数据质量。
+- [x] `WorkCalendar`（/team/calendar）：月历、节假日/调休、请假、可用工时。
+- [x] `ProjectCockpit` 接入健康卡；`App.tsx`/`Layout.tsx` 路由与导航；`types.ts`/`api.ts`/`stage3.css`。
+- 验证：`npm run build`；1280 与 390 宽度可用；阶段一/二页面回归无报错。
+
+## S7 实测、清理与提交
+- [x] `.verify-stage3\data` 隔离库：迁移幂等、五维拆解、防抖、强制规则、PV<10%、负荷、工时投向、颜色前后对照。
+- [x] 清理临时脚本与验证目录；`npm run build`；浏览器回归阶段一/二关键页。
+- [x] 提交并输出：节点汇报、健康度得分与拆解、规则实测、负荷数值、颜色对照、提交号。

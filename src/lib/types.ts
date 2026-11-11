@@ -802,6 +802,7 @@ export interface DailyReportEvidence {
   url: string;
   meta?: Record<string, unknown>;
   createdAt?: string;
+  classification?: EvidenceClassification;
 }
 
 export interface DailyReportItem {
@@ -2081,4 +2082,330 @@ export interface TempTaskRequestInput {
   assignee: string;
   planDate: string;
 }
+
+/* ---------- 阶段三：健康度、管理视图、工作日历、快速日报 ---------- */
+
+export type HealthLevel = 'green' | 'yellow' | 'red';
+
+export interface EvidenceClassification {
+  kind: 'commit' | 'doc' | 'design' | 'issue' | 'test' | 'attachment' | 'other';
+  label: string;
+  provider: string;
+  note: string;
+}
+
+export interface HealthDrill {
+  type: 'task' | 'member' | 'report' | 'project' | 'issue';
+  id: number | string;
+  title: string;
+  detail?: string;
+  link: string;
+}
+
+export interface HealthDimension {
+  key: 'schedule' | 'milestone' | 'cost' | 'risk' | 'data';
+  label: string;
+  weight: number;
+  effectiveWeight: number;
+  enabled: boolean;
+  score: number | null;
+  band?: number;
+  value: number | null;
+  valueLabel: string;
+  reason: string;
+  low?: boolean;
+  drill: HealthDrill[];
+}
+
+export interface HealthDeduction {
+  dimension: string;
+  dimensionLabel: string;
+  points: number;
+  score: number;
+  reason: string;
+  drill: HealthDrill[];
+}
+
+export interface HealthForcedRule {
+  code: string;
+  label: string;
+  triggered: boolean;
+  level: 'red' | 'yellow' | 'info';
+  detail: string;
+  link?: string;
+}
+
+export interface HealthNote {
+  projectId: number;
+  deviation: string;
+  mitigation: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface HealthTrendPoint {
+  date: string;
+  score: number;
+  level: HealthLevel;
+  rawLevel?: HealthLevel;
+}
+
+export interface HealthConfigItem {
+  key: string;
+  label: string;
+  value: unknown;
+}
+
+export interface ProjectHealth {
+  projectId: number;
+  projectCode: string;
+  projectName: string;
+  date: string;
+  score: number;
+  rawScore: number | null;
+  level: HealthLevel;
+  rawLevel: HealthLevel;
+  key: string;
+  label: string;
+  tone: Tone;
+  lifecycle: boolean;
+  changed: boolean;
+  pendingChange: {
+    level: HealthLevel;
+    retained: HealthLevel;
+    since: string;
+    workdays: number;
+    message: string;
+  } | null;
+  previousLevel: HealthLevel | null;
+  dimensions: HealthDimension[];
+  deductions: HealthDeduction[];
+  forcedRules: HealthForcedRule[];
+  dataLow: boolean;
+  notes: HealthNote | null;
+  notesRequired: boolean;
+  notesMissing: boolean;
+  trend: HealthTrendPoint[];
+  earned: {
+    bac: number;
+    pv: number;
+    ev: number;
+    ac: number;
+    spi: number | null;
+    cpi: number | null;
+    eac: number | null;
+    forecastFinishDate: string | null;
+    baselineFinishDate: string | null;
+    delayWorkdays: number;
+  };
+  rules: {
+    weights: Record<string, number>;
+    weightTotal: number;
+    pvDisabled: boolean;
+    pvRatio: number;
+    pvScoreFloor: number;
+    scores: number[];
+    green: number;
+    yellow: number;
+    stabilizeWorkdays: number;
+    milestoneBands: number[];
+    scheduleBands: number[];
+    costBands: number[];
+    riskBands: number[];
+    dataBands: number[];
+    configs: HealthConfigItem[];
+  };
+}
+
+export interface HealthOverviewRow {
+  projectId: number;
+  code: string;
+  name: string;
+  owner: string;
+  status: ProjectStatus;
+  priority: Priority;
+  startDate: string | null;
+  endDate: string | null;
+  progress: number;
+  score: number;
+  level: HealthLevel;
+  rawLevel: HealthLevel;
+  label: string;
+  tone: Tone;
+  key: string;
+  lifecycle: boolean;
+  pendingChange: ProjectHealth['pendingChange'];
+  forcedRules: HealthForcedRule[];
+  dimensions: { key: string; label: string; score: number | null; weight: number; enabled: boolean; valueLabel: string }[];
+  deductions: HealthDeduction[];
+  notes: HealthNote | null;
+  notesMissing: boolean;
+  dataLow: boolean;
+  earned: ProjectHealth['earned'] | null;
+  trend: HealthTrendPoint[];
+}
+
+export interface HealthOverview {
+  date: string;
+  summary: {
+    total: number;
+    red: number;
+    yellow: number;
+    green: number;
+    lifecycle: number;
+    notesMissing: number;
+    dataLow: number;
+  };
+  projects: HealthOverviewRow[];
+}
+
+export interface ResourceLoadCell {
+  weekStart: string;
+  weekEnd: string;
+  label: string;
+  plannedHours: number;
+  availableHours: number;
+  ratio: number;
+  band: 'idle' | 'normal' | 'high' | 'over';
+  estimated: boolean;
+  tasks: {
+    taskId: number;
+    title: string;
+    projectId: number;
+    projectCode: string;
+    hours: number;
+    estimated: boolean;
+    dueDate: string | null;
+  }[];
+}
+
+export interface ResourceLoadMember {
+  userName: string;
+  cells: ResourceLoadCell[];
+  totalPlanned: number;
+  totalAvailable: number;
+  totalRatio: number;
+}
+
+export interface ResourceLoadData {
+  from: string;
+  to: string;
+  weeks: { weekStart: string; weekEnd: string; label: string }[];
+  bands: Record<string, string>;
+  members: ResourceLoadMember[];
+}
+
+export interface EffortMixData {
+  from: string;
+  to: string;
+  totals: {
+    projectHours: number;
+    nonProjectHours: number;
+    unplannedHours: number;
+    totalHours: number;
+    projectRatio: number;
+    nonProjectRatio: number;
+    unplannedRatio: number;
+  };
+  members: {
+    userName: string;
+    projectHours: number;
+    nonProjectHours: number;
+    unplannedHours: number;
+    totalHours: number;
+    projectRatio: number;
+    nonProjectRatio: number;
+    unplannedRatio: number;
+  }[];
+}
+
+export interface DataQualityData {
+  date: string;
+  windowDays: number;
+  days: string[];
+  submission: {
+    rate: number;
+    submitted: number;
+    expected: number;
+    members: { userName: string; expectedDays: number; submittedDays: number; rate: number; missingDates: string[] }[];
+  };
+  acceptance: {
+    timelyDays: number;
+    decided: number;
+    timely: number;
+    rate: number | null;
+    overduePending: number;
+    items: {
+      id: number;
+      taskId: number;
+      projectId: number;
+      title: string;
+      waiting: number;
+      applicant: string;
+      link: string;
+    }[];
+  };
+}
+
+export interface ChangesRisksData {
+  counts: { baselineChanges: number; tempTasks: number; alerts: number; issues: number };
+  baselineChanges: { id: number; projectId: number; projectCode: string; projectName: string; reason: string; createdAt: string; link: string }[];
+  tempTasks: { id: number; projectId: number; projectCode: string; title: string; createdAt: string; link: string }[];
+  alerts: { id: number; projectId: number | null; projectCode: string | null; level: string; title: string; detail: string; ruleCode: string; lastAt: string; link: string }[];
+  issues: { id: number; projectId: number | null; projectCode: string | null; title: string; severity: string; status: string; owner: string; dueDate: string | null; link: string }[];
+}
+
+export interface WorkCalendarDay {
+  date: string;
+  isWorkday: boolean;
+  overrideType: '' | 'holiday' | 'workday';
+  note: string;
+  leaves: { id: number; userName: string; availableHours: number; reason: string }[];
+}
+
+export interface WorkCalendarLeave {
+  id: number;
+  userName: string;
+  startDate: string;
+  endDate: string;
+  availableHours: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface WorkCalendarData {
+  from: string;
+  to: string;
+  days: WorkCalendarDay[];
+  leaves: WorkCalendarLeave[];
+}
+
+export interface QuickReportTask {
+  id: number;
+  title: string;
+  measureMethod: MeasureMethod;
+  remainingHours: number;
+  bacHours: number;
+  acHours: number;
+  confirmedProgress: number;
+  entryStatus: string;
+}
+
+export interface QuickReportProject {
+  id: number;
+  code: string;
+  name: string;
+  owner: string;
+  status: ProjectStatus;
+  tasks: QuickReportTask[];
+}
+
+export interface QuickReportData {
+  date: string;
+  author: string;
+  report: DailyReport | null;
+  projects: QuickReportProject[];
+}
+
 

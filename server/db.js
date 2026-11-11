@@ -738,6 +738,52 @@ db.exec(`
     UNIQUE(targetType, targetId, ruleCode)
   );
 
+  /** 阶段三：健康度每日历史。raw 为当日计算等级，final 为防抖后的生效等级 */
+  CREATE TABLE IF NOT EXISTS projectHealthHistories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    rawLevel TEXT NOT NULL,
+    finalLevel TEXT NOT NULL,
+    score REAL NOT NULL DEFAULT 0,
+    rawScore REAL NOT NULL DEFAULT 0,
+    dimensions TEXT NOT NULL DEFAULT '[]',
+    reasons TEXT NOT NULL DEFAULT '[]',
+    forced TEXT NOT NULL DEFAULT '[]',
+    createdAt TEXT NOT NULL,
+    UNIQUE(projectId, date)
+  );
+
+  /** 阶段三：黄红项目必须填写的偏差说明与应对措施 */
+  CREATE TABLE IF NOT EXISTS projectHealthNotes (
+    projectId INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    deviation TEXT NOT NULL DEFAULT '',
+    mitigation TEXT NOT NULL DEFAULT '',
+    updatedBy TEXT NOT NULL DEFAULT '',
+    updatedAt TEXT NOT NULL
+  );
+
+  /** 阶段三：工作日历覆盖，type=holiday 休息 / workday 上班（调休） */
+  CREATE TABLE IF NOT EXISTS workCalendarDays (
+    date TEXT PRIMARY KEY,
+    type TEXT NOT NULL DEFAULT 'holiday',
+    note TEXT NOT NULL DEFAULT '',
+    updatedBy TEXT NOT NULL DEFAULT '',
+    updatedAt TEXT NOT NULL
+  );
+
+  /** 阶段三：成员请假，availableHours 为当天可用工时（0 为全天请假） */
+  CREATE TABLE IF NOT EXISTS memberLeaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    userName TEXT NOT NULL,
+    startDate TEXT NOT NULL,
+    endDate TEXT NOT NULL,
+    availableHours REAL NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    createdBy TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_task_assignees_task ON taskAssignees(taskId, userName);
   CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON taskChecklistItems(taskId, sortOrder);
   CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON taskDependencies(taskId);
@@ -751,6 +797,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_temp_tasks_status ON tempTaskRequests(status, projectId);
   CREATE INDEX IF NOT EXISTS idx_baseline_changes_status ON baselineChanges(status, projectId);
   CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, projectId, level);
+  CREATE INDEX IF NOT EXISTS idx_health_history_project ON projectHealthHistories(projectId, date);
+  CREATE INDEX IF NOT EXISTS idx_calendar_date ON workCalendarDays(date);
+  CREATE INDEX IF NOT EXISTS idx_member_leaves_range ON memberLeaves(userName, startDate, endDate);
 `);
 
 const SOFTWARE_VERSION_COLUMNS = {
@@ -2181,7 +2230,31 @@ const WORK_PROGRESS_CONFIG = {
   longHoursThreshold: 10,
   stalledWorkdays: 3,
   weeklyCapacityHours: 40,
-  forecastHorizonDays: 14
+  forecastHorizonDays: 14,
+  // 阶段三：五维健康度、防抖、负荷与管理视图
+  healthWeightSchedule: 30,
+  healthWeightMilestone: 25,
+  healthWeightCost: 15,
+  healthWeightRisk: 15,
+  healthWeightData: 15,
+  healthScores: [100, 70, 40, 0],
+  healthScheduleBands: [1, 0.9, 0.8],
+  healthMilestoneBands: [3, 5, 10],
+  healthCostBands: [1, 0.9, 0.8],
+  healthRiskBands: [2, 5, 8],
+  healthDataBands: [0.9, 0.7, 0.5],
+  healthGreenThreshold: 80,
+  healthYellowThreshold: 60,
+  healthStabilizeWorkdays: 2,
+  healthMilestoneRedDays: 5,
+  healthCriticalBlockDays: 3,
+  healthReportWindowDays: 5,
+  healthReportLowRate: 0.7,
+  healthAcceptanceTimelyDays: 3,
+  loadIdleRatio: 0.7,
+  loadHighRatio: 1,
+  loadOverloadRatio: 1.2,
+  dailyAvailableHours: 8
 };
 
 function seedWorkProgressConfig() {
@@ -2359,6 +2432,25 @@ function migrateExecution() {
   seedWorkProgressConfig();
 }
 
+/**
+ * 阶段三迁移：健康度历史/说明、工作日历、请假表由主建表语句创建；
+ * 这里只做首次备份、配置种子与 marker，业务数据不回填（首日按原始等级引导）。
+ */
+function migrateStage3Health() {
+  const marker = path.join(dataDir, '.work-health-v1');
+  if (!fs.existsSync(marker)) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+  seedWorkProgressConfig();
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -2407,6 +2499,7 @@ dropMemberRoleColumn(db);
 migrateDailyReports();
 migrateWorkProgress();
 migrateExecution();
+migrateStage3Health();
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);

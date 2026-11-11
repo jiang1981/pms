@@ -26,6 +26,9 @@ import AcceptanceReview from './pages/AcceptanceReview';
 import ChangeCenter from './pages/ChangeCenter';
 import AlertCenter from './pages/AlertCenter';
 import ProjectCockpit from './pages/ProjectCockpit';
+import TeamHealth from './pages/TeamHealth';
+import WorkCalendar from './pages/WorkCalendar';
+import QuickReport from './pages/QuickReport';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
 
@@ -85,6 +88,7 @@ export default function App() {
         <Route path="notifications" element={<Notifications />} />
         <Route path="daily-reports" element={<Reports />} />
         <Route path="daily-reports/new" element={<ReportEditor />} />
+        <Route path="daily-reports/quick" element={<QuickReport />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />
         <Route path="daily-reports/:id/edit" element={<ReportEditor />} />
         <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
@@ -94,6 +98,22 @@ export default function App() {
           element={
             <RequirePermission permission="team:view">
               <TeamCockpit />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="team/health"
+          element={
+            <RequirePermission permission="team:view">
+              <TeamHealth />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="team/calendar"
+          element={
+            <RequirePermission permission="team:view">
+              <WorkCalendar />
             </RequirePermission>
           }
         />

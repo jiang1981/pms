@@ -1,5 +1,6 @@
 import { configValue, db } from './db.js';
 import { toDateStr } from './date.js';
+import { isCalendarWorkday } from './calendar.js';
 
 const DAY = 86400000;
 
@@ -17,9 +18,9 @@ export function addDays(value, days) {
   return formatDate(new Date(parseDate(value).getTime() + days * DAY));
 }
 
+/** 工作日口径统一走工作日历（节假日/调休覆盖）；无覆盖时等同周一至周五 */
 export function isWorkday(value) {
-  const weekday = parseDate(value).getUTCDay();
-  return weekday >= 1 && weekday <= 5;
+  return isCalendarWorkday(value);
 }
 
 /** 含首尾的工作日天数；start > end 返回 0 */
@@ -27,8 +28,7 @@ export function workdayCount(start, end) {
   if (!start || !end || start > end) return 0;
   let count = 0;
   for (let cursor = parseDate(start); formatDate(cursor) <= end; cursor = new Date(cursor.getTime() + DAY)) {
-    const weekday = cursor.getUTCDay();
-    if (weekday >= 1 && weekday <= 5) count += 1;
+    if (isCalendarWorkday(formatDate(cursor))) count += 1;
   }
   return count;
 }
@@ -38,8 +38,7 @@ export function addWorkdays(value, days) {
   let left = Math.max(0, days);
   while (left > 0) {
     cursor = new Date(cursor.getTime() + DAY);
-    const weekday = cursor.getUTCDay();
-    if (weekday >= 1 && weekday <= 5) left -= 1;
+    if (isCalendarWorkday(formatDate(cursor))) left -= 1;
   }
   return formatDate(cursor);
 }
@@ -48,7 +47,7 @@ export function previousWorkday(value) {
   let cursor = parseDate(value);
   do {
     cursor = new Date(cursor.getTime() - DAY);
-  } while (cursor.getUTCDay() === 0 || cursor.getUTCDay() === 6);
+  } while (!isCalendarWorkday(formatDate(cursor)));
   return formatDate(cursor);
 }
 

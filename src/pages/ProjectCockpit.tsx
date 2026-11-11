@@ -7,7 +7,9 @@ import { api } from '../lib/api';
 import { useChartTokens } from '../lib/chartTokens';
 import { formatDate, todayLabel } from '../lib/format';
 import type { Alert } from '../lib/types';
+import { HealthScoreCard } from '../components/HealthScoreCard';
 import './stage2.css';
+import './stage3.css';
 
 function levelClass(alert: Alert) {
   return alert.level === 'red' ? 's2-level s2-level-red' : 's2-level s2-level-yellow';
@@ -23,6 +25,7 @@ function scoreTone(value: number | null) {
 export default function ProjectCockpit() {
   const { id = '' } = useParams();
   const { data, loading, error, reload } = useApi(() => api.getProjectCockpit(id), [id]);
+  const health = useApi(() => api.getProjectHealth(id), [id]);
   const tokens = useChartTokens();
 
   if (loading && !data) {
@@ -198,6 +201,10 @@ export default function ProjectCockpit() {
           </>
         }
       />
+
+      {health.data?.health && (
+        <HealthScoreCard health={health.data.health} onSaved={(next) => health.setData({ health: next })} />
+      )}
 
       <div className="metric-row">
         <div className={`metric is-static ${scoreTone(earned.spi)}`}>

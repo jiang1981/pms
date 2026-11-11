@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { shortDate, toDateStr } from './date.js';
+import { classifyRow } from './evidence.js';
 import {
   assigneesOf,
   isProjectClosed,
@@ -72,7 +73,7 @@ export function dailyReportView(report) {
   const evidenceByItem = new Map();
   evidenceRows.forEach((row) => {
     const list = evidenceByItem.get(row.itemId) ?? [];
-    list.push({ ...row, meta: safeJson(row.meta, {}) });
+    list.push(classifyRow({ ...row, meta: safeJson(row.meta, {}) }));
     evidenceByItem.set(row.itemId, list);
   });
   const nonProject = db
