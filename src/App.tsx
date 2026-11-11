@@ -29,6 +29,10 @@ import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
 import WorkCalendar from './pages/WorkCalendar';
 import QuickReport from './pages/QuickReport';
+import Calibration from './pages/Calibration';
+import Assistant from './pages/Assistant';
+import ProjectRetrospective from './pages/ProjectRetrospective';
+import RuleTuning from './pages/RuleTuning';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
 
@@ -89,6 +93,8 @@ export default function App() {
         <Route path="daily-reports" element={<Reports />} />
         <Route path="daily-reports/new" element={<ReportEditor />} />
         <Route path="daily-reports/quick" element={<QuickReport />} />
+        <Route path="assistant" element={<Assistant />} />
+        <Route path="projects/:id/retrospective" element={<ProjectRetrospective />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />
         <Route path="daily-reports/:id/edit" element={<ReportEditor />} />
         <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
@@ -114,6 +120,22 @@ export default function App() {
           element={
             <RequirePermission permission="team:view">
               <WorkCalendar />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="team/calibration"
+          element={
+            <RequirePermission permission="team:view">
+              <Calibration />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="team/tuning"
+          element={
+            <RequirePermission permission="team:view">
+              <RuleTuning />
             </RequirePermission>
           }
         />

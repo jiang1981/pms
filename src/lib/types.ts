@@ -2401,11 +2401,253 @@ export interface QuickReportProject {
   tasks: QuickReportTask[];
 }
 
+export interface QuickReportTodo {
+  key: string;
+  label: string;
+  count: number;
+  link: string;
+}
+
 export interface QuickReportData {
   date: string;
   author: string;
   report: DailyReport | null;
   projects: QuickReportProject[];
+  todos: QuickReportTodo[];
+}
+
+export interface CalibrationRow {
+  key: string;
+  label: string;
+  kind: string;
+  samples: number;
+  completed: number;
+  baselineHours: number;
+  actualHours: number;
+  coefficient: number | null;
+  confidence: 'ok' | 'low' | 'none';
+}
+
+export interface CalibrationData {
+  asOf: string;
+  from: string;
+  config: {
+    lookbackDays: number;
+    minSamples: number;
+    priorHours: number;
+    minRatio: number;
+    maxRatio: number;
+  };
+  overall: CalibrationRow;
+  byPerson: CalibrationRow[];
+  byType: CalibrationRow[];
+  samples: number;
+  basis: string[];
+  note: string;
+}
+
+export interface CalibrationSuggestion {
+  baseHours: number;
+  coefficient: number | null;
+  suggestedBacHours: number | null;
+  source: string;
+  confidence: 'ok' | 'low' | 'none';
+  samples?: number;
+  note: string;
+}
+
+export interface AssistantDraftLine {
+  taskId: number;
+  projectId: number;
+  projectCode: string;
+  projectName: string;
+  taskTitle: string;
+  measureMethod: MeasureMethod;
+  confirmedProgress: number;
+  remainingHours: number;
+  hours: number | null;
+  note: string;
+  reason: string;
+  evidence: { url: string; type: string; reportDate: string; classification: { kind: string; label: string; provider: string } }[];
+}
+
+export interface AssistantDraftData {
+  author: string;
+  date: string;
+  reportId: number | null;
+  reportStatus: string | null;
+  lines: AssistantDraftLine[];
+  evidence: { url: string; reportDate: string; classification: { kind: string; label: string } }[];
+  text: string;
+  boundary: string;
+}
+
+export interface InconsistencyFinding {
+  code: string;
+  label: string;
+  severity: 'warning' | 'info';
+  detail: string;
+  reportId: number;
+  reportDate: string;
+  author: string;
+  projectId: number;
+  projectName: string;
+  taskId: number | null;
+  taskTitle: string | null;
+  itemId: number;
+  link: string;
+}
+
+export interface InconsistencyData {
+  date: string;
+  from: string;
+  to: string;
+  checks: { code: string; label: string; severity: string }[];
+  summary: { total: number; warning: number; info: number; items: number };
+  findings: InconsistencyFinding[];
+}
+
+export interface RetrospectiveTaskVariance {
+  taskId: number;
+  title: string;
+  owner: string;
+  baselineBacHours: number;
+  actualHours: number;
+  deltaHours: number;
+  deltaRatio: number;
+}
+
+export interface RetrospectiveData {
+  asOf: string;
+  project: {
+    id: number;
+    code: string;
+    name: string;
+    owner: string;
+    status: string;
+    priority: string;
+    startDate: string | null;
+    endDate: string | null;
+    baselineLockedAt: string | null;
+  };
+  schedule: {
+    baselineFinishDate: string | null;
+    forecastFinishDate: string | null;
+    actualFinishDate: string | null;
+    delayWorkdays: number;
+    baselineBacHours: number | null;
+    bacHours: number;
+  };
+  cost: {
+    bac: number;
+    ac: number;
+    eac: number;
+    vac: number;
+    spi: number | null;
+    cpi: number | null;
+    percentComplete: number;
+    scoreEnabled: boolean;
+  };
+  variance: { topTasks: RetrospectiveTaskVariance[]; note: string };
+  changes: {
+    projectChanges: { id: number; code: string; status: string; applicant: string; reason: string; createdAt: string; finishedAt: string | null; appliedAt: string | null }[];
+    baselineChanges: { id: number; source: string; status: string; applicant: string; approver: string | null; reason: string; bacBefore: number; bacAfter: number; deltaHours: number; appliedAt: string; decidedAt: string | null }[];
+    tempTasks: { id: number; title: string; status: string; estimateHours: number; applicant: string; reviewer: string | null; appliedAt: string; decidedAt: string | null }[];
+    baselineDeltaHours: number;
+    note: string;
+  };
+  effort: {
+    from: string;
+    to: string;
+    totalHours: number;
+    projectHours: number;
+    nonProjectHours: number;
+    unplannedHours: number;
+    mix: { project: number; nonProject: number; unplanned: number };
+    byMember: { userName: string; hours: number; entries: number }[];
+    byType: { type: string; hours: number; entries: number }[];
+  };
+  acceptance: {
+    total: number;
+    approved: number;
+    returned: number;
+    pending: number;
+    firstPassRate: number | null;
+    averageWaitWorkdays: number | null;
+  };
+  issues: {
+    total: number;
+    open: number;
+    byStatus: Record<string, number>;
+    byType: Record<string, number>;
+    list: { id: number; title: string; severity: string; status: string; type: string; owner: string }[];
+    note: string;
+  };
+  health: {
+    latest: { date: string; score: number; level: string; rawLevel: string; dimensions: unknown[]; reasons: unknown[] } | null;
+    trend: { date: string; score: number; level: string }[];
+    notes: { deviation: string; mitigation: string; updatedBy: string; updatedAt: string } | null;
+  };
+  markdown: string;
+}
+
+export interface TuningSuggestion {
+  key: string;
+  group: 'alert' | 'health';
+  label: string;
+  current: number;
+  suggested: number;
+  reason: string;
+  evidence: unknown;
+  applied: boolean;
+}
+
+export interface TuningReviewData {
+  period: string;
+  from: string;
+  to: string;
+  config: { reviewDays: number; minDecisions: number; falsePositiveRate: number; weightShareLimit: number };
+  evidence: {
+    alerts: {
+      total: number;
+      open: number;
+      decisions: number;
+      handled: number;
+      accepted: number;
+      falsePositive: number;
+      falsePositiveRate: number | null;
+      averageHandleDays: number | null;
+      byRule: { ruleCode: string; total: number; open: number; red: number }[];
+      list: { id: number; ruleCode: string; level: string; status: string; title: string; projectId: number | null; firstAt: string; handledAt: string | null }[];
+    };
+    health: {
+      days: number;
+      projects: number;
+      levels: Record<string, number>;
+      flips: number;
+      dimensions: { key: string; label: string; deduction: number; weight: number; share: number }[];
+      note: string;
+    };
+    configKeys: string[];
+  };
+  suggestions: TuningSuggestion[];
+  appliedKeys: string[];
+  appliedAt: string | null;
+  appliedBy: string;
+  notes: string[];
+  history: { period: string; appliedKeys: string[]; operator: string; createdAt: string }[];
+}
+
+export interface NotifyChannelStatus {
+  channels: { key: string; label: string; ready: boolean }[];
+  im: {
+    key: string;
+    label: string;
+    configured: boolean;
+    type: string;
+    timeoutMs: number;
+    lastDelivery: { at: string; ok: boolean; status: number; error: string; kind: string } | null;
+  };
 }
 
 

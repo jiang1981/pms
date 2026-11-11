@@ -784,6 +784,17 @@ db.exec(`
     createdAt TEXT NOT NULL
   );
 
+  /** 阶段四：季度规则复核快照与已应用建议 */
+  CREATE TABLE IF NOT EXISTS tuningReviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period TEXT NOT NULL UNIQUE,
+    snapshot TEXT NOT NULL DEFAULT '[]',
+    suggestions TEXT NOT NULL DEFAULT '[]',
+    appliedKeys TEXT NOT NULL DEFAULT '[]',
+    operator TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_task_assignees_task ON taskAssignees(taskId, userName);
   CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON taskChecklistItems(taskId, sortOrder);
   CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON taskDependencies(taskId);
@@ -2254,7 +2265,23 @@ const WORK_PROGRESS_CONFIG = {
   loadIdleRatio: 0.7,
   loadHighRatio: 1,
   loadOverloadRatio: 1.2,
-  dailyAvailableHours: 8
+  dailyAvailableHours: 8,
+  // 阶段四：估算校准、智能辅助、规则调优与 IM 通道
+  calibrationLookbackDays: 180,
+  calibrationMinSamples: 3,
+  calibrationPriorHours: 24,
+  calibrationMinRatio: 0.5,
+  calibrationMaxRatio: 2,
+  assistantEvidenceDays: 7,
+  assistantProgressJump: 30,
+  assistantHoursNoNote: 6,
+  tuningReviewDays: 90,
+  tuningMinDecisions: 5,
+  tuningFalsePositiveRate: 0.3,
+  tuningWeightShareLimit: 0.4,
+  imWebhookUrl: '',
+  imWebhookType: 'generic',
+  imTimeoutMs: 3000
 };
 
 function seedWorkProgressConfig() {
@@ -2451,6 +2478,25 @@ function migrateStage3Health() {
   seedWorkProgressConfig();
 }
 
+/**
+ * 阶段四迁移：季度规则复核表由主建表语句创建；这里只做首次备份、
+ * 配置种子与 marker。不回填业务数据，保证阶段一至三行数不变。
+ */
+function migrateStage4Tuning() {
+  const marker = path.join(dataDir, '.work-tuning-v1');
+  if (!fs.existsSync(marker)) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+  seedWorkProgressConfig();
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -2500,6 +2546,7 @@ migrateDailyReports();
 migrateWorkProgress();
 migrateExecution();
 migrateStage3Health();
+migrateStage4Tuning();
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);

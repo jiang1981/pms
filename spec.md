@@ -294,3 +294,145 @@ appConfig(key PRIMARY KEY, value TEXT, updatedAt)
 - 健康度口径变化会影响项目列表颜色 → 首日历史为空时按原始等级引导，并在汇报中给出前后对照；保留 `legacyProjectHealth` 供比对，不回退数据。
 - 日历覆盖若误配会导致排程偏移 → 仅 `team:view/system:audit` 可写，写操作审计；无覆盖时行为与现状一致。
 - 资源负荷依赖任务计划日期 → 缺日期时按项目周期/本周兜底并在单元格标注「估算」。
+
+---
+
+# PMS 阶段四规格：持续优化
+
+> 依据设计文档第十章阶段四（估算校准、智能辅助、复盘报告、规则调优），并补齐阶段三「IM 消息提醒」「移动端待办处理」两个缺口。
+> 原则：增量迁移、不改阶段一至三已有口径；阈值/权重/时长全部进 `appConfig`；验证只在隔离副本 `.verify-stage4\data` 做。
+
+## 20. 数据与配置（`server/db.js`）
+
+### 20.1 新表
+```sql
+CREATE TABLE IF NOT EXISTS tuningReviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL UNIQUE,          -- 2026Q4
+  snapshot TEXT NOT NULL DEFAULT '[]',  -- 复核时的证据快照
+  suggestions TEXT NOT NULL DEFAULT '[]',
+  appliedKeys TEXT NOT NULL DEFAULT '[]',
+  operator TEXT NOT NULL DEFAULT '',
+  createdAt TEXT NOT NULL
+);
+```
+不新增校准/复盘/辅助结果表：三者均按需实时计算，避免与既有快照、审计重复存储。
+
+### 20.2 新增配置键（`WORK_PROGRESS_CONFIG`，`INSERT OR IGNORE` 自动补种）
+| 键 | 默认 | 用途 |
+| --- | --- | --- |
+| `calibrationLookbackDays` | 180 | 校准样本回看天数 |
+| `calibrationMinSamples` | 3 | 低于该样本数标记「样本不足」 |
+| `calibrationPriorHours` | 24 | 向 1.0 收缩的先验工时 |
+| `calibrationMinRatio` / `calibrationMaxRatio` | 0.5 / 2 | 系数钳制区间 |
+| `assistantEvidenceDays` | 7 | 草稿引用证据的回看天数 |
+| `assistantProgressJump` | 30 | 进度跳涨识别阈值（百分点） |
+| `assistantHoursNoNote` | 6 | 无说明工时的提示阈值 |
+| `tuningReviewDays` | 90 | 季度复核窗口（当期实际天数） |
+| `tuningMinDecisions` | 5 | 误报率最少处理样本 |
+| `tuningFalsePositiveRate` | 0.3 | 误报率调优触发线 |
+| `tuningWeightShareLimit` | 0.4 | 单一维度扣分占比调优线 |
+| `imWebhookUrl` | `''` | IM 机器人 webhook，空表示待接入 |
+| `imWebhookType` | `generic` | `generic` / `feishu` / `wecom` 报文格式 |
+| `imTimeoutMs` | 3000 | 投递超时 |
+
+### 20.3 迁移
+- 主建表语句新增 `tuningReviews`；新增 `migrateStage4Tuning()`：首次备份 + marker `.work-tuning-v1` + `seedWorkProgressConfig()`，在主迁移链末尾调用。
+- 不新增/不回填业务列，阶段一至三数据行数必须保持不变。
+
+## 21. 估算校准（`server/calibration.js`）
+
+### 21.1 口径
+- 样本：叶子任务且满足其一：`acceptanceStatus='approved'` / `status='done'`（实际偏差），或 `baselineBacHours>0` 且未完成（预测偏差，EAC=`acHours+remainingHours`）。
+- 单任务比值：实际/预测工时 ÷ `baselineBacHours`；无 `baselineBacHours` 的任务不进入样本（如实标注样本不足，不臆造历史）。
+- 聚合：按基线工时加权；`系数 = (Σ实际 + 先验) ÷ (Σ基线 + 先验)`，按 `calibrationMinRatio/MaxRatio` 钳制，保留 2 位。
+- 输出三个维度：整体、个人（按 `taskAssignees` 的 AC 份额归集）、任务类型（`deliverableType || measureMethod`）。
+- 建议值：`suggestedBac = round(baseHours × 系数, 1)`；不含系数时返回 `null` 并说明原因。
+
+### 21.2 模块导出
+`calibrationModel({ lookbackDays, asOf })`、`suggestBac({ hours, userName, taskType })`，均为纯读。
+
+### 21.3 接口与页面
+- `GET /api/calibration?lookbackDays=`（登录可见，按数据范围过滤项目）：`{ config, overall, byPerson[], byType[], samples, basis, note }`。
+- `src/pages/Calibration.tsx`（`/team/calibration`）：整体/个人/类型三张表，展示样本数、系数、置信度、建议公式；右侧小计算器（基准工时 + 责任人 + 类型 → 建议 BAC）。导航放在「团队管理」。
+
+## 22. 智能辅助（`server/assistant.js`）
+
+### 22.1 日报草稿
+`reportDraft({ author, date })`：
+- 数据源仅限站内：当日分配给我的叶子任务、当日已有日报条目、我近 `assistantEvidenceDays` 天日报中的证据链接、任务交付物链接。
+- 每条给出：任务、项目、已有工时（无则 `null`，不编造）、建议说明（任务标题 + 当前确认进度 + 最近证据），并标注 `reason`。
+- 明确边界：不请求 GitHub/飞书等外部平台，不自动提交，只生成建议。
+
+### 22.2 描述与进度不一致
+`inconsistencies({ date, projectId })` 规则（全部可解释、带日报下钻）：
+1. `note_says_done`：说明含「完成/已完成/done/关闭」但条目状态非 `apply_complete`；
+2. `remaining_zero_no_apply`：剩余为 0 但未申请完成；
+3. `progress_jump`：进度增量 ≥ `assistantProgressJump` 且无证据；
+4. `hours_without_note`：工时 ≥ `assistantHoursNoNote` 且无说明；
+5. `blocked_no_reason`：阻塞但无原因；
+6. `apply_complete_no_evidence`：申请完成但无证据。
+
+### 22.3 接口与页面
+- `GET /api/assistant/report-draft?author=&date=`：本人或 `team:view`。
+- `GET /api/assistant/inconsistencies?date=&projectId=`：`team:view` 或 `project:task`，结果按数据范围过滤项目。
+- `src/pages/Assistant.tsx`（`/assistant`）：左侧草稿建议（可一键复制文本），右侧不一致清单（按严重度、可下钻日报/任务）。导航放在「工作空间」。
+
+## 23. 复盘报告（`server/retrospective.js`）
+
+`buildRetrospective(projectId, { asOf })` 输出：
+- **概览**：项目、负责人、状态、起止、基线锁定时间。
+- **偏差**：BAC/AC/EAC/VAC、SPI/CPI、完成率、基线完工 vs 预测 vs 实际完工、延期工作日；任务级偏差 Top 10（基线 BAC − 实际 AC，含比例）。
+- **变更**：项目变更、基线变更、临时任务三类的数量与明细，标注「变更是否洗掉偏差」。
+- **工时投向**：本项目按成员、按任务类型汇总；项目成员在同期的非项目/计划外工时；三类占比。
+- **质量**：验收通过/退回/一次通过率/平均等待工作日；Issue 按状态与类型统计。
+- **健康**：期间健康历史趋势、最新五维、偏差说明与应对措施。
+- **Markdown**：服务端生成可直接粘贴的复盘正文。
+
+接口：`GET /api/projects/:id/retrospective?asOf=`（`assertProjectVisible`），`?format=markdown` 返回 `text/plain`。
+
+页面：`src/pages/ProjectRetrospective.tsx`（`/projects/:id/retrospective`），卡片式分区 + 打印友好；入口放在项目驾驶舱与项目详情头部，不新增全局导航。
+
+## 24. 规则调优（`server/tuning.js`）
+
+- 周期：`YYYYQn`，默认当前季度；窗口按 `tuningReviewDays` 截断。
+- 证据：期内预警按规则/等级/处理结果计数、误报率、平均处理工作日；健康历史等级分布、五维扣分占比、防抖翻转次数。
+- 建议（只给建议，不自动改）：
+  - 误报率 > `tuningFalsePositiveRate` 且已处理 ≥ `tuningMinDecisions` → 放宽 `spiYellow/spiRed/cpiYellow/cpiRed`（各 0.05，下限 0.7）、`milestoneDelayRedDays +1`、`alertDedupHours +12`；
+  - 单一维度扣分占比 > `tuningWeightShareLimit` → 该维度 −5，缺口按比例补给占比最低维度，权重合计保持 100；
+  - 证据不足时输出「样本不足，不建议调整」。
+- `applySuggestions({ period, keys, operator })`：仅接受本次复核返回的建议键，逐项 `updateConfig`，写 `tuningReviews` 与审计。
+- 接口：`GET /api/tuning/quarterly?period=`（`team:view`）、`POST /api/tuning/apply`（`system:audit`）。
+- 页面：`src/pages/RuleTuning.tsx`（`/team/tuning`）：周期切换、证据卡片、建议表（当前值→建议值、理由、证据）、应用按钮；无 `system:audit` 时只读。
+
+## 25. 阶段三缺口补齐
+
+### 25.1 IM 消息提醒（`server/notification-service.js`）
+- 通道注册表增加 `im`（IM 提醒）；`ready` 动态取决于 `imWebhookUrl` 是否配置。
+- 已配置时按 `imWebhookType` 组装 `{msg_type:'text', content:{text}}`（飞书）/ `{msgtype:'text', text:{content}}`（企微）/ `{title, text}`（通用），`fetch` 投递，`imTimeoutMs` 超时，失败不阻断站内通知；记录最近一次投递状态。
+- 未配置时返回「待接入」回执，不产生数据。
+- `GET /api/notifications/channels` 返回通道与 IM 投递状态；通知中心页面展示 IM 通道卡片与配置提示。
+- 边界：只支持 webhook 机器人，不接入企业 IM 应用鉴权与消息回执。
+
+### 25.2 移动端待办处理
+- `GET /api/reports/quick` 增加 `todos`：待我验收、待我审阅日报、待我审批（来自通知 kind 计数）、我负责的逾期任务；每项含数量与链接。
+- `QuickReport.tsx` 顶部新增「待办处理」卡片，可折叠，点击跳转对应页面；不影响既有快速填报。
+
+## 26. 验证与验收（隔离副本 `.verify-stage4\data`）
+
+1. 复制主库到隔离目录，连续启动两次：新表/新配置齐全，阶段一至三表行数与复制前一致，marker 幂等。
+2. 校准：输出整体/个人/类型三组系数、样本数与公式；手工复核至少 1 个人的加权比值。
+3. 草稿：对真实成员生成某日草稿，条目均能对应到当日任务与站内证据；无外部平台请求。
+4. 不一致：在隔离库构造 1 条「说明写完成但状态进行中」的条目，确认能被识别并下钻；原库不受影响。
+5. 复盘：对已结项项目生成报告，核对 BAC/AC/EAC、变更数量、工时投向与验收统计；Markdown 可复制。
+6. 调优：当期证据计数与 SQL 抽查一致；应用 1 条建议后配置变更、`tuningReviews` 与应用审计均存在。
+7. IM：本地启动临时 HTTP 接收端，配置 `imWebhookUrl` 后触发通知，确认收到报文并记录状态；清空配置后回执「待接入」。
+8. 移动端：`/api/reports/quick` 的 `todos` 数量与待验收/待审阅实际数量一致；390 宽度可用。
+9. 回归：阶段一至三页面（项目、日报、审阅、验收、变更、预警、健康、日历）无报错；`npm run build` 通过。
+10. 清理临时脚本与隔离目录，提交并汇报：做了什么、实测数据、页面/接口清单、提交号。
+
+## 27. 风险与边界
+- 历史任务缺 `baselineBacHours` 时校准样本会很少 → 如实展示「样本不足」，不用估算值反推，不伪造系数。
+- 复盘依赖日报与验收数据完整性 → 缺失项在报告中标注「数据不足」，不做推断。
+- 调优只输出建议并需人工应用 → 避免阈值被自动漂移；每次应用留审计与季度快照。
+- IM 仅 webhook 机器人 → 企业 IM 应用鉴权、消息回执、@提醒不在本期范围。

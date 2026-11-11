@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarClock, CircleAlert, Gauge, RefreshCw, TrendingDown, Users } from 'lucide-react';
+import { ArrowLeft, CalendarClock, CircleAlert, FileText, Gauge, RefreshCw, TrendingDown, Users } from 'lucide-react';
 import EChart from '../components/EChart';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
 import { useApi } from '../hooks/useApi';
@@ -194,6 +194,10 @@ export default function ProjectCockpit() {
               <RefreshCw size={15} />
               刷新
             </button>
+            <Link className="btn btn-ghost" to={`/projects/${project.id}/retrospective`}>
+              <FileText size={15} />
+              结项复盘
+            </Link>
             <Link className="btn btn-secondary" to={`/projects/${project.id}`}>
               <ArrowLeft size={15} />
               返回项目详情

@@ -23,7 +23,7 @@ import { refreshInbox } from '../lib/inbox';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
-import { Avatar, EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
+import { Avatar, Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
 import { formatShortDateTime, timeAgo } from '../lib/format';
 import type { AppNotification } from '../lib/types';
 import './notifications.css';
@@ -77,6 +77,7 @@ function linkLabel(link?: string) {
 export default function Notifications() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useApi(() => api.getNotifications(), []);
+  const channels = useApi(() => api.getNotifyChannels(), []);
   const [searchParams] = useSearchParams();
   const initialFilter = searchParams.get('filter');
   const [filter, setFilter] = useState<Filter>(initialFilter === 'unread' ? 'unread' : 'all');
@@ -174,6 +175,31 @@ export default function Notifications() {
           <em>评审待办、任务分配与 Issue 指派</em>
         </div>
       </div>
+
+      {channels.data && (
+        <div className="notification-channels">
+          <div className="notification-channels-head">
+            <strong>通知通道</strong>
+            <Badge tone={channels.data.im.configured ? 'success' : 'neutral'}>
+              {channels.data.im.configured ? 'IM 已接入' : 'IM 待接入'}
+            </Badge>
+          </div>
+          <div className="channel-chips">
+            {channels.data.channels.map((channel) => (
+              <span key={channel.key} className={`channel-chip ${channel.ready ? 'is-ready' : ''}`}>
+                {channel.label}
+                <b>{channel.ready ? '可用' : '待接入'}</b>
+              </span>
+            ))}
+          </div>
+          <p>
+            IM 通过 webhook 机器人投递，配置 <code>imWebhookUrl</code> 与 <code>imWebhookType</code> 后生效；未配置时站内通知不受影响。
+            {channels.data.im.lastDelivery
+              ? ` 最近一次投递：${channels.data.im.lastDelivery.ok ? '成功' : '失败'}（${channels.data.im.lastDelivery.status || channels.data.im.lastDelivery.error}）`
+              : ''}
+          </p>
+        </div>
+      )}
 
       <div className="panel notification-toolbar">
         <div className="segmented">

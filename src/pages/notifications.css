@@ -267,3 +267,71 @@
     margin-left: 0;
   }
 }
+
+/* 阶段四：通知通道状态 */
+.notification-channels {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification-channels-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.notification-channels-head strong {
+  color: var(--ink-900);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+}
+
+.channel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.channel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-500);
+  font-size: 10.5px;
+}
+
+.channel-chip b {
+  font-weight: 500;
+  color: var(--ink-400);
+}
+
+.channel-chip.is-ready {
+  border-color: var(--accent-300, #b8cde4);
+  color: var(--ink-800);
+}
+
+.channel-chip.is-ready b {
+  color: var(--accent-600);
+}
+
+.notification-channels p {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.notification-channels code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2, #f1f5f9);
+  font-size: 10px;
+}

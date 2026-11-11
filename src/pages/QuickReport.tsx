@@ -6,10 +6,37 @@ import type { DailyReportItemInput } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../components/Toast';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
-import type { QuickReportTask } from '../lib/types';
+import type { QuickReportData, QuickReportTask } from '../lib/types';
 import './stage3.css';
+import './stage4.css';
 
 type RowStatus = 'in_progress' | 'blocked';
+
+function QuickTodos({ todos }: { todos: QuickReportData['todos'] }) {
+  const [open, setOpen] = useState(true);
+  const total = todos.reduce((sum, item) => sum + item.count, 0);
+  return (
+    <section className={`quick-todos ${open ? 'is-open' : ''}`}>
+      <button type="button" className="quick-todos-head" onClick={() => setOpen((value) => !value)}>
+        <span>
+          待办处理
+          <Badge tone={total ? 'warning' : 'neutral'}>{total}</Badge>
+        </span>
+        <ChevronDown size={16} className="quick-todos-chevron" />
+      </button>
+      {open && (
+        <div className="quick-todo-list">
+          {todos.map((todo) => (
+            <Link key={todo.key} to={todo.link} className={`quick-todo ${todo.count ? 'has-count' : ''}`}>
+              <span>{todo.label}</span>
+              <b>{todo.count}</b>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 interface QuickRow {
   hours: string;
@@ -206,6 +233,8 @@ export default function QuickReport() {
 
       {data && !locked && (
         <>
+          {data.todos?.length > 0 && <QuickTodos todos={data.todos} />}
+
           <div className="quick-summary">
             <span>
               已填 {totals.filled} 条｜合计 <strong>{totals.hours}</strong>h

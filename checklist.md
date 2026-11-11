@@ -14,3 +14,15 @@
 - [x] 页面：项目详情「执行与基线」+ 任务分解（计量方式、自报/确认、BAC/AC/剩余、日报入口）；日报编辑结构化控件；日报详情展示自报变化/工时/状态/证据；工作台与列表无报错。
 - [x] `npm run build` 通过；服务端启动无异常。
 - [x] 产品对外显示名统一为「Insight」：标签标题、侧边栏品牌、日报打印头/页脚，无残留「航序」。
+
+# 阶段四验收清单
+
+- [x] 增量迁移可重复执行：隔离副本连续启动两次无报错；`tuningReviews` 与新配置键齐全；`tasks=167 / reports=2 / items=4 / projects=25` 与复制前一致。
+- [x] 估算校准：基线任务加权比值、先验收缩与钳制生效；整体与个人系数 1.00（80h/80h），类型 remaining 4 样本、checklist 2 样本并标注样本不足。
+- [x] 智能辅助草稿只读站内数据：作者陈晨生成 40 条建议，工时取自已有条目，无编造；不一致规则返回当日 3 条条目、4 处 warning 并可下钻日报。
+- [x] 复盘报告：PM-2026-025 的 BAC 40 / AC 20 / EAC 40 / SPI 0.643 / CPI 1.2 与接口/SQL 一致；任务偏差 Top3、工时 20h、验收 1、健康 1 天；Markdown 以 `text/markdown; charset=utf-8` 返回。
+- [x] 规则调优：2026Q4 窗口 2026-10-03~2026-12-31，预警 34 条、健康 13 天、翻转 0；建议 healthWeightSchedule/Cost 两条；应用后权重 25/25/20/15/15=100，`tuningReviews` 1 行、审计 2 条。
+- [x] IM 通道：feishu 报文成功投递本地接收端（`ok=true,status=200`），清空配置后 `ready=false` 并显示待接入；站内通知不受失败阻塞。
+- [x] 移动端待办：`/api/reports/quick` 的 `todos` 为 0/0/4/10，与 SQL 交叉核对一致；390px 宽度无横向溢出。
+- [x] 页面回归：`/assistant`、`/team/calibration`、`/team/tuning`、`/projects/26/retrospective` 正常；阶段一至三九页（项目、项目详情、日报、审阅、验收、预警、健康、日历、通知）无错误块。
+- [x] `npm run build` 通过；临时验证脚本与 `.verify-stage4` 已清理。

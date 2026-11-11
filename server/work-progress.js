@@ -27,7 +27,35 @@ export const DEFAULT_CONFIG = {
   blockOverdueWorkdays: 2,
   missingReportDays: 2,
   overloadRatio: 1.2,
-  snapshotHour: 0
+  snapshotHour: 0,
+  // 阶段二/三：预警阈值与健康度权重（规则调优会写这些键）
+  spiYellow: 0.9,
+  spiRed: 0.8,
+  cpiYellow: 0.9,
+  cpiRed: 0.8,
+  milestoneDelayRedDays: 5,
+  alertDedupHours: 24,
+  healthWeightSchedule: 30,
+  healthWeightMilestone: 25,
+  healthWeightCost: 15,
+  healthWeightRisk: 15,
+  healthWeightData: 15,
+  // 阶段四：估算校准、智能辅助、规则调优与 IM 通道
+  calibrationLookbackDays: 180,
+  calibrationMinSamples: 3,
+  calibrationPriorHours: 24,
+  calibrationMinRatio: 0.5,
+  calibrationMaxRatio: 2,
+  assistantEvidenceDays: 7,
+  assistantProgressJump: 30,
+  assistantHoursNoNote: 6,
+  tuningReviewDays: 90,
+  tuningMinDecisions: 5,
+  tuningFalsePositiveRate: 0.3,
+  tuningWeightShareLimit: 0.4,
+  imWebhookUrl: '',
+  imWebhookType: 'generic',
+  imTimeoutMs: 3000
 };
 
 export const MEASURE_METHODS = {

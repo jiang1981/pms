@@ -109,3 +109,53 @@
 - [x] `.verify-stage3\data` 隔离库：迁移幂等、五维拆解、防抖、强制规则、PV<10%、负荷、工时投向、颜色前后对照。
 - [x] 清理临时脚本与验证目录；`npm run build`；浏览器回归阶段一/二关键页。
 - [x] 提交并输出：节点汇报、健康度得分与拆解、规则实测、负荷数值、颜色对照、提交号。
+
+---
+
+# 阶段四实现任务清单
+
+> 对应 [spec.md](file:///e:/projects/pms/spec.md) 第 20–27 节。增量执行，每节点自测后再进入下一项。
+
+## S8 迁移与配置（server/db.js）
+- [x] 新增 `tuningReviews` 建表与索引。
+- [x] `WORK_PROGRESS_CONFIG` 补校准、辅助、调优、IM 共 14 个键。
+- [x] 新增 `migrateStage4Tuning()`：首次备份、marker `.work-tuning-v1`、配置种子，并在主迁移链末尾调用。
+- 验证：隔离副本连续启动两次无报错；新表/新键齐全；阶段一至三表行数不变。
+
+## S9 估算校准（server/calibration.js + 页面）
+- [x] `calibrationModel`：完成/预测两类样本、按基线工时加权、先验收缩、钳制、个人/类型/整体三组系数。
+- [x] `suggestBac`：基准工时 × 系数，样本不足返回 `null` 与原因。
+- [x] `GET /api/calibration`（数据范围过滤）。
+- [x] `src/pages/Calibration.tsx`（`/team/calibration`）：三张系数表 + 估算计算器。
+- 验证：手工复核 1 人加权比值与系数；页面在 1280/390 可用。
+
+## S10 智能辅助（server/assistant.js + 页面）
+- [x] `reportDraft`：当日任务、已有条目、近 7 天站内证据、交付物链接生成建议。
+- [x] `inconsistencies`：6 条规则，返回严重度、明细与日报下钻。
+- [x] `GET /api/assistant/report-draft`、`GET /api/assistant/inconsistencies`。
+- [x] `src/pages/Assistant.tsx`（`/assistant`）：草稿复制 + 不一致清单。
+- 验证：草稿无编造工时；隔离库构造「说明完成但状态进行中」可被识别。
+
+## S11 复盘报告（server/retrospective.js + 页面）
+- [x] `buildRetrospective`：概览、偏差、任务 Top10、变更、工时投向、验收与 Issue、健康、Markdown。
+- [x] `GET /api/projects/:id/retrospective`，支持 `format=markdown`。
+- [x] `src/pages/ProjectRetrospective.tsx`（`/projects/:id/retrospective`），驾驶舱与项目详情加入口。
+- 验证：已结项项目数值与接口/SQL 抽查一致；Markdown 可复制。
+
+## S12 规则调优（server/tuning.js + 页面）
+- [x] `quarterlyReview`：预警误报率、健康扣分占比、防抖翻转、证据计数与建议。
+- [x] `applySuggestions`：只接受本次建议键，写配置、`tuningReviews` 与审计。
+- [x] `GET /api/tuning/quarterly`、`POST /api/tuning/apply`。
+- [x] `src/pages/RuleTuning.tsx`（`/team/tuning`）：周期、证据、建议表、应用。
+- 验证：证据计数与 SQL 一致；应用 1 条后配置/记录/审计齐全；无权限只读。
+
+## S13 阶段三缺口补齐
+- [x] IM 通道：动态 `ready`、三种报文格式、超时、最近投递状态；`GET /api/notifications/channels`。
+- [x] 通知中心展示 IM 通道卡片与配置提示。
+- [x] `/api/reports/quick` 增加 `todos`；`QuickReport.tsx` 增加「待办处理」卡片。
+- 验证：本地 HTTP 接收端收到报文；清空配置回执「待接入」；待办数与实际一致。
+
+## S14 实测、清理与提交
+- [x] `.verify-stage4\data` 隔离库：迁移幂等、校准、草稿、不一致、复盘、调优、IM、移动端待办。
+- [x] 清理临时脚本与隔离目录；`npm run build`；浏览器回归阶段一至三关键页。
+- [x] 提交并输出：节点汇报、实测数据、页面/接口清单、章节覆盖、边界项、提交号。

@@ -50,7 +50,7 @@ import {
   syncBacFromEstimate,
   updateConfig
 } from './work-progress.js';
-import { NOTIFY_CHANNELS, channelSummary, dispatchNotification } from './notification-service.js';
+import { NOTIFY_CHANNELS, channelStatus, channelSummary, dispatchNotification } from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENT_BYTES,
@@ -133,6 +133,10 @@ import {
 import { approvalBlock, managementOverview } from './management.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
+import { calibrationModel, suggestBac } from './calibration.js';
+import { inconsistencies, reportDraft } from './assistant.js';
+import { buildRetrospective } from './retrospective.js';
+import { applySuggestions, quarterlyReview, tuningHistory } from './tuning.js';
 import {
   capacityRange,
   createLeave,
@@ -953,12 +957,174 @@ app.get(
           }))
       }))
       .filter((project) => project.tasks.length);
+    const ownerIds = visibleProjects.filter((project) => project.owner === req.actorName).map((project) => project.id);
+    const acceptanceIds =
+      can(req.actor, 'project:task') || hasGlobalScope(req) ? visibleProjects.map((project) => project.id) : ownerIds;
+    const countIn = (ids, sql, params) =>
+      ids.length
+        ? Number(db.prepare(sql.replace('__IDS__', ids.map(() => '?').join(','))).get(...params, ...ids).count)
+        : 0;
+    const acceptanceCount = countIn(
+      acceptanceIds,
+      `SELECT COUNT(*) AS count FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+       WHERE a.result = 'pending' AND a.applicant <> ? AND t.projectId IN (__IDS__)`,
+      [req.actorName]
+    );
+    const reviewCount = countIn(
+      ownerIds,
+      `SELECT COUNT(DISTINCT r.id) AS count FROM dailyReports r
+       JOIN dailyReportItems i ON i.reportId = r.id
+       WHERE r.status = 'submitted' AND r.author <> ? AND i.projectId IN (__IDS__)`,
+      [req.actorName]
+    );
+    const approvalCount = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM notifications
+           WHERE recipient = ? AND read = 0
+             AND kind IN ('review_todo', 'change_todo', 'req_review_todo', 'req_change_todo', 'task_assigned')`
+        )
+        .get(req.actorName).count
+    );
+    const overdueCount = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM tasks t JOIN projects p ON p.id = t.projectId
+           WHERE p.status IN ('planning', 'in_progress', 'on_hold')
+             AND (t.assignee = ? OR EXISTS (SELECT 1 FROM taskAssignees ta WHERE ta.taskId = t.id AND ta.userName = ?))
+             AND t.dueDate IS NOT NULL AND t.dueDate < ?
+             AND COALESCE(t.confirmedProgress, 0) < 100`
+        )
+        .get(req.actorName, req.actorName, date).count
+    );
+    const todos = [
+      { key: 'acceptance', label: '待我验收', count: acceptanceCount, link: '/acceptances' },
+      { key: 'review', label: '待我审阅日报', count: reviewCount, link: '/reviews' },
+      { key: 'approval', label: '待我审批/处理', count: approvalCount, link: '/notifications' },
+      { key: 'overdue', label: '我负责的逾期任务', count: overdueCount, link: '/projects' }
+    ];
     res.json({
       date,
       author: req.actorName,
       report: report ? dailyReportView(report) : null,
-      projects
+      projects,
+      todos
     });
+  })
+);
+
+/** 阶段四：估算校准（按可见项目的历史基线任务统计） */
+app.get(
+  '/api/calibration',
+  route((req, res) => {
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    res.json(calibrationModel({
+      projectIds,
+      lookbackDays: req.query.lookbackDays,
+      asOf: dayParam(req.query.asOf)
+    }));
+  })
+);
+
+app.get(
+  '/api/calibration/suggest',
+  route((req, res) => {
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    res.json(suggestBac({
+      hours: req.query.hours,
+      userName: text(req.query.userName),
+      taskType: text(req.query.taskType),
+      projectIds
+    }));
+  })
+);
+
+/** 阶段四：日报草稿建议（只读站内数据） */
+app.get(
+  '/api/assistant/report-draft',
+  route((req, res) => {
+    const author = text(req.query.author) || req.actorName;
+    if (author !== req.actorName) assertTeamReader(req);
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    res.json(reportDraft({ author, date: dayParam(req.query.date), projectIds }));
+  })
+);
+
+/** 阶段四：描述与进度不一致检查 */
+app.get(
+  '/api/assistant/inconsistencies',
+  route((req, res) => {
+    if (!can(req.actor, 'team:view') && !can(req.actor, 'project:task') && !can(req.actor, 'system:audit')) {
+      throw httpError(403, '没有查看日报一致性检查的权限');
+    }
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    if (projectId && !projectIds.includes(projectId)) throw httpError(403, '无权查看该项目');
+    res.json(inconsistencies({
+      date: dayParam(req.query.date),
+      from: req.query.from ? dayParam(req.query.from) : '',
+      to: req.query.to ? dayParam(req.query.to) : '',
+      projectId,
+      projectIds
+    }));
+  })
+);
+
+/** 阶段四：结项复盘（JSON 或 Markdown） */
+app.get(
+  '/api/projects/:id/retrospective',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, projectId);
+    const retrospective = buildRetrospective(projectId, { asOf: dayParam(req.query.asOf) });
+    if (String(req.query.format || '') === 'markdown') {
+      res.type('text/markdown; charset=utf-8').send(retrospective.markdown);
+      return;
+    }
+    res.json({ retrospective });
+  })
+);
+
+/** 阶段四：季度规则复核与建议应用 */
+app.get(
+  '/api/tuning/quarterly',
+  route((req, res) => {
+    assertTeamReader(req);
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    res.json({ ...quarterlyReview({ period: text(req.query.period), projectIds }), history: tuningHistory() });
+  })
+);
+
+app.post(
+  '/api/tuning/apply',
+  route((req, res) => {
+    if (!can(req.actor, 'system:audit')) throw httpError(403, '没有应用规则调优的权限');
+    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
+    const result = applySuggestions({
+      period: text(req.body?.period),
+      keys: Array.isArray(req.body?.keys) ? req.body.keys.map((key) => text(key)) : [],
+      operator: req.actorName,
+      projectIds
+    });
+    audit(
+      req.actor,
+      'tuning-apply',
+      result.period,
+      result.applied.length
+        ? result.applied.map((item) => `${item.key}:${item.from}→${item.to}`).join('；')
+        : result.message
+    );
+    res.json(result);
+  })
+);
+
+/** 阶段四：通知通道状态（含 IM 投递结果） */
+app.get(
+  '/api/notifications/channels',
+  route((req, res) => {
+    res.json(channelStatus());
   })
 );
 
