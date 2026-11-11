@@ -3,11 +3,13 @@ import type { CSSProperties } from 'react';
 import { init, use } from 'echarts/core';
 import type { ECharts, EChartsCoreOption } from 'echarts/core';
 import { LineChart, PieChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent } from 'echarts/components';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
-// 按需注册：双环与任务分布用饼图，任务燃尽用折线图；坐标轴随 GridComponent 引入
-use([PieChart, LineChart, TooltipComponent, GridComponent, CanvasRenderer]);
+// 按需注册：双环与任务分布用饼图，任务燃尽与驾驶舱 EVM 用折线图；
+// 坐标轴随 GridComponent 引入，axisPointer 随 TooltipComponent 引入，
+// 驾驶舱两张折线图用了 legend，必须显式注册 LegendComponent，否则图例静默降级不渲染。
+use([PieChart, LineChart, TooltipComponent, GridComponent, LegendComponent, CanvasRenderer]);
 
 export interface EChartProps {
   option: EChartsCoreOption;
