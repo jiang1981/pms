@@ -395,15 +395,27 @@ export function applyReportItem({
   }
 
   if (entryStatus === 'blocked') {
-    db.prepare('UPDATE tasks SET blocked = 1, blocker = ? WHERE id = ?').run(
-      `${blockParty ? `${blockParty}：` : ''}${blockReason || '日报标记阻塞'}`,
-      taskId
+    const now = new Date().toISOString();
+    // 连续阻塞以首次进入时间为准：重复日报不重置 blockedAt；解除后再次阻塞重新计时
+    const firstBlock = Number(task.blocked) !== 1 || !task.blockedAt;
+    db.prepare(
+      `UPDATE tasks SET blocked = 1, blocker = ?,
+              blockedAt = CASE WHEN blocked = 0 OR blockedAt IS NULL THEN ? ELSE blockedAt END
+       WHERE id = ?`
+    ).run(`${blockParty ? `${blockParty}：` : ''}${blockReason || '日报标记阻塞'}`, now, taskId);
+    auditWork(
+      'task',
+      taskId,
+      'blocked',
+      Number(task.blocked) === 1 ? 1 : 0,
+      1,
+      operator,
+      firstBlock ? '日报标记阻塞（开始计时）' : `日报标记阻塞（保留首次时间 ${task.blockedAt}）`
     );
-    auditWork('task', taskId, 'blocked', 0, 1, operator, blockReason || '日报标记阻塞');
   } else if (entryStatus === 'in_progress' || entryStatus === 'apply_complete') {
     if (Number(task.blocked) === 1) {
-      db.prepare("UPDATE tasks SET blocked = 0, blocker = '' WHERE id = ?").run(taskId);
-      auditWork('task', taskId, 'blocked', 1, 0, operator, '日报解除阻塞');
+      db.prepare("UPDATE tasks SET blocked = 0, blocker = '', blockedAt = NULL WHERE id = ?").run(taskId);
+      auditWork('task', taskId, 'blocked', 1, 0, operator, '日报解除阻塞（清空 blockedAt）');
     }
   }
 

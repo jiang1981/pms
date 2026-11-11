@@ -185,9 +185,9 @@
 - [x] 提交 B2 并汇报。
 
 ## S1 blockedAt 写入与清空
-- [ ] `server/work-progress.js`：进入阻塞写 `blockedAt`（连续阻塞保留首次时间），解除时清空；注释写明规则。
-- [ ] 验证 31.3：首次/重复/解除/再阻塞四种情况；回拨 4 个工作日后长期阻塞预警触发；`GET /api/projects/:id/health` 强制规则至少判黄。
-- [ ] 提交 S1 并汇报。
+- [x] `server/work-progress.js`：进入阻塞写 `blockedAt`（连续阻塞保留首次时间），解除时清空；注释写明规则。
+- [x] 验证 31.3：首次/重复/解除/再阻塞四种情况；回拨 4 个工作日后长期阻塞预警触发；`GET /api/projects/:id/health` 强制规则至少判黄。
+- [x] 提交 S1 并汇报。
 
 ## S3 四页权限收口
 - [ ] `src/App.tsx`：`RequirePermission` 支持数组（任一命中），四个路由套上权限。
