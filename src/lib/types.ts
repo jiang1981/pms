@@ -1832,7 +1832,7 @@ export interface RequirementReviewNode {
 /* ---------- 阶段二：挣值 / 审阅 / 变更 / 预警 ---------- */
 
 export type AlertLevel = 'red' | 'yellow';
-export type AlertStatus = 'open' | 'handled' | 'accepted' | 'false_positive';
+export type AlertStatus = 'open' | 'handled' | 'accepted' | 'false_positive' | 'resolved';
 export type ReviewAction = 'through' | 'comment' | 'request_change';
 export type TempTaskStatus = 'pending' | 'approved' | 'rejected';
 export type BaselineChangeStatus = 'pending' | 'approved' | 'rejected';
@@ -1941,6 +1941,8 @@ export interface Alert {
   handledBy: string | null;
   handledAt: string | null;
   handleNote: string;
+  active: number;
+  resolvedAt: string | null;
   waitingWorkdays: number;
   projectCode?: string | null;
   projectName?: string | null;
@@ -1960,6 +1962,7 @@ export interface AlertRunResult {
   updated: number;
   notified: number;
   escalated: number;
+  resolved?: number;
 }
 
 export interface ReviewAnomaly {

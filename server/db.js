@@ -2536,6 +2536,25 @@ function migrateStage4Tuning() {
   seedWorkProgressConfig();
 }
 
+/** 预警生命周期：active=1 表示条件仍成立；resolvedAt 记录条件消失时间。 */
+function migrateAlertLifecycle() {
+  const marker = path.join(dataDir, '.alert-lifecycle-v1');
+  if (!fs.existsSync(marker)) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+  }
+  ensureColumn('alerts', 'resolvedAt', 'TEXT');
+  ensureColumn('alerts', 'active', 'INTEGER NOT NULL DEFAULT 1');
+  if (!fs.existsSync(marker)) {
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -2587,6 +2606,7 @@ migrateExecution();
 migrateReportReapply();
 migrateStage3Health();
 migrateStage4Tuning();
+migrateAlertLifecycle();
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);

@@ -176,13 +176,13 @@
 - [x] 提交 B1 并汇报根因/改法/前后数值/提交号。
 
 ## B2 预警处理状态保持
-- [ ] `server/db.js`：新增 `migrateAlertLifecycle()`（marker `.alert-lifecycle-v1`），加 `alerts.resolvedAt`、`alerts.active`。
-- [ ] `server/alerts.js`：`upsertAlert()` 只更新事实字段，不覆盖人工状态；已处理不重复通知；条件消失时 `active=0 + resolvedAt`（open 转 resolved）；`handleAlert()` 只允许 open+active。
-- [ ] `server/alerts.js`：`evaluateAlerts()` 末尾收敛未触达的 `active=1` 预警并返回 `resolved` 计数；`listAlerts` 返回新字段；`alertSummary` 保持口径。
-- [ ] `server/tuning.js`：证据增加 resolved 计数，误报率口径不变。
-- [ ] `src/pages/AlertCenter.tsx`：增加「已消除」筛选与消除时间展示。
-- [ ] 验证 30.6：误报状态连续 3 次巡检不被重置且不重复通知；条件消失后有 `resolvedAt`；误报率不再恒为 0。
-- [ ] 提交 B2 并汇报。
+- [x] `server/db.js`：新增 `migrateAlertLifecycle()`（marker `.alert-lifecycle-v1`），加 `alerts.resolvedAt`、`alerts.active`。
+- [x] `server/alerts.js`：`upsertAlert()` 只更新事实字段，不覆盖人工状态；已处理不重复通知；条件消失时 `active=0 + resolvedAt`（open 转 resolved）；`handleAlert()` 只允许 open+active。
+- [x] `server/alerts.js`：`evaluateAlerts()` 末尾收敛未触达的 `active=1` 预警并返回 `resolved` 计数；`listAlerts` 返回新字段；`alertSummary` 保持口径。
+- [x] `server/tuning.js`：证据增加 resolved 计数，误报率口径不变。
+- [x] `src/pages/AlertCenter.tsx`：增加「已消除」筛选与消除时间展示。
+- [x] 验证 30.6：误报状态连续 3 次巡检不被重置且不重复通知；条件消失后有 `resolvedAt`；误报率不再恒为 0。
+- [x] 提交 B2 并汇报。
 
 ## S1 blockedAt 写入与清空
 - [ ] `server/work-progress.js`：进入阻塞写 `blockedAt`（连续阻塞保留首次时间），解除时清空；注释写明规则。

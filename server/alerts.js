@@ -35,7 +35,8 @@ export const ALERT_STATUS = {
   open: { label: '待处理', tone: 'warning' },
   handled: { label: '已处理', tone: 'success' },
   accepted: { label: '接受风险', tone: 'info' },
-  false_positive: { label: '误报', tone: 'neutral' }
+  false_positive: { label: '误报', tone: 'neutral' },
+  resolved: { label: '已消除', tone: 'neutral' }
 };
 
 const LEVEL_RANK = { yellow: 1, red: 2 };
@@ -70,8 +71,9 @@ function projectOwners(project) {
 }
 
 /**
- * 写入或刷新一条预警：同一对象同一规则只保留一条；
- * 处理过的预警再次触发会重新打开；通知按 24 小时去重。
+ * 写入或刷新一条预警：同一对象同一规则只保留一条。
+ * 条件仍成立时只更新事实字段（等级/标题/明细/最近触发时间），不覆盖人工处理状态；
+ * 已处理的预警不再重复推送；条件消失后再次出现才作为新周期重新打开。
  */
 function upsertAlert(alert, recipients, dedupHours) {
   const now = new Date().toISOString();
@@ -85,30 +87,29 @@ function upsertAlert(alert, recipients, dedupHours) {
     return Date.now() - new Date(row.lastNotifiedAt).getTime() >= dedupHours * 3600000;
   };
 
-  if (existing) {
-    const reopen = existing.status !== 'open';
+  if (existing && Number(existing.active ?? 1) === 0) {
+    // 条件曾消失后再次成立：进入新周期，重置人工处理结论并通知
     const level =
       LEVEL_RANK[alert.level] > LEVEL_RANK[existing.level] ? alert.level : existing.level;
     db.prepare(
-      `UPDATE alerts SET level = ?, title = ?, detail = ?, lastAt = ?, status = 'open',
-              firstAt = CASE WHEN ? THEN ? ELSE firstAt END,
-              handledBy = CASE WHEN ? THEN NULL ELSE handledBy END,
-              handledAt = CASE WHEN ? THEN NULL ELSE handledAt END,
-              handleNote = CASE WHEN ? THEN '' ELSE handleNote END
+      `UPDATE alerts SET level = ?, title = ?, detail = ?, lastAt = ?, active = 1,
+              resolvedAt = NULL, status = 'open', firstAt = ?, handledBy = NULL,
+              handledAt = NULL, handleNote = '', escalatedAt = NULL, lastNotifiedAt = ?
        WHERE id = ?`
-    ).run(
-      level,
-      alert.title,
-      alert.detail,
-      now,
-      reopen ? 1 : 0,
-      now,
-      reopen ? 1 : 0,
-      reopen ? 1 : 0,
-      reopen ? 1 : 0,
-      existing.id
-    );
-    if (shouldNotify(existing) || reopen) {
+    ).run(level, alert.title, alert.detail, now, now, now, existing.id);
+    pushNotifications({ ...alert, level }, recipients);
+    return { id: existing.id, created: false, reopened: true, notified: true };
+  }
+
+  if (existing) {
+    const level =
+      LEVEL_RANK[alert.level] > LEVEL_RANK[existing.level] ? alert.level : existing.level;
+    // 只更新事实字段；status/handledBy/handledAt/handleNote/firstAt 保持人工结果
+    db.prepare(
+      `UPDATE alerts SET level = ?, title = ?, detail = ?, lastAt = ?, active = 1 WHERE id = ?`
+    ).run(level, alert.title, alert.detail, now, existing.id);
+    // 只有仍处于「待处理」的预警才继续按去重窗口推送；已处理/误报不再打扰
+    if (existing.status === 'open' && shouldNotify(existing)) {
       db.prepare('UPDATE alerts SET lastNotifiedAt = ? WHERE id = ?').run(now, existing.id);
       pushNotifications({ ...alert, level }, recipients);
       return { id: existing.id, created: false, notified: true };
@@ -119,8 +120,8 @@ function upsertAlert(alert, recipients, dedupHours) {
   const inserted = db
     .prepare(
       `INSERT INTO alerts (projectId, targetType, targetId, ruleCode, level, title, detail, status,
-                           firstAt, lastAt, lastNotifiedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`
+                           firstAt, lastAt, lastNotifiedAt, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 1)`
     )
     .run(
       alert.projectId ?? null,
@@ -468,8 +469,9 @@ function evaluateMembers(date, dedupHours, counters) {
   }
 }
 
-/** 每日/手动执行一次：计算全部规则，去重通知并处理升级 */
+/** 每日/手动执行一次：计算全部规则，去重通知并处理升级；本轮未再命中的预警转为已消除 */
 export function evaluateAlerts({ date = toDateStr() } = {}) {
+  const runAt = new Date().toISOString();
   const dedupHours = number(getConfig('alertDedupHours'), 24);
   const counters = { created: 0, updated: 0, notified: 0 };
   const projects = db
@@ -480,7 +482,17 @@ export function evaluateAlerts({ date = toDateStr() } = {}) {
   }
   evaluateMembers(date, dedupHours, counters);
   const escalated = escalateOpenAlerts(date, dedupHours);
-  return { date, ...counters, escalated };
+  // 条件消失：本轮未被 upsert 触达（lastAt 早于 runAt）的 active 预警收敛。
+  // 已人工处理的保留处理标签，只记录 resolvedAt；待处理的转 resolved。
+  const resolvedRow = db
+    .prepare(
+      `UPDATE alerts
+       SET status = CASE WHEN status = 'open' THEN 'resolved' ELSE status END,
+           active = 0, resolvedAt = ?
+       WHERE active = 1 AND lastAt < ?`
+    )
+    .run(runAt, runAt);
+  return { date, ...counters, escalated, resolved: Number(resolvedRow.changes || 0) };
 }
 
 export function listAlerts({ status = 'open', projectId = null, level = null } = {}) {
@@ -492,7 +504,11 @@ export function listAlerts({ status = 'open', projectId = null, level = null } =
              LEFT JOIN tasks t ON a.targetType = 'task' AND t.id = a.targetId
              LEFT JOIN systemUsers u ON a.targetType = 'member' AND u.id = a.targetId
              WHERE 1 = 1`;
-  if (status && status !== 'all') {
+  if (status === 'resolved') {
+    sql += ' AND a.active = 0';
+  } else if (status === 'open') {
+    sql += " AND a.status = 'open' AND a.active = 1";
+  } else if (status && status !== 'all') {
     sql += ' AND a.status = ?';
     params.push(status);
   }
@@ -511,7 +527,7 @@ export function listAlerts({ status = 'open', projectId = null, level = null } =
     .map((row) => ({
       ...row,
       ruleLabel: ALERT_RULES[row.ruleCode]?.label || row.ruleCode,
-      statusMeta: ALERT_STATUS[row.status] || ALERT_STATUS.open,
+      statusMeta: ALERT_STATUS[Number(row.active) === 0 ? 'resolved' : row.status] || ALERT_STATUS.open,
       waitingWorkdays: workdaysSince(row.firstAt, toDateStr())
     }));
 }
@@ -519,6 +535,16 @@ export function listAlerts({ status = 'open', projectId = null, level = null } =
 export function handleAlert(id, { action, note, actor }) {
   const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(id);
   if (!alert) throw new Error('预警不存在');
+  if (Number(alert.active ?? 1) === 0) {
+    const error = new Error('该预警已消除，不能重复处理');
+    error.status = 409;
+    throw error;
+  }
+  if (alert.status !== 'open') {
+    const error = new Error('该预警已处理，不能重复处理');
+    error.status = 409;
+    throw error;
+  }
   const statusMap = { handled: 'handled', accepted: 'accepted', false_positive: 'false_positive' };
   const status = statusMap[action];
   if (!status) throw new Error('处理结果只能是我已处理 / 接受风险 / 误报');
@@ -533,7 +559,7 @@ export function handleAlert(id, { action, note, actor }) {
 
 export function alertSummary() {
   const rows = db
-    .prepare("SELECT level, status, COUNT(*) AS count FROM alerts GROUP BY level, status")
+    .prepare('SELECT level, status, COUNT(*) AS count FROM alerts WHERE active = 1 GROUP BY level, status')
     .all();
   const summary = { red: 0, yellow: 0, open: 0 };
   for (const row of rows) {

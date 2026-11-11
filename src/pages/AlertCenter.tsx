@@ -54,7 +54,7 @@ export default function AlertCenter() {
     try {
       const result = await api.runAlerts();
       toast(
-        `预警评估完成：新建 ${result.created} 条，刷新 ${result.updated} 条，通知 ${result.notified} 条，升级 ${result.escalated} 条`
+        `预警评估完成：新建 ${result.created} 条，刷新 ${result.updated} 条，通知 ${result.notified} 条，升级 ${result.escalated} 条，消除 ${result.resolved ?? 0} 条`
       );
       reload();
     } catch (err) {
@@ -135,6 +135,7 @@ export default function AlertCenter() {
             <option value="handled">已处理</option>
             <option value="accepted">接受风险</option>
             <option value="false_positive">误报</option>
+            <option value="resolved">已消除</option>
           </select>
         </label>
         <label className="s2-field">
@@ -180,7 +181,7 @@ export default function AlertCenter() {
       ) : (
         <div className="panel">
           {alerts.map((alert) => {
-            const open = alert.status === 'open';
+            const open = alert.status === 'open' && alert.active !== 0;
             return (
               <div className="s2-row-card" key={alert.id}>
                 <div className="s2-row-top">
@@ -209,6 +210,9 @@ export default function AlertCenter() {
                   <span>最近通知 {alert.lastNotifiedAt ? formatDateTime(alert.lastNotifiedAt) : '未通知'}</span>
                 </div>
                 {alert.handleNote && <div className="s2-note">处理记录：{alert.handleNote}</div>}
+                {alert.resolvedAt && (
+                  <div className="s2-note">条件已消失，于 {formatDateTime(alert.resolvedAt)} 自动消除</div>
+                )}
                 {alert.handledBy && (
                   <div className="s2-note">
                     由 {alert.handledBy} 于 {formatDateTime(alert.handledAt)} 处理

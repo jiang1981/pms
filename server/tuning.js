@@ -64,6 +64,7 @@ function alertEvidence(from, to, projectIds = []) {
   return {
     total: rows.length,
     open: rows.filter((row) => row.status === 'open').length,
+    resolved: rows.filter((row) => row.status === 'resolved' || Number(row.active) === 0).length,
     decisions: decisions.length,
     handled: rows.filter((row) => row.status === 'handled').length,
     accepted: rows.filter((row) => row.status === 'accepted').length,
@@ -83,7 +84,9 @@ function alertEvidence(from, to, projectIds = []) {
         title: row.title,
         projectId: row.projectId,
         firstAt: row.firstAt,
-        handledAt: row.handledAt
+        handledAt: row.handledAt,
+        resolvedAt: row.resolvedAt ?? null,
+        active: row.active ?? 1
       }))
   };
 }
