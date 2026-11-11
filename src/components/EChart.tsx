@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { init, use } from 'echarts/core';
 import type { ECharts, EChartsCoreOption } from 'echarts/core';
-import { PieChart } from 'echarts/charts';
-import { TooltipComponent } from 'echarts/components';
+import { LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 
-// 按需注册：当前只用到饼图（双环与任务分布均以饼图实现）和 tooltip
-use([PieChart, TooltipComponent, CanvasRenderer]);
+// 按需注册：双环与任务分布用饼图，任务燃尽用折线图；坐标轴随 GridComponent 引入
+use([PieChart, LineChart, TooltipComponent, GridComponent, CanvasRenderer]);
 
 export interface EChartProps {
   option: EChartsCoreOption;

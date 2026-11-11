@@ -2251,6 +2251,83 @@
   text-align: right;
 }
 
+/* 当前状态 · 任务燃尽：整行占满两列，宽度随卡片；高度按断点收敛，避免横向溢出 */
+.project-detail-page .status-metric-block.is-burndown {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.project-detail-page .status-burndown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.project-detail-page .status-burndown-head .status-metric-label {
+  margin-bottom: 0;
+}
+
+.project-detail-page .status-burndown-legend {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-600);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.project-detail-page .status-burndown-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.project-detail-page .status-burndown-key i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--info-600);
+  opacity: 0.8;
+}
+
+.project-detail-page .status-burndown-key.is-actual i {
+  background: var(--accent-600);
+  opacity: 1;
+}
+
+.project-detail-page .status-burndown-chart {
+  width: 100%;
+  height: 158px;
+  min-width: 0;
+}
+
+.project-detail-page .status-burndown-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.project-detail-page .status-burndown-note {
+  margin: 6px 0 0;
+  color: var(--ink-400);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@media (max-width: 1024px) {
+  .project-detail-page .status-burndown-chart {
+    height: 146px;
+  }
+}
+
+@media (max-width: 760px) {
+  .project-detail-page .status-burndown-chart {
+    height: 138px;
+  }
+}
+
 @media (max-width: 760px) {
   .project-detail-page .status-metrics {
     grid-template-columns: minmax(0, 1fr);

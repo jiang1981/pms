@@ -328,6 +328,214 @@ function buildDistributionOption(
   };
 }
 
+interface BurndownModel {
+  total: number;
+  planStart: string;
+  planEnd: string;
+  axisEnd: string;
+  /** 理想线：计划起点 N 项 → 计划终点 0 项 */
+  ideal: [string, number][];
+  /** 实际线：只按点检留痕的完成日期阶梯扣减，止于今天/项目收尾 */
+  actual: [string, number][];
+  recordedDone: number;
+  doneWithoutRecord: number;
+  hasHistory: boolean;
+}
+
+/**
+ * 任务燃尽口径（基于现有留痕能力，不外推）：
+ * - 剩余量按叶子任务计数，与卡片内任务分布、进度同口径；
+ * - 理想线：计划起点（最早任务开始日/项目开始日/创建日）线性降到计划终点（最晚任务截止日/项目结束日）；
+ * - 实际线：只认点检记录中首次 progress=100 的创建日期，逐日阶梯扣减；
+ *   直接改状态完成、没有点检留痕的任务无法定位完成时点，不编造日期，只在说明里标注数量。
+ * 无叶子任务或完全没有日期基线时返回 null，由调用方给空态。
+ */
+function buildBurndown(
+  leaves: Task[],
+  checkins: Checkin[],
+  project: Project,
+  today: Date
+): BurndownModel | null {
+  const total = leaves.length;
+  if (!total) return null;
+  const taskStarts = leaves.map((task) => task.startDate).filter((value): value is string => Boolean(value)).sort();
+  const taskDues = leaves.map((task) => task.dueDate).filter((value): value is string => Boolean(value)).sort();
+  const createdDay = toDateInput(new Date(project.createdAt));
+  const planStart = taskStarts[0] || project.startDate || createdDay;
+  const endCandidates = [taskDues[taskDues.length - 1], project.endDate, project.requirementExpectedDate]
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  if (!endCandidates.length) return null;
+  let planEnd = endCandidates[endCandidates.length - 1];
+  if (planEnd < planStart) planEnd = planStart;
+  if (planEnd === planStart) {
+    const next = parseLocalDate(planEnd);
+    next.setDate(next.getDate() + 1);
+    planEnd = toDateInput(next);
+  }
+
+  const todayKey = toDateInput(today);
+  const leafIds = new Set(leaves.map((task) => task.id));
+  const completedOn = new Map<number, string>();
+  checkins.forEach((checkin) => {
+    if (checkin.progress !== 100 || !leafIds.has(checkin.taskId) || completedOn.has(checkin.taskId)) return;
+    completedOn.set(checkin.taskId, toDateInput(new Date(checkin.createdAt)));
+  });
+  const events = Array.from(completedOn.values())
+    .map((date) => (date < planStart ? planStart : date))
+    .sort();
+  const recordedDone = events.length;
+  const doneCount = leaves.filter((task) => task.progress >= 100 || task.status === 'done').length;
+  const doneWithoutRecord = Math.max(0, doneCount - recordedDone);
+  const lastEvent = events[events.length - 1] ?? planStart;
+  const finished = project.status === 'completed' || project.status === 'aborted';
+  const actualEnd = finished
+    ? (lastEvent > planEnd ? lastEvent : planEnd)
+    : (todayKey > planStart ? todayKey : planStart);
+
+  const actual: [string, number][] = [[planStart, total]];
+  let cursor = planStart;
+  let remaining = total;
+  events.forEach((date) => {
+    if (date > actualEnd) return;
+    if (date > cursor) {
+      actual.push([date, remaining]);
+      cursor = date;
+    }
+    remaining = Math.max(0, remaining - 1);
+    const last = actual[actual.length - 1];
+    if (last[0] === cursor) last[1] = remaining;
+    else actual.push([cursor, remaining]);
+  });
+  if (actual[actual.length - 1][0] < actualEnd) actual.push([actualEnd, remaining]);
+
+  // 理想线按天采样：坐标轴 tooltip 默认吸附到数据点，只有起止两点时只能读到两端，
+  // 逐日采样后任意位置都能读到当天日期，视觉上仍是同一条直线
+  const ideal: [string, number][] = [];
+  const startDay = parseLocalDate(planStart);
+  const spanDays = Math.max(
+    1,
+    Math.round((parseLocalDate(planEnd).getTime() - startDay.getTime()) / 86400000)
+  );
+  for (let step = 0; step <= spanDays; step += 1) {
+    const day = new Date(startDay);
+    day.setDate(day.getDate() + step);
+    ideal.push([toDateInput(day), Math.round(total * (1 - step / spanDays) * 100) / 100]);
+  }
+
+  return {
+    total,
+    planStart,
+    planEnd,
+    axisEnd: actualEnd > planEnd ? actualEnd : planEnd,
+    ideal,
+    actual,
+    recordedDone,
+    doneWithoutRecord,
+    hasHistory: recordedDone > 0
+  };
+}
+
+/** 任务燃尽折线：理想线虚线、实际线阶梯实线，坐标轴与 tooltip 沿用任务分布卡同一套 token */
+function buildBurndownOption(model: BurndownModel, tokens: ChartTokens): EChartsCoreOption {
+  const series: any[] = [
+    {
+      name: '理想',
+      type: 'line',
+      color: tokens.info,
+      data: model.ideal,
+      symbol: 'none',
+      lineStyle: { color: tokens.info, width: 1.5, type: 'dashed' },
+      emphasis: { disabled: true },
+      z: 2
+    }
+  ];
+  if (model.hasHistory) {
+    series.push({
+      name: '实际',
+      type: 'line',
+      step: 'end',
+      color: tokens.accent,
+      data: model.actual,
+      symbol: 'none',
+      lineStyle: { color: tokens.accent, width: 2 },
+      z: 3
+    });
+  }
+  const dayLabel = (value: number) => {
+    const date = new Date(value);
+    return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+  };
+  // 两条线数据点稀疏（理想线只有起止、实际线只有点检日），坐标轴 tooltip 只会带出
+  // 命中点所属的系列；这里按悬停日期直接从模型换算两条线，保证任何位置都能读两值
+  const startTs = parseLocalDate(model.planStart).getTime();
+  const endTs = parseLocalDate(model.planEnd).getTime();
+  const idealAt = (ts: number) => {
+    if (ts <= startTs) return model.total;
+    if (ts >= endTs) return 0;
+    return Math.round(model.total * (1 - (ts - startTs) / (endTs - startTs)) * 10) / 10;
+  };
+  const actualAt = (ts: number) => {
+    let remaining = model.total;
+    model.actual.forEach(([date, value]) => {
+      if (parseLocalDate(date).getTime() <= ts) remaining = value;
+    });
+    return remaining;
+  };
+  const valueLabel = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
+  const tipRow = (color: string, name: string, value: number) =>
+    '<div style="display:flex;align-items:center;gap:6px;white-space:nowrap">' +
+    `<i style="width:7px;height:7px;border-radius:2px;background:${color}"></i>` +
+    `<span>${name}</span>` +
+    `<b style="color:${tokens.ink700};font-weight:600;margin-left:auto">剩余 ${valueLabel(value)} 项</b>` +
+    '</div>';
+  return {
+    animation: false,
+    grid: { left: 30, right: 10, top: 12, bottom: 22 },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      backgroundColor: tokens.surface,
+      borderColor: tokens.lineStrong,
+      borderWidth: 1,
+      padding: [5, 9],
+      textStyle: { color: tokens.ink700, fontSize: 10, lineHeight: 15 },
+      extraCssText: 'border-radius:7px;box-shadow:0 14px 34px rgba(20,42,31,0.12);',
+      axisPointer: { type: 'line', lineStyle: { color: tokens.lineStrong } },
+      formatter: (params: any) => {
+        const rows = Array.isArray(params) ? params : [params];
+        if (!rows.length) return '';
+        // time 轴：axisValue 为吸附点时间戳，回退取数据项（可能是 'YYYY-MM-DD'）
+        const raw = rows[0].axisValue ?? rows[0].value[0];
+        const ts = typeof raw === 'number' ? raw : parseLocalDate(String(raw).slice(0, 10)).getTime();
+        const body = [tipRow(tokens.info, '理想', idealAt(ts))];
+        if (model.hasHistory) body.push(tipRow(tokens.accent, '实际', actualAt(ts)));
+        return `<div style="margin-bottom:3px;color:${tokens.ink}">${dayLabel(ts)}</div>${body.join('')}`;
+      }
+    },
+    xAxis: {
+      type: 'time',
+      min: parseLocalDate(model.planStart).getTime(),
+      max: parseLocalDate(model.axisEnd).getTime(),
+      axisLine: { lineStyle: { color: tokens.line } },
+      axisTick: { show: false },
+      splitLine: { show: false },
+      axisLabel: { color: tokens.ink, fontSize: 10, hideOverlap: true, formatter: dayLabel }
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      splitNumber: 4,
+      minInterval: 1,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.ink, fontSize: 10 },
+      splitLine: { lineStyle: { color: tokens.line, type: 'dashed' } }
+    },
+    series
+  };
+}
+
 /** 启动确认节点：与需求评审节点同一套 req-node 结构，任务负责人作为节点标题与审批人 */
 function StartupConfirmItem({
   record,
@@ -1110,6 +1318,15 @@ export default function ProjectDetail() {
     date.setHours(0, 0, 0, 0);
     return date;
   }, []);
+  /** 任务燃尽：数据来自任务叶子节点 + 点检留痕，无留痕时不画实际线 */
+  const burndown = useMemo(
+    () => (project ? buildBurndown(leaves, data?.checkins ?? [], project, todayStart) : null),
+    [project, leaves, data?.checkins, todayStart]
+  );
+  const burndownOption = useMemo(
+    () => (burndown ? buildBurndownOption(burndown, chartTokens) : null),
+    [burndown, chartTokens]
+  );
   /** 全部节点的时限状态：任务表逐行与「当前任务」区块共用同一派生，一级与子任务同口径 */
   const deadlineStates = useMemo(() => {
     const states = new Map<number, DeadlineState>();
@@ -2457,6 +2674,58 @@ export default function ProjectDetail() {
                   ))}
                 </div>
               </div>
+            )}
+          </div>
+
+          <div className="status-metric-block is-burndown">
+            <div className="status-burndown-head">
+              <span className="status-metric-label">任务燃尽</span>
+              {burndown && burndownOption ? (
+                <span className="status-burndown-legend" aria-hidden="true">
+                  <span className="status-burndown-key is-ideal">
+                    <i />
+                    理想
+                  </span>
+                  {burndown.hasHistory ? (
+                    <span className="status-burndown-key is-actual">
+                      <i />
+                      实际
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+            {taskStats.total === 0 ? (
+              <p className="status-metric-empty">暂无任务数据，无法生成燃尽图</p>
+            ) : !burndown || !burndownOption ? (
+              <p className="status-metric-empty">任务缺少计划日期，暂无燃尽基线</p>
+            ) : (
+              <>
+                <div
+                  className="status-burndown-chart"
+                  role="img"
+                  aria-label={`任务燃尽：共 ${burndown.total} 项，计划 ${burndown.planStart} 至 ${burndown.planEnd} 由 ${burndown.total} 项降至 0；${
+                    burndown.hasHistory
+                      ? `实际线按 ${burndown.recordedDone} 条点检完成记录阶梯下降`
+                      : '暂无点检完成记录，仅显示理想线'
+                  }`}
+                >
+                  <EChart className="status-burndown-canvas" option={burndownOption} />
+                </div>
+                <p className="status-burndown-note">
+                  {burndown.hasHistory
+                    ? `实际线按点检中首次达成 100% 的日期还原${
+                        burndown.doneWithoutRecord
+                          ? `；另有 ${burndown.doneWithoutRecord} 项已完成任务无完成留痕，未计入`
+                          : ''
+                      }。`
+                    : `暂无点检完成记录，仅显示理想线${
+                        burndown.doneWithoutRecord
+                          ? `；已有 ${burndown.doneWithoutRecord} 项任务完成但无完成留痕，无法还原时点`
+                          : ''
+                      }。`}
+                </p>
+              </>
             )}
           </div>
 
