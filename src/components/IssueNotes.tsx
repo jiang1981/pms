@@ -5,6 +5,7 @@ import { MEMBERS } from '../lib/constants';
 import { formatDateTime } from '../lib/format';
 import type { IssueNote, IssueNoteReply } from '../lib/types';
 import { Avatar } from './ui';
+import DetailKicker from './DetailKicker';
 // 复用需求备注的共享样式类名（req-note-* / req-mention-*），不新增一套 CSS。
 import '../pages/requirement-detail.css';
 
@@ -267,9 +268,12 @@ export default function IssueNotes({
   };
 
   return (
-    <section className="panel req-notes">
-      <div className="req-notes-head">
-        <h3>Issue 备注</h3>
+    <section className="panel req-notes is-in-overview">
+      <div className="req-notes-head detail-section-head">
+        <div>
+          <DetailKicker text="ISSUE NOTES" />
+          <h2>Issue 备注</h2>
+        </div>
         <span className="req-notes-count">{notes.length} 条</span>
       </div>
 

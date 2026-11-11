@@ -3,26 +3,25 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarDays,
   Check,
   CheckCircle2,
   CircleDot,
-  Clock3,
   Download,
+  ExternalLink,
   FileText,
   FolderKanban,
   Pencil,
   Play,
   RotateCcw,
-  ShieldCheck,
   Trash2
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { ISSUE_STATUS_META, ISSUE_TYPE_META } from '../lib/constants';
+import { ISSUE_STATUS_META, ISSUE_TYPE_META, PROJECT_STATUS_META } from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
 import type { IssueStatus, Tone } from '../lib/types';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
+import DetailKicker from '../components/DetailKicker';
 import IssueFormModal from '../components/IssueFormModal';
 import IssueNotes from '../components/IssueNotes';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
@@ -57,6 +56,11 @@ function dueCopy(dueDate: string | null, daysLeft: number | null, settled: boole
   return `剩余 ${daysLeft} 天`;
 }
 
+/** Issue 闭环四步：登记 → 处理中 → 已解决 → 关闭归档，与状态字段一一对应 */
+type IssueStepKey = 'report' | 'handle' | 'resolved' | 'closed';
+
+const ISSUE_STEP_ORDER: IssueStepKey[] = ['report', 'handle', 'resolved', 'closed'];
+
 export default function IssueDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -74,6 +78,8 @@ export default function IssueDetail() {
   const [activeTab, setActiveTab] = useState<'overview' | 'journey'>(
     searchParams.get('tab') === 'journey' ? 'journey' : 'overview'
   );
+  /** 当前状态步骤条与需求详情同源：有选中态则用选中项，未选中时回到当前步骤并展开 */
+  const [stepSel, setStepSel] = useState<{ step: IssueStepKey; open: boolean } | null>(null);
 
   if (loading && !data) {
     return (
@@ -113,6 +119,40 @@ export default function IssueDetail() {
   const typeMeta = ISSUE_TYPE_META[issue.type] || ISSUE_TYPE_META.risk;
   const statusTone = (value: string | null): Tone =>
     (value && (ISSUE_STATUS_META[value as IssueStatus]?.tone as Tone)) || 'neutral';
+  const statusMeta = ISSUE_STATUS_META[issue.status] ?? {
+    label: statusLabel(issue.status),
+    tone: 'neutral' as Tone
+  };
+
+  // ---------- 当前状态：步骤条与内容共用同一份派生结果，避免两处口径不一致 ----------
+  const stepState = (step: IssueStepKey): '' | 'current' | 'done' => {
+    switch (step) {
+      case 'report':
+        return 'done';
+      case 'handle':
+        return isSettled ? 'done' : 'current';
+      case 'resolved':
+        return isClosed ? 'done' : isResolved ? 'current' : '';
+      case 'closed':
+        return isClosed ? 'done' : '';
+    }
+  };
+  const currentStep: IssueStepKey =
+    ISSUE_STEP_ORDER.find((step) => stepState(step) === 'current') ?? (isClosed ? 'closed' : 'handle');
+  const activeStep = stepSel ? stepSel.step : currentStep;
+  const stepOpen = stepSel ? stepSel.open : true;
+  const pickStep = (step: IssueStepKey) => {
+    setStepSel({ step, open: activeStep === step ? !stepOpen : true });
+  };
+  const stepProps = (step: IssueStepKey) => ({
+    type: 'button' as const,
+    className: ['process-step', 'is-tab', activeStep === step && stepOpen ? 'is-active' : '', stepState(step)]
+      .filter(Boolean)
+      .join(' '),
+    'aria-expanded': activeStep === step && stepOpen,
+    'aria-current': stepState(step) === 'current' ? ('step' as const) : undefined,
+    onClick: () => pickStep(step)
+  });
 
   // ---------- Issue 历程：创建 → 状态流转 → 指派/处理人变更 → 处理记录（含回复） ----------
   const infoChangedFields = new Set(
@@ -347,17 +387,24 @@ export default function IssueDetail() {
         <ArrowLeft size={14} /> 返回 Issue 列表
       </Link>
 
-      <header className="issue-detail-header">
-        <div className="issue-detail-heading">
-          <div className="issue-detail-tags">
-            <span className="requirement-code">{issue.code}</span>
+      <header
+        className={`detail-hero detail-title-card issue-title-card${
+          canCollaborate || isReporter ? '' : ' is-rail-less'
+        }`}
+      >
+        <div className="detail-hero-main">
+          <span className={`title-watermark tone-${statusMeta.tone}`} aria-hidden="true">
+            {statusMeta.label}
+          </span>
+          <div className="detail-hero-badges">
+            <span className="detail-code">{issue.code}</span>
             <IssueTypeBadge type={issue.type} />
             <PriorityBadge priority={issue.severity} />
             <IssueStatusBadge status={issue.status} />
             {issue.isOverdue && <span className="issue-overdue-tag">已逾期</span>}
           </div>
-          <h1>{issue.title}</h1>
-          <div className="issue-detail-meta">
+          <h1 className="detail-hero-title">{issue.title}</h1>
+          <div className="detail-hero-meta">
             {issue.reporter && (
               <>
                 <span className="owner-chip">
@@ -379,21 +426,86 @@ export default function IssueDetail() {
             <span>登记于 {formatDate(issue.createdAt.slice(0, 10), true)}</span>
             <span className="meta-divider" />
             <span>更新于 {formatDateTime(issue.updatedAt)}</span>
+            {issue.dueDate && (
+              <>
+                <span className="meta-divider" />
+                <span>目标 {formatDate(issue.dueDate, true)}</span>
+              </>
+            )}
           </div>
         </div>
-        {isReporter && (
-          <div className="issue-detail-actions">
-            <button className="btn btn-primary" onClick={() => setEditOpen(true)}>
-              <Pencil size={15} />
-              编辑信息
-            </button>
-            <button className="btn btn-danger-soft" onClick={() => setDeleteOpen(true)}>
-              <Trash2 size={15} />
-              删除
-            </button>
-          </div>
+        {(canCollaborate || isReporter) && (
+          <aside className="detail-hero-rail">
+            <div className="detail-hero-actions">
+              {canCollaborate && isOpen && (
+                <>
+                  <button
+                    className="btn btn-primary"
+                    disabled={saving}
+                    onClick={() => changeStatus('in_progress')}
+                  >
+                    {saving ? <Spinner /> : <Play size={15} />}
+                    开始处理
+                  </button>
+                  <button className="btn btn-secondary" disabled={saving} onClick={openResolve}>
+                    <CheckCircle2 size={15} />
+                    标记已解决
+                  </button>
+                </>
+              )}
+              {canCollaborate && isInProgress && (
+                <button className="btn btn-primary" disabled={saving} onClick={openResolve}>
+                  <CheckCircle2 size={15} />
+                  标记已解决
+                </button>
+              )}
+              {canCollaborate && isResolved && (
+                <>
+                  <button
+                    className="btn btn-primary"
+                    disabled={saving}
+                    onClick={() => changeStatus('closed')}
+                  >
+                    {saving ? <Spinner /> : <Check size={15} />}
+                    关闭并归档
+                  </button>
+                  <button
+                    className="btn btn-secondary"
+                    disabled={saving}
+                    onClick={() => changeStatus('in_progress')}
+                  >
+                    <RotateCcw size={15} />
+                    重新打开
+                  </button>
+                </>
+              )}
+              {canCollaborate && isClosed && (
+                <button
+                  className="btn btn-primary"
+                  disabled={saving}
+                  onClick={() => changeStatus('in_progress')}
+                >
+                  {saving ? <Spinner /> : <RotateCcw size={15} />}
+                  重新打开
+                </button>
+              )}
+              {isReporter && (
+                <button className="btn btn-secondary" onClick={() => setEditOpen(true)}>
+                  <Pencil size={15} />
+                  编辑信息
+                </button>
+              )}
+              {isReporter && (
+                <button className="btn btn-danger-soft" onClick={() => setDeleteOpen(true)}>
+                  <Trash2 size={15} />
+                  删除
+                </button>
+              )}
+            </div>
+          </aside>
         )}
       </header>
+      {actionError && <p className="form-error">{actionError}</p>}
 
       <Tabs
         ariaLabel="Issue 详情视图"
@@ -409,91 +521,158 @@ export default function IssueDetail() {
         onChange={setActiveTab}
       />
 
-      <div className="issue-detail-grid">
-        <div className="issue-detail-main">
+      <div className="req-detail-grid">
+        <div className="req-detail-main">
           {activeTab === 'overview' && (
             <>
-          <section className="panel issue-paper">
-            <div className="paper-section">
-              <span className="paper-kicker">01 / 问题描述</span>
-              <h2>发生了什么</h2>
-              <p className="detail-text pre-line">{issue.description}</p>
-            </div>
-            <div className="issue-facts">
-              <div>
-                <span>Issue 类型</span>
-                <strong>{typeMeta.label}</strong>
-                <em>{typeMeta.description}</em>
+          <section className="panel requirement-paper issue-paper">
+            <div className="panel-header detail-section-head detail-card-head req-content-head">
+              <div className="detail-card-head-row">
+                <DetailKicker text="ISSUE CONTENT" />
               </div>
-              <div>
-                <span>目标解决日期</span>
-                <strong className={issue.isOverdue ? 'text-danger' : ''}>
-                  {issue.dueDate ? formatDate(issue.dueDate, true) : '未设置'}
-                </strong>
-                <em className={issue.isOverdue ? 'text-danger' : ''}>
-                  {dueCopy(issue.dueDate, issue.daysLeft, isSettled)}
-                </em>
-              </div>
-              <div>
-                <span>严重程度</span>
-                <strong>
-                  <PriorityBadge priority={issue.severity} />
-                </strong>
-                <em>
-                  {issue.severity === 'P0'
-                    ? '需要立即响应'
-                    : issue.severity === 'P1'
-                      ? '高优先级，尽快处理'
-                      : issue.severity === 'P2'
-                        ? '常规优先级'
-                        : '可排期跟进'}
-                </em>
+              <div className="detail-card-head-copy">
+                <h2 className="panel-title">Issue 内容</h2>
+                <p>问题描述、影响评估与处理结论</p>
               </div>
             </div>
-          </section>
 
-          <section className="panel issue-progress-panel">
-            <div className="issue-panel-head">
-              <div>
-                <span className="paper-kicker">02 / 闭环进度</span>
-                <h2>从登记到关闭</h2>
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>
+                问题描述
+              </span>
+              <p className="detail-text pre-line">{issue.description || '未填写问题描述。'}</p>
+            </div>
+
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>02</b>
+                <i>/</i>
+                影响评估
+              </span>
+              <div className="issue-facts">
+                <div>
+                  <span>Issue 类型</span>
+                  <strong>{typeMeta.label}</strong>
+                  <em>{typeMeta.description}</em>
+                </div>
+                <div>
+                  <span>目标解决日期</span>
+                  <strong className={issue.isOverdue ? 'text-danger' : ''}>
+                    {issue.dueDate ? formatDate(issue.dueDate, true) : '未设置'}
+                  </strong>
+                  <em className={issue.isOverdue ? 'text-danger' : ''}>
+                    {dueCopy(issue.dueDate, issue.daysLeft, isSettled)}
+                  </em>
+                </div>
+                <div>
+                  <span>严重程度</span>
+                  <strong>
+                    <PriorityBadge priority={issue.severity} />
+                  </strong>
+                  <em>
+                    {issue.severity === 'P0'
+                      ? '需要立即响应'
+                      : issue.severity === 'P1'
+                        ? '高优先级，尽快处理'
+                        : issue.severity === 'P2'
+                          ? '常规优先级'
+                          : '可排期跟进'}
+                  </em>
+                </div>
               </div>
-              {isSettled && (
-                <span className="issue-closed-badge">
-                  <ShieldCheck size={13} />
-                  {isClosed ? '已归档' : '已解决'}
-                </span>
+            </div>
+
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>03</b>
+                <i>/</i>
+                处理结论
+              </span>
+              {issue.resolvedAt && (
+                <p className="issue-resolution-date">解决于 {formatDateTime(issue.resolvedAt)}</p>
+              )}
+              {issue.resolution ? (
+                <p className="detail-text pre-line">{issue.resolution}</p>
+              ) : (
+                <p className="detail-empty">
+                  {isSettled
+                    ? '尚未记录解决说明。'
+                    : '问题尚未解决，完成后填写原因、方案与验证结果，便于后续回溯和复盘。'}
+                </p>
               )}
             </div>
-            <div className="issue-process">
-              <div className="issue-process-step done">
-                <span className="issue-process-dot">
+
+            {issue.projectId && (
+              <div className="paper-section">
+                <span className="paper-kicker">
+                  <b>04</b>
+                  <i>/</i>
+                  关联项目
+                </span>
+                <Link
+                  className="resource-row hover-card"
+                  to={`/projects/${issue.projectId}`}
+                  title={`${issue.projectCode || '—'} · ${issue.projectName || '未命名项目'}`}
+                >
+                  <span className="resource-row-icon" aria-hidden="true">
+                    <FolderKanban size={14} />
+                  </span>
+                  <span className="resource-row-copy">
+                    <strong className="resource-row-title">{issue.projectName || '未命名项目'}</strong>
+                    <em className="resource-row-meta">{issue.projectCode || '—'}</em>
+                  </span>
+                  <span className="resource-row-tail">
+                    {issue.projectStatus && PROJECT_STATUS_META[issue.projectStatus] && (
+                      <Badge tone={PROJECT_STATUS_META[issue.projectStatus].tone}>
+                        {PROJECT_STATUS_META[issue.projectStatus].label}
+                      </Badge>
+                    )}
+                    <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
+                  </span>
+                </Link>
+              </div>
+            )}
+          </section>
+
+          <section className="req-process panel">
+            <div className="req-process-head detail-section-head">
+              <div>
+                <DetailKicker text="CURRENT STATUS" />
+                <h2 className="panel-title">当前状态</h2>
+                <p>从登记到关闭归档的处理进度，点步骤查看该阶段信息</p>
+              </div>
+            </div>
+            <div className="req-process-steps">
+              <button {...stepProps('report')}>
+                <span className="process-dot">
                   <Check size={12} />
                 </span>
                 <div>
                   <strong>登记问题</strong>
                   <span>{formatDateTime(issue.createdAt)}</span>
                 </div>
-              </div>
-              <div className={`issue-process-connector ${!isOpen ? 'done' : ''}`} />
-              <div className={`issue-process-step ${isOpen ? 'current' : 'done'}`}>
-                <span className="issue-process-dot">
-                  {isOpen ? <CircleDot size={13} /> : <Check size={12} />}
+              </button>
+              <div className={`process-connector ${stepState('report') === 'done' ? 'done' : ''}`} />
+              <button {...stepProps('handle')}>
+                <span className="process-dot">
+                  {stepState('handle') === 'done' ? <Check size={12} /> : <CircleDot size={13} />}
                 </span>
                 <div>
                   <strong>处理中</strong>
                   <span>
-                    {issue.status === 'open'
+                    {isOpen
                       ? '等待负责人开始处理'
                       : isInProgress
-                        ? `${issue.owner} 正在推进`
-                        : `由 ${issue.owner} 处理`}
+                        ? `${issue.owner || '未指派'} 正在推进`
+                        : `${issue.owner || '未指派'} 已完成处理`}
                   </span>
                 </div>
-              </div>
-              <div className={`issue-process-connector ${isSettled ? 'done' : ''}`} />
-              <div className={`issue-process-step ${isResolved ? 'current' : isClosed ? 'done' : ''}`}>
-                <span className="issue-process-dot">
+              </button>
+              <div className={`process-connector ${stepState('handle') === 'done' ? 'done' : ''}`} />
+              <button {...stepProps('resolved')}>
+                <span className="process-dot">
                   {isClosed ? (
                     <Check size={12} />
                   ) : isResolved ? (
@@ -503,60 +682,153 @@ export default function IssueDetail() {
                   )}
                 </span>
                 <div>
-                  <strong>闭环归档</strong>
+                  <strong>已解决</strong>
+                  <span>
+                    {isResolved
+                      ? '等待关闭归档'
+                      : isClosed
+                        ? `解决于 ${formatDate((issue.resolvedAt ?? issue.updatedAt).slice(0, 10), true)}`
+                        : '尚未解决'}
+                  </span>
+                </div>
+              </button>
+              <div className={`process-connector ${stepState('resolved') === 'done' ? 'done' : ''}`} />
+              <button {...stepProps('closed')}>
+                <span className="process-dot">{isClosed ? <Check size={12} /> : '4'}</span>
+                <div>
+                  <strong>关闭归档</strong>
                   <span>
                     {isClosed
-                      ? `关闭于 ${formatDateTime(issue.resolvedAt)}`
-                      : isResolved
-                        ? '已解决，等待关闭归档'
-                        : '尚未完成'}
+                      ? `关闭于 ${formatDate((issue.resolvedAt ?? issue.updatedAt).slice(0, 10), true)}`
+                      : '尚未关闭'}
                   </span>
                 </div>
-              </div>
+              </button>
             </div>
-          </section>
-
-          <section className="panel issue-resolution-panel">
-            <div className="issue-panel-head">
-              <div>
-                <span className="paper-kicker">03 / 解决说明</span>
-                <h2>处理结论</h2>
-              </div>
-              {issue.resolvedAt && (
-                <span className="issue-resolution-date">
-                  <Clock3 size={12} />
-                  {formatDateTime(issue.resolvedAt)}
-                </span>
-              )}
-            </div>
-
-            <div className="issue-resolution-block">
-              <span className="issue-resolution-kicker">解决说明</span>
-              {issue.resolution ? (
-                <div className="issue-resolution-note">
-                  <CheckCircle2 size={18} />
-                  <p className="pre-line">{issue.resolution}</p>
-                </div>
-              ) : (
-                <div className="issue-resolution-empty">
-                  <span>
-                    <ShieldCheck size={18} />
-                  </span>
-                  <div>
-                    <strong>尚未记录解决说明</strong>
-                    <p>处理完成后填写原因、方案与验证结果，便于后续回溯和复盘。</p>
+            {stepOpen && (
+              <div className="req-process-body">
+                {activeStep === 'report' && (
+                  <div className="req-stage-grid">
+                    <div>
+                      <span className="req-stage-label">提出人</span>
+                      <strong className="req-stage-owner">
+                        <Avatar name={issue.reporter || '未留痕'} size={19} />
+                        {issue.reporter || '未留痕'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">登记时间</span>
+                      <strong>{formatDateTime(issue.createdAt)}</strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">Issue 类型</span>
+                      <strong>{typeMeta.label}</strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">严重程度</span>
+                      <strong>
+                        <PriorityBadge priority={issue.severity} />
+                      </strong>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+                {activeStep === 'handle' && (
+                  <div className="req-stage-grid">
+                    <div>
+                      <span className="req-stage-label">负责人</span>
+                      <strong className="req-stage-owner">
+                        <Avatar name={issue.owner || '未指派'} size={19} />
+                        {issue.owner || '未指派'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">目标解决日期</span>
+                      <strong className={issue.isOverdue && !isSettled ? 'text-danger' : ''}>
+                        {issue.dueDate ? formatDate(issue.dueDate, true) : '未设置'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">剩余时间</span>
+                      <strong className={issue.isOverdue && !isSettled ? 'text-danger' : ''}>
+                        {dueCopy(issue.dueDate, issue.daysLeft, isSettled)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">处理记录</span>
+                      <strong>{events.length} 条</strong>
+                    </div>
+                  </div>
+                )}
+                {activeStep === 'resolved' && (
+                  <div className="req-stage-grid">
+                    <div>
+                      <span className="req-stage-label">解决时间</span>
+                      <strong>
+                        {issue.resolvedAt
+                          ? formatDateTime(issue.resolvedAt)
+                          : isResolved
+                            ? '待记录'
+                            : '尚未解决'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">处理人</span>
+                      <strong className="req-stage-owner">
+                        <Avatar name={issue.owner || '未指派'} size={19} />
+                        {issue.owner || '未指派'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">解决说明</span>
+                      <strong>{issue.resolution ? '已记录' : '未记录'}</strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">当前状态</span>
+                      <strong>{statusMeta.label}</strong>
+                    </div>
+                  </div>
+                )}
+                {activeStep === 'closed' && (
+                  <div className="req-stage-grid">
+                    <div>
+                      <span className="req-stage-label">关闭时间</span>
+                      <strong>
+                        {isClosed
+                          ? formatDateTime(issue.resolvedAt ?? issue.updatedAt)
+                          : '尚未关闭'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">处理人</span>
+                      <strong className="req-stage-owner">
+                        <Avatar name={issue.owner || '未指派'} size={19} />
+                        {issue.owner || '未指派'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">解决说明</span>
+                      <strong>{issue.resolution ? '已记录' : '未记录'}</strong>
+                    </div>
+                    <div>
+                      <span className="req-stage-label">处理记录</span>
+                      <strong>{events.length} 条 · 见历程</strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
+
+          {/* 处理记录输入区留在概览，作为协作入口；历程 tab 只读留痕 */}
+          <IssueNotes issueId={issue.id} notes={notes} toast={toast} onChanged={reload} />
             </>
           )}
 
           {activeTab === 'journey' && (
             <section className="panel journey-panel">
-              <div className="panel-header">
+              <div className="panel-header detail-section-head">
                 <div>
+                  <DetailKicker text="ISSUE JOURNEY" />
                   <h2 className="panel-title">Issue 历程</h2>
                   <p>从登记、状态流转、指派变更到处理记录的全生命周期留痕</p>
                 </div>
@@ -569,133 +841,7 @@ export default function IssueDetail() {
             </section>
           )}
         </div>
-
-        <aside className="issue-detail-side">
-          <section className="panel issue-action-card">
-            <div className="issue-action-head">
-              <span className="issue-action-icon">
-                <ShieldCheck size={17} />
-              </span>
-              <div>
-                <h2>
-                  {isOpen
-                    ? '等待开始处理'
-                    : isInProgress
-                      ? '推动问题闭环'
-                      : isResolved
-                        ? '等待关闭归档'
-                        : 'Issue 已关闭'}
-                </h2>
-                <p>
-                  {isOpen
-                    ? '确认问题影响后开始处理，并让目标日期保持可见。'
-                    : isInProgress
-                      ? '完成处理后记录解决说明，形成可追溯的结论。'
-                      : isResolved
-                        ? '问题已解决，确认无误后关闭 Issue 完成归档。'
-                        : '如需继续跟进，可以重新打开该 Issue。'}
-                </p>
-              </div>
-            </div>
-
-            {actionError && <div className="form-error">{actionError}</div>}
-
-            {canCollaborate && (
-            <div className="issue-action-buttons">
-              {isOpen && (
-                <>
-                  <button
-                    className="btn btn-primary btn-block"
-                    onClick={() => changeStatus('in_progress')}
-                    disabled={saving}
-                  >
-                    {saving ? <Spinner /> : <Play size={14} />}
-                    开始处理
-                  </button>
-                  <button className="btn btn-secondary btn-block" onClick={openResolve} disabled={saving}>
-                    <CheckCircle2 size={14} />
-                    直接标记解决
-                  </button>
-                </>
-              )}
-              {isInProgress && (
-                <button className="btn btn-primary btn-block" onClick={openResolve} disabled={saving}>
-                  <CheckCircle2 size={14} />
-                  标记已解决
-                </button>
-              )}
-              {isResolved && (
-                <>
-                  <button
-                    className="btn btn-primary btn-block"
-                    onClick={() => changeStatus('closed')}
-                    disabled={saving}
-                  >
-                    {saving ? <Spinner /> : <Check size={14} />}
-                    关闭并归档
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-block"
-                    onClick={() => changeStatus('in_progress')}
-                    disabled={saving}
-                  >
-                    <RotateCcw size={14} />
-                    重新打开
-                  </button>
-                </>
-              )}
-              {isClosed && (
-                <button
-                  className="btn btn-primary btn-block"
-                  onClick={() => changeStatus('in_progress')}
-                  disabled={saving}
-                >
-                  {saving ? <Spinner /> : <RotateCcw size={14} />}
-                  重新打开
-                </button>
-              )}
-            </div>
-            )}
-            {!canCollaborate && (
-              <p className="issue-action-tip">当前角色没有处理 Issue 的权限，只能查看；如需推进状态请联系负责人或系统管理员。</p>
-            )}
-            <p className="issue-action-tip">
-              {isSettled
-                ? `由 ${issue.owner} 负责跟进，最近更新于 ${formatDate(issue.updatedAt.slice(0, 10))}`
-                : `距目标日期${issue.dueDate ? '还有 ' + Math.max(0, issue.daysLeft ?? 0) + ' 天' : '尚未设置'}，请保持同步。`}
-            </p>
-          </section>
-
-          {issue.projectId && (
-            <button
-              className="panel issue-project-link"
-              onClick={() => navigate(`/projects/${issue.projectId}`)}
-            >
-              <span className="issue-project-link-icon">
-                <FolderKanban size={17} />
-              </span>
-              <div>
-                <em>关联项目</em>
-                <strong>
-                  {issue.projectCode} · {issue.projectName}
-                </strong>
-              </div>
-              <ArrowRight size={15} />
-            </button>
-          )}
-
-        </aside>
       </div>
-
-      {/* 处理记录输入区留在概览，作为协作入口；历程 tab 只读留痕 */}
-      {activeTab === 'overview' && (
-        <IssueNotes
-          issueId={issue.id}
-          notes={notes}
-          toast={toast}
-          onChanged={reload}
-        />
-      )}
 
       <IssueFormModal
         open={editOpen}
