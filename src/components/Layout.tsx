@@ -460,7 +460,7 @@ export default function Layout() {
           <NavLink to="/" className="brand">
             <BrandMark />
             <div className="brand-copy">
-              <strong>航序</strong>
+              <strong>Insight</strong>
               <span>PROJECT OS</span>
             </div>
           </NavLink>
@@ -528,7 +528,7 @@ export default function Layout() {
         <NavLink to="/" className="brand brand-mobile">
           <BrandMark />
           <div className="brand-copy">
-            <strong>航序</strong>
+            <strong>Insight</strong>
             <span>PROJECT OS</span>
           </div>
         </NavLink>

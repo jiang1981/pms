@@ -229,7 +229,7 @@ export default function ReportDetail() {
           <header className="report-masthead">
             <div className="report-masthead-top">
               <span className="report-brandline">
-                航序 · PROJECT OS <i /> DAILY REPORT
+                Insight · PROJECT OS <i /> DAILY REPORT
               </span>
               <ReportStatusBadge status={report.status} />
             </div>
@@ -376,7 +376,7 @@ export default function ReportDetail() {
 
           <footer className="report-document-footer">
             <span>
-              <Sparkles size={13} /> 航序 PROJECT OS · 让交付有迹可循
+              <Sparkles size={13} /> Insight PROJECT OS · 让交付有迹可循
             </span>
             <span>
               {report.submittedAt
