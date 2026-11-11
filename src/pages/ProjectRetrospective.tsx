@@ -114,7 +114,7 @@ export default function ProjectRetrospective() {
                         <td>{row.owner || '—'}</td>
                         <td>{row.baselineBacHours}h</td>
                         <td>{row.actualHours}h</td>
-                        <td className={row.deltaHours > 0 ? 'stage4-over' : row.deltaHours < 0 ? 'stage4-under' : ''}>
+                        <td className={row.deltaHours > 0 ? 'text-danger' : row.deltaHours < 0 ? 'text-success' : ''}>
                           {row.deltaHours > 0 ? '+' : ''}
                           {row.deltaHours}h
                         </td>

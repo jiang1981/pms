@@ -52,7 +52,7 @@ function Table({ title, rows, empty }: { title: string; rows: CalibrationRow[]; 
                   <td>{row.actualHours}h</td>
                   <td>{ratioText(row)}</td>
                   <td>
-                    <strong className="stage4-coefficient">
+                    <strong className="text-accent">
                       {row.coefficient == null ? '—' : `× ${row.coefficient.toFixed(2)}`}
                     </strong>
                   </td>

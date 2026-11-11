@@ -167,7 +167,7 @@ export default function RuleTuning() {
                         <tr key={row.key}>
                           <td>{row.label}</td>
                           <td>{row.deduction}</td>
-                          <td className={row.share > data.config.weightShareLimit ? 'stage4-over' : ''}>
+                          <td className={row.share > data.config.weightShareLimit ? 'text-danger' : ''}>
                             {Math.round(row.share * 100)}%
                           </td>
                           <td>{row.weight}</td>

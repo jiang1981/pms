@@ -747,6 +747,14 @@ input[type='number']:focus {
   color: var(--danger-600);
 }
 
+.text-warning {
+  color: var(--warning-600);
+}
+
+.text-success {
+  color: var(--accent-700);
+}
+
 .text-accent {
   color: var(--accent-600);
 }

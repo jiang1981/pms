@@ -1,10 +1,6 @@
-/* ---------- 阶段四：估算校准 / 智能辅助 / 复盘 / 规则调优 ---------- */
-
-.page-stage4 {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+/* ---------- 阶段四：估算校准 / 智能辅助 / 复盘 / 规则调优 ----------
+   仅保留阶段四独有的布局与结构类。公共语义（按钮/徽章/色点/色条/表单/表格/标签/空态）
+   统一由 base.css / components.css / stage2.css / stage3.css 提供，本文件不再重复定义。 */
 
 .stage4-grid {
   display: grid;
@@ -29,15 +25,16 @@
   flex-wrap: wrap;
 }
 
+/* 说明 / 口径：中性提示卡，沿用 stage2 .s2-note 的边框与背景，只保留阶段四独有内边距 */
 .stage4-note,
 .stage4-notes {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2, #f8fafc);
   padding: 10px 14px;
   color: var(--ink-600);
   font-size: 11px;
   line-height: 1.7;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
 }
 
 .stage4-notes p {
@@ -48,6 +45,7 @@
   margin-top: 6px;
 }
 
+/* 统一列表：沿用全局 ul 默认缩进，只定制 marker 颜色 */
 .stage4-list {
   margin: 0;
   padding: 12px 18px 16px 30px;
@@ -74,11 +72,7 @@
   margin: 0;
 }
 
-.stage4-coefficient {
-  color: var(--accent-600);
-  font-family: var(--font-display);
-}
-
+/* 估算计算器：表单布局复用全局 .form-field / .input */
 .stage4-calc {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
@@ -87,30 +81,18 @@
   padding: 14px 18px 6px;
 }
 
-.stage4-calc label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 10.5px;
-  color: var(--ink-500);
-}
-
-.stage4-calc input,
-.stage4-calc select {
-  height: 32px;
-}
-
 .stage4-suggestion {
   margin: 12px 18px 18px;
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--line-strong);
   display: flex;
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
   font-size: 11px;
   color: var(--ink-600);
+  background: var(--surface);
 }
 
 .stage4-suggestion strong {
@@ -124,7 +106,7 @@
   font-style: normal;
 }
 
-/* 智能辅助 */
+/* 草稿条目：行卡片 */
 .stage4-draft-list {
   display: flex;
   flex-direction: column;
@@ -132,7 +114,7 @@
 
 .stage4-draft-item {
   padding: 12px 18px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .stage4-draft-item:last-child {
@@ -155,7 +137,7 @@
 }
 
 .stage4-draft-title:hover {
-  color: var(--accent-600);
+  color: var(--accent-700);
 }
 
 .stage4-draft-head span {
@@ -179,6 +161,7 @@
   font-size: 10.5px;
 }
 
+/* 证据链接块：沿用 stage2 .s2-evidence 视觉 */
 .stage4-evidence {
   display: flex;
   flex-direction: column;
@@ -190,9 +173,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--accent-600);
+  color: var(--accent-700);
   font-size: 10.5px;
   text-decoration: none;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-soft);
   overflow: hidden;
 }
 
@@ -202,6 +189,7 @@
   white-space: nowrap;
 }
 
+/* 规则 chip：胶囊标签；命中态改用 warning 语义色 */
 .stage4-chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -225,11 +213,12 @@
 }
 
 .stage4-chip.is-hit {
-  border-color: var(--warning-300, #f3c98b);
-  background: var(--warning-50, #fff8ec);
-  color: var(--warning-700, #8a5a12);
+  border-color: var(--warning-100);
+  background: var(--warning-50);
+  color: var(--warning-700);
 }
 
+/* 不一致发现：左侧色条 + 卡片，沿用 stage2 .s2-item.is-anomaly 的左侧色条模式 */
 .stage4-findings {
   display: flex;
   flex-direction: column;
@@ -238,18 +227,20 @@
 }
 
 .stage4-finding {
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-soft);
   border-left-width: 3px;
   border-radius: 8px;
   padding: 9px 12px;
+  background: var(--surface);
 }
 
 .stage4-finding.is-warning {
-  border-left-color: var(--warning-500, #e2a03f);
+  border-left-color: var(--warning-500);
+  background: linear-gradient(90deg, var(--warning-50), transparent 68%);
 }
 
 .stage4-finding.is-info {
-  border-left-color: var(--accent-400, #9db7d8);
+  border-left-color: var(--info-500);
 }
 
 .stage4-finding-head {
@@ -277,37 +268,12 @@
   text-decoration: none;
 }
 
-/* 复盘 */
+/* 复盘 KV 卡：沿用全局 .detail-facts 骨架 */
 .stage4-retro .stage4-kv {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 14px 18px 6px;
-}
-
-.stage4-kv > div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.stage4-kv span {
-  color: var(--ink-500);
-  font-size: 10px;
-}
-
-.stage4-kv strong {
-  color: var(--ink-900);
-  font-family: var(--font-display);
-  font-size: 16px;
-}
-
-.stage4-over {
-  color: var(--danger-600, #c4453a);
-}
-
-.stage4-under {
-  color: var(--success-600, #2f7d5d);
 }
 
 .stage4-mix {
@@ -340,27 +306,29 @@
   font-style: normal;
 }
 
+/* 工时投向分段条：沿用 stage3 .effort-bar 骨架 */
 .stage4-effort-bars {
   display: flex;
-  height: 8px;
+  height: 14px;
   margin: 0 18px 14px;
-  border-radius: 999px;
+  border-radius: 7px;
   overflow: hidden;
-  background: var(--line);
+  background: var(--surface-muted);
 }
 
 .stage4-effort-bars span.is-project {
-  background: var(--accent-500, #4a7db5);
+  background: var(--accent-500);
 }
 
 .stage4-effort-bars span.is-nonproject {
-  background: var(--ink-300, #c9d2de);
+  background: var(--info-500);
 }
 
 .stage4-effort-bars span.is-unplanned {
-  background: var(--warning-500, #e2a03f);
+  background: var(--warning-500);
 }
 
+/* 健康度色点：9px round */
 .stage4-health-head {
   display: flex;
   align-items: center;
@@ -381,31 +349,32 @@
 }
 
 .stage4-health-dot.is-green {
-  background: var(--success-500, #3f8f6b);
+  background: var(--accent-500);
 }
 
 .stage4-health-dot.is-yellow {
-  background: var(--warning-500, #e2a03f);
+  background: var(--warning-500);
 }
 
 .stage4-health-dot.is-red {
-  background: var(--danger-500, #c4453a);
+  background: var(--danger-500);
 }
 
+/* Markdown 预览：monospace pre-wrap */
 .stage4-markdown {
   margin: 0;
   padding: 14px 18px 20px;
   max-height: 420px;
   overflow: auto;
-  background: var(--surface-2, #f8fafc);
+  background: var(--surface-soft);
   color: var(--ink-700);
-  font-family: var(--font-mono, 'SFMono-Regular', Consolas, monospace);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
   line-height: 1.7;
   white-space: pre-wrap;
 }
 
-/* 规则调优 */
+/* 规则调优原因：长文本换行截断 */
 .stage4-reason {
   max-width: 420px;
   color: var(--ink-500);
@@ -413,11 +382,11 @@
   line-height: 1.6;
 }
 
-/* 快速日报待办 */
+/* 快速日报待办：折叠卡片 + 四项待办按钮 */
 .quick-todos {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface, #fff);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -469,6 +438,8 @@
   color: var(--ink-600);
   font-size: 11px;
   text-decoration: none;
+  background: var(--surface);
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 
 .quick-todo b {
@@ -476,8 +447,14 @@
   font-family: var(--font-display);
 }
 
+.quick-todo:hover {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+  color: var(--ink-900);
+}
+
 .quick-todo.has-count {
-  border-color: var(--accent-300, #b8cde4);
+  border-color: var(--accent-100);
   color: var(--ink-900);
 }
 
@@ -494,7 +471,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .stage4-kv,
+  .stage4-retro .stage4-kv,
   .stage4-mix {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
