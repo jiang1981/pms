@@ -3011,7 +3011,9 @@ export default function ProjectDetail() {
                 <div className="detail-card-head-copy">
                   <div className="detail-card-head-title">
                     <h2 className="panel-title">项目文档</h2>
-                    <span className="detail-card-head-count">{documents.length}</span>
+                    {documents.length > 0 && (
+                      <span className="detail-card-head-count">{documents.length} 个文件</span>
+                    )}
                   </div>
                   <p>需求文档自动汇总，设计方案与评审记录在这里留档</p>
                 </div>
@@ -3057,7 +3059,9 @@ export default function ProjectDetail() {
                   <div className="detail-card-head-copy">
                     <div className="detail-card-head-title">
                       <h2 className="panel-title">上位机版本</h2>
-                      <span className="detail-card-head-count">{releaseVersions.length}</span>
+                      {releaseVersions.length > 0 && (
+                        <span className="detail-card-head-count">{releaseVersions.length} 个版本</span>
+                      )}
                     </div>
                     <p>交付涉及上位机变更时提交新版本，关联后需求的交付阶段会显示版本号</p>
                   </div>
@@ -3133,7 +3137,9 @@ export default function ProjectDetail() {
                 <div className="detail-card-head-copy">
                   <div className="detail-card-head-title">
                     <h2 className="panel-title">最近点检</h2>
-                    <span className="detail-card-head-count">{data.checkins.length}</span>
+                    {data.checkins.length > 0 && (
+                      <span className="detail-card-head-count">{data.checkins.length} 条记录</span>
+                    )}
                   </div>
                   <p>任务推进与风险变化的最新记录</p>
                 </div>
@@ -3220,7 +3226,9 @@ export default function ProjectDetail() {
                 <div className="detail-card-head-copy">
                   <div className="detail-card-head-title">
                     <h2 className="panel-title">关注事项</h2>
-                    <span className="detail-card-head-count">{attentionItems.length}</span>
+                    {attentionItems.length > 0 && (
+                      <span className="detail-card-head-count">{attentionItems.length} 项</span>
+                    )}
                   </div>
                   <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
                 </div>
@@ -3287,7 +3295,9 @@ export default function ProjectDetail() {
                 <div className="detail-card-head-copy">
                   <div className="detail-card-head-title">
                     <h2 className="panel-title">项目 Issue</h2>
-                    <span className="detail-card-head-count">{openIssues.length}</span>
+                    {openIssues.length > 0 && (
+                      <span className="detail-card-head-count">{openIssues.length} 个</span>
+                    )}
                   </div>
                   <p>风险、缺陷与外部依赖的闭环记录</p>
                 </div>

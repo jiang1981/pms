@@ -311,45 +311,7 @@
 }
 
 /* ---------- Detail ---------- */
-.software-detail-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
-}
-
-.software-detail-heading {
-  min-width: 0;
-}
-
-.software-detail-tags {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 10px;
-}
-
-.software-detail-heading h1 {
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: clamp(25px, 2.5vw, 33px);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  line-height: 1.25;
-}
-
-.software-detail-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-}
-
+/* 标题区沿用全局 .detail-hero / .detail-title-card，网格沿用 .req-detail-grid */
 .software-detail-page .meta-item {
   display: inline-flex;
   align-items: center;
@@ -360,13 +322,6 @@
   width: 1px;
   height: 12px;
   background: var(--line-strong);
-}
-
-.software-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
-  flex: 0 0 auto;
 }
 
 .software-delete {
@@ -381,23 +336,16 @@
   background: var(--danger-50);
 }
 
-.software-detail-grid {
+/* 侧栏在单列骨架内并排：授权 / 发布信息两列，评审说明通栏 */
+.software-detail-page .req-detail-side {
+  position: static;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 325px;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   align-items: start;
 }
 
-.software-detail-main,
-.software-detail-side {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.software-overview {
-  padding: 24px 26px;
+.software-tip-card {
+  grid-column: 1 / -1;
 }
 
 .software-hero {
@@ -418,17 +366,6 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
-
-.software-hero-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-600);
-  font-family: var(--font-display);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
 }
 
 .software-hero-version {
@@ -463,7 +400,6 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 14px;
 }
 
 .software-facts > div {
@@ -491,69 +427,9 @@
   white-space: nowrap;
 }
 
-.software-description {
-  margin-top: 18px;
-  padding-top: 17px;
-  border-top: 1px dashed var(--line);
-}
-
-.software-description-label {
-  color: var(--ink-400);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.software-description p {
-  max-width: 800px;
-  margin-top: 6px;
-  color: var(--ink-600);
-  font-size: 12px;
-  line-height: 1.8;
-  white-space: pre-line;
-}
-
-.software-versions {
-  padding: 22px 26px;
-}
-
-.software-panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 17px;
-  border-bottom: 1px solid var(--line);
-}
-
-.software-panel-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent-600);
-  font-family: var(--font-display);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-}
-
-.software-panel-head h2 {
-  margin-top: 5px;
-  color: var(--ink-950);
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.software-panel-head p {
-  margin-top: 4px;
-  color: var(--ink-400);
-  font-size: 10px;
-}
-
+/* ---------- Version list ---------- */
 .software-version-list {
-  padding-top: 18px;
+  padding-top: 12px;
 }
 
 .software-version-item {
@@ -662,13 +538,6 @@
   margin-top: 8px;
   color: var(--ink-400);
   font-size: 9px;
-}
-
-.software-version-empty {
-  padding: 26px 0 8px;
-  color: var(--ink-400);
-  font-size: 11px;
-  text-align: center;
 }
 
 .software-version-dot.is-review {
@@ -1038,10 +907,6 @@
   .software-table-head span:nth-child(4) {
     display: none;
   }
-
-  .software-detail-grid {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
 }
 
 @media (max-width: 1180px) {
@@ -1080,18 +945,19 @@
 }
 
 @media (max-width: 1024px) {
-  .software-detail-grid {
+  .software-detail-page .req-detail-side {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
-  .software-detail-side {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 760px) {
+  .software-detail-page .req-detail-side {
+    display: flex;
     align-items: stretch;
   }
 
   .software-tip-card {
-    grid-column: span 2;
+    grid-column: auto;
   }
 }
 
@@ -1131,23 +997,8 @@
     padding: 11px 16px;
   }
 
-  .software-detail-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-
-  .software-detail-heading h1 {
-    font-size: 24px;
-  }
-
   .software-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .software-overview,
-  .software-versions {
-    padding: 19px;
   }
 }
 
@@ -1188,14 +1039,6 @@
     width: 100%;
   }
 
-  .software-detail-side {
-    display: flex;
-  }
-
-  .software-tip-card {
-    grid-column: auto;
-  }
-
   .software-hero {
     padding: 17px;
   }
@@ -1218,18 +1061,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
-  }
-
-  .software-panel-head {
-    flex-direction: column;
-  }
-
-  .software-detail-actions {
-    width: 100%;
-  }
-
-  .software-detail-actions .btn {
-    flex: 1;
   }
 }
 

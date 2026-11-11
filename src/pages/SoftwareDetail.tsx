@@ -32,6 +32,7 @@ import {
   Avatar,
   ConfirmDialog,
   ErrorBlock,
+  EmptyState,
   LoadingBlock,
   SoftwareStatusBadge,
   SoftwareVersionStatusBadge
@@ -181,130 +182,225 @@ export default function SoftwareDetail() {
         <ArrowLeft size={14} /> 返回工控软件台账
       </Link>
 
-      <header className="software-detail-header">
-        <div className="software-detail-heading">
-          <div className="software-detail-tags">
-            <span className="requirement-code">{software.code}</span>
+      <header className="detail-hero detail-title-card software-title-card">
+        <div className="detail-hero-main">
+          <span className={`title-watermark tone-${software.statusMeta.tone}`} aria-hidden="true">
+            {software.statusMeta.label}
+          </span>
+          <div className="detail-hero-badges">
+            <span className="detail-code">{software.code}</span>
             <span className="tag">{software.category}</span>
             <SoftwareStatusBadge status={software.status} />
+            {!isRetired && software.licenseExpired && (
+              <span className="issue-overdue-tag">授权已过期</span>
+            )}
           </div>
-          <h1>{software.name}</h1>
-          <div className="software-detail-meta">
+          <h1 className="detail-hero-title">{software.name}</h1>
+          <div className="detail-hero-meta">
             <span className="meta-item">
               <Building2 size={13} /> {software.vendor || '供应商未填写'}
             </span>
             <span className="meta-divider" />
             <span className="owner-chip">
               <Avatar name={software.owner} size={23} />
-              {software.owner} 负责
+              {software.owner} · 负责人
             </span>
             <span className="meta-divider" />
             <span className="meta-item">
               <MapPin size={13} /> {software.location || '部署位置未设置'}
             </span>
+            <span className="meta-divider" />
+            <span>登记于 {formatDate(software.createdAt.slice(0, 10), true)}</span>
+          </div>
+          <div className="detail-facts">
+            <div>
+              <span>版本记录</span>
+              <strong>{software.versionCount} 个</strong>
+            </div>
+            <div>
+              <span>最近发布</span>
+              <strong>{latestVersion ? formatDate(latestVersion.releaseDate, true) : '暂无发布'}</strong>
+            </div>
+            <div>
+              <span>评审中的版本</span>
+              <strong>{inReview.length} 个</strong>
+            </div>
+            <div>
+              <span>授权到期日</span>
+              <strong
+                className={
+                  !isRetired && (software.licenseExpired || software.licenseExpiring)
+                    ? software.licenseExpired
+                      ? 'text-danger'
+                      : 'text-warning'
+                    : ''
+                }
+              >
+                {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
+              </strong>
+            </div>
           </div>
         </div>
-        <div className="software-detail-actions">
-          <button className="btn btn-secondary" onClick={() => setEditOpen(true)}>
-            <Pencil size={15} />
-            编辑信息
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => setVersionOpen(true)}
-            disabled={isRetired}
-            title={isRetired ? '已停用的软件不再提交新版本' : undefined}
-          >
-            <Send size={15} />
-            提交新版本
-          </button>
-          <button
-            className="icon-button software-delete"
-            aria-label="删除软件记录"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
+        <aside className="detail-hero-rail">
+          <div className="detail-hero-actions">
+            <button className="btn btn-secondary" onClick={() => setEditOpen(true)}>
+              <Pencil size={15} />
+              编辑信息
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => setVersionOpen(true)}
+              disabled={isRetired}
+              title={isRetired ? '已停用的软件不再提交新版本' : undefined}
+            >
+              <Send size={15} />
+              提交新版本
+            </button>
+            <button
+              className="icon-button software-delete"
+              aria-label="删除软件记录"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </aside>
       </header>
 
-      <div className="software-detail-grid">
-        <div className="software-detail-main">
-          <section className="panel software-overview">
-            <div className="software-hero">
-              <div>
-                <DetailKicker text="CURRENT VERSION" className="software-hero-label" />
-                <strong className="software-hero-version">v{software.currentVersion}</strong>
-                <span className="software-hero-sub">
-                  {software.versionCount} 个版本记录
-                  {latestVersion ? ` · 最近发布于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
-                  {inReview.length ? ` · ${inReview.length} 个在评审` : ''}
+      <div className="req-detail-grid">
+        <div className="req-detail-main">
+          <section className="panel requirement-paper">
+            <div className="panel-header detail-section-head detail-card-head req-content-head">
+              <div className="detail-card-head-row">
+                <DetailKicker text="SOFTWARE PROFILE" />
+              </div>
+              <div className="detail-card-head-copy">
+                <h2 className="panel-title">软件台账</h2>
+                <p>当前版本、台账信息与软件说明</p>
+              </div>
+            </div>
+
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>
+                当前版本
+              </span>
+              <div className="software-hero">
+                <div>
+                  <strong className="software-hero-version">v{software.currentVersion}</strong>
+                  <span className="software-hero-sub">
+                    {software.versionCount} 个版本记录
+                    {latestVersion ? ` · 最近发布于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
+                    {inReview.length ? ` · ${inReview.length} 个在评审` : ''}
+                  </span>
+                </div>
+                <span className="software-hero-mark">
+                  <Cpu size={30} />
                 </span>
               </div>
-              <span className="software-hero-mark">
-                <Cpu size={30} />
+            </div>
+
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>02</b>
+                <i>/</i>
+                台账信息
               </span>
+              <div className="software-facts">
+                <div>
+                  <span>供应商</span>
+                  <strong>{software.vendor || '未填写'}</strong>
+                </div>
+                <div>
+                  <span>软件类别</span>
+                  <strong>{software.category}</strong>
+                </div>
+                <div>
+                  <span>授权方式</span>
+                  <strong>{software.licenseType}</strong>
+                </div>
+                <div>
+                  <span>授权到期日</span>
+                  <strong
+                    className={
+                      !isRetired && (software.licenseExpired || software.licenseExpiring)
+                        ? software.licenseExpired
+                          ? 'text-danger'
+                          : 'text-warning'
+                        : ''
+                    }
+                  >
+                    {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
+                  </strong>
+                </div>
+              </div>
             </div>
 
-            <div className="software-facts">
-              <div>
-                <span>供应商</span>
-                <strong>{software.vendor || '未填写'}</strong>
-              </div>
-              <div>
-                <span>软件类别</span>
-                <strong>{software.category}</strong>
-              </div>
-              <div>
-                <span>授权方式</span>
-                <strong>{software.licenseType}</strong>
-              </div>
-              <div>
-                <span>授权到期日</span>
-                <strong
-                  className={
-                    !isRetired && (software.licenseExpired || software.licenseExpiring)
-                      ? software.licenseExpired
-                        ? 'text-danger'
-                        : 'text-warning'
-                      : ''
-                  }
-                >
-                  {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
-                </strong>
-              </div>
-            </div>
-
-            <div className="software-description">
-              <span className="software-description-label">软件说明</span>
-              <p>{software.description || '暂未填写软件说明。'}</p>
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>03</b>
+                <i>/</i>
+                软件说明
+              </span>
+              <p className="detail-text pre-line">{software.description || '暂未填写软件说明。'}</p>
             </div>
           </section>
 
-          <section className="panel software-versions">
-            <div className="software-panel-head">
-              <div>
-                <DetailKicker text="ROLE-BASED VERSION REVIEW" className="software-panel-kicker" />
-                <h2>版本评审与发布</h2>
+          <section className="panel requirement-paper">
+            <div className="panel-header detail-section-head detail-card-head req-content-head">
+              <div className="detail-card-head-row">
+                <DetailKicker text="ROLE-BASED VERSION REVIEW" />
+                <div className="detail-card-head-actions">
+                  <button
+                    type="button"
+                    className="detail-card-head-link"
+                    aria-label="提交版本评审"
+                    title="提交版本评审"
+                    onClick={() => setVersionOpen(true)}
+                    disabled={isRetired}
+                  >
+                    <Send size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className="detail-card-head-copy">
+                <div className="detail-card-head-title">
+                  <h2 className="panel-title">版本评审与发布</h2>
+                  {versions.length > 0 && (
+                    <span className="detail-card-head-count">{versions.length} 个版本</span>
+                  )}
+                </div>
                 <p>
                   {inReview.length
                     ? `${inReview.length} 个版本处于评审流程中：按角色顺序逐节点评审，通过后由通知人接收结论并安排发布。`
                     : '新版本发起评审后，按测试工程师、工控软件室主任、工艺、设备、总经理等角色顺序评审，全部通过才能发布到现场。'}
                 </p>
               </div>
-              <button
-                className="btn btn-soft btn-sm"
-                onClick={() => setVersionOpen(true)}
-                disabled={isRetired}
-              >
-                <Send size={13} /> 提交版本评审
-              </button>
             </div>
 
-            {versions.length === 0 ? (
-              <div className="software-version-empty">该软件还没有版本记录。</div>
-            ) : (
-              <div className="software-version-list">
+            <div className="paper-section">
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>
+                版本履历
+              </span>
+              {versions.length === 0 ? (
+                <EmptyState
+                  icon={Send}
+                  compact
+                  title="还没有版本记录"
+                  description="提交新版本后会按角色顺序发起评审，全部通过即可发布到现场。"
+                  action={
+                    !isRetired ? (
+                      <button className="btn btn-primary btn-sm" onClick={() => setVersionOpen(true)}>
+                        提交版本评审
+                      </button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <div className="software-version-list">
                 {versions.map((version, index) => {
                   const isCurrent =
                     version.status === 'released' && version.version === software.currentVersion;
@@ -432,12 +528,13 @@ export default function SoftwareDetail() {
                     </div>
                   );
                 })}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </section>
         </div>
 
-        <aside className="software-detail-side">
+        <aside className="req-detail-side">
           <section className={`panel software-license-card is-${licenseTone}`}>
             <div className="software-license-head">
               <span className="software-license-icon">

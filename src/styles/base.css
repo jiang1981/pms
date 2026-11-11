@@ -112,7 +112,6 @@ body {
 
 button,
 input,
-select,
 textarea {
   font: inherit;
 }
@@ -497,7 +496,6 @@ a {
 .select,
 .textarea,
 textarea,
-select,
 input[type='date'],
 input[type='time'],
 input[type='datetime-local'],
@@ -516,7 +514,6 @@ input[type='number'] {
 
 .input,
 .select,
-select,
 input[type='date'],
 input[type='time'],
 input[type='datetime-local'],
@@ -526,8 +523,7 @@ input[type='number'] {
   padding: 0 11px;
 }
 
-.select,
-select {
+.select {
   appearance: none;
   padding-right: 32px;
   background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%2375837c' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -576,7 +572,6 @@ input[type='number']::-webkit-inner-spin-button {
   margin: 0;
 }
 
-select:disabled,
 .input:disabled,
 .textarea:disabled,
 textarea:disabled,
@@ -604,7 +599,6 @@ input[type='number']:disabled {
 .select:hover,
 .textarea:hover,
 textarea:hover,
-select:hover,
 input[type='date']:hover,
 input[type='time']:hover,
 input[type='datetime-local']:hover,
@@ -617,7 +611,6 @@ input[type='number']:hover {
 .select:focus,
 .textarea:focus,
 textarea:focus,
-select:focus,
 input[type='date']:focus,
 input[type='time']:focus,
 input[type='datetime-local']:focus,
@@ -1078,6 +1071,100 @@ input[type='number']:focus {
   color: var(--ink-400);
   font-size: 10px;
   line-height: 1.6;
+}
+
+/* 详情卡头通用骨架：首行 kicker + 计数/入口，第二行标题与说明。
+   项目详情沿用同名类（其页面级规则优先级更高，视觉不变） */
+.panel-header.detail-card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.detail-card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+  min-height: 31px;
+}
+
+.detail-card-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.detail-card-head-copy {
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.detail-card-head-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.detail-card-head-title .panel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 计数：带单位的小标签，与徽标同源的圆角与内边距；标题右侧自然留白 */
+.detail-card-head-count {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--accent-100);
+  border-radius: 5px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.detail-card-head-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-400);
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--hover-dur) ease, background var(--hover-dur) ease;
+}
+
+.detail-card-head-link:hover,
+.detail-card-head-link:focus-visible {
+  color: var(--accent-600);
+  background: var(--hover-surface);
+}
+
+.detail-card-head-link:disabled {
+  color: var(--ink-300);
+  cursor: not-allowed;
+  background: transparent;
 }
 
 @media (max-width: 1180px) {
