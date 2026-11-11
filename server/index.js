@@ -13,6 +13,24 @@ import {
   projectCoverageMap,
   projectDailyCoverage
 } from './daily-report.js';
+import {
+  MEASURE_METHODS,
+  alignAssigneeRemaining,
+  applyReportItem,
+  auditWork,
+  configMap,
+  createAcceptance,
+  decideAcceptance,
+  getConfig,
+  recomputeProject,
+  recomputeTask,
+  remainingOf,
+  rollupProject,
+  snapshotDay,
+  startSnapshotScheduler,
+  syncBacFromEstimate,
+  updateConfig
+} from './work-progress.js';
 import { NOTIFY_CHANNELS, channelSummary, dispatchNotification } from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
@@ -468,6 +486,133 @@ function taskAssignees(body, current) {
   const invalid = unknownMemberName(safeJson(columns.assignees, []));
   if (invalid) throw httpError(400, `任务责任人 ${invalid} 不是有效成员`);
   return columns;
+}
+
+/** 阶段一：写入 WBS 执行字段、责任人工时分摊、检查项与依赖。 */
+function saveTaskWorkSetup(taskId, body, owners, { create = false } = {}) {
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  if (!task) return null;
+  const hoursPerDay = Number(getConfig('hoursPerDay')) || 8;
+  const method = MEASURE_METHODS[body.measureMethod] ? body.measureMethod : task.measureMethod || 'remaining';
+  const estimateDays = Number(task.estimateDays) > 0 ? Number(task.estimateDays) : 1;
+  const bacHours =
+    Number(body.bacHours) > 0
+      ? Number(body.bacHours)
+      : Number(task.bacHours) > 0
+        ? Number(task.bacHours)
+        : estimateDays * hoursPerDay;
+  const remainingHours =
+    body.remainingHours !== undefined && body.remainingHours !== ''
+      ? Math.max(0, Number(body.remainingHours))
+      : task.remainingHours == null
+        ? Math.max(0, bacHours - (Number(task.acHours) || 0))
+        : Number(task.remainingHours);
+  const totalCount = body.totalCount !== undefined ? Math.max(0, Number(body.totalCount) || 0) : Number(task.totalCount) || 0;
+  const doneCount = body.doneCount !== undefined ? Math.max(0, Number(body.doneCount) || 0) : Number(task.doneCount) || 0;
+  if (method === 'count' && totalCount <= 0) {
+    throw httpError(400, '数量法计量必须填写计划总量');
+  }
+  if (doneCount > totalCount) throw httpError(400, '完成数量不能超过计划总量');
+
+  db.prepare(
+    `UPDATE tasks
+       SET measureMethod = ?, bacHours = ?, remainingHours = ?, totalCount = ?, doneCount = ?,
+           dod = ?, deliverableType = ?, deliverableUrl = ?, isCritical = ?, source = ?
+     WHERE id = ?`
+  ).run(
+    method,
+    bacHours,
+    remainingHours,
+    totalCount,
+    doneCount,
+    body.dod !== undefined ? text(body.dod) : task.dod,
+    body.deliverableType !== undefined ? text(body.deliverableType) : task.deliverableType,
+    body.deliverableUrl !== undefined ? text(body.deliverableUrl) : task.deliverableUrl,
+    body.isCritical !== undefined ? (body.isCritical ? 1 : 0) : Number(task.isCritical) ? 1 : 0,
+    body.source === 'ad_hoc' ? 'ad_hoc' : task.source || 'plan',
+    taskId
+  );
+
+  const names = safeJson(owners?.assignees, []);
+  const existing = db.prepare('SELECT * FROM taskAssignees WHERE taskId = ?').all(taskId);
+  if (create) {
+    db.prepare('DELETE FROM taskAssignees WHERE taskId = ?').run(taskId);
+    if (names.length) {
+      const share = remainingHours / names.length;
+      const insert = db.prepare(
+        'INSERT INTO taskAssignees (taskId, userName, role, acHours, remainingHours) VALUES (?, ?, ?, 0, ?)'
+      );
+      names.forEach((name, index) =>
+        insert.run(taskId, name, index === 0 ? 'owner' : 'member', index === names.length - 1 ? remainingHours - share * (names.length - 1) : share)
+      );
+    }
+  } else {
+    const insert = db.prepare(
+      "INSERT OR IGNORE INTO taskAssignees (taskId, userName, role, acHours, remainingHours) VALUES (?, ?, 'member', 0, ?)"
+    );
+    names
+      .filter((name) => !existing.some((row) => row.userName === name))
+      .forEach((name) => insert.run(taskId, name, remainingHours / Math.max(1, names.length)));
+  }
+
+  if (Array.isArray(body.checklist)) {
+    saveTaskChecklist(taskId, body.checklist, method);
+  }
+  // 任务级剩余工时是准口径，编辑后同步分摊，避免 recomputeTask 用旧分摊覆盖
+  alignAssigneeRemaining(taskId, remainingHours);
+  if (Array.isArray(body.dependsOn)) {
+    db.prepare('DELETE FROM taskDependencies WHERE taskId = ?').run(taskId);
+    const insert = db.prepare(
+      'INSERT OR IGNORE INTO taskDependencies (taskId, dependsOnId, type, createdAt) VALUES (?, ?, ?, ?)'
+    );
+    const now = new Date().toISOString();
+    body.dependsOn
+      .map(Number)
+      .filter((id) => id && id !== taskId)
+      .forEach((id) => {
+        if (!db.prepare('SELECT id FROM tasks WHERE id = ? AND projectId = ?').get(id, task.projectId)) return;
+        insert.run(taskId, id, 'FS', now);
+      });
+  }
+  return recomputeTask(taskId);
+}
+
+/** 检查项增量保存：已勾选条目不会被覆盖，缺失且未勾选的条目删除。 */
+function saveTaskChecklist(taskId, list, method) {
+  const incoming = list
+    .map((item, index) => ({
+      id: item?.id ? Number(item.id) : null,
+      name: text(item?.name),
+      weight: Math.max(0, Number(item?.weight) || 0),
+      isDod: item?.isDod ? 1 : 0,
+      sortOrder: index
+    }))
+    .filter((item) => item.name);
+  if (method === 'checklist') {
+    const total = incoming.reduce((sum, item) => sum + item.weight, 0);
+    if (total <= 0) throw httpError(400, '检查项法计量至少需要一个权重为正的检查项');
+  }
+  const existing = db.prepare('SELECT * FROM taskChecklistItems WHERE taskId = ?').all(taskId);
+  const keepIds = new Set(incoming.map((item) => item.id).filter(Boolean));
+  existing.forEach((row) => {
+    if (!keepIds.has(row.id) && Number(row.checked) === 0) {
+      db.prepare('DELETE FROM taskChecklistItems WHERE id = ?').run(row.id);
+    }
+  });
+  const update = db.prepare(
+    'UPDATE taskChecklistItems SET name = ?, weight = ?, isDod = ?, sortOrder = ? WHERE id = ? AND taskId = ?'
+  );
+  const insert = db.prepare(
+    `INSERT INTO taskChecklistItems (taskId, name, weight, isDod, sortOrder)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+  incoming.forEach((item) => {
+    if (item.id && existing.some((row) => row.id === item.id)) {
+      update.run(item.name, item.weight, item.isDod, item.sortOrder, item.id, taskId);
+    } else {
+      insert.run(taskId, item.name, item.weight, item.isDod, item.sortOrder);
+    }
+  });
 }
 
 function enrichCheckin(checkin) {
@@ -3208,6 +3353,52 @@ function pendingRequirementChangeRows(projectId) {
     .all(projectId);
 }
 
+function workMapsFor(tasks) {
+  const ids = tasks.map((task) => task.id);
+  const checklists = new Map();
+  const dependencies = new Map();
+  const assignees = new Map();
+  if (!ids.length) return { checklists, dependencies, assignees };
+  const placeholders = ids.map(() => '?').join(',');
+  db.prepare(
+    `SELECT * FROM taskChecklistItems WHERE taskId IN (${placeholders}) ORDER BY sortOrder, id`
+  )
+    .all(...ids)
+    .forEach((row) => {
+      const list = checklists.get(row.taskId) ?? [];
+      list.push({ ...row, checked: Boolean(row.checked), isDod: Boolean(row.isDod) });
+      checklists.set(row.taskId, list);
+    });
+  db.prepare(
+    `SELECT d.*, t.title AS dependsOnTitle FROM taskDependencies d
+     JOIN tasks t ON t.id = d.dependsOnId
+     WHERE d.taskId IN (${placeholders}) ORDER BY d.id`
+  )
+    .all(...ids)
+    .forEach((row) => {
+      const list = dependencies.get(row.taskId) ?? [];
+      list.push(row);
+      dependencies.set(row.taskId, list);
+    });
+  db.prepare(`SELECT * FROM taskAssignees WHERE taskId IN (${placeholders}) ORDER BY id`)
+    .all(...ids)
+    .forEach((row) => {
+      const list = assignees.get(row.taskId) ?? [];
+      list.push(row);
+      assignees.set(row.taskId, list);
+    });
+  return { checklists, dependencies, assignees };
+}
+
+function decorateWorkTree(nodes, maps) {
+  (nodes || []).forEach((node) => {
+    node.checklist = maps.checklists.get(node.id) ?? [];
+    node.dependencies = maps.dependencies.get(node.id) ?? [];
+    node.workAssignees = maps.assignees.get(node.id) ?? [];
+    decorateWorkTree(node.children, maps);
+  });
+}
+
 function projectPayload(req, projectId) {
   const project = db
     .prepare(
@@ -3225,9 +3416,42 @@ function projectPayload(req, projectId) {
   const state = healthAlignedState(deriveProjectSubState(project), viewed.health);
   const mergedRequirements = mergedRequirementRows(project);
   const docs = projectDocumentsView(project, mergedRequirements);
+  const rollup = rollupProject(tasks);
+  decorateWorkTree(viewed.tasks, workMapsFor(tasks));
+  const acceptanceRows = db
+    .prepare(
+      `SELECT a.*, t.title AS taskTitle, t.projectId FROM taskAcceptances a
+       JOIN tasks t ON t.id = a.taskId WHERE t.projectId = ? ORDER BY a.appliedAt DESC`
+    )
+    .all(project.id);
+  const pendingAcceptances = acceptanceRows
+    .filter((row) => row.result === 'pending')
+    .map((row) => ({
+      ...row,
+      evidence: safeJson(row.evidence, []),
+      applicantMember: memberOf(row.applicant)
+    }));
   return {
     project: {
       ...viewed,
+      progress: rollup.confirmedProgress,
+      selfProgress: rollup.selfProgress,
+      confirmedProgress: rollup.confirmedProgress,
+      bacHours: rollup.bac,
+      acHours: rollup.ac,
+      remainingHours: rollup.remaining,
+      taskTotal: rollup.total,
+      baseline: {
+        lockedAt: project.baselineLockedAt || null,
+        finishDate: project.baselineFinishDate || null,
+        bacHours: project.baselineBacHours || null
+      },
+      acceptanceSummary: {
+        pending: acceptanceRows.filter((row) => row.result === 'pending').length,
+        approved: acceptanceRows.filter((row) => row.result === 'approved').length,
+        returned: acceptanceRows.filter((row) => row.result === 'returned').length
+      },
+      measureMethods: MEASURE_METHODS,
       ...state,
       mergedRequirementIds: mergedRequirements.map((row) => row.id),
       mergedCount: mergedRequirements.length,
@@ -3251,6 +3475,7 @@ function projectPayload(req, projectId) {
     changeRoles: changeChain(project),
     changeItemTypes: CHANGE_ITEM_TYPES,
     pendingRequirementChanges: pendingRequirementChangeRows(project.id),
+    pendingAcceptances,
     startup: startupState(project.id, req.actorName)
   };
 }
@@ -3713,6 +3938,225 @@ function requireWritableProject(req, action) {
   return project;
 }
 
+/** 提交基线：固化叶子任务的 BAC 与计划日期，之后计划调整只能走项目变更。 */
+app.post(
+  '/api/projects/:id/baseline',
+  route((req, res) => {
+    assertPermission(req, 'project:settings');
+    const project = requireWritableProject(req, '提交基线');
+    if (project.baselineLockedAt) throw httpError(409, '项目基线已锁定，如需调整请发起项目变更');
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    const leaves = leafTasks(tasks);
+    if (!leaves.length) throw httpError(400, '请先拆解叶子任务再提交基线');
+    const invalid = leaves.find(
+      (task) => !(Number(task.bacHours) > 0) || !task.startDate || !task.dueDate
+    );
+    if (invalid) {
+      throw httpError(400, `任务「${invalid.title}」缺少 BAC 或计划日期，无法提交基线`);
+    }
+    const bacTotal = leaves.reduce((sum, task) => sum + Number(task.bacHours), 0);
+    const finishDate = leaves.reduce(
+      (max, task) => (task.dueDate > max ? task.dueDate : max),
+      leaves[0].dueDate
+    );
+    const now = new Date().toISOString();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `UPDATE projects SET baselineLockedAt = ?, baselineFinishDate = ?, baselineBacHours = ?, updatedAt = ?
+         WHERE id = ?`
+      ).run(now, finishDate, bacTotal, now, project.id);
+      const update = db.prepare(
+        `UPDATE tasks SET baselineBacHours = bacHours, baselineStartDate = startDate, baselineDueDate = dueDate
+         WHERE id = ?`
+      );
+      leaves.forEach((task) => update.run(task.id));
+      auditWork('project', project.id, 'baseline', '', finishDate, req.actorName, `基线 BAC ${bacTotal} 小时，完成日期 ${finishDate}`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    audit(req.actor, 'submit_baseline', project.code, `基线锁定：${leaves.length} 个叶子任务，BAC ${bacTotal} 小时`);
+    res.json(projectPayload(req, project.id));
+  })
+);
+
+app.get(
+  '/api/projects/:id/metrics',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    if (!project) throw httpError(404, '项目不存在');
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    const rollup = rollupProject(tasks);
+    res.json({
+      projectId: project.id,
+      baseline: {
+        lockedAt: project.baselineLockedAt || null,
+        finishDate: project.baselineFinishDate || null,
+        bacHours: project.baselineBacHours || null
+      },
+      metrics: rollup,
+      tasks: leafTasks(tasks).map((task) => ({
+        id: task.id,
+        title: task.title,
+        measureMethod: task.measureMethod,
+        bacHours: task.bacHours,
+        acHours: task.acHours,
+        remainingHours: task.remainingHours,
+        selfProgress: task.selfProgress,
+        confirmedProgress: task.confirmedProgress,
+        acceptanceStatus: task.acceptanceStatus
+      }))
+    });
+  })
+);
+
+app.get(
+  '/api/projects/:id/snapshots',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-29);
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    requireDateRange(from, to);
+    const rows = db
+      .prepare(
+        'SELECT * FROM projectSnapshots WHERE projectId = ? AND snapshotDate BETWEEN ? AND ? ORDER BY snapshotDate'
+      )
+      .all(req.params.id, from, to);
+    res.json({ snapshots: rows });
+  })
+);
+
+app.get(
+  '/api/acceptances',
+  route((req, res) => {
+    const status = ['pending', 'approved', 'returned'].includes(req.query.status)
+      ? req.query.status
+      : 'pending';
+    const rows = db
+      .prepare(
+        `SELECT a.*, t.title AS taskTitle, t.projectId, t.assignee, p.name AS projectName, p.code AS projectCode
+         FROM taskAcceptances a
+         JOIN tasks t ON t.id = a.taskId
+         JOIN projects p ON p.id = t.projectId
+         WHERE a.result = ? ORDER BY a.appliedAt DESC`
+      )
+      .all(status);
+    const visible = rows.filter((row) => {
+      try {
+        assertProjectVisible(req, row.projectId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    res.json({
+      acceptances: visible.map((row) => ({
+        ...row,
+        evidence: safeJson(row.evidence, []),
+        applicantMember: memberOf(row.applicant)
+      }))
+    });
+  })
+);
+
+app.post(
+  '/api/tasks/:id/apply-complete',
+  route((req, res) => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+    if (!task) throw httpError(404, '任务不存在');
+    assertProjectVisible(req, task.projectId);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (!isTaskAssignee(task, req.actorName) && !isProjectOwner(req, task.projectId)) {
+      throw httpError(403, '只有任务负责人或项目负责人可以申请完成');
+    }
+    if (project) assertProjectWritable(project, '申请完成');
+    const evidence = Array.isArray(req.body?.evidence)
+      ? req.body.evidence
+          .map((item) => ({ type: text(item?.type) || 'link', url: text(item?.url) }))
+          .filter((item) => item.url)
+      : [];
+    if (!evidence.length) throw httpError(400, '申请完成必须提供证据链接');
+    const acceptance = createAcceptance({
+      taskId: task.id,
+      applicant: req.actorName,
+      evidence
+    });
+    res.status(201).json({
+      acceptance: { ...acceptance, evidence: safeJson(acceptance.evidence, []) },
+      task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id))
+    });
+  })
+);
+
+app.post(
+  '/api/acceptances/:id/decision',
+  route((req, res) => {
+    const acceptance = db.prepare('SELECT * FROM taskAcceptances WHERE id = ?').get(req.params.id);
+    if (!acceptance) throw httpError(404, '验收记录不存在');
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(acceptance.taskId);
+    if (!task) throw httpError(404, '任务不存在');
+    assertProjectVisible(req, task.projectId);
+    if (!isProjectOwner(req, task.projectId)) assertPermission(req, 'project:task');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (project) assertProjectWritable(project, '处理验收');
+    const result = ['approved', 'returned'].includes(req.body?.result) ? req.body.result : '';
+    if (!result) throw httpError(400, '请选择验收结果');
+    const decided = decideAcceptance(acceptance.id, {
+      result,
+      reason: text(req.body?.reason),
+      reviewer: req.actorName
+    });
+    let autoCompleted = null;
+    if (result === 'approved') {
+      const auto = syncProjectAutoComplete(task.projectId, req.actorName);
+      if (auto) autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+    }
+    res.json({
+      acceptance: { ...decided, evidence: safeJson(decided.evidence, []) },
+      task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
+      autoCompleted
+    });
+  })
+);
+
+app.get(
+  '/api/config',
+  route((req, res) => {
+    res.json({ config: configMap(), measureMethods: MEASURE_METHODS });
+  })
+);
+
+app.put(
+  '/api/config',
+  route((req, res) => {
+    assertPermission(req, 'system:audit');
+    const body = req.body || {};
+    const entries =
+      body.key !== undefined
+        ? [[text(body.key), body.value]]
+        : Object.entries(body).filter(([key]) => key !== undefined);
+    if (!entries.length) throw httpError(400, '请提供要调整的配置项');
+    for (const [key, value] of entries) {
+      updateConfig(key, value, req.actorName);
+    }
+    res.json({ config: configMap() });
+  })
+);
+
+app.post(
+  '/api/snapshots/run',
+  route((req, res) => {
+    assertPermission(req, 'system:audit');
+    const date = parseDateInput(req.body?.date, '快照日期') || toDateStr();
+    const result = snapshotDay(date);
+    audit(req.actor, 'run_snapshot', result.date, `任务 ${result.tasks} 条，项目 ${result.projects} 条`);
+    res.json(result);
+  })
+);
+
 app.patch(
   '/api/projects/:id',
   route((req, res) => {
@@ -4125,11 +4569,12 @@ app.post(
 
     recalcTaskDatesForProject(project.id);
     recalcProjectDates(project.id);
+    saveTaskWorkSetup(Number(result.lastInsertRowid), body, owners, { create: true });
     const task = taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(result.lastInsertRowid));
     notifyTeam(safeJson(owners.assignees, []), {
       kind: 'task_assigned',
       title: `新任务：${project.name} · ${title}`,
-      body: `${req.actorName} 把你设为该任务的责任人${dueDate ? `，截止 ${dueDate}` : ''}，请在项目页点检进度。`,
+      body: `${req.actorName} 把你设为该任务的责任人${dueDate ? `，截止 ${dueDate}` : ''}，请在日报中填报进度。`,
       recipient: '',
       sender: req.actorName,
       link: `/projects/${project.id}`
@@ -4156,6 +4601,19 @@ app.patch(
     }
     assertProjectWritable(taskProject, '编辑任务');
     const body = req.body || {};
+    if (taskProject.baselineLockedAt) {
+      const estimateChanged =
+        body.estimateDays !== undefined && Number(body.estimateDays) > 0 && Number(body.estimateDays) !== Number(task.estimateDays);
+      const bacChanged =
+        body.bacHours !== undefined && Number(body.bacHours) > 0 && Number(body.bacHours) !== Number(task.bacHours);
+      const startChanged =
+        body.startDate !== undefined && parseDateInput(body.startDate, '开始日期') !== task.startDate;
+      const dueChanged =
+        body.dueDate !== undefined && parseDateInput(body.dueDate, '截止日期') !== task.dueDate;
+      if (estimateChanged || bacChanged || startChanged || dueChanged) {
+        throw httpError(409, '项目基线已锁定，调整工期、BAC 或计划日期请发起项目变更');
+      }
+    }
     const title = body.title !== undefined ? text(body.title) : task.title;
     if (!title) throw httpError(400, '请填写任务名称');
     const startDate = body.startDate !== undefined ? parseDateInput(body.startDate, '开始日期') : task.startDate;
@@ -4189,6 +4647,7 @@ app.patch(
     );
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
+    saveTaskWorkSetup(task.id, body, owners);
     const before = assigneesOf(task);
     const after = safeJson(owners.assignees, []);
     const added = after.filter((name) => !before.includes(name));
@@ -4230,92 +4689,11 @@ app.delete(
 app.post(
   '/api/tasks/:id/checkins',
   route((req, res) => {
-    assertPermission(req, 'project:checkin');
-    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
-    if (!task) throw httpError(404, '任务不存在');
-    assertProjectVisible(req, task.projectId);
-    // 任务负责人与项目负责人均可点检
-    if (!isTaskAssignee(task, req.actorName) && !isProjectOwner(req, task.projectId)) {
-      throw httpError(403, '只有任务负责人或项目负责人可以点检进度');
-    }
-    const checkinProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
-    // 点检需要项目已启动且启动确认完成；规划中 / 启动确认中都视为未启动
-    if (checkinProject && checkinProject.status === 'planning') {
-      throw httpError(409, '项目尚未启动，暂不能点检任务');
-    }
-    if (checkinProject && checkinProject.status === 'in_progress') {
-      const subState = deriveProjectSubState(checkinProject).subState;
-      if (subState === 'startup_confirming') {
-        throw httpError(409, '启动确认未完成，暂不能点检任务');
-      }
-      if (subState === 'change_reviewing') {
-        throw httpError(409, '变更审批中，暂不能点检任务');
-      }
-    }
-    if (checkinProject) assertProjectWritable(checkinProject, '点检任务进度');
-    const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
-    if (children > 0) throw httpError(409, '父级任务进度由子任务自动汇总，请对子任务进行点检');
-
-    const progress = Number(req.body?.progress);
-    if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
-      throw httpError(400, '进度需为 0-100 的数值');
-    }
-    if (String(req.body?.progress).includes('.') && !Number.isInteger(progress)) {
-      throw httpError(400, '进度需为整数');
-    }
-    const note = text(req.body?.note);
-    if (!note) throw httpError(400, '请填写本次进展说明');
-    const blocker = text(req.body?.blocker);
-    // 点检记录归属固定为当前操作人，不接受客户端指定
-    const author = req.actorName;
-    const normalizedProgress = Math.round(progress);
-    const status =
-      normalizedProgress >= 100 ? 'done' : normalizedProgress > 0 ? 'in_progress' : 'todo';
-    const now = new Date().toISOString();
-
-    const result = db
-      .prepare(
-        `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(task.id, normalizedProgress, task.progress, note, blocker, author, now);
-
-    db.prepare(
-      `UPDATE tasks SET progress = ?, status = ?, blocked = ?, blocker = ?, updatedAt = ? WHERE id = ?`
-    ).run(
-      normalizedProgress,
-      status,
-      normalizedProgress >= 100 ? 0 : blocker ? 1 : 0,
-      normalizedProgress >= 100 ? '' : blocker,
-      now,
-      task.id
-    );
-    db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
-    const autoCompleted =
-      normalizedProgress >= 100 ? syncProjectAutoComplete(task.projectId, req.actorName) : null;
-
-    const checkin = db
-      .prepare(
-        `SELECT c.*, t.title AS taskTitle, t.assignee AS taskAssignee, t.assignees AS taskAssignees, p.name AS projectName,
-                p.code AS projectCode, t.projectId
-         FROM checkins c JOIN tasks t ON t.id = c.taskId JOIN projects p ON p.id = t.projectId
-         WHERE c.id = ?`
-      )
-      .get(result.lastInsertRowid);
-    res.status(201).json({
-      checkin: enrichCheckin(checkin),
-      task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
-      autoCompleted: autoCompleted
-        ? {
-            projectId: autoCompleted.project.id,
-            projectName: autoCompleted.project.name,
-            releaseHint: autoCompleted.releaseHint,
-            project: projectWithContext(
-              autoCompleted.project,
-              allTasks().filter((item) => item.projectId === autoCompleted.project.id)
-            )
-          }
-        : null
+    // 阶段一起进度只由日报条目与验收产生，人工点检入口正式关闭。
+    res.status(409).json({
+      code: 'MANUAL_PROGRESS_DISABLED',
+      message: '人工点检已停用，请在日报中按工时与剩余工时填报进度',
+      hint: '打开「日报」新建今日日报，选择对应项目与任务后按计量方式填报'
     });
   })
 );
@@ -5629,19 +6007,67 @@ function parseReportDate(value) {
   return reportDate;
 }
 
+const DAILY_ENTRY_STATUS = ['in_progress', 'blocked', 'apply_complete'];
+
+function normalizeEvidence(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => ({
+      type: text(item?.type) || 'link',
+      url: text(item?.url),
+      meta: item?.meta && typeof item.meta === 'object' ? item.meta : {}
+    }))
+    .filter((item) => item.url)
+    .slice(0, 10);
+}
+
+/** 预估条目提交后的自报进度，用于草稿展示；真正落库仍以提交时计算为准。 */
+function projectedProgress(task, { hours, remainingAfter, checkedItemIds, countDelta }) {
+  const method = task.measureMethod || 'remaining';
+  if (task.acceptanceStatus === 'approved') return 100;
+  const ac = (Number(task.acHours) || 0) + (Number(hours) || 0);
+  if (method === 'checklist') {
+    const items = db.prepare('SELECT id, weight, checked FROM taskChecklistItems WHERE taskId = ?').all(task.id);
+    const extra = new Set((checkedItemIds || []).map(Number));
+    const total = items.reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
+    if (total <= 0) return 0;
+    const done = items
+      .filter((item) => Number(item.checked) === 1 || extra.has(Number(item.id)))
+      .reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
+    return Math.round((done / total) * 100);
+  }
+  if (method === 'count') {
+    const total = Number(task.totalCount) || 0;
+    if (total <= 0) return 0;
+    return Math.min(100, Math.round((((Number(task.doneCount) || 0) + (Number(countDelta) || 0)) / total) * 100));
+  }
+  if (method === 'zero100') return 0;
+  if (method === 'fifty50') return ac > 0 ? 50 : 0;
+  const remaining = remainingAfter == null ? Math.max(0, (Number(task.bacHours) || 0) - ac) : Number(remainingAfter);
+  if (ac + remaining <= 0) return ac > 0 ? 100 : 0;
+  return Math.min(100, Math.max(0, Math.round((ac / (ac + remaining)) * 100)));
+}
+
 function normalizeDailyItems(rawItems, projectIds, authorName, allowDelegated = false) {
-  if (rawItems == null) return [];
+  if (rawItems == null) return { items: [], totalHours: 0 };
   if (!Array.isArray(rawItems)) throw httpError(400, '任务进展格式不正确');
   if (rawItems.length > 80) throw httpError(400, '单份日报最多填写 80 条任务进展');
+  const config = configMap();
+  const maxDailyHours = Number(config.maxDailyHours) || 12;
   const projectSet = new Set(projectIds);
   const seenTasks = new Set();
   const items = [];
+  let totalHours = 0;
+
   rawItems.forEach((raw, index) => {
     const projectId = Number(raw?.projectId);
     if (!projectSet.has(projectId)) throw httpError(400, '任务进展必须属于所选项目');
     const taskId = raw?.taskId == null || raw.taskId === '' ? null : Number(raw.taskId);
     const note = text(raw?.note);
     const blocker = text(raw?.blocker);
+    const evidence = normalizeEvidence(raw?.evidence);
+    const entryStatus = DAILY_ENTRY_STATUS.includes(raw?.entryStatus) ? raw.entryStatus : 'in_progress';
+
     if (!taskId) {
       if (!note) throw httpError(400, `第 ${index + 1} 条项目进展请填写说明`);
       items.push({
@@ -5649,55 +6075,127 @@ function normalizeDailyItems(rawItems, projectIds, authorName, allowDelegated = 
         taskId: null,
         progressBefore: 0,
         progressAfter: 0,
-        note,
+        hours: 0,
+        remainingBefore: null,
+        remainingAfter: null,
+        remainingIncreaseReason: '',
+        checkedItemIds: [],
+        countDelta: 0,
+        entryStatus: entryStatus === 'blocked' ? 'blocked' : 'in_progress',
+        blockReason: text(raw?.blockReason),
+        blockParty: text(raw?.blockParty),
+        flags: [],
+        note: note || blocker,
         blocker,
-        completed: 0
+        completed: 0,
+        evidence
       });
       return;
     }
+
     if (seenTasks.has(taskId)) throw httpError(400, '同一任务只能填写一条日报进展');
     seenTasks.add(taskId);
     const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
     if (!task) throw httpError(404, '任务不存在');
     if (task.projectId !== projectId) throw httpError(400, '任务与项目不匹配');
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
-    if (children > 0) throw httpError(409, '父级任务进度由子任务自动汇总，请填写子任务进展');
+    if (children > 0) throw httpError(409, '父级任务由子任务自动汇总，请填写叶子任务进展');
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
     if (!project) throw httpError(404, '项目不存在');
     if (!allowDelegated && !isTaskAssignee(task, authorName) && project.owner !== authorName) {
       throw httpError(403, '只有任务负责人或项目负责人可以填写该任务进展');
     }
-    const progressAfter = Math.round(Number(raw?.progressAfter));
-    if (!Number.isFinite(progressAfter) || progressAfter < 0 || progressAfter > 100) {
-      throw httpError(400, '任务进展需为 0-100 的整数');
+
+    const method = task.measureMethod || 'remaining';
+    const hours = Number(raw?.hours) || 0;
+    if (hours < 0 || hours > maxDailyHours) {
+      throw httpError(400, `第 ${index + 1} 条工时需在 0-${maxDailyHours} 小时之间`);
     }
-    const progressBefore = Number(task.progress) || 0;
-    if (progressAfter < progressBefore) {
-      throw httpError(400, `任务「${task.title}」进度不能低于当前 ${progressBefore}%`);
+    totalHours += hours;
+    if (totalHours > maxDailyHours) throw httpError(400, `单日工时合计不能超过 ${maxDailyHours} 小时`);
+
+    const remainingBefore = task.remainingHours == null ? null : Number(task.remainingHours);
+    let remainingAfter = null;
+    const isRemaining = method === 'remaining' || method === 'fifty50';
+    if (isRemaining) {
+      if (raw?.remainingAfter == null || raw.remainingAfter === '') {
+        throw httpError(400, `任务「${task.title}」请填写剩余工时`);
+      }
+      remainingAfter = Number(raw.remainingAfter);
+      if (!Number.isFinite(remainingAfter) || remainingAfter < 0) {
+        throw httpError(400, `任务「${task.title}」剩余工时需为不小于 0 的数字`);
+      }
+      if (remainingBefore != null && remainingAfter > remainingBefore && !text(raw?.remainingIncreaseReason)) {
+        throw httpError(400, `任务「${task.title}」剩余工时上调必须说明原因`);
+      }
     }
+
+    let checkedItemIds = [];
+    if (method === 'checklist') {
+      const ids = Array.isArray(raw?.checkedItemIds) ? raw.checkedItemIds.map(Number).filter(Boolean) : [];
+      const ownIds = new Set(
+        db.prepare('SELECT id FROM taskChecklistItems WHERE taskId = ?').all(task.id).map((row) => row.id)
+      );
+      checkedItemIds = ids.filter((id) => ownIds.has(id));
+    }
+
+    let countDelta = 0;
+    if (method === 'count') {
+      countDelta = Number(raw?.countDelta) || 0;
+      if (countDelta < 0) throw httpError(400, '完成数量不能为负');
+      if ((Number(task.doneCount) || 0) + countDelta > (Number(task.totalCount) || 0)) {
+        throw httpError(400, `任务「${task.title}」完成数量不能超过总量`);
+      }
+    }
+
+    if (entryStatus === 'apply_complete' && !evidence.length) {
+      throw httpError(400, `任务「${task.title}」申请完成必须提供证据`);
+    }
+    if (entryStatus === 'blocked' && !text(raw?.blockReason)) {
+      throw httpError(400, `任务「${task.title}」标记阻塞必须填写原因`);
+    }
+
+    const progressBefore = Number(task.selfProgress) || 0;
+    const projected = projectedProgress(task, { hours, remainingAfter, checkedItemIds, countDelta });
     items.push({
       projectId,
       taskId,
       progressBefore,
-      progressAfter,
-      note: note || `日报提交：进度更新至 ${progressAfter}%`,
+      progressAfter: projected,
+      hours,
+      remainingBefore,
+      remainingAfter,
+      remainingIncreaseReason: text(raw?.remainingIncreaseReason),
+      checkedItemIds,
+      countDelta,
+      entryStatus,
+      blockReason: text(raw?.blockReason) || blocker,
+      blockParty: text(raw?.blockParty),
+      flags: entryStatus === 'apply_complete' ? ['apply_complete'] : [],
+      note: note || `日报填报：${hours} 小时`,
       blocker,
-      completed: progressAfter >= 100 ? 1 : 0
+      completed: entryStatus === 'apply_complete' ? 1 : 0,
+      evidence
     });
   });
-  return items;
+  return { items, totalHours };
 }
 
 function replaceDailyReportItems(reportId, items) {
   db.prepare('DELETE FROM dailyReportItems WHERE reportId = ?').run(reportId);
   const insert = db.prepare(
     `INSERT INTO dailyReportItems
-     (reportId, projectId, taskId, progressBefore, progressAfter, note, blocker, completed, applied, createdAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+     (reportId, projectId, taskId, progressBefore, progressAfter, note, blocker, completed, applied, createdAt,
+      hours, remainingBefore, remainingAfter, remainingIncreaseReason, checkedItemIds, countDelta,
+      entryStatus, blockReason, blockParty, flags)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const insertEvidence = db.prepare(
+    'INSERT INTO dailyReportEvidence (itemId, type, url, meta, createdAt) VALUES (?, ?, ?, ?, ?)'
   );
   const now = new Date().toISOString();
   items.forEach((item) => {
-    insert.run(
+    const result = insert.run(
       reportId,
       item.projectId,
       item.taskId,
@@ -5706,9 +6204,81 @@ function replaceDailyReportItems(reportId, items) {
       item.note,
       item.blocker,
       item.completed,
-      now
+      now,
+      item.hours,
+      item.remainingBefore,
+      item.remainingAfter,
+      item.remainingIncreaseReason,
+      JSON.stringify(item.checkedItemIds || []),
+      item.countDelta,
+      item.entryStatus,
+      item.blockReason,
+      item.blockParty,
+      JSON.stringify(item.flags || [])
     );
+    const itemId = Number(result.lastInsertRowid);
+    (item.evidence || []).forEach((evidence) => {
+      insertEvidence.run(itemId, evidence.type, evidence.url, JSON.stringify(evidence.meta || {}), now);
+    });
   });
+}
+
+function normalizeNonProject(rawItems) {
+  if (!Array.isArray(rawItems)) return [];
+  const maxDailyHours = Number(configMap().maxDailyHours) || 12;
+  return rawItems
+    .map((raw) => ({
+      category: text(raw?.category) || '其他',
+      hours: Number(raw?.hours) || 0,
+      note: text(raw?.note)
+    }))
+    .filter((item) => item.hours > 0)
+    .map((item) => {
+      if (item.hours > maxDailyHours) throw httpError(400, `非项目工作工时不能超过 ${maxDailyHours} 小时`);
+      return item;
+    })
+    .slice(0, 20);
+}
+
+function replaceNonProject(reportId, items) {
+  db.prepare('DELETE FROM dailyReportNonProject WHERE reportId = ?').run(reportId);
+  const insert = db.prepare(
+    'INSERT INTO dailyReportNonProject (reportId, category, hours, note) VALUES (?, ?, ?, ?)'
+  );
+  (items || []).forEach((item) => insert.run(reportId, item.category, item.hours, item.note));
+}
+
+function normalizePlanItems(rawItems, projectIds) {
+  if (!Array.isArray(rawItems)) return [];
+  const projectSet = new Set(projectIds);
+  const maxDailyHours = Number(configMap().maxDailyHours) || 12;
+  return rawItems
+    .map((raw) => ({
+      taskId: raw?.taskId == null || raw.taskId === '' ? null : Number(raw.taskId),
+      planHours: Number(raw?.planHours) || 0,
+      note: text(raw?.note)
+    }))
+    .filter((item) => item.taskId || item.note)
+    .map((item) => {
+      if (item.planHours < 0 || item.planHours > maxDailyHours) {
+        throw httpError(400, `计划工时需在 0-${maxDailyHours} 小时之间`);
+      }
+      if (item.taskId) {
+        const task = db.prepare('SELECT projectId FROM tasks WHERE id = ?').get(item.taskId);
+        if (!task) throw httpError(404, '计划任务不存在');
+        if (!projectSet.has(task.projectId)) throw httpError(400, '计划任务必须属于所选项目');
+      }
+      return item;
+    })
+    .slice(0, 40);
+}
+
+function replacePlanItems(reportId, items) {
+  db.prepare('DELETE FROM dailyReportPlanItems WHERE reportId = ?').run(reportId);
+  const insert = db.prepare(
+    'INSERT INTO dailyReportPlanItems (reportId, taskId, planHours, note) VALUES (?, ?, ?, ?)'
+  );
+  (items || []).forEach((item) => insert.run(reportId, item.taskId, item.planHours, item.note));
 }
 
 function replaceDailyReportProjects(reportId, projectIds) {
@@ -5803,18 +6373,26 @@ app.post(
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
     assertDailyReportProjectAccess(req, projectIds);
     const draft = generateDailyDraft({ reportDate, projectIds });
-    const items = normalizeDailyItems(
+    const normalized = normalizeDailyItems(
       body.items,
       projectIds,
       author,
       author !== req.actorName && hasGlobalScope(req)
     );
+    const nonProject = normalizeNonProject(body.nonProject);
+    const planItems = normalizePlanItems(body.planItems, projectIds);
+    const totalHours =
+      normalized.totalHours + nonProject.reduce((sum, item) => sum + item.hours, 0);
+    const maxDailyHours = Number(configMap().maxDailyHours) || 12;
+    if (totalHours > maxDailyHours) {
+      throw httpError(400, `单日工时合计不能超过 ${maxDailyHours} 小时`);
+    }
     const now = new Date().toISOString();
     const result = db
       .prepare(
         `INSERT INTO dailyReports
-         (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt)
-         VALUES (?, ?, 'draft', ?, ?, ?, ?, NULL, ?, ?)`
+         (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt, totalHours)
+         VALUES (?, ?, 'draft', ?, ?, ?, ?, NULL, ?, ?, ?)`
       )
       .run(
         reportDate,
@@ -5824,11 +6402,14 @@ app.post(
         text(body.blockers) || draft.blockers,
         text(body.nextPlan) || draft.nextPlan,
         now,
-        now
+        now,
+        totalHours
       );
     const reportId = Number(result.lastInsertRowid);
     replaceDailyReportProjects(reportId, projectIds);
-    replaceDailyReportItems(reportId, items);
+    replaceDailyReportItems(reportId, normalized.items);
+    replaceNonProject(reportId, nonProject);
+    replacePlanItems(reportId, planItems);
     res.status(201).json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(reportId)) });
   })
 );
@@ -5872,13 +6453,34 @@ app.patch(
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
     if (projectsProvided) assertDailyReportProjectAccess(req, projectIds);
     const itemsProvided = Array.isArray(body.items);
-    const items = itemsProvided
+    const normalized = itemsProvided
       ? normalizeDailyItems(body.items, projectIds, report.author, hasGlobalScope(req))
       : null;
+    const nonProjectProvided = Array.isArray(body.nonProject);
+    const nonProject = nonProjectProvided ? normalizeNonProject(body.nonProject) : null;
+    const planProvided = Array.isArray(body.planItems);
+    const planItems = planProvided ? normalizePlanItems(body.planItems, projectIds) : null;
+    const existingItems = normalized
+      ? normalized.items
+      : db.prepare('SELECT * FROM dailyReportItems WHERE reportId = ?').all(report.id);
+    const existingNonProject = nonProject
+      ? nonProject
+      : db.prepare('SELECT * FROM dailyReportNonProject WHERE reportId = ?').all(report.id);
+    const totalHours =
+      (itemsProvided
+        ? normalized.totalHours
+        : existingItems.reduce((sum, item) => sum + (Number(item.hours) || 0), 0)) +
+      (nonProjectProvided
+        ? nonProject.reduce((sum, item) => sum + item.hours, 0)
+        : existingNonProject.reduce((sum, item) => sum + (Number(item.hours) || 0), 0));
+    const maxDailyHours = Number(configMap().maxDailyHours) || 12;
+    if (totalHours > maxDailyHours) {
+      throw httpError(400, `单日工时合计不能超过 ${maxDailyHours} 小时`);
+    }
     const now = new Date().toISOString();
     db.prepare(
       `UPDATE dailyReports
-       SET reportDate = ?, summary = ?, completed = ?, blockers = ?, nextPlan = ?, updatedAt = ?
+       SET reportDate = ?, summary = ?, completed = ?, blockers = ?, nextPlan = ?, totalHours = ?, updatedAt = ?
        WHERE id = ?`
     ).run(
       reportDate,
@@ -5886,11 +6488,14 @@ app.patch(
       body.completed !== undefined ? text(body.completed) : report.completed,
       body.blockers !== undefined ? text(body.blockers) : report.blockers,
       body.nextPlan !== undefined ? text(body.nextPlan) : report.nextPlan,
+      totalHours,
       now,
       report.id
     );
     if (projectsProvided) replaceDailyReportProjects(report.id, projectIds);
-    if (items) replaceDailyReportItems(report.id, items);
+    if (normalized) replaceDailyReportItems(report.id, normalized.items);
+    if (nonProject) replaceNonProject(report.id, nonProject);
+    if (planItems) replacePlanItems(report.id, planItems);
     res.json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)) });
   })
 );
@@ -5920,7 +6525,7 @@ app.post(
       const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
       if (!project) return;
       const projectTasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
-      projectBeforeMap.set(projectId, projectProgress(projectTasks));
+      projectBeforeMap.set(projectId, rollupProject(projectTasks).confirmedProgress);
     });
     const autoCompleted = [];
     db.exec('BEGIN IMMEDIATE');
@@ -5946,48 +6551,79 @@ app.post(
         if (!hasGlobalScope(req) && !isTaskAssignee(task, report.author) && project?.owner !== report.author) {
           throw httpError(403, `任务「${task.title}」只能由负责人或项目负责人写回进度`);
         }
-        const progress = Math.min(100, Math.max(Number(task.progress) || 0, Number(item.progressAfter) || 0));
-        const blocker = text(item.blocker);
-        const changed = progress !== Number(task.progress) || blocker !== text(task.blocker);
-        if (changed) {
-          db.prepare(
-            `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt, source, dailyReportId)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'daily_report', ?)`
-          ).run(
-            task.id,
-            progress,
-            Number(task.progress) || 0,
-            text(item.note) || `日报提交：进度更新至 ${progress}%`,
-            blocker,
-            report.author,
-            now,
-            report.id
-          );
-          db.prepare(
-            'UPDATE tasks SET progress = ?, status = ?, blocked = ?, blocker = ?, updatedAt = ? WHERE id = ?'
-          ).run(
-            progress,
-            progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo',
-            progress >= 100 ? 0 : blocker ? 1 : 0,
-            progress >= 100 ? '' : blocker,
-            now,
-            task.id
-          );
-          db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
+        if (db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count > 0) {
+          throw httpError(409, `任务「${task.title}」是父级节点，请填写叶子任务进展`);
+        }
+        const evidence = db
+          .prepare('SELECT type, url, meta FROM dailyReportEvidence WHERE itemId = ? ORDER BY id')
+          .all(item.id)
+          .map((row) => ({ type: row.type, url: row.url, meta: safeJson(row.meta, {}) }));
+        const method = task.measureMethod || 'remaining';
+        const fallbackRemaining =
+          item.remainingAfter == null && (method === 'remaining' || method === 'fifty50')
+            ? remainingOf(task)
+            : item.remainingAfter;
+        const applied = applyReportItem({
+          taskId: task.id,
+          hours: Number(item.hours) || 0,
+          remainingAfter: fallbackRemaining,
+          remainingIncreaseReason: text(item.remainingIncreaseReason),
+          checkedItemIds: safeJson(item.checkedItemIds, []),
+          countDelta: Number(item.countDelta) || 0,
+          entryStatus: item.entryStatus || 'in_progress',
+          blockReason: text(item.blockReason),
+          blockParty: text(item.blockParty),
+          operator: report.author,
+          reportId: report.id,
+          itemId: item.id,
+          reportDate: report.reportDate
+        });
+        let acceptanceId = item.acceptanceId ?? null;
+        if (item.entryStatus === 'apply_complete') {
+          const acceptance = createAcceptance({
+            taskId: task.id,
+            reportId: report.id,
+            itemId: item.id,
+            applicant: report.author,
+            evidence
+          });
+          acceptanceId = acceptance.id;
         }
         db.prepare(
-          'UPDATE dailyReportItems SET progressBefore = ?, progressAfter = ?, completed = ?, applied = 1 WHERE id = ?'
-        ).run(Number(task.progress) || 0, progress, progress >= 100 ? 1 : 0, item.id);
-        if (progress >= 100) {
-          const auto = syncProjectAutoComplete(task.projectId, req.actorName);
-          if (auto) autoCompleted.push(auto);
-        }
+          `INSERT INTO checkins
+           (taskId, progress, previousProgress, note, blocker, author, createdAt, source, dailyReportId)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'daily_report', ?)`
+        ).run(
+          task.id,
+          applied.after.confirmedProgress,
+          applied.before.confirmedProgress,
+          text(item.note) || `日报提交：${Number(item.hours) || 0} 小时`,
+          text(item.blockReason) || text(item.blocker),
+          report.author,
+          now,
+          report.id
+        );
+        db.prepare(
+          `UPDATE dailyReportItems
+           SET progressBefore = ?, progressAfter = ?, completed = ?, applied = 1, acceptanceId = ?
+           WHERE id = ?`
+        ).run(
+          applied.before.selfProgress,
+          applied.after.selfProgress,
+          item.entryStatus === 'apply_complete' ? 1 : 0,
+          acceptanceId,
+          item.id
+        );
+        db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
       });
-      db.prepare("UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ? WHERE id = ?").run(
-        now,
-        now,
-        report.id
-      );
+      const totalHours =
+        items.reduce((sum, item) => sum + (Number(item.hours) || 0), 0) +
+        db
+          .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
+          .get(report.id).hours;
+      db.prepare(
+        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ? WHERE id = ?"
+      ).run(now, now, totalHours, report.id);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -5999,7 +6635,7 @@ app.post(
       if (!project) return null;
       const projectTasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
       const before = projectBeforeMap.get(projectId) ?? 0;
-      const after = projectProgress(projectTasks);
+      const after = rollupProject(projectTasks).confirmedProgress;
       return {
         projectId,
         projectName: project.name,
@@ -7010,6 +7646,8 @@ app.use((error, req, res, next) => {
     message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
   });
 });
+
+startSnapshotScheduler();
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

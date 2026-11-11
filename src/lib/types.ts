@@ -306,6 +306,40 @@ export interface RequirementBrief {
   docUrl: string;
 }
 
+export type MeasureMethod = 'remaining' | 'checklist' | 'count' | 'zero100' | 'fifty50';
+export type AcceptanceStatus = 'none' | 'pending' | 'approved' | 'returned';
+export type DailyEntryStatus = 'in_progress' | 'blocked' | 'apply_complete';
+
+export interface TaskChecklistItem {
+  id: number;
+  taskId: number;
+  name: string;
+  weight: number;
+  isDod: boolean;
+  checked: boolean;
+  checkedAt?: string | null;
+  checkedBy?: string | null;
+  sortOrder: number;
+}
+
+export interface TaskDependency {
+  id: number;
+  taskId: number;
+  dependsOnId: number;
+  dependsOnTitle?: string;
+  type: string;
+}
+
+export interface TaskWorkAssignee {
+  id: number;
+  taskId: number;
+  userName: string;
+  role: string;
+  acHours: number;
+  remainingHours: number | null;
+  lastReportDate: string | null;
+}
+
 export interface Task {
   id: number;
   projectId: number;
@@ -331,6 +365,26 @@ export interface Task {
   isOverdue?: boolean;
   totalSubtasks?: number;
   doneSubtasks?: number;
+  measureMethod?: MeasureMethod;
+  selfProgress?: number;
+  confirmedProgress?: number;
+  bacHours?: number;
+  acHours?: number;
+  remainingHours?: number | null;
+  baselineBacHours?: number | null;
+  baselineStartDate?: string | null;
+  baselineDueDate?: string | null;
+  totalCount?: number;
+  doneCount?: number;
+  dod?: string;
+  deliverableType?: string;
+  deliverableUrl?: string;
+  isCritical?: boolean;
+  source?: 'plan' | 'ad_hoc';
+  acceptanceStatus?: AcceptanceStatus;
+  checklist?: TaskChecklistItem[];
+  dependencies?: TaskDependency[];
+  workAssignees?: TaskWorkAssignee[];
 }
 
 export interface TaskStats {
@@ -371,6 +425,19 @@ export interface Project {
   /** 项目实际完成（交付）时间，未完成时为空 */
   completedAt?: string | null;
   progress: number;
+  selfProgress?: number;
+  confirmedProgress?: number;
+  bacHours?: number;
+  acHours?: number;
+  remainingHours?: number;
+  taskTotal?: number;
+  baseline?: {
+    lockedAt: string | null;
+    finishDate: string | null;
+    bacHours: number | null;
+  };
+  acceptanceSummary?: { pending: number; approved: number; returned: number };
+  measureMethods?: Record<MeasureMethod, string>;
   taskStats: TaskStats;
   health: Health;
   daysLeft: number | null;
@@ -728,6 +795,15 @@ export interface TrendDay {
   count: number;
 }
 
+export interface DailyReportEvidence {
+  id?: number;
+  itemId?: number;
+  type: string;
+  url: string;
+  meta?: Record<string, unknown>;
+  createdAt?: string;
+}
+
 export interface DailyReportItem {
   id: number;
   reportId: number;
@@ -741,13 +817,42 @@ export interface DailyReportItem {
   applied: boolean;
   createdAt: string;
   taskTitle?: string;
+  hours: number;
+  remainingBefore: number | null;
+  remainingAfter: number | null;
+  remainingIncreaseReason: string;
+  checkedItemIds: number[];
+  countDelta: number;
+  entryStatus: DailyEntryStatus;
+  blockReason: string;
+  blockParty: string;
+  flags: string[];
+  reviewResult: string;
+  acceptanceId?: number | null;
+  evidence?: DailyReportEvidence[];
+}
+
+export interface DailyReportNonProject {
+  id?: number;
+  reportId?: number;
+  category: string;
+  hours: number;
+  note: string;
+}
+
+export interface DailyReportPlanItem {
+  id?: number;
+  reportId?: number;
+  taskId: number | null;
+  planHours: number;
+  note: string;
 }
 
 export interface DailyReport {
   id: number;
   reportDate: string;
   author: string;
-  status: 'draft' | 'submitted';
+  status: 'draft' | 'submitted' | 'reviewed' | 'locked';
   summary: string;
   completed: string;
   blockers: string;
@@ -755,12 +860,79 @@ export interface DailyReport {
   submittedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  totalHours?: number;
+  isBackfill?: boolean;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string;
   projectIds: number[];
   items?: DailyReportItem[];
+  nonProject?: DailyReportNonProject[];
+  planItems?: DailyReportPlanItem[];
   itemCount: number;
   completedCount: number;
   averageProgress: number;
   late: boolean;
+}
+
+export interface TaskAcceptance {
+  id: number;
+  taskId: number;
+  reportId: number | null;
+  itemId: number | null;
+  applicant: string;
+  result: 'pending' | 'approved' | 'returned';
+  reason: string;
+  reviewer: string | null;
+  appliedAt: string;
+  reviewedAt: string | null;
+  evidence: DailyReportEvidence[];
+  taskTitle?: string;
+  projectId?: number;
+  projectName?: string;
+  projectCode?: string;
+  applicantMember?: Member;
+}
+
+export interface ProjectSnapshot {
+  id: number;
+  projectId: number;
+  snapshotDate: string;
+  bacTotal: number;
+  selfProgress: number;
+  confirmedProgress: number;
+  acHours: number;
+  remainingHours: number;
+  healthKey: string;
+  healthLabel: string;
+}
+
+export interface ProjectMetrics {
+  projectId: number;
+  baseline: {
+    lockedAt: string | null;
+    finishDate: string | null;
+    bacHours: number | null;
+  };
+  metrics: {
+    total: number;
+    bac: number;
+    ac: number;
+    remaining: number;
+    selfProgress: number;
+    confirmedProgress: number;
+  };
+  tasks: {
+    id: number;
+    title: string;
+    measureMethod: MeasureMethod;
+    bacHours: number;
+    acHours: number;
+    remainingHours: number | null;
+    selfProgress: number;
+    confirmedProgress: number;
+    acceptanceStatus: AcceptanceStatus;
+  }[];
 }
 
 export interface DailyReportTask {
@@ -777,6 +949,16 @@ export interface DailyReportTask {
   blocked: boolean;
   blocker: string;
   isOverdue: boolean;
+  measureMethod?: MeasureMethod;
+  bacHours?: number;
+  acHours?: number;
+  remainingHours?: number | null;
+  selfProgress?: number;
+  confirmedProgress?: number;
+  acceptanceStatus?: AcceptanceStatus;
+  totalCount?: number;
+  doneCount?: number;
+  checklist?: TaskChecklistItem[];
   checkin: {
     id: number;
     progress: number;
@@ -1396,6 +1578,7 @@ export interface ProjectDetailData {
   manualDocCount: number;
   releaseVersions: RequirementStageVersion[];
   pendingRequirementChanges: PendingRequirementChange[];
+  pendingAcceptances: TaskAcceptance[];
   startup: ProjectStartupState;
 }
 

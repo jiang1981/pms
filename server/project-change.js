@@ -17,6 +17,7 @@ import {
   syncRequirementCompletion
 } from './project-lifecycle.js';
 import { httpError, parseDateInput, requireDateRange, text } from './validate.js';
+import { recomputeProject, syncBacFromEstimate } from './work-progress.js';
 
 export const LOCKED_PROJECT_STATUSES = ['in_progress', 'on_hold', 'aborted', 'completed'];
 
@@ -396,7 +397,7 @@ export function applyChangeItems(project, items, operator) {
         .prepare('SELECT COALESCE(MAX(sortOrder), 0) AS value FROM tasks WHERE projectId = ?')
         .get(project.id).value;
       const owners = assigneeColumns({ assignee: payload.assignee, assignees: payload.assignees ?? [] });
-      db.prepare(
+      const inserted = db.prepare(
         `INSERT INTO tasks
          (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
           progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
@@ -416,6 +417,14 @@ export function applyChangeItems(project, items, operator) {
         now,
         now
       );
+      const newTaskId = Number(inserted.lastInsertRowid);
+      syncBacFromEstimate(newTaskId, null, operator);
+      if (project.baselineLockedAt) {
+        db.prepare(
+          `UPDATE tasks SET baselineBacHours = bacHours, baselineStartDate = startDate, baselineDueDate = dueDate
+           WHERE id = ?`
+        ).run(newTaskId);
+      }
       effects.push(`新增任务「${payload.title}」`);
       continue;
     }
@@ -447,6 +456,9 @@ export function applyChangeItems(project, items, operator) {
         now,
         task.id
       );
+      if (patch.estimateDays !== undefined && Number(patch.estimateDays) !== Number(task.estimateDays)) {
+        syncBacFromEstimate(task.id, task.estimateDays, operator);
+      }
       effects.push(`修改任务「${task.title}」`);
       continue;
     }
@@ -459,5 +471,6 @@ export function applyChangeItems(project, items, operator) {
   }
   recalcTaskDatesForProject(project.id);
   recalcProjectDates(project.id);
+  recomputeProject(project.id);
   return effects;
 }

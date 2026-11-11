@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { DailyReportDetailSection } from '../lib/types';
+import { entryStatusMeta } from '../lib/constants';
 import { formatDate, formatDateTime, formatShortDateTime } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import {
@@ -83,19 +84,51 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
                   <strong>{item.taskTitle}</strong>
                   {item.taskId ? (
                     <span className="report-checkin-delta">
-                      {item.progressBefore}% <i>→</i> {item.progressAfter}%
+                      自报 {item.progressBefore}% <i>→</i> {item.progressAfter}%
+                      {item.hours ? ` · ${item.hours}h` : ''}
                     </span>
                   ) : (
                     <span className="report-checkin-delta">项目级进展</span>
                   )}
-                  <em>{item.applied ? '已写回项目进度' : '保存于日报'}</em>
+                  <em>
+                    {entryStatusMeta(item.entryStatus).label}
+                    {item.acceptanceId ? ' · 已进入验收' : ''}
+                    {item.reviewResult === 'approved'
+                      ? ' · 验收通过'
+                      : item.reviewResult === 'returned'
+                        ? ' · 验收退回'
+                        : ''}
+                  </em>
                 </div>
                 {item.note && <p className="report-checkin-note">{item.note}</p>}
-                {item.blocker && (
-                  <p className="report-checkin-blocker">
-                    <CircleAlert size={12} /> {item.blocker}
+                {item.remainingAfter != null && (
+                  <p className="report-checkin-note">
+                    剩余工时 {item.remainingBefore ?? '—'}h → {item.remainingAfter}h
+                    {item.remainingIncreaseReason ? `（上调原因：${item.remainingIncreaseReason}）` : ''}
                   </p>
                 )}
+                {(item.blockReason || item.blocker) && (
+                  <p className="report-checkin-blocker">
+                    <CircleAlert size={12} /> {item.blockParty ? `${item.blockParty}：` : ''}
+                    {item.blockReason || item.blocker}
+                  </p>
+                )}
+                {item.evidence?.length ? (
+                  <p className="report-checkin-note">
+                    证据：
+                    {item.evidence.map((evidence) => (
+                      <a
+                        key={`${evidence.id}-${evidence.url}`}
+                        href={evidence.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ marginRight: 10 }}
+                      >
+                        {evidence.url}
+                      </a>
+                    ))}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -277,6 +310,12 @@ export default function ReportDetail() {
                 <CheckCircle2 size={12} /> 本次完成
               </span>
               <strong>{completedCount}</strong>
+            </div>
+            <div>
+              <span className="report-metric-label">
+                <Clock3 size={12} /> 当日工时
+              </span>
+              <strong>{report.totalHours ?? 0}h</strong>
             </div>
             <div>
               <span className="report-metric-label">

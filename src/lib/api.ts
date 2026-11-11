@@ -21,13 +21,20 @@ import type {
   DailyReport,
   DailyReportDetailSection,
   DailyReportDraft,
+  DailyReportEvidence,
+  DailyReportNonProject,
+  DailyReportPlanItem,
+  MeasureMethod,
   Project,
   ProjectDetailData,
   ProjectDocument,
+  ProjectMetrics,
+  ProjectSnapshot,
   ProjectStartupState,
   ProjectStatus,
   Priority,
   Requirement,
+  TaskAcceptance,
   RequirementBrief,
   RequirementChange,
   RequirementCounts,
@@ -131,6 +138,13 @@ export interface ProjectInput {
   }>;
 }
 
+export interface TaskChecklistInput {
+  id?: number;
+  name: string;
+  weight: number;
+  isDod?: boolean;
+}
+
 export interface TaskInput {
   title: string;
   description: string;
@@ -141,6 +155,18 @@ export interface TaskInput {
   startDate: string;
   dueDate: string;
   parentId?: number | null;
+  measureMethod?: MeasureMethod;
+  bacHours?: number;
+  remainingHours?: number;
+  totalCount?: number;
+  doneCount?: number;
+  dod?: string;
+  deliverableType?: string;
+  deliverableUrl?: string;
+  isCritical?: boolean;
+  source?: 'plan' | 'ad_hoc';
+  checklist?: TaskChecklistInput[];
+  dependsOn?: number[];
 }
 
 export interface CheckinInput {
@@ -152,9 +178,17 @@ export interface CheckinInput {
 export interface DailyReportItemInput {
   projectId: number;
   taskId?: number | null;
-  progressAfter: number;
   note: string;
+  hours: number;
+  remainingAfter?: number | null;
+  remainingIncreaseReason?: string;
+  checkedItemIds?: number[];
+  countDelta?: number;
+  entryStatus?: 'in_progress' | 'blocked' | 'apply_complete';
+  blockReason?: string;
+  blockParty?: string;
   blocker?: string;
+  evidence?: DailyReportEvidence[];
 }
 
 export interface DailyReportInput {
@@ -165,6 +199,8 @@ export interface DailyReportInput {
   nextPlan: string;
   projectIds: number[];
   items?: DailyReportItemInput[];
+  nonProject?: DailyReportNonProject[];
+  planItems?: DailyReportPlanItem[];
   author?: string;
 }
 
@@ -570,6 +606,43 @@ export const api = {
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
   checkinTask: (id: number, input: CheckinInput) =>
     request<CheckinResult>(`/api/tasks/${id}/checkins`, json('POST', input)),
+  submitProjectBaseline: (projectId: number | string) =>
+    request<ProjectDetailData>(`/api/projects/${projectId}/baseline`, json('POST')),
+  getProjectMetrics: (projectId: number | string) =>
+    request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
+  getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ snapshots: ProjectSnapshot[] }>(`/api/projects/${projectId}/snapshots${suffix}`);
+  },
+  applyTaskComplete: (id: number, evidence: DailyReportEvidence[]) =>
+    request<{ acceptance: TaskAcceptance; task: Task }>(
+      `/api/tasks/${id}/apply-complete`,
+      json('POST', { evidence })
+    ),
+  getAcceptances: (params: { status?: string; projectId?: number | string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ acceptances: TaskAcceptance[] }>(`/api/acceptances${suffix}`);
+  },
+  decideAcceptance: (id: number, input: { result: 'approved' | 'returned'; reason?: string }) =>
+    request<{ acceptance: TaskAcceptance; task: Task; autoCompleted: unknown }>(
+      `/api/acceptances/${id}/decision`,
+      json('POST', input)
+    ),
+  getAppConfig: () =>
+    request<{ config: Record<string, unknown>; measureMethods: Record<string, string> }>('/api/config'),
+  updateAppConfig: (input: Record<string, unknown>) =>
+    request<{ config: Record<string, unknown> }>('/api/config', json('PUT', input)),
+  runSnapshot: (date?: string) =>
+    request<{ date: string; tasks: number; projects: number }>(
+      '/api/snapshots/run',
+      json('POST', date ? { date } : {})
+    ),
 
   getIssues: (
     params: { status?: string; q?: string; projectId?: number | string } = {}

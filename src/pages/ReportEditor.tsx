@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CalendarDays,
@@ -21,24 +21,61 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
+  DailyEntryStatus,
   DailyReport,
   DailyReportDraft,
   DailyReportProjectSection,
   DailyReportTask
 } from '../lib/types';
+import { measureMethodLabel } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useApi } from '../hooks/useApi';
-import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProgressBar, ProjectStatusBadge } from '../components/ui';
+import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProjectStatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import './reports.css';
+
+type EvidenceDraft = { type: string; url: string };
 
 type StagedItem = {
   projectId: number;
   taskId: number;
-  progressAfter: number;
+  hours: number;
+  remainingAfter: string;
+  remainingIncreaseReason: string;
+  checkedItemIds: number[];
+  countDelta: number;
+  entryStatus: DailyEntryStatus;
   note: string;
-  blocker: string;
+  blockReason: string;
+  blockParty: string;
+  evidence: EvidenceDraft[];
+};
+
+type InlineDraft = {
+  hours: string;
+  remainingAfter: string;
+  remainingIncreaseReason: string;
+  checkedItemIds: number[];
+  countDelta: string;
+  entryStatus: DailyEntryStatus;
+  note: string;
+  blockReason: string;
+  blockParty: string;
+  evidenceUrl: string;
+};
+
+const emptyInline: InlineDraft = {
+  hours: '',
+  remainingAfter: '',
+  remainingIncreaseReason: '',
+  checkedItemIds: [],
+  countDelta: '',
+  entryStatus: 'in_progress',
+  note: '',
+  blockReason: '',
+  blockParty: '',
+  evidenceUrl: ''
 };
 
 const today = new Date().toISOString().slice(0, 10);
@@ -53,9 +90,27 @@ function assigneeNames(task: DailyReportTask) {
   return task.assignees?.length ? task.assignees : task.assignee ? [task.assignee] : [];
 }
 
+function stageDone(staged: StagedItem | undefined, task: DailyReportTask) {
+  if (staged?.entryStatus === 'apply_complete') return true;
+  if ((task.measureMethod || 'remaining') === 'checklist' && staged) {
+    const items = task.checklist || [];
+    const checked = new Set([
+      ...items.filter((item) => item.checked).map((item) => item.id),
+      ...staged.checkedItemIds
+    ]);
+    return items.length > 0 && checked.size >= items.length;
+  }
+  return (task.selfProgress ?? task.progress) >= 100;
+}
+
 export default function ReportEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const presetProjectId = Number(searchParams.get('projectId')) || 0;
+  const presetTaskId = Number(searchParams.get('taskId')) || 0;
+  const presetApplied = useRef(false);
+  const presetTaskOpened = useRef(false);
   const { actor, can } = useSession();
   const { toast } = useToast();
   const { data: projectData, loading: projectsLoading } = useApi(() => api.getProjects(), []);
@@ -68,7 +123,7 @@ export default function ReportEditor() {
   const [formTouched, setFormTouched] = useState(Boolean(id));
   const [items, setItems] = useState<Record<number, StagedItem>>({});
   const [editingTask, setEditingTask] = useState<number | null>(null);
-  const [inline, setInline] = useState({ progressAfter: 0, note: '', blocker: '' });
+  const [inline, setInline] = useState<InlineDraft>(emptyInline);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadedExisting = useRef(false);
@@ -104,9 +159,19 @@ export default function ReportEditor() {
             staged[item.taskId] = {
               projectId: item.projectId,
               taskId: item.taskId,
-              progressAfter: item.progressAfter,
+              hours: item.hours || 0,
+              remainingAfter: item.remainingAfter == null ? '' : String(item.remainingAfter),
+              remainingIncreaseReason: item.remainingIncreaseReason || '',
+              checkedItemIds: item.checkedItemIds || [],
+              countDelta: item.countDelta || 0,
+              entryStatus: item.entryStatus || 'in_progress',
               note: item.note,
-              blocker: item.blocker
+              blockReason: item.blockReason || '',
+              blockParty: item.blockParty || '',
+              evidence: (item.evidence || []).map((evidence) => ({
+                type: evidence.type,
+                url: evidence.url
+              }))
             };
           });
           setItems(staged);
@@ -141,6 +206,15 @@ export default function ReportEditor() {
       .map((project) => project.id);
     if (owned.length) setProjectIds(owned.slice(0, 4));
   }, [id, projects, projectIds.length, actor]);
+
+  useEffect(() => {
+    if (id || presetApplied.current || !presetProjectId || !projects.length) return;
+    if (!projects.some((project) => project.id === presetProjectId)) return;
+    presetApplied.current = true;
+    setProjectIds((current) =>
+      current.includes(presetProjectId) ? current : [...current, presetProjectId]
+    );
+  }, [id, presetProjectId, projects]);
 
   useEffect(() => {
     if (!projectIds.length) {
@@ -204,30 +278,95 @@ export default function ReportEditor() {
     const staged = items[task.id];
     setEditingTask(task.id);
     setInline({
-      progressAfter: staged?.progressAfter ?? task.progress,
-      note: staged?.note ?? '',
-      blocker: staged?.blocker ?? task.blocker ?? ''
+      hours: staged ? String(staged.hours || '') : '',
+      remainingAfter: staged
+        ? staged.remainingAfter
+        : task.remainingHours == null
+          ? ''
+          : String(task.remainingHours),
+      remainingIncreaseReason: staged?.remainingIncreaseReason || '',
+      checkedItemIds: staged?.checkedItemIds || [],
+      countDelta: staged ? String(staged.countDelta || '') : '',
+      entryStatus: staged?.entryStatus || 'in_progress',
+      note: staged?.note || '',
+      blockReason: staged?.blockReason || '',
+      blockParty: staged?.blockParty || '',
+      evidenceUrl: staged?.evidence?.[0]?.url || ''
     });
   };
 
   const saveInline = (task: DailyReportTask) => {
-    if (inline.progressAfter < task.progress) {
-      toast(`进度不能低于当前 ${task.progress}%`, 'error');
+    const method = task.measureMethod || 'remaining';
+    const hours = Number(inline.hours) || 0;
+    if (hours < 0 || hours > 12) {
+      toast('单条工时需在 0-12 小时之间', 'error');
       return;
     }
+    if (method === 'remaining' || method === 'fifty50') {
+      if (inline.remainingAfter === '' || Number(inline.remainingAfter) < 0) {
+        toast('请填写剩余工时', 'error');
+        return;
+      }
+      const current = task.remainingHours == null ? null : Number(task.remainingHours);
+      if (current != null && Number(inline.remainingAfter) > current && !inline.remainingIncreaseReason.trim()) {
+        toast('剩余工时上调需要说明原因', 'error');
+        return;
+      }
+    }
+    if (inline.entryStatus === 'apply_complete' && !inline.evidenceUrl.trim()) {
+      toast('申请完成必须填写证据链接', 'error');
+      return;
+    }
+    if (inline.entryStatus === 'blocked' && !inline.blockReason.trim()) {
+      toast('标记阻塞必须填写原因', 'error');
+      return;
+    }
+    const checkedItemIds =
+      method === 'checklist'
+        ? Array.from(
+            new Set([
+              ...(task.checklist || []).filter((item) => item.checked).map((item) => item.id),
+              ...inline.checkedItemIds
+            ])
+          )
+        : [];
     setItems((current) => ({
       ...current,
       [task.id]: {
         projectId: task.projectId,
         taskId: task.id,
-        progressAfter: inline.progressAfter,
-        note: inline.note.trim() || `进度更新至 ${inline.progressAfter}%`,
-        blocker: inline.blocker.trim()
+        hours,
+        remainingAfter: inline.remainingAfter,
+        remainingIncreaseReason: inline.remainingIncreaseReason.trim(),
+        checkedItemIds,
+        countDelta: Number(inline.countDelta) || 0,
+        entryStatus: inline.entryStatus,
+        note:
+          inline.note.trim() ||
+          `${hours ? `工时 ${hours}h` : ''}${inline.entryStatus === 'apply_complete' ? ' 申请完成' : ''}`.trim() ||
+          '今日推进',
+        blockReason: inline.blockReason.trim(),
+        blockParty: inline.blockParty.trim(),
+        evidence: inline.evidenceUrl.trim()
+          ? [{ type: 'link', url: inline.evidenceUrl.trim() }]
+          : []
       }
     }));
     setEditingTask(null);
     setFormTouched(true);
   };
+
+  useEffect(() => {
+    if (!presetTaskId || presetTaskOpened.current || !sections.length) return;
+    for (const section of sections) {
+      const task = section.tasks.find((item) => item.id === presetTaskId);
+      if (task) {
+        presetTaskOpened.current = true;
+        openInline(task);
+        break;
+      }
+    }
+  }, [presetTaskId, sections]);
 
   const removeItem = (taskId: number) => {
     setItems((current) => {
@@ -264,13 +403,31 @@ export default function ReportEditor() {
         blockers: form.blockers.trim(),
         nextPlan: form.nextPlan.trim(),
         projectIds,
-        items: Object.values(items).map((item) => ({
-          projectId: item.projectId,
-          taskId: item.taskId,
-          progressAfter: item.progressAfter,
-          note: item.note,
-          blocker: item.blocker
-        }))
+        items: Object.values(items).map((item) => {
+          const task = sections
+            .find((section) => section.projectId === item.projectId)
+            ?.tasks.find((entry) => entry.id === item.taskId);
+          const method = task?.measureMethod || 'remaining';
+          return {
+            projectId: item.projectId,
+            taskId: item.taskId,
+            hours: item.hours,
+            remainingAfter:
+              method === 'remaining' || method === 'fifty50'
+                ? item.remainingAfter === ''
+                  ? null
+                  : Number(item.remainingAfter)
+                : null,
+            remainingIncreaseReason: item.remainingIncreaseReason,
+            checkedItemIds: item.checkedItemIds,
+            countDelta: item.countDelta,
+            entryStatus: item.entryStatus,
+            blockReason: item.blockReason,
+            blockParty: item.blockParty,
+            note: item.note,
+            evidence: item.evidence
+          };
+        })
       };
       let saved: DailyReport;
       if (reportId) {
@@ -304,7 +461,9 @@ export default function ReportEditor() {
   };
 
   const stagedList = Object.values(items);
-  const stagedDone = stagedList.filter((item) => item.progressAfter >= 100).length;
+  const stagedDone = stagedList.filter(
+    (item) => item.entryStatus === 'apply_complete' || item.checkedItemIds.length > 0
+  ).length;
   const averageProgress = sections.length
     ? Math.round(sections.reduce((sum, section) => sum + section.progress, 0) / sections.length)
     : 0;
@@ -522,7 +681,8 @@ export default function ReportEditor() {
                               {tasks.map((task) => {
                                 const staged = items[task.id];
                                 const editing = editingTask === task.id;
-                                const done = (staged?.progressAfter ?? task.progress) >= 100;
+                                const method = task.measureMethod || 'remaining';
+                                const done = stageDone(staged, task);
                                 return (
                                   <div
                                     key={task.id}
@@ -539,6 +699,7 @@ export default function ReportEditor() {
                                           <strong>{task.title}</strong>
                                           <span className="checkin-task-tags">
                                             <span className="checkin-chip">{task.priority}</span>
+                                            <span className="checkin-chip">{measureMethodLabel(method)}</span>
                                             {task.blocked && <span className="checkin-chip is-risk">阻塞</span>}
                                             {task.isOverdue && <span className="checkin-chip is-warn">逾期</span>}
                                           </span>
@@ -549,10 +710,10 @@ export default function ReportEditor() {
                                             {assigneeNames(task).join('、') || '未分配'}
                                           </span>
                                           <span className="checkin-task-progress">
-                                            当前 {task.progress}%
-                                            {staged && staged.progressAfter !== task.progress
-                                              ? ` → ${staged.progressAfter}%`
-                                              : ''}
+                                            已发生 {task.acHours ?? 0}h · 剩余{' '}
+                                            {task.remainingHours == null ? '—' : `${task.remainingHours}h`} · 自报{' '}
+                                            {task.selfProgress ?? task.progress}%
+                                            {staged ? ` · 今日 ${staged.hours}h` : ''}
                                             {done ? ' · 完成' : ''}
                                           </span>
                                         </div>
@@ -590,32 +751,198 @@ export default function ReportEditor() {
                                         <div className="checkin-inline-grid">
                                           <div className="checkin-inline-fields">
                                             <label className="field">
-                                              <span>进度（{task.progress}% → {inline.progressAfter}%）</span>
+                                              <span>今日工时（小时）</span>
                                               <input
-                                                type="range"
-                                                min={task.progress}
-                                                max={100}
-                                                step={5}
-                                                value={inline.progressAfter}
+                                                className="input"
+                                                type="number"
+                                                min="0"
+                                                max="12"
+                                                step="0.5"
+                                                value={inline.hours}
+                                                placeholder="例如 3"
                                                 onChange={(event) =>
                                                   setInline((current) => ({
                                                     ...current,
-                                                    progressAfter: Number(event.target.value)
+                                                    hours: event.target.value
                                                   }))
                                                 }
                                               />
-                                              <ProgressBar value={inline.progressAfter} height={5} />
                                             </label>
+                                            {(method === 'remaining' || method === 'fifty50') && (
+                                              <>
+                                                <label className="field">
+                                                  <span>剩余工时（小时）</span>
+                                                  <input
+                                                    className="input"
+                                                    type="number"
+                                                    min="0"
+                                                    step="0.5"
+                                                    value={inline.remainingAfter}
+                                                    placeholder={`当前 ${task.remainingHours ?? '—'}`}
+                                                    onChange={(event) =>
+                                                      setInline((current) => ({
+                                                        ...current,
+                                                        remainingAfter: event.target.value
+                                                      }))
+                                                    }
+                                                  />
+                                                </label>
+                                                {inline.remainingAfter !== '' &&
+                                                  Number(inline.remainingAfter) >
+                                                    Number(task.remainingHours ?? 0) && (
+                                                    <label className="field">
+                                                      <span>剩余工时上调原因</span>
+                                                      <input
+                                                        className="input"
+                                                        value={inline.remainingIncreaseReason}
+                                                        placeholder="为什么比原计划多"
+                                                        onChange={(event) =>
+                                                          setInline((current) => ({
+                                                            ...current,
+                                                            remainingIncreaseReason: event.target.value
+                                                          }))
+                                                        }
+                                                      />
+                                                    </label>
+                                                  )}
+                                              </>
+                                            )}
+                                            {method === 'checklist' && (
+                                              <div className="field">
+                                                <span>检查项勾选</span>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                                  {(task.checklist || []).map((item) => {
+                                                    const baseChecked = item.checked;
+                                                    const selected = inline.checkedItemIds.includes(item.id);
+                                                    return (
+                                                      <label
+                                                        key={item.id}
+                                                        style={{
+                                                          display: 'flex',
+                                                          alignItems: 'center',
+                                                          gap: 6,
+                                                          fontSize: 12,
+                                                          opacity: baseChecked ? 0.6 : 1
+                                                        }}
+                                                      >
+                                                        <input
+                                                          type="checkbox"
+                                                          disabled={baseChecked}
+                                                          checked={baseChecked || selected}
+                                                          onChange={(event) =>
+                                                            setInline((current) => ({
+                                                              ...current,
+                                                              checkedItemIds: event.target.checked
+                                                                ? [...current.checkedItemIds, item.id]
+                                                                : current.checkedItemIds.filter(
+                                                                    (id) => id !== item.id
+                                                                  )
+                                                            }))
+                                                          }
+                                                        />
+                                                        {item.name}
+                                                        <span style={{ color: 'var(--color-text-muted)' }}>
+                                                          权重 {item.weight}
+                                                        </span>
+                                                      </label>
+                                                    );
+                                                  })}
+                                                  {!(task.checklist || []).length && (
+                                                    <span className="form-hint">该任务尚未配置检查项</span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            )}
+                                            {method === 'count' && (
+                                              <label className="field">
+                                                <span>
+                                                  完成数量增量（{task.doneCount ?? 0}/{task.totalCount ?? 0}）
+                                                </span>
+                                                <input
+                                                  className="input"
+                                                  type="number"
+                                                  min="0"
+                                                  step="1"
+                                                  value={inline.countDelta}
+                                                  onChange={(event) =>
+                                                    setInline((current) => ({
+                                                      ...current,
+                                                      countDelta: event.target.value
+                                                    }))
+                                                  }
+                                                />
+                                              </label>
+                                            )}
+                                            {(method === 'zero100' || method === 'fifty50') && (
+                                              <div className="field">
+                                                <span>计量说明</span>
+                                                <div className="form-hint" style={{ fontSize: 12 }}>
+                                                  {measureMethodLabel(method)}：进度由验收结果决定，日报只累计工时与证据。
+                                                </div>
+                                              </div>
+                                            )}
                                             <label className="field">
-                                              <span>阻塞 / 风险（可选）</span>
-                                              <input
-                                                className="input"
-                                                value={inline.blocker}
-                                                placeholder="需要谁支持、卡在哪里"
+                                              <span>条目状态</span>
+                                              <select
+                                                className="select"
+                                                value={inline.entryStatus}
                                                 onChange={(event) =>
                                                   setInline((current) => ({
                                                     ...current,
-                                                    blocker: event.target.value
+                                                    entryStatus: event.target.value as DailyEntryStatus
+                                                  }))
+                                                }
+                                              >
+                                                <option value="in_progress">进行中</option>
+                                                <option value="blocked">阻塞</option>
+                                                <option value="apply_complete">申请完成</option>
+                                              </select>
+                                            </label>
+                                            {inline.entryStatus === 'blocked' && (
+                                              <>
+                                                <label className="field">
+                                                  <span>阻塞原因</span>
+                                                  <input
+                                                    className="input"
+                                                    value={inline.blockReason}
+                                                    placeholder="卡在哪里"
+                                                    onChange={(event) =>
+                                                      setInline((current) => ({
+                                                        ...current,
+                                                        blockReason: event.target.value
+                                                      }))
+                                                    }
+                                                  />
+                                                </label>
+                                                <label className="field">
+                                                  <span>阻塞方</span>
+                                                  <input
+                                                    className="input"
+                                                    value={inline.blockParty}
+                                                    placeholder="等待谁 / 哪个部门"
+                                                    onChange={(event) =>
+                                                      setInline((current) => ({
+                                                        ...current,
+                                                        blockParty: event.target.value
+                                                      }))
+                                                    }
+                                                  />
+                                                </label>
+                                              </>
+                                            )}
+                                            <label className="field">
+                                              <span>
+                                                证据链接
+                                                {inline.entryStatus === 'apply_complete' ? '（必填）' : '（可选）'}
+                                              </span>
+                                              <input
+                                                className="input"
+                                                value={inline.evidenceUrl}
+                                                placeholder="提交记录、文档或截图链接"
+                                                onChange={(event) =>
+                                                  setInline((current) => ({
+                                                    ...current,
+                                                    evidenceUrl: event.target.value
                                                   }))
                                                 }
                                               />

@@ -20,6 +20,7 @@ import {
   ExternalLink,
   FileInput,
   FileText,
+  Flag,
   GitCompareArrows,
   History,
   Layers3,
@@ -40,12 +41,14 @@ import {
 } from 'lucide-react';
 import { api, projectDocUrl, requirementDocUrl } from '../lib/api';
 import {
+  ACCEPTANCE_STATUS_META,
   CHANGE_DECISION_META,
   PROJECT_STATUS_META,
   REQUIREMENT_STATUS_META,
   REVIEW_NODE_META,
   assigneeNames,
-  assigneeSummary
+  assigneeSummary,
+  measureMethodLabel
 } from '../lib/constants';
 import {
   formatDate,
@@ -74,7 +77,6 @@ import type {
   Tone
 } from '../lib/types';
 import TaskFormModal from '../components/TaskFormModal';
-import CheckinModal from '../components/CheckinModal';
 import IssueFormModal from '../components/IssueFormModal';
 import ProjectDocumentModal from '../components/ProjectDocumentModal';
 import LaunchProjectModal from '../components/LaunchProjectModal';
@@ -97,6 +99,7 @@ import {
   PriorityBadge,
   ProgressBar,
   ProjectStatusBadge,
+  Spinner,
   TaskOwnersChip,
   TaskStatusBadge
 } from '../components/ui';
@@ -1083,10 +1086,19 @@ function TaskRow({
                 {task.estimateDays} 人天 · {task.status === 'done' ? '已交付' : task.status === 'in_progress' ? '进行中' : '等待推进'}
               </span>
             )}
+            <span className="task-sub-count">
+              {measureMethodLabel(task.measureMethod)} · BAC {task.bacHours ?? '—'}h · AC {task.acHours ?? 0}h · R{' '}
+              {task.remainingHours == null ? '—' : `${task.remainingHours}h`}
+            </span>
             {!isLeaf && (
               <span className="task-sub-count">
                 {task.doneSubtasks}/{task.totalSubtasks} 子任务
               </span>
+            )}
+            {isLeaf && task.acceptanceStatus && task.acceptanceStatus !== 'none' && (
+              <Badge tone={ACCEPTANCE_STATUS_META[task.acceptanceStatus].tone}>
+                {ACCEPTANCE_STATUS_META[task.acceptanceStatus].label}
+              </Badge>
             )}
             <span className="task-inline-facts">
               <span className="task-inline-owner">
@@ -1110,13 +1122,16 @@ function TaskRow({
       </div>
       <div className="task-progress-cell">
         <div className="task-progress-number">
-          <span>{task.progress}%</span>
+          <span>{task.confirmedProgress ?? task.progress}%</span>
+          <span className="task-sub-count" title="自报进度 / 确认进度">
+            自报 {task.selfProgress ?? task.progress}%
+          </span>
           <TaskStatusBadge status={aggregateTaskStatus(task)} />
         </div>
         <ProgressBar
-          value={task.progress}
+          value={task.confirmedProgress ?? task.progress}
           height={5}
-          tone={task.blocked ? 'danger' : task.progress >= 100 ? 'accent' : 'info'}
+          tone={task.blocked ? 'danger' : (task.confirmedProgress ?? task.progress) >= 100 ? 'accent' : 'info'}
         />
       </div>
       <div className={`task-due-cell ${isLeaf && deadline === 'overdue' ? 'is-overdue' : ''}`}>
@@ -1130,17 +1145,17 @@ function TaskRow({
             onClick={() => onCheckin(task)}
             disabled={!checkinAllowed}
             aria-disabled={!checkinAllowed}
-            title={checkinAllowed ? '点检任务' : checkinDisabledTitle}
+            title={checkinAllowed ? '在日报中填报该任务' : checkinDisabledTitle}
           >
             <ClipboardCheck size={12} />
-            点检
+            日报
           </button>
         ) : (
           <span
             className="task-checkin-none"
             role="note"
-            aria-label="仅具备点检权限的任务负责人或项目负责人可点检"
-            title="仅具备点检权限的任务负责人或项目负责人可点检"
+            aria-label="仅任务负责人或项目负责人可在日报中填报"
+            title="仅任务负责人或项目负责人可在日报中填报"
           >
             —
           </span>
@@ -1260,7 +1275,8 @@ export default function ProjectDetail() {
     }
   }, [searchParams, setSearchParams]);
   const [taskModal, setTaskModal] = useState<TaskModalState>({ open: false });
-  const [checkinTask, setCheckinTask] = useState<Task | null>(null);
+  const openTaskDailyReport = (target: Task) =>
+    navigate(`/daily-reports/new?projectId=${target.projectId}&taskId=${target.id}`);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -1277,6 +1293,49 @@ export default function ProjectDetail() {
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
+  const [baselineBusy, setBaselineBusy] = useState(false);
+  const [acceptanceBusy, setAcceptanceBusy] = useState<number | null>(null);
+
+  const submitBaseline = async () => {
+    if (!data?.project) return;
+    if (!window.confirm('提交后将锁定当前叶子任务的 BAC 与计划日期，后续调整需发起项目变更。确认提交基线？')) return;
+    setBaselineBusy(true);
+    try {
+      await api.submitProjectBaseline(data.project.id);
+      toast('基线已锁定');
+      reload();
+    } catch (submitError) {
+      toast(submitError instanceof Error ? submitError.message : '提交基线失败', 'error');
+    } finally {
+      setBaselineBusy(false);
+    }
+  };
+
+  const decideTaskAcceptance = async (
+    acceptanceId: number,
+    result: 'approved' | 'returned'
+  ) => {
+    let reason = '';
+    if (result === 'returned') {
+      const input = window.prompt('请填写退回原因（会通知申请人）');
+      if (input === null) return;
+      reason = input.trim();
+      if (!reason) {
+        toast('退回必须填写原因', 'error');
+        return;
+      }
+    }
+    setAcceptanceBusy(acceptanceId);
+    try {
+      await api.decideAcceptance(acceptanceId, { result, reason });
+      toast(result === 'approved' ? '验收通过，进度已确认' : '已退回，任务回到进行中');
+      reload();
+    } catch (decideError) {
+      toast(decideError instanceof Error ? decideError.message : '处理验收失败', 'error');
+    } finally {
+      setAcceptanceBusy(null);
+    }
+  };
   /** 任务分布饼图的悬停/聚焦联动：activeSlice 同时驱动扇区高亮与图例高亮 */
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
   /** ECharts 实例：图例联动派发 highlight / showTip */
@@ -2364,6 +2423,90 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      <section className="panel work-metrics-panel">
+        <div className="panel-header detail-section-head detail-card-head">
+          <div className="detail-card-head-copy">
+            <h2 className="panel-title">执行与基线</h2>
+            <p>进度由叶子任务按 BAC 加权汇总；自报与确认分离，验收通过后才计入 100%</p>
+          </div>
+        </div>
+        <div className="work-metrics-grid">
+          <div className="work-metric">
+            <span>BAC 总工时</span>
+            <strong>{project.bacHours ?? 0}h</strong>
+          </div>
+          <div className="work-metric">
+            <span>已发生 AC</span>
+            <strong>{project.acHours ?? 0}h</strong>
+          </div>
+          <div className="work-metric">
+            <span>剩余工时</span>
+            <strong>{project.remainingHours ?? 0}h</strong>
+          </div>
+          <div className="work-metric">
+            <span>自报进度</span>
+            <strong>{project.selfProgress ?? 0}%</strong>
+          </div>
+          <div className="work-metric is-accent">
+            <span>确认进度</span>
+            <strong>{project.confirmedProgress ?? project.progress}%</strong>
+          </div>
+          <div className="work-metric">
+            <span>验收待办</span>
+            <strong>{project.acceptanceSummary?.pending ?? 0}</strong>
+          </div>
+        </div>
+        <div className="work-metrics-foot">
+          {project.baseline?.lockedAt ? (
+            <span className="work-baseline-locked">
+              基线已锁定 · 完成日期 {formatDate(project.baseline.finishDate || '', true)} · BAC{' '}
+              {project.baseline.bacHours ?? 0}h
+            </span>
+          ) : (
+            <>
+              <span className="work-baseline-hint">尚未提交基线，计划调整暂不受控</span>
+              {can('project:settings') && (
+                <button className="btn btn-secondary btn-sm" onClick={submitBaseline} disabled={baselineBusy}>
+                  {baselineBusy ? <Spinner size={13} /> : <Flag size={13} />} 提交基线
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        {(data.pendingAcceptances || []).length > 0 && (
+          <div className="acceptance-review">
+            <div className="acceptance-review-title">待验收任务</div>
+            {data.pendingAcceptances.map((item) => (
+              <div key={item.id} className="acceptance-row">
+                <div className="acceptance-copy">
+                  <strong>{item.taskTitle}</strong>
+                  <span>
+                    {item.applicant} 申请 · {formatDate(item.appliedAt, true)}
+                    {item.evidence?.length ? ` · 证据 ${item.evidence.length} 条` : ''}
+                  </span>
+                </div>
+                <div className="acceptance-actions">
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={acceptanceBusy === item.id}
+                    onClick={() => decideTaskAcceptance(item.id, 'returned')}
+                  >
+                    退回
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={acceptanceBusy === item.id}
+                    onClick={() => decideTaskAcceptance(item.id, 'approved')}
+                  >
+                    验收通过
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="panel project-overview-card">
         <div className="panel-header detail-section-head detail-card-head">
           <div className="detail-card-head-row">
@@ -2778,7 +2921,7 @@ export default function ProjectDetail() {
                     <OverviewTaskRow
                       task={task}
                       canCheckin={canCheckin}
-                      onCheckin={setCheckinTask}
+                      onCheckin={openTaskDailyReport}
                       onLocateTask={locateTaskInTree}
                       className="status-current-row"
                       interactive={false}
@@ -2790,11 +2933,11 @@ export default function ProjectDetail() {
                         className={`btn btn-sm status-current-action ${
                           canCheckin ? 'btn-secondary' : 'btn-ghost'
                         }`}
-                        aria-label={canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`}
-                        title={canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`}
-                        onClick={() => (canCheckin ? setCheckinTask(task) : locateTaskInTree(task.id))}
+                        aria-label={canCheckin ? `写日报：${task.title}` : `查看任务：${task.title}`}
+                        title={canCheckin ? `在日报中填报：${task.title}` : `查看任务：${task.title}`}
+                        onClick={() => (canCheckin ? openTaskDailyReport(task) : locateTaskInTree(task.id))}
                       >
-                        {canCheckin ? '点检' : '查看任务'}
+                        {canCheckin ? '写日报' : '查看任务'}
                       </button>
                     </OverviewTaskRow>
                   </li>
@@ -3318,7 +3461,7 @@ export default function ProjectDetail() {
                         key={task.id}
                         task={task}
                         canCheckin={canCheckin}
-                        onCheckin={setCheckinTask}
+                        onCheckin={openTaskDailyReport}
                         onLocateTask={locateTaskInTree}
                         className="risk-row"
                       >
@@ -3488,7 +3631,7 @@ export default function ProjectDetail() {
                       checkinAllowed={checkinAllowed}
                       checkinDisabledTitle={checkinBlockedReason || '项目尚未启动，暂不能点检任务'}
                       actorName={actor?.name ?? ''}
-                      onCheckin={setCheckinTask}
+                      onCheckin={openTaskDailyReport}
                       onEdit={(task) => setTaskModal({ open: true, task })}
                       onDelete={deleteTask}
                       onAddChild={(task) => setTaskModal({ open: true, parent: task, task: null })}
@@ -3512,7 +3655,7 @@ export default function ProjectDetail() {
                         canCheckinPermission={can('project:checkin')}
                         checkinAllowed={checkinAllowed}
                         actorName={actor?.name ?? ''}
-                        onCheckin={setCheckinTask}
+                        onCheckin={openTaskDailyReport}
                         onEdit={(task) => setTaskModal({ open: true, task })}
                         onDelete={deleteTask}
                       />
@@ -3776,21 +3919,6 @@ export default function ProjectDetail() {
         change={targetChange}
         node={targetNode}
         onDecided={reload}
-      />
-      <CheckinModal
-        open={Boolean(checkinTask)}
-        onClose={() => setCheckinTask(null)}
-        task={checkinTask}
-        onSaved={(result) => {
-          reload();
-          if (result?.autoCompleted) {
-            toast(
-              `全部任务已完成，项目「${result.autoCompleted.projectName}」自动更新为「已完成」${
-                result.autoCompleted.releaseHint ? '；已提醒是否发布新版上位机' : ''
-              }`
-            );
-          }
-        }}
       />
       {launchOpen ? (
         <LaunchProjectModal project={project} onClose={() => setLaunchOpen(false)} onLaunched={reload} />

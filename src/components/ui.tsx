@@ -311,10 +311,20 @@ export function SoftwareVersionStatusBadge({ status }: { status: SoftwareVersion
   );
 }
 
-export function ReportStatusBadge({ status }: { status: 'draft' | 'submitted' }) {
+export function ReportStatusBadge({
+  status
+}: {
+  status: 'draft' | 'submitted' | 'reviewed' | 'locked';
+}) {
+  const meta = {
+    draft: { tone: 'warning' as const, label: '草稿' },
+    submitted: { tone: 'success' as const, label: '已提交' },
+    reviewed: { tone: 'info' as const, label: '已审阅' },
+    locked: { tone: 'neutral' as const, label: '已锁定' }
+  }[status];
   return (
-    <Badge tone={status === 'submitted' ? 'success' : 'warning'} dot>
-      {status === 'submitted' ? '已提交' : '草稿'}
+    <Badge tone={meta.tone} dot>
+      {meta.label}
     </Badge>
   );
 }

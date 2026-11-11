@@ -1,11 +1,14 @@
 import type {
+  AcceptanceStatus,
   AccountOption,
   ChangeDecision,
   ChangeItemKind,
   ChangeStatus,
+  DailyEntryStatus,
   DataScope,
   IssueStatus,
   IssueType,
+  MeasureMethod,
   Member,
   NotifyChannel,
   PermissionGroup,
@@ -315,3 +318,46 @@ export function assigneeSummary(task?: { assignee?: string | null; assignees?: s
   if (!names.length) return '未分配';
   return names.length === 1 ? names[0] : `${names[0]} 等 ${names.length} 人`;
 }
+
+/** 计量方式：进度只由系统按这些口径计算，不再人工填百分比 */
+export const MEASURE_METHOD_OPTIONS: {
+  key: MeasureMethod;
+  label: string;
+  hint: string;
+}[] = [
+  { key: 'remaining', label: '剩余工时法', hint: '按已发生工时 ÷（已发生 + 剩余）计算，最常用' },
+  { key: 'checklist', label: '检查项法', hint: '按检查项权重勾选进度计算，适合有明确 DoD 的任务' },
+  { key: 'count', label: '数量法', hint: '按完成数量 ÷ 计划总量计算，适合批量交付' },
+  { key: 'zero100', label: '零一百法', hint: '验收通过前保持 0，适合里程碑或阶段交付' },
+  { key: 'fifty50', label: '五十五十法', hint: '开工即 50，验收通过 100，适合短周期任务' }
+];
+
+export function measureMethodLabel(method?: MeasureMethod | null): string {
+  return MEASURE_METHOD_OPTIONS.find((item) => item.key === method)?.label || '剩余工时法';
+}
+
+export const ENTRY_STATUS_OPTIONS: { key: DailyEntryStatus; label: string; tone: Tone }[] = [
+  { key: 'in_progress', label: '进行中', tone: 'info' },
+  { key: 'blocked', label: '阻塞', tone: 'danger' },
+  { key: 'apply_complete', label: '申请完成', tone: 'success' }
+];
+
+export function entryStatusMeta(status?: DailyEntryStatus | null) {
+  return ENTRY_STATUS_OPTIONS.find((item) => item.key === status) || ENTRY_STATUS_OPTIONS[0];
+}
+
+export const ACCEPTANCE_STATUS_META: Record<AcceptanceStatus, { label: string; tone: Tone }> = {
+  none: { label: '无需验收', tone: 'neutral' },
+  pending: { label: '待验收', tone: 'warning' },
+  approved: { label: '已验收', tone: 'success' },
+  returned: { label: '已退回', tone: 'danger' }
+};
+
+export const DELIVERABLE_TYPES = [
+  '文档',
+  '代码/版本',
+  '图纸',
+  '测试报告',
+  '现场交付',
+  '其他'
+];

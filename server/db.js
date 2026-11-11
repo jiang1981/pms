@@ -30,7 +30,10 @@ import {
 import { CURRENT_USER, assigneeColumns } from './domain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.join(__dirname, '..', 'data');
+// PMS_DATA_DIR 仅用于隔离测试（迁移与接口实测），缺省仍是仓库内 data 目录
+const dataDir = process.env.PMS_DATA_DIR
+  ? path.resolve(process.env.PMS_DATA_DIR)
+  : path.join(__dirname, '..', 'data');
 fs.mkdirSync(dataDir, { recursive: true });
 export const uploadsDir = path.join(dataDir, 'uploads');
 
@@ -543,6 +546,146 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_flow_steps ON systemFlowSteps(flowKey, sequence);
   CREATE INDEX IF NOT EXISTS idx_requirement_nodes ON requirementReviewNodes(requirementId);
   CREATE INDEX IF NOT EXISTS idx_audit_created ON systemAuditLogs(createdAt);
+
+  /* ===== 阶段一：WBS 结构化执行与进度可信化 ===== */
+
+  /** 任务责任人分摊：一个任务多人承担时，工时与剩余工时按人归集 */
+  CREATE TABLE IF NOT EXISTS taskAssignees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    userName TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'owner',
+    acHours REAL NOT NULL DEFAULT 0,
+    remainingHours REAL,
+    lastReportDate TEXT,
+    UNIQUE(taskId, userName)
+  );
+
+  /** 检查项：checklist 计量方式的权重来源，isDod=1 表示完成定义检查项 */
+  CREATE TABLE IF NOT EXISTS taskChecklistItems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 0,
+    isDod INTEGER NOT NULL DEFAULT 0,
+    checked INTEGER NOT NULL DEFAULT 0,
+    checkedAt TEXT,
+    checkedBy TEXT,
+    sortOrder INTEGER NOT NULL DEFAULT 0
+  );
+
+  /** 任务依赖：FS/SS/FF/SF，阶段一用于展示与启动前提示 */
+  CREATE TABLE IF NOT EXISTS taskDependencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    dependsOnId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    type TEXT NOT NULL DEFAULT 'FS',
+    createdAt TEXT NOT NULL,
+    UNIQUE(taskId, dependsOnId)
+  );
+
+  /** 日报条目证据：链接/附件/提交记录 */
+  CREATE TABLE IF NOT EXISTS dailyReportEvidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    itemId INTEGER NOT NULL REFERENCES dailyReportItems(id) ON DELETE CASCADE,
+    type TEXT NOT NULL DEFAULT 'link',
+    url TEXT NOT NULL DEFAULT '',
+    meta TEXT NOT NULL DEFAULT '{}',
+    createdAt TEXT NOT NULL
+  );
+
+  /** 非项目工作：会议、支持、培训等，计入当日工时但不进项目挣值 */
+  CREATE TABLE IF NOT EXISTS dailyReportNonProject (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reportId INTEGER NOT NULL REFERENCES dailyReports(id) ON DELETE CASCADE,
+    category TEXT NOT NULL DEFAULT '其他',
+    hours REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT ''
+  );
+
+  /** 次日计划：按任务登记计划工时，供负荷与计划达成率使用 */
+  CREATE TABLE IF NOT EXISTS dailyReportPlanItems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reportId INTEGER NOT NULL REFERENCES dailyReports(id) ON DELETE CASCADE,
+    taskId INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    planHours REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT ''
+  );
+
+  /** 完成验收：申请 → 通过/退回，进度变化以此为准 */
+  CREATE TABLE IF NOT EXISTS taskAcceptances (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    reportId INTEGER REFERENCES dailyReports(id) ON DELETE SET NULL,
+    itemId INTEGER REFERENCES dailyReportItems(id) ON DELETE SET NULL,
+    applicant TEXT NOT NULL,
+    result TEXT NOT NULL DEFAULT 'pending',
+    reason TEXT NOT NULL DEFAULT '',
+    reviewer TEXT,
+    appliedAt TEXT NOT NULL,
+    reviewedAt TEXT,
+    evidence TEXT NOT NULL DEFAULT '[]'
+  );
+
+  /** 每日任务快照：燃尽、趋势与追溯的数据基础 */
+  CREATE TABLE IF NOT EXISTS taskSnapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taskId INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    snapshotDate TEXT NOT NULL,
+    bacHours REAL NOT NULL DEFAULT 0,
+    acHours REAL NOT NULL DEFAULT 0,
+    remainingHours REAL,
+    selfProgress INTEGER NOT NULL DEFAULT 0,
+    confirmedProgress INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'todo',
+    UNIQUE(taskId, snapshotDate)
+  );
+
+  /** 每日项目快照：BAC 加权自报/确认进度与工时汇总 */
+  CREATE TABLE IF NOT EXISTS projectSnapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    snapshotDate TEXT NOT NULL,
+    bacTotal REAL NOT NULL DEFAULT 0,
+    selfProgress INTEGER NOT NULL DEFAULT 0,
+    confirmedProgress INTEGER NOT NULL DEFAULT 0,
+    acHours REAL NOT NULL DEFAULT 0,
+    remainingHours REAL NOT NULL DEFAULT 0,
+    healthKey TEXT NOT NULL DEFAULT '',
+    healthLabel TEXT NOT NULL DEFAULT '',
+    UNIQUE(projectId, snapshotDate)
+  );
+
+  /** 进度审计：字段级留痕，支持追溯 */
+  CREATE TABLE IF NOT EXISTS workAuditLogs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity TEXT NOT NULL,
+    entityId INTEGER,
+    field TEXT NOT NULL DEFAULT '',
+    oldValue TEXT NOT NULL DEFAULT '',
+    newValue TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    createdAt TEXT NOT NULL
+  );
+
+  /** 系统配置：阈值、权重、时限统一收口 */
+  CREATE TABLE IF NOT EXISTS appConfig (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_task_assignees_task ON taskAssignees(taskId, userName);
+  CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON taskChecklistItems(taskId, sortOrder);
+  CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON taskDependencies(taskId);
+  CREATE INDEX IF NOT EXISTS idx_daily_evidence_item ON dailyReportEvidence(itemId);
+  CREATE INDEX IF NOT EXISTS idx_daily_non_project ON dailyReportNonProject(reportId);
+  CREATE INDEX IF NOT EXISTS idx_daily_plan_items ON dailyReportPlanItems(reportId);
+  CREATE INDEX IF NOT EXISTS idx_acceptances_status ON taskAcceptances(result, taskId);
+  CREATE INDEX IF NOT EXISTS idx_task_snapshots_date ON taskSnapshots(snapshotDate);
+  CREATE INDEX IF NOT EXISTS idx_project_snapshots_date ON projectSnapshots(snapshotDate);
+  CREATE INDEX IF NOT EXISTS idx_work_audit_entity ON workAuditLogs(entity, entityId, createdAt);
 `);
 
 const SOFTWARE_VERSION_COLUMNS = {
@@ -1940,6 +2083,178 @@ function migrateDailyReports() {
   }
 }
 
+/** 阶段一配置默认值：阈值、权重、时限统一收口，禁止散落硬编码。 */
+const WORK_PROGRESS_CONFIG = {
+  hoursPerDay: 8,
+  standardDailyHours: 8,
+  maxDailyHours: 12,
+  minHoursRatio: 0.8,
+  confirmProgressCap: 90,
+  checklistWeightTotal: 100,
+  leafMinHours: 4,
+  leafMaxHours: 40,
+  backfillWorkdays: 5,
+  spikeThreshold: 40,
+  estimateGrowthRatio: 0.3,
+  reportEditCutoffHour: 10,
+  reviewOverdueWorkdays: 2,
+  acceptanceOverdueWorkdays: 3,
+  blockOverdueWorkdays: 2,
+  missingReportDays: 2,
+  overloadRatio: 1.2,
+  snapshotHour: 0
+};
+
+function seedWorkProgressConfig() {
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO appConfig (key, value, updatedAt) VALUES (?, ?, ?)'
+  );
+  const now = new Date().toISOString();
+  for (const [key, value] of Object.entries(WORK_PROGRESS_CONFIG)) {
+    insert.run(key, JSON.stringify(value), now);
+  }
+}
+
+/** 读取配置原始值（迁移期间 appConfig 已就绪）。 */
+function configValue(key, fallback) {
+  const row = db.prepare('SELECT value FROM appConfig WHERE key = ?').get(key);
+  if (!row) return fallback;
+  try {
+    return JSON.parse(row.value);
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 阶段一迁移：WBS 字段、结构化日报字段、双进度与 BAC 回填。
+ * 只在首次执行时备份数据库；列与回填均幂等，可重复启动。
+ */
+function migrateWorkProgress() {
+  const marker = path.join(dataDir, '.work-progress-v1');
+  if (!fs.existsSync(marker)) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+
+  const taskColumns = {
+    measureMethod: "TEXT NOT NULL DEFAULT 'remaining'",
+    selfProgress: 'INTEGER NOT NULL DEFAULT 0',
+    confirmedProgress: 'INTEGER NOT NULL DEFAULT 0',
+    bacHours: 'REAL NOT NULL DEFAULT 0',
+    acHours: 'REAL NOT NULL DEFAULT 0',
+    remainingHours: 'REAL',
+    baselineBacHours: 'REAL',
+    baselineStartDate: 'TEXT',
+    baselineDueDate: 'TEXT',
+    totalCount: 'REAL NOT NULL DEFAULT 0',
+    doneCount: 'REAL NOT NULL DEFAULT 0',
+    dod: "TEXT NOT NULL DEFAULT ''",
+    deliverableType: "TEXT NOT NULL DEFAULT ''",
+    deliverableUrl: "TEXT NOT NULL DEFAULT ''",
+    isCritical: 'INTEGER NOT NULL DEFAULT 0',
+    source: "TEXT NOT NULL DEFAULT 'plan'",
+    acceptanceStatus: "TEXT NOT NULL DEFAULT 'none'"
+  };
+  for (const [name, definition] of Object.entries(taskColumns)) {
+    ensureColumn('tasks', name, definition);
+  }
+
+  ensureColumn('projects', 'baselineLockedAt', 'TEXT');
+  ensureColumn('projects', 'baselineFinishDate', 'TEXT');
+  ensureColumn('projects', 'baselineBacHours', 'REAL');
+  ensureColumn('projects', 'forecastFinishDate', 'TEXT');
+
+  ensureColumn('dailyReports', 'totalHours', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('dailyReports', 'isBackfill', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('dailyReports', 'reviewedBy', 'TEXT');
+  ensureColumn('dailyReports', 'reviewedAt', 'TEXT');
+  ensureColumn('dailyReports', 'reviewNote', "TEXT NOT NULL DEFAULT ''");
+
+  const itemColumns = {
+    hours: 'REAL NOT NULL DEFAULT 0',
+    remainingBefore: 'REAL',
+    remainingAfter: 'REAL',
+    remainingIncreaseReason: "TEXT NOT NULL DEFAULT ''",
+    checkedItemIds: "TEXT NOT NULL DEFAULT '[]'",
+    countDelta: 'REAL NOT NULL DEFAULT 0',
+    entryStatus: "TEXT NOT NULL DEFAULT 'in_progress'",
+    blockReason: "TEXT NOT NULL DEFAULT ''",
+    blockParty: "TEXT NOT NULL DEFAULT ''",
+    flags: "TEXT NOT NULL DEFAULT '[]'",
+    reviewResult: "TEXT NOT NULL DEFAULT ''",
+    acceptanceId: 'INTEGER'
+  };
+  for (const [name, definition] of Object.entries(itemColumns)) {
+    ensureColumn('dailyReportItems', name, definition);
+  }
+
+  seedWorkProgressConfig();
+
+  // 存量回填：BAC 与旧权重口径一致（MAX(1, estimateDays)），保证迁移前后汇总不变
+  const hoursPerDay = Number(configValue('hoursPerDay', 8)) || 8;
+  const tasks = db
+    .prepare(
+      `SELECT id, projectId, estimateDays, progress, assignee, assignees, acceptanceStatus, bacHours
+       FROM tasks`
+    )
+    .all();
+  const updateTask = db.prepare(
+    `UPDATE tasks
+       SET bacHours = ?, acHours = ?, remainingHours = ?, selfProgress = ?, confirmedProgress = ?,
+           acceptanceStatus = ?
+     WHERE id = ?`
+  );
+  const hasAssignee = db.prepare('SELECT COUNT(*) AS count FROM taskAssignees WHERE taskId = ?');
+  const insertAssignee = db.prepare(
+    `INSERT INTO taskAssignees (taskId, userName, role, acHours, remainingHours)
+     VALUES (?, ?, 'owner', ?, ?)`
+  );
+
+  for (const task of tasks) {
+    // 已初始化的任务不再回填：重复启动时保持日报累计的 AC 与自报/确认进度
+    if (Number(task.bacHours) > 0) continue;
+    const bac = Math.max(1, Number(task.estimateDays) || 1) * hoursPerDay;
+    const progress = Math.min(100, Math.max(0, Number(task.progress) || 0));
+    const ac = bac * (progress / 100);
+    const remaining = bac - ac;
+    const acceptance =
+      task.acceptanceStatus && task.acceptanceStatus !== 'none'
+        ? task.acceptanceStatus
+        : progress >= 100
+          ? 'approved'
+          : 'none';
+    updateTask.run(bac, ac, remaining, progress, progress, acceptance, task.id);
+
+    if (hasAssignee.get(task.id).count > 0) continue;
+    let names = [];
+    try {
+      const parsed = JSON.parse(task.assignees || '[]');
+      if (Array.isArray(parsed)) names = parsed.filter((name) => typeof name === 'string' && name.trim());
+    } catch {
+      names = [];
+    }
+    const primary = (task.assignee || '').trim();
+    if (primary && !names.includes(primary)) names.unshift(primary);
+    if (!names.length) continue;
+    const share = 1 / names.length;
+    names.forEach((name, index) => {
+      const isLast = index === names.length - 1;
+      const shareAc = isLast ? ac - ac * share * (names.length - 1) : ac * share;
+      const shareRemaining = isLast
+        ? remaining - remaining * share * (names.length - 1)
+        : remaining * share;
+      insertAssignee.run(task.id, name, shareAc, shareRemaining);
+    });
+  }
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -1986,6 +2301,7 @@ migrateDefaultReviewersColumn(db);
 migrateRosterRoleColumns(db);
 dropMemberRoleColumn(db);
 migrateDailyReports();
+migrateWorkProgress();
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);

@@ -62,14 +62,44 @@ export function isLateReport(report) {
 
 export function dailyReportView(report) {
   const items = reportItems(report.id);
+  const evidenceRows = db
+    .prepare(
+      `SELECT e.* FROM dailyReportEvidence e
+       JOIN dailyReportItems i ON i.id = e.itemId
+       WHERE i.reportId = ? ORDER BY e.id`
+    )
+    .all(report.id);
+  const evidenceByItem = new Map();
+  evidenceRows.forEach((row) => {
+    const list = evidenceByItem.get(row.itemId) ?? [];
+    list.push({ ...row, meta: safeJson(row.meta, {}) });
+    evidenceByItem.set(row.itemId, list);
+  });
+  const nonProject = db
+    .prepare('SELECT * FROM dailyReportNonProject WHERE reportId = ? ORDER BY id')
+    .all(report.id);
+  const planItems = db
+    .prepare('SELECT * FROM dailyReportPlanItems WHERE reportId = ? ORDER BY id')
+    .all(report.id);
+  const viewItems = items.map((item) => ({
+    ...item,
+    completed: Boolean(item.completed),
+    applied: Boolean(item.applied),
+    checkedItemIds: safeJson(item.checkedItemIds, []),
+    flags: safeJson(item.flags, []),
+    evidence: evidenceByItem.get(item.id) ?? []
+  }));
+  const totalHours =
+    Number(report.totalHours) ||
+    viewItems.reduce((sum, item) => sum + (Number(item.hours) || 0), 0) +
+      nonProject.reduce((sum, item) => sum + (Number(item.hours) || 0), 0);
   return {
     ...report,
+    totalHours,
     projectIds: reportProjectIds(report.id),
-    items: items.map((item) => ({
-      ...item,
-      completed: Boolean(item.completed),
-      applied: Boolean(item.applied)
-    })),
+    items: viewItems,
+    nonProject,
+    planItems,
     itemCount: items.length,
     completedCount: items.filter((item) => item.completed).length,
     late: isLateReport(report)
@@ -114,6 +144,10 @@ function taskRowsForProject(tasks, checkinByTask) {
       const checkin = checkinByTask.get(task.id);
       return {
         ...view,
+        checklist: db
+          .prepare('SELECT * FROM taskChecklistItems WHERE taskId = ? ORDER BY sortOrder, id')
+          .all(task.id)
+          .map((item) => ({ ...item, checked: Boolean(item.checked), isDod: Boolean(item.isDod) })),
         checkin: checkin
           ? {
               id: checkin.id,
