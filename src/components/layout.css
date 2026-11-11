@@ -337,6 +337,139 @@
   border-top: 1px solid rgba(255, 255, 255, 0.075);
 }
 
+/* ---------- 折叠导航组 ---------- */
+.nav-group {
+  position: relative;
+  margin: 2px 0;
+}
+
+.nav-group-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #9db3a9;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+  text-align: left;
+}
+
+.nav-group-head:hover {
+  color: #eaf0ec;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.nav-group.has-active .nav-group-head {
+  color: #f3f7f4;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 600;
+}
+
+.nav-group-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.nav-group-head-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-group-head-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d9bd85;
+  box-shadow: 0 0 0 3px rgba(217, 189, 133, 0.14);
+  flex-shrink: 0;
+}
+
+.nav-group-caret {
+  flex-shrink: 0;
+  color: #728b80;
+  transition: transform 0.22s ease;
+}
+
+.nav-group.is-open .nav-group-caret {
+  transform: rotate(180deg);
+}
+
+/* 折叠动画：用 grid-template-rows 0→auto 实现高度过渡 */
+.nav-group-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s ease, padding 0.18s ease;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.nav-group.is-open .nav-group-body {
+  grid-template-rows: 1fr;
+  padding-left: 18px;
+}
+
+.nav-group-body > div {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+  padding-bottom: 2px;
+}
+
+/* 子项缩进 + 细左边框 */
+.nav-item.is-sub {
+  min-height: 38px;
+  padding: 0 12px 0 12px;
+  margin-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0 8px 8px 0;
+  color: #8da59b;
+  font-size: 12.5px;
+  font-weight: 450;
+}
+
+.nav-item.is-sub:hover {
+  color: #eaf0ec;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.nav-item.is-sub.active {
+  color: #10251f;
+  background: #e7eee9;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.nav-item.is-sub.active svg {
+  color: #245746;
+}
+
+.nav-item.is-sub.active::after {
+  left: -24px;
+  height: 22px;
+}
+
+/* 折叠完全收起时隐藏 active 左侧标记 */
+.nav-group:not(.is-open) .nav-item.is-sub.active::after {
+  display: none;
+}
+
 .nav-item {
   position: relative;
   display: flex;

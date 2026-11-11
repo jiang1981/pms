@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronUp,
   CircleAlert,
   ClipboardCheck,
@@ -130,28 +131,53 @@ function WorkspaceSwitcher() {
 }
 
 type NavEntry = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean };
+type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
-const navigation: NavEntry[] = [
-  { to: '/', label: '工作台', icon: LayoutDashboard, end: true },
-  { to: '/requirements', label: '需求管理', icon: Inbox },
-  { to: '/projects', label: '项目管理', icon: FolderKanban },
-  { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
-  { to: '/software', label: '工控软件', icon: Cpu },
-  { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
-  { to: '/daily-reports/quick', label: '快速日报', icon: Smartphone },
-  { to: '/assistant', label: '智能辅助', icon: Sparkles },
-  { to: '/reviews', label: '日报审阅', icon: ClipboardCheck },
-  { to: '/acceptances', label: '验收审核', icon: FileCheck2 },
-  { to: '/changes', label: '变更中心', icon: FileDiff },
-  { to: '/alerts', label: '预警中心', icon: BellRing },
-  { to: '/notifications', label: '通知中心', icon: Bell }
+const standaloneNav: NavEntry[] = [
+  { to: '/', label: '工作台', icon: LayoutDashboard, end: true }
 ];
 
-const systemNavigation = [
-  { to: '/system/roles', label: '角色设置', icon: Settings, permission: 'system:role' },
-  { to: '/system/users', label: '用户管理', icon: Users, permission: 'system:user' },
-  { to: '/system/teams', label: '团队管理', icon: Building2, permission: 'system:team' },
-  { to: '/system/flows', label: '审批流设置', icon: GitBranch, permission: 'system:flow' }
+const workspaceGroups: NavGroup[] = [
+  {
+    key: 'scope',
+    label: '规划与范围',
+    icon: Inbox,
+    items: [
+      { to: '/requirements', label: '需求管理', icon: Inbox },
+      { to: '/projects', label: '项目管理', icon: FolderKanban }
+    ]
+  },
+  {
+    key: 'execution',
+    label: '执行与日报',
+    icon: BookOpenText,
+    items: [
+      { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
+      { to: '/daily-reports/quick', label: '快速日报', icon: Smartphone },
+      { to: '/assistant', label: '智能辅助', icon: Sparkles },
+      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck },
+      { to: '/acceptances', label: '验收审核', icon: FileCheck2 }
+    ]
+  },
+  {
+    key: 'change',
+    label: '变更与风险',
+    icon: FileDiff,
+    items: [
+      { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
+      { to: '/changes', label: '变更中心', icon: FileDiff },
+      { to: '/alerts', label: '预警中心', icon: BellRing }
+    ]
+  },
+  {
+    key: 'assets',
+    label: '资产与协作',
+    icon: Cpu,
+    items: [
+      { to: '/software', label: '工控软件', icon: Cpu },
+      { to: '/notifications', label: '通知中心', icon: Bell }
+    ]
+  }
 ];
 
 const teamNavigation = [
@@ -162,6 +188,27 @@ const teamNavigation = [
   { to: '/team/tuning', label: '规则调优', icon: SlidersHorizontal, permission: 'team:view' },
   { to: '/team/members', label: '团队成员', icon: UsersRound, permission: 'team:members' }
 ];
+
+const teamGroup: NavGroup = {
+  key: 'team',
+  label: '团队管理',
+  icon: UsersRound,
+  items: teamNavigation as NavEntry[]
+};
+
+const systemNavigation = [
+  { to: '/system/roles', label: '角色设置', icon: Settings, permission: 'system:role' },
+  { to: '/system/users', label: '用户管理', icon: Users, permission: 'system:user' },
+  { to: '/system/teams', label: '团队管理', icon: Building2, permission: 'system:team' },
+  { to: '/system/flows', label: '审批流设置', icon: GitBranch, permission: 'system:flow' }
+];
+
+const systemGroup: NavGroup = {
+  key: 'system',
+  label: '系统设置',
+  icon: Settings,
+  items: systemNavigation as NavEntry[]
+};
 
 function BrandMark() {
   return (
@@ -179,7 +226,8 @@ function NavItem({
   icon: Icon,
   end,
   badge,
-  dot
+  dot,
+  sub
 }: {
   to: string;
   label: string;
@@ -187,18 +235,54 @@ function NavItem({
   end?: boolean;
   badge?: number;
   dot?: boolean;
+  sub?: boolean;
 }) {
   return (
     <NavLink
       to={to}
       end={end}
-      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${sub ? 'is-sub' : ''}`}
     >
       <Icon size={18} strokeWidth={1.9} />
       <span>{label}</span>
       {dot && <span className="nav-dot" />}
       {badge ? <span className="nav-badge">{badge > 99 ? '99+' : badge}</span> : null}
     </NavLink>
+  );
+}
+
+function NavGroupBox({
+  group,
+  open,
+  onToggle,
+  activeChild,
+  children
+}: {
+  group: NavGroup;
+  open: boolean;
+  onToggle: () => void;
+  activeChild?: string;
+  children: React.ReactNode;
+}) {
+  const { icon: GroupIcon } = group;
+  return (
+    <div className={`nav-group ${activeChild ? 'has-active' : ''} ${open ? 'is-open' : ''}`}>
+      <button
+        type="button"
+        className="nav-group-head"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-label={`${group.label} 导航组`}
+      >
+        <span className="nav-group-head-icon">
+          <GroupIcon size={18} strokeWidth={1.9} />
+        </span>
+        <span className="nav-group-head-label">{group.label}</span>
+        {activeChild && <span className="nav-group-head-dot" />}
+        <ChevronDown size={14} className="nav-group-caret" />
+      </button>
+      <div className="nav-group-body">{children}</div>
+    </div>
   );
 }
 
@@ -459,11 +543,56 @@ export default function Layout() {
   const { can, identity } = useSession();
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
-  const systemItems = systemNavigation.filter((item) => can(item.permission));
-  const teamItems = teamNavigation.filter((item) => can(item.permission));
+
+  // 权限过滤：团队 & 系统组
+  const teamItems = useMemo(
+    () => teamNavigation.filter((item) => can(item.permission)) as NavEntry[],
+    [can, identity]
+  );
+  const systemItems = useMemo(
+    () => systemNavigation.filter((item) => can(item.permission)) as NavEntry[],
+    [can, identity]
+  );
+
+  const teamGroupFiltered: NavGroup = useMemo(
+    () => ({ ...teamGroup, items: teamItems }),
+    [teamItems]
+  );
+  const systemGroupFiltered: NavGroup = useMemo(
+    () => ({ ...systemGroup, items: systemItems }),
+    [systemItems]
+  );
+
+  // 合并所有分组 + 路由前缀 → group key 映射
+  const allGroups: NavGroup[] = useMemo(() => {
+    const groups: NavGroup[] = [...workspaceGroups];
+    if (teamItems.length > 0) groups.push(teamGroupFiltered);
+    if (systemItems.length > 0) groups.push(systemGroupFiltered);
+    return groups;
+  }, [teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
+
+  const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set(['scope', 'execution']));
+
+  // active → group：当前路径前缀命中某个 group 的子项时，自动展开该组
+  useEffect(() => {
+    const path = location.pathname;
+    const matchedKey = allGroups.find((g) => g.items.some((item) => path === item.to || path.startsWith(`${item.to}/`)))?.key;
+    if (matchedKey && !openedGroups.has(matchedKey)) {
+      setOpenedGroups((prev) => new Set(prev).add(matchedKey));
+    }
+    setMobileOpen(false);
+  }, [location.pathname, identity, allGroups, openedGroups]);
+
+  const toggleGroup = (key: string) => {
+    setOpenedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   useEffect(() => {
-    setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
     refreshInbox(identity);
   }, [location.pathname, identity]);
@@ -496,33 +625,82 @@ export default function Layout() {
 
         <nav className="sidebar-nav">
           <span className="nav-caption">工作空间</span>
-          {navigation.map((item) => (
+          {standaloneNav.map((item) => (
             <NavItem
               key={item.to}
               to={item.to}
               label={item.label}
               icon={item.icon}
               end={item.end}
-              dot={false}
-              badge={item.to === '/notifications' ? unread : undefined}
             />
           ))}
+
+          {workspaceGroups.map((group) => {
+            const activeChild = group.items.find(
+              (item) =>
+                location.pathname === item.to ||
+                (!item.end && location.pathname.startsWith(`${item.to}/`))
+            )?.to;
+            return (
+              <NavGroupBox
+                key={group.key}
+                group={group}
+                open={openedGroups.has(group.key)}
+                onToggle={() => toggleGroup(group.key)}
+                activeChild={activeChild}
+              >
+                {group.items.map((item) => (
+                  <NavItem
+                    key={item.to}
+                    to={item.to}
+                    label={item.label}
+                    icon={item.icon}
+                    end={item.end}
+                    sub
+                    badge={item.to === '/notifications' ? unread : undefined}
+                  />
+                ))}
+              </NavGroupBox>
+            );
+          })}
 
           {teamItems.length > 0 && (
             <>
               <span className="nav-caption nav-caption-group">团队管理</span>
-              {teamItems.map((item) => (
-                <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} />
-              ))}
+              <NavGroupBox
+                group={teamGroupFiltered}
+                open={openedGroups.has('team')}
+                onToggle={() => toggleGroup('team')}
+                activeChild={teamGroupFiltered.items.find(
+                  (item) =>
+                    location.pathname === item.to ||
+                    (!item.end && location.pathname.startsWith(`${item.to}/`))
+                )?.to}
+              >
+                {teamGroupFiltered.items.map((item) => (
+                  <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} sub />
+                ))}
+              </NavGroupBox>
             </>
           )}
 
           {systemItems.length > 0 && (
             <>
               <span className="nav-caption nav-caption-group">系统设置</span>
-              {systemItems.map((item) => (
-                <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} />
-              ))}
+              <NavGroupBox
+                group={systemGroupFiltered}
+                open={openedGroups.has('system')}
+                onToggle={() => toggleGroup('system')}
+                activeChild={systemGroupFiltered.items.find(
+                  (item) =>
+                    location.pathname === item.to ||
+                    (!item.end && location.pathname.startsWith(`${item.to}/`))
+                )?.to}
+              >
+                {systemGroupFiltered.items.map((item) => (
+                  <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} sub />
+                ))}
+              </NavGroupBox>
             </>
           )}
         </nav>
