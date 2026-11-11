@@ -436,3 +436,208 @@ CREATE TABLE IF NOT EXISTS tuningReviews (
 - 复盘依赖日报与验收数据完整性 → 缺失项在报告中标注「数据不足」，不做推断。
 - 调优只输出建议并需人工应用 → 避免阈值被自动漂移；每次应用留审计与季度快照。
 - IM 仅 webhook 机器人 → 企业 IM 应用鉴权、消息回执、@提醒不在本期范围。
+
+---
+
+# 审计修复批次规格：B1 / B2 / S1 / S3
+
+> 来源：独立审计四项确认问题。执行顺序固定 **B1→B2→S1→S3**，每项单独汇报（根因、改法、实测前后对比、提交号），四项完成后统一回归。
+> 约束：暂停第 11/12 章新功能；不破坏阶段一至四既有行为；只做增量迁移；实测只在隔离副本 `.verify-audit\data` 进行；写接口已有权限校验保持不动（除 B2/S1 内部状态机）。
+
+## 28. 全局原则
+
+1. 迁移全部走 `server/db.js` 的 `ensureColumn`，每批新增一个 marker 与首次备份，可重复启动。
+2. 任何状态回滚/重算都必须可追溯：写 `workAuditLogs`，报告中给出核对 SQL 与受影响条数。
+3. 不改既有接口的请求/响应字段语义，只新增字段；前端缺字段时按旧值渲染。
+4. 验证基线：复制 `data/` 到 `.verify-audit/data/`，用 `PMS_DATA_DIR` 启动；主库只读备份，不在主库上跑修复。
+
+## 29. B1：日报退回重提二次计账
+
+### 29.1 根因
+- `server/execution.js` `refreshReportReview()` 退回时只把 `dailyReports.status` 改回 `draft`，已写回任务的 AC、`doneCount`、`remainingHours`、检查项均未处理。
+- `server/index.js` `POST /api/daily-reports/:id/submit` 仅当 `status === 'submitted'` 才早退；重提时对全部条目无条件 `applyReportItem`，未读 `item.applied`，而 AC 与 `doneCount` 都是加量，导致重复计账；同时重复插入 `checkins`、重复调用 `createAcceptance`。
+
+### 29.2 数据模型（增量）
+`server/db.js` 新增 `migrateReportReapply()`（marker `.work-report-reapply-v1`，首次备份后执行）：
+
+| 表 | 列 | 定义 | 用途 |
+| --- | --- | --- | --- |
+| `dailyReports` | `reapplyPending` | `INTEGER NOT NULL DEFAULT 0` | 退回后标记「待重算」，提交成功清零 |
+| `dailyReportItems` | `appliedHours` | `REAL NOT NULL DEFAULT 0` | 已写回的工时增量 |
+| `dailyReportItems` | `appliedCountDelta` | `REAL NOT NULL DEFAULT 0` | 已写回的数量增量 |
+| `dailyReportItems` | `appliedCheckedIds` | `TEXT NOT NULL DEFAULT '[]'` | 已勾选的检查项 |
+| `dailyReportItems` | `appliedRemainingAfter` | `REAL` | 已写回的剩余工时目标值 |
+| `dailyReportItems` | `appliedEntryStatus` | `TEXT NOT NULL DEFAULT ''` | 已写回的条目状态 |
+| `dailyReportItems` | `appliedAt` | `TEXT` | 最近一次写回时间 |
+
+迁移同时导出 `dataDir`（`export const dataDir`）供修复脚本定位 marker。迁移末尾对存量 `applied=1` 条目回填快照：`appliedHours=hours`、`appliedCountDelta=countDelta`、`appliedCheckedIds=checkedItemIds`、`appliedRemainingAfter=remainingAfter`、`appliedEntryStatus=entryStatus`、`appliedAt=COALESCE(appliedAt, createdAt)`。
+
+### 29.3 退回语义：标记待重算，不回滚
+
+`refreshReportReview()` 在存在 `reviewResult='returned'` 时执行：
+
+```sql
+UPDATE dailyReports
+SET status='draft', reviewedBy=NULL, reviewedAt=NULL, reapplyPending=1
+WHERE id=?
+```
+
+**理由（写入代码注释与本批次汇报）**：
+- `remainingHours` 是绝对值，退回后可能已有后续日报调整过同一任务；直接回滚会覆盖后续填报，产生新的错账。
+- AC 与 `doneCount` 是增量，保留已写回快照并按差值重放即可幂等，不需要回滚。
+- 因此选择「标记待重算 + 差异应用」，而不是「退回即回滚」。
+
+### 29.4 重提差异应用（`POST /api/daily-reports/:id/submit`）
+
+1. 幂等门：`if (report.status !== 'draft') return { report, effects: [], autoCompleted: null }`（覆盖 submitted / reviewed / locked，重复调用不再写库）。
+2. 每条有 `taskId` 的条目读取 `appliedHours/appliedCountDelta/appliedCheckedIds/appliedRemainingAfter/appliedEntryStatus`，计算：
+   - `hoursDelta = Number(item.hours) - appliedHours`（可负，用于更正少报）
+   - `countDiff = Number(item.countDelta) - appliedCountDelta`
+   - `newCheckedIds = checkedItemIds - appliedCheckedIds`（只补新增，不取消）
+   - `remainingChanged = String(item.remainingAfter ?? '') !== String(appliedRemainingAfter ?? '')`
+   - `statusChanged = (item.entryStatus||'in_progress') !== (appliedEntryStatus || '')`
+   - `firstApply = !item.applied`
+   - `changed = firstApply || hoursDelta!==0 || countDiff!==0 || newCheckedIds.length>0 || remainingChanged || statusChanged`
+3. `changed === false`：跳过 `applyReportItem`、跳过 checkin，不重复建验收。
+4. `changed === true`：调用 `applyReportItem`，入参改为差值（`hours: hoursDelta`、`countDelta: countDiff`、`checkedItemIds: newCheckedIds`、`remainingAfter` 仍为绝对值、`entryStatus` 为当前值），并只插入 1 条 checkin。
+5. `server/work-progress.js` `applyReportItem` 的 `hours` 改为有符号增量：`nextAc = Math.max(0, target.acHours + deltaHours)`，非 0 即审计；`countDelta` 结果同样下限 0。既有正数调用行为不变。
+6. 「申请完成」：
+   - 若 `item.acceptanceId` 对应记录存在且 `result` 为 `pending` 或 `approved` → 复用，不新建；
+   - 若为 `returned` 且本次 `changed` → 允许新建一条 pending（复审场景）；
+   - 若为 `returned` 且未变更 → 不新建。
+7. 写回条目：`progressBefore` 在已应用时保留原值、`progressAfter` 更新为最新；`applied=1`；同步写 `applied*` 快照；提交成功 `reapplyPending=0`。
+8. 基线变更幂等：`server/execution.js` `baselineChangeFromItem()` 的重复判断从「仅 pending」改为「同 `sourceItemId` 且 `status IN ('pending','approved')` 即复用」，避免重提重复生成变更申请。
+
+### 29.5 历史重复计账修复（`server/repair.js`）
+
+新增 `repairDuplicateReportApplications()`，marker `.repair-report-double-count-v1`，由 `server/index.js` 启动时调用（只执行一次，返回统计并 `console.log`）。
+
+- 识别口径：`checkins WHERE source='daily_report' AND dailyReportId IS NOT NULL`，按 `(dailyReportId, taskId)` 统计 `COUNT(DISTINCT createdAt)` = 提交批次 `n`；`n>1` 即为重复写回，重复次数 `n-1`。
+- 扣减口径：取该 `(reportId, taskId)` 最新一条 `dailyReportItems` 的 `hours` 与 `countDelta`，`extraHours=(n-1)*hours`、`extraCount=(n-1)*countDelta`。
+- 执行：
+  1. `taskAssignees` 中该任务、`userName=report.author` 的 `acHours = MAX(0, acHours-extraHours)`；
+  2. `tasks.doneCount = MAX(0, doneCount-extraCount)`；
+  3. `recomputeTask(taskId)`；
+  4. 写 `workAuditLogs`：entity=`task`、field=`acHours|doneCount`、reason=`修复日报 #X 重复计账（n 次提交，扣减 n-1 次）`。
+- 验收重复：同一 `taskId` 存在多条 `result='pending'` 时，保留最新一条，其余置 `result='returned'`、`reason='历史重复申请已合并'`、`reviewer='系统'`、`reviewedAt=now`。
+- 不删除 `checkins` 历史（保留审计原貌），数值以扣减后的任务/分摊行为准；报告中说明该取舍。
+- 输出统计：受影响日报数、任务数、扣减 AC 合计、回退数量合计、合并验收数；并附核对 SQL。
+
+### 29.6 B1 验证
+1. 隔离库新建任务 T（remaining，BAC 16h）与日报：工时 4、剩余 12、数量 +2、勾选 1 项、申请完成。
+2. 提交 → 记录 AC/剩余/doneCount/checkin 数/验收数。
+3. 审阅「要求修改」→ 日报回 draft、`reapplyPending=1`、任务数值不变。
+4. 原样重提 → AC 与 doneCount 不变、checkin 不新增、pending 验收不新增、`reapplyPending=0`。
+5. 改为工时 6、数量 +3、再勾 1 项后重提 → AC 只再 +2、doneCount 只再 +1、检查项累计 2 项、checkin 只多 1 条、验收仍为同一条。
+6. 对 reviewed 状态再次调用 submit → 直接早退，数值不变。
+7. 历史修复：在隔离库构造「提交→退回→重提」旧数据，跑修复脚本，核对扣减前后数值与统计条数。
+
+## 30. B2：预警处理结果被每小时巡检重置
+
+### 30.1 根因
+`server/alerts.js` `upsertAlert()` 对已存在预警无条件 `status='open'`，并在 `reopen` 时清空 `handledBy/handledAt/handleNote`；每小时 `startAlertScheduler()` 全量评估后，人工「已处理/接受风险/误报」被冲掉，且已处理预警会再次推送，`tuning.js` 误报率因此恒为 0。当前也没有「条件消失 → resolved」的收敛逻辑。
+
+### 30.2 数据模型
+`server/db.js` 新增 `migrateAlertLifecycle()`（marker `.alert-lifecycle-v1`，首次备份）：
+- `alerts.resolvedAt TEXT`
+- `alerts.active INTEGER NOT NULL DEFAULT 1`
+
+### 30.3 `upsertAlert` 新语义
+- 已存在且 `active=1`：只更新事实字段 `level=MAX(level, new)`、`title`、`detail`、`lastAt`；**不修改** `status/handledBy/handledAt/handleNote/firstAt`。
+- 已存在且 `active=0`（条件曾消失后再次出现）：视为新周期，重置 `status='open'`、`handledBy/handledAt/handleNote` 清空、`firstAt=now`、`active=1`、`resolvedAt=NULL`。
+- 通知：仅当 `status='open'`（含新建、重新打开）且距 `lastNotifiedAt` 超过 `alertDedupHours` 时推送；`handled/accepted/false_positive` 条件仍成立时不推送。
+- 新建：`status='open'`、`active=1`。
+
+### 30.4 条件消失收敛
+`evaluateAlerts()`：
+1. 记录 `runAt = now`；
+2. 跑完 `evaluateProject` / `evaluateMembers` / `escalateOpenAlerts` 后执行：
+   ```sql
+   UPDATE alerts
+   SET status = CASE WHEN status='open' THEN 'resolved' ELSE status END,
+       active = 0, resolvedAt = ?
+   WHERE active = 1 AND lastAt < ?
+   ```
+3. 返回 `resolved` 计数；`listAlerts` 增加 `resolvedAt/active` 字段。
+- 人工处理过的预警条件消失时保留其处理标签（`handled/accepted/false_positive`）并写 `resolvedAt`、`active=0`，从而既满足「记录消除时间」，又让误报率统计保持真实。
+- `handleAlert()` 仅允许 `active=1 AND status='open'` 的记录处理，重复处理返回 409，避免覆盖已有结论。
+
+### 30.5 前端与统计
+- `src/pages/AlertCenter.tsx`：状态筛选增加「已消除（resolvedAt 非空）」，列表显示消除时间；已处理预警不再出现在「待处理」默认页签。
+- `server/tuning.js` 误报率口径保持 `false_positive / (handled+accepted+false_positive)`，因不再重置状态，调优结果能反映真实处理；证据快照增加 resolved 计数。
+
+### 30.6 B2 验证
+1. 构造一条必然成立的预警（如任务逾期），跑一次 `evaluateAlerts`。
+2. 人工标记「误报」并填说明；连续跑 3 次 `evaluateAlerts`：`status` 仍为 `false_positive`、`handledBy/handleNote` 不变、`lastNotifiedAt` 不更新、`resolvedAt` 为空。
+3. 消除触发条件（改任务日期/关闭）后再跑一次：`active=0`、`resolvedAt` 有值，状态保留 `false_positive`。
+4. 新建一条 open 预警后消除：状态变 `resolved`。
+5. `GET /api/tuning/quarterly` 的误报率与 SQL 抽查一致（不再恒为 0）。
+
+## 31. S1：blockedAt 只读不写
+
+### 31.1 根因
+`server/work-progress.js` `applyReportItem()` 进入阻塞时只写 `blocked=1/blocker`，未写 `blockedAt`；解除时只清 `blocked/blocker`，未清 `blockedAt`。`server/alerts.js` 长期阻塞规则与 `server/health.js` 关键任务阻塞强制规则都依赖 `blockedAt`，因此永不触发；解除后残留的旧时间还会导致误报。
+
+### 31.2 规则
+- 进入阻塞：`blockedAt = CASE WHEN blocked=0 OR blockedAt IS NULL THEN now ELSE blockedAt END` → **连续阻塞以首次进入时间为准，重复日报不重置**。
+- 解除阻塞：`blocked=0, blocker='', blockedAt=NULL`。
+- 再次进入阻塞（中间解除过）：重新取当前时间。
+- 规则写入 `applyReportItem` 注释，并同步覆盖唯一写入点（当前仅此一处设置 `blocked=1`）。
+
+### 31.3 验证
+1. 隔离库选一个关键叶子任务，日报标记阻塞 → 查 `tasks.blocked=1`、`blockedAt` 非空。
+2. 两个工作日后再次标记阻塞 → `blockedAt` 不变。
+3. 提交 `in_progress` 日报 → `blocked=0`、`blockedAt=NULL`。
+4. 再次标记阻塞 → `blockedAt` 为新时间。
+5. 将 `blockedAt` 回拨 4 个工作日，调用 `POST /api/alerts/run` → 出现长期阻塞预警（`alerts.js` 的 `evaluateProject` 阻塞规则）。
+6. 同一任务 `blockedAt` 超 `healthCriticalBlockDays`，调用 `GET /api/projects/:id/health` → 强制规则命中、最终等级至少黄，`forcedRules` 可解释。
+
+## 32. S3：审阅 / 验收 / 变更 / 预警权限收口
+
+### 32.1 路由与导航
+- `src/App.tsx`：`RequirePermission` 扩展为 `permission: string | string[]`（任一命中即通过）；四个路由改为：
+  - `/reviews`：`['daily:viewAll','project:task']`
+  - `/acceptances`：`['project:task','daily:viewAll']`
+  - `/changes`：`['project:change','project:change:decide','project:viewAll']`
+  - `/alerts`：`['daily:write','team:view']`
+- `src/components/Layout.tsx`：工作空间四组（scope/execution/change/assets）的 `items` 支持 `permissions` 数组，按 `can` 任一命中过滤；组内全部不可见时隐藏整组；工作台固定保留。团队/系统组沿用现有单权限过滤。
+- 前端按钮：
+  - `DailyReview.tsx`：通过/评论/要求修改仅在 `can('daily:viewAll') || can('project:task')` 时渲染。
+  - `AcceptanceReview.tsx`：通过/退回仅在 `can('project:task') || can('daily:viewAll')` 时渲染。
+  - `ChangeCenter.tsx`：发起按钮需 `project:change`；审批/应用按钮需 `project:change:decide`。
+  - `AlertCenter.tsx`：项目预警处理需 `project:task` 或项目负责人；成员预警仅本人或 `team:view` 显示处理按钮。
+- 后端权限仍是最终闸门，前端隐藏只是减少误触。
+
+### 32.2 读接口按角色收紧
+- `GET /api/reviews`：计算 `canViewAll = hasGlobalScope(req) || can(req.actor,'daily:viewAll')`；组内条目仅保留 `report.author === req.actorName`、`isProjectOwner(req, projectId)` 或 `canViewAll` 的项，并重算 `summary`。这样同项目普通成员不再看到他人日报正文与证据。
+- `GET /api/daily-reports/:id`：允许作者、该日报任一关联项目的负责人、`daily:viewAll`、全局范围；其余 403（证据随详情一并受限）。
+- `GET /api/acceptances`：仅保留 `applicant === req.actorName`、`isProjectOwner(req, row.projectId)`、`can(req.actor,'project:task')` 或 `daily:viewAll/全局` 的记录；验收材料随记录一起过滤。
+- `GET /api/alerts`：成员级（`targetType='member'`）仅保留 `targetId === 当前 systemUsers.id`、`team:view` 或全局；项目级继续按 `assertProjectVisible` 过滤。
+- `GET /api/alerts/summary`：改为基于与 `GET /api/alerts` 相同的可见集合统计，避免通过汇总数字泄露全员预警。
+- 写接口（审阅决策、验收决策、预警处理）保持现有校验，不改。
+
+### 32.3 S3 验证
+1. 用普通开发成员（无 `daily:viewAll`、非项目负责人）登录：导航不出现审阅/验收/变更（按权限）；直接访问 URL 显示无权限页；`GET /api/reviews` 只返回本人条目；`GET /api/daily-reports/:id` 访问他人日报返回 403。
+2. 项目负责人登录：可在审阅页看到本项目全部条目；验收页只看到本项目记录；变更中心可见。
+3. 成员 A 登录：`GET /api/alerts` 不含成员 B 的缺报/过载预警；汇总数字只统计本人 + 可见项目。
+4. 管理员/团队管理：四个页面与数据完整；写操作仍按既有校验成功。
+5. 前端 `npm run build` 通过；四页按钮在无权限账号下不渲染。
+
+## 33. 验证与验收
+
+- 隔离副本：`.verify-audit\data`，由主库复制；四项修复均在副本上复现前后对比，主库不动。
+- 每项完成即执行对应 29.6/30.6/31.3/32.3，并记录：
+  - 根因与改动文件/函数；
+  - 实测前后数值（AC、doneCount、预警状态/通知次数、blockedAt、接口返回条数）；
+  - 历史修复统计（B1）；
+  - 提交号。
+- 四项完成后统一回归：阶段一至四关键页面（项目、项目详情、日报、审阅、验收、变更、预警、健康、日历、调优、复盘）、`npm run build`、隔离副本连续启动两次迁移幂等。
+- 提交按 B1、B2、S1、S3 四个独立 commit，最后不额外合并。
+
+## 34. 风险与回退
+
+- B1 差异应用依赖 `applied*` 快照：存量已应用条目在迁移时回填；无法回填的异常条目按 `firstApply` 全量应用一次，并在修复统计中列出。
+- B1 历史修复不删除 checkin，只调数值；如核对发现某任务被后续手工调整过，以 `workAuditLogs` 记录扣减明细，便于人工复核。
+- B2 已处理预警不再通知是有意为之；若条件升级为更高等级也不重复推送，避免骚扰，等级仍会更新。
+- S1 连续阻塞以首次时间为准；若业务改为「每次阻塞重置」，只需调整 CASE 条件，不影响数据结构。
+- S3 仅用既有权限键组合，不新增权限、不改角色数据；若团队成员角色缺少 `project:task` 导致审阅入口不可见，由管理员在角色设置中补齐，属于预期行为。

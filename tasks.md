@@ -159,3 +159,44 @@
 - [x] `.verify-stage4\data` 隔离库：迁移幂等、校准、草稿、不一致、复盘、调优、IM、移动端待办。
 - [x] 清理临时脚本与隔离目录；`npm run build`；浏览器回归阶段一至三关键页。
 - [x] 提交并输出：节点汇报、实测数据、页面/接口清单、章节覆盖、边界项、提交号。
+
+---
+
+# 审计修复批次任务清单
+
+> 对应 [spec.md](file:///e:/projects/pms/spec.md) 第 28–34 节。顺序固定 B1→B2→S1→S3，每项独立提交与汇报；实测只在 `.verify-audit\data`。
+
+## B1 日报退回重提幂等
+- [x] `server/db.js`：新增 `migrateReportReapply()`（备份 + marker `.work-report-reapply-v1`），加 `dailyReports.reapplyPending` 与 `dailyReportItems.applied*` 七列；导出 `dataDir`；回填存量 `applied=1` 快照；迁移链接入。
+- [x] `server/execution.js`：`refreshReportReview()` 退回时置 `reapplyPending=1`，不改任务数值；`baselineChangeFromItem()` 按 `sourceItemId + status IN ('pending','approved')` 去重。
+- [x] `server/work-progress.js`：`applyReportItem()` 工时改有符号差值（下限 0），数量差值下限 0，审计保留。
+- [x] `server/index.js`：submit 改为仅 `draft` 可提交；按 `applied*` 快照计算差值，仅在首次/变更时写回与插 checkin；申请完成按 `acceptanceId` 复用；写回快照并清 `reapplyPending`。
+- [x] 新增 `server/repair.js`：按 `checkins` 提交批次识别重复计账，扣减 AC/doneCount、合并重复 pending 验收、写审计；启动时执行一次并输出统计。
+- [x] 验证 29.6：原样重提不翻倍、修改后只应用差值、reviewed 再提交早退、历史修复条数可核对。
+- [x] 提交 B1 并汇报根因/改法/前后数值/提交号。
+
+## B2 预警处理状态保持
+- [ ] `server/db.js`：新增 `migrateAlertLifecycle()`（marker `.alert-lifecycle-v1`），加 `alerts.resolvedAt`、`alerts.active`。
+- [ ] `server/alerts.js`：`upsertAlert()` 只更新事实字段，不覆盖人工状态；已处理不重复通知；条件消失时 `active=0 + resolvedAt`（open 转 resolved）；`handleAlert()` 只允许 open+active。
+- [ ] `server/alerts.js`：`evaluateAlerts()` 末尾收敛未触达的 `active=1` 预警并返回 `resolved` 计数；`listAlerts` 返回新字段；`alertSummary` 保持口径。
+- [ ] `server/tuning.js`：证据增加 resolved 计数，误报率口径不变。
+- [ ] `src/pages/AlertCenter.tsx`：增加「已消除」筛选与消除时间展示。
+- [ ] 验证 30.6：误报状态连续 3 次巡检不被重置且不重复通知；条件消失后有 `resolvedAt`；误报率不再恒为 0。
+- [ ] 提交 B2 并汇报。
+
+## S1 blockedAt 写入与清空
+- [ ] `server/work-progress.js`：进入阻塞写 `blockedAt`（连续阻塞保留首次时间），解除时清空；注释写明规则。
+- [ ] 验证 31.3：首次/重复/解除/再阻塞四种情况；回拨 4 个工作日后长期阻塞预警触发；`GET /api/projects/:id/health` 强制规则至少判黄。
+- [ ] 提交 S1 并汇报。
+
+## S3 四页权限收口
+- [ ] `src/App.tsx`：`RequirePermission` 支持数组（任一命中），四个路由套上权限。
+- [ ] `src/components/Layout.tsx`：工作空间分组条目支持 `permissions` 过滤，空组隐藏。
+- [ ] `DailyReview.tsx` / `AcceptanceReview.tsx` / `ChangeCenter.tsx` / `AlertCenter.tsx`：按权限隐藏操作按钮。
+- [ ] `server/index.js`：`GET /api/reviews` 按作者/项目负责人/`daily:viewAll` 过滤条目；`GET /api/daily-reports/:id` 放开项目负责人并保持其余 403；`GET /api/acceptances` 按申请人/项目负责人/管理权限过滤；`GET /api/alerts` 与 `/summary` 按本人成员预警 + 可见项目统计。
+- [ ] 验证 32.3：普通成员、项目负责人、管理员三种账号的导航/URL/接口/按钮行为；`npm run build`。
+- [ ] 提交 S3 并汇报。
+
+## R 回归汇总
+- [ ] `.verify-audit\data` 连续启动两次，迁移幂等、阶段一至四数据行数不变。
+- [ ] 阶段一至四关键页面回归；四项实测数据汇总成一次回归报告（含提交号）。

@@ -239,8 +239,12 @@ function refreshReportReview(reportId, reviewer) {
   if (!report) return;
   const returned = rows.some((row) => row.reviewResult === 'returned');
   if (returned) {
+    // 退回只标记待重算，不回滚任务数值：剩余工时是绝对值，回滚会覆盖后续日报的调整；
+    // 工时与数量是增量，保留 applied* 快照在重提时按差值幂等应用。
     db.prepare(
-      `UPDATE dailyReports SET status = 'draft', reviewedBy = NULL, reviewedAt = NULL WHERE id = ?`
+      `UPDATE dailyReports
+       SET status = 'draft', reviewedBy = NULL, reviewedAt = NULL, reapplyPending = 1
+       WHERE id = ?`
     ).run(reportId);
     return;
   }
@@ -510,9 +514,10 @@ export function baselineChangeFromItem(item, applicant) {
   const bacBefore = number(task.bacHours);
   const pending = db
     .prepare(
-      "SELECT id FROM baselineChanges WHERE taskId = ? AND status = 'pending' AND sourceItemId IS NULL"
+      `SELECT id FROM baselineChanges
+       WHERE sourceItemId = ? AND status IN ('pending', 'approved')`
     )
-    .get(task.id);
+    .get(item.id);
   if (pending) return { id: pending.id, created: false };
   const now = new Date().toISOString();
   const inserted = db

@@ -137,6 +137,7 @@ import { calibrationModel, suggestBac } from './calibration.js';
 import { inconsistencies, reportDraft } from './assistant.js';
 import { buildRetrospective } from './retrospective.js';
 import { applySuggestions, quarterlyReview, tuningHistory } from './tuning.js';
+import { repairDuplicateReportApplications } from './repair.js';
 import {
   capacityRange,
   createLeave,
@@ -7376,7 +7377,8 @@ app.post(
     const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
     if (!report) throw httpError(404, '日报不存在');
     if (report.author !== req.actorName) throw httpError(403, '只能提交自己的日报');
-    if (report.status === 'submitted') {
+    // 幂等门：只有草稿可以提交；submitted/reviewed/locked 重复调用直接返回，不再写库
+    if (report.status !== 'draft') {
       return res.json({ report: dailyReportView(report), effects: [], autoCompleted: null });
     }
     if (!text(report.summary) || !text(report.nextPlan)) {
@@ -7401,12 +7403,12 @@ app.post(
     try {
       items.forEach((item) => {
         if (!item.taskId) {
-          db.prepare('UPDATE dailyReportItems SET applied = 1 WHERE id = ?').run(item.id);
+          db.prepare('UPDATE dailyReportItems SET applied = 1, appliedAt = ? WHERE id = ?').run(now, item.id);
           return;
         }
         const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(item.taskId);
         if (!task) {
-          db.prepare('UPDATE dailyReportItems SET applied = 1 WHERE id = ?').run(item.id);
+          db.prepare('UPDATE dailyReportItems SET applied = 1, appliedAt = ? WHERE id = ?').run(now, item.id);
           return;
         }
         const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
@@ -7432,14 +7434,44 @@ app.post(
           item.remainingAfter == null && (method === 'remaining' || method === 'fifty50')
             ? remainingOf(task)
             : item.remainingAfter;
+
+        // 与 applied* 快照比较，只应用未应用或已变更的部分；AC/数量为增量，重提时传差值
+        const firstApply = !Number(item.applied);
+        const appliedHours = firstApply ? 0 : Number(item.appliedHours) || 0;
+        const appliedCount = firstApply ? 0 : Number(item.appliedCountDelta) || 0;
+        const hoursDelta = (Number(item.hours) || 0) - appliedHours;
+        const countDiff = (Number(item.countDelta) || 0) - appliedCount;
+        const checkedNow = safeJson(item.checkedItemIds, []).map(Number).filter(Boolean);
+        const checkedApplied = new Set(
+          (safeJson(item.appliedCheckedIds, []) || []).map(Number).filter(Boolean)
+        );
+        const newCheckedIds = checkedNow.filter((id) => !checkedApplied.has(id));
+        const remainingRelevant = method === 'remaining' || method === 'fifty50';
+        const sameNullableNumber = (a, b) =>
+          (a == null && b == null) ||
+          (a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.001);
+        const remainingChanged =
+          remainingRelevant && !sameNullableNumber(fallbackRemaining, item.appliedRemainingAfter);
+        const entryStatus = item.entryStatus || 'in_progress';
+        const statusChanged = entryStatus !== (item.appliedEntryStatus || '');
+        const changed =
+          firstApply ||
+          hoursDelta !== 0 ||
+          countDiff !== 0 ||
+          newCheckedIds.length > 0 ||
+          remainingChanged ||
+          statusChanged;
+        // 未变更的条目完全跳过：不重复累计、不重复插 checkin、不重复建验收
+        if (!changed) return;
+
         const applied = applyReportItem({
           taskId: task.id,
-          hours: Number(item.hours) || 0,
+          hours: hoursDelta,
           remainingAfter: fallbackRemaining,
           remainingIncreaseReason: text(item.remainingIncreaseReason),
-          checkedItemIds: safeJson(item.checkedItemIds, []),
-          countDelta: Number(item.countDelta) || 0,
-          entryStatus: item.entryStatus || 'in_progress',
+          checkedItemIds: newCheckedIds,
+          countDelta: countDiff,
+          entryStatus,
           blockReason: text(item.blockReason),
           blockParty: text(item.blockParty),
           operator: report.author,
@@ -7448,16 +7480,29 @@ app.post(
           reportDate: report.reportDate
         });
         let acceptanceId = item.acceptanceId ?? null;
-        if (item.entryStatus === 'apply_complete') {
-          const acceptance = createAcceptance({
-            taskId: task.id,
-            reportId: report.id,
-            itemId: item.id,
-            applicant: report.author,
-            evidence
-          });
-          acceptanceId = acceptance.id;
+        if (entryStatus === 'apply_complete') {
+          const existingAcceptance = acceptanceId
+            ? db.prepare('SELECT id, result FROM taskAcceptances WHERE id = ?').get(acceptanceId)
+            : null;
+          // pending/approved 复用；仅对「已退回且本次有变更」重新发起复审
+          if (!existingAcceptance || (existingAcceptance.result === 'returned' && changed)) {
+            const acceptance = createAcceptance({
+              taskId: task.id,
+              reportId: report.id,
+              itemId: item.id,
+              applicant: report.author,
+              evidence
+            });
+            acceptanceId = acceptance.id;
+          }
         }
+        const noteParts = [];
+        if (firstApply) noteParts.push(`日报提交：${Number(item.hours) || 0} 小时`);
+        if (hoursDelta !== 0) noteParts.push(`工时${hoursDelta > 0 ? '+' : ''}${hoursDelta}`);
+        if (countDiff !== 0) noteParts.push(`数量${countDiff > 0 ? '+' : ''}${countDiff}`);
+        if (newCheckedIds.length) noteParts.push(`检查项+${newCheckedIds.length}`);
+        if (remainingChanged) noteParts.push(`剩余→${fallbackRemaining ?? '-'}`);
+        if (statusChanged) noteParts.push(`状态→${entryStatus}`);
         db.prepare(
           `INSERT INTO checkins
            (taskId, progress, previousProgress, note, blocker, author, createdAt, source, dailyReportId)
@@ -7466,7 +7511,7 @@ app.post(
           task.id,
           applied.after.confirmedProgress,
           applied.before.confirmedProgress,
-          text(item.note) || `日报提交：${Number(item.hours) || 0} 小时`,
+          text(item.note) || noteParts.join('，') || '日报提交',
           text(item.blockReason) || text(item.blocker),
           report.author,
           now,
@@ -7474,13 +7519,21 @@ app.post(
         );
         db.prepare(
           `UPDATE dailyReportItems
-           SET progressBefore = ?, progressAfter = ?, completed = ?, applied = 1, acceptanceId = ?
+           SET progressBefore = ?, progressAfter = ?, completed = ?, applied = 1, acceptanceId = ?,
+               appliedHours = ?, appliedCountDelta = ?, appliedCheckedIds = ?,
+               appliedRemainingAfter = ?, appliedEntryStatus = ?, appliedAt = ?
            WHERE id = ?`
         ).run(
-          applied.before.selfProgress,
+          firstApply ? applied.before.selfProgress : item.progressBefore ?? applied.before.selfProgress,
           applied.after.selfProgress,
-          item.entryStatus === 'apply_complete' ? 1 : 0,
+          entryStatus === 'apply_complete' ? 1 : 0,
           acceptanceId,
+          Number(item.hours) || 0,
+          Number(item.countDelta) || 0,
+          JSON.stringify(checkedNow),
+          fallbackRemaining == null ? null : fallbackRemaining,
+          entryStatus,
+          now,
           item.id
         );
         db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(now, task.projectId);
@@ -7491,7 +7544,7 @@ app.post(
           .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
           .get(report.id).hours;
       db.prepare(
-        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ? WHERE id = ?"
+        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0 WHERE id = ?"
       ).run(now, now, totalHours, report.id);
       db.exec('COMMIT');
     } catch (error) {
@@ -8539,6 +8592,7 @@ app.use((error, req, res, next) => {
   });
 });
 
+repairDuplicateReportApplications();
 startSnapshotScheduler();
 startAlertScheduler();
 

@@ -323,7 +323,8 @@ export function applyReportItem({
     remainingHours: task.remainingHours == null ? null : number(task.remainingHours)
   };
   const method = task.measureMethod || 'remaining';
-  const addHours = Math.max(0, number(hours));
+  // 有符号差值：首次应用即全量，重提时只传与 appliedHours 的差额（允许负数更正）
+  const deltaHours = number(hours);
   const isRemaining = method === 'remaining' || method === 'fifty50';
 
   let rows = assigneeRows(taskId);
@@ -334,12 +335,20 @@ export function applyReportItem({
   const target = rows.find((row) => row.userName === operator) || ensureAssigneeRow(task, operator);
 
   // 工时归集到填报人名下
-  if (addHours > 0) {
-    const nextAc = number(target.acHours) + addHours;
+  if (deltaHours !== 0) {
+    const nextAc = Math.max(0, number(target.acHours) + deltaHours);
     db.prepare(
       `UPDATE taskAssignees SET acHours = ?, lastReportDate = ? WHERE id = ?`
     ).run(nextAc, reportDate, target.id);
-    auditWork('task', taskId, 'acHours', target.acHours, nextAc, operator, `日报 #${reportId ?? '-'} 条目 #${itemId ?? '-'}`);
+    auditWork(
+      'task',
+      taskId,
+      'acHours',
+      target.acHours,
+      nextAc,
+      operator,
+      `日报 #${reportId ?? '-'} 条目 #${itemId ?? '-'} 工时 ${deltaHours > 0 ? '+' : ''}${deltaHours}`
+    );
   }
 
   // 检查项勾选
@@ -363,7 +372,7 @@ export function applyReportItem({
     const total = number(task.totalCount);
     const nextDone = Math.max(0, Math.min(total || number(task.doneCount) + number(countDelta), number(task.doneCount) + number(countDelta)));
     db.prepare('UPDATE tasks SET doneCount = ? WHERE id = ?').run(nextDone, taskId);
-    auditWork('task', taskId, 'doneCount', task.doneCount, nextDone, operator, `日报 #${reportId ?? '-'} 数量增量 ${countDelta}`);
+    auditWork('task', taskId, 'doneCount', task.doneCount, nextDone, operator, `日报 #${reportId ?? '-'} 数量增量 ${countDelta}（幂等v2）`);
   }
 
   // 剩余工时：remainingAfter 为任务级剩余，落在填报人名下

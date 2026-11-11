@@ -31,7 +31,7 @@ import { CURRENT_USER, assigneeColumns } from './domain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // PMS_DATA_DIR 仅用于隔离测试（迁移与接口实测），缺省仍是仓库内 data 目录
-const dataDir = process.env.PMS_DATA_DIR
+export const dataDir = process.env.PMS_DATA_DIR
   ? path.resolve(process.env.PMS_DATA_DIR)
   : path.join(__dirname, '..', 'data');
 fs.mkdirSync(dataDir, { recursive: true });
@@ -2460,6 +2460,45 @@ function migrateExecution() {
 }
 
 /**
+ * 日报退回重提幂等：记录每条已写回的增量快照，重提时只补差值。
+ * 退回采用「标记待重算」而不是回滚：剩余工时是绝对值，回滚会覆盖后续日报的调整。
+ */
+function migrateReportReapply() {
+  const marker = path.join(dataDir, '.work-report-reapply-v1');
+  const firstRun = !fs.existsSync(marker);
+  if (firstRun) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+  }
+  ensureColumn('dailyReports', 'reapplyPending', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('dailyReportItems', 'appliedHours', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('dailyReportItems', 'appliedCountDelta', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('dailyReportItems', 'appliedCheckedIds', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('dailyReportItems', 'appliedRemainingAfter', 'REAL');
+  ensureColumn('dailyReportItems', 'appliedEntryStatus', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('dailyReportItems', 'appliedAt', 'TEXT');
+  if (firstRun) {
+    // 存量已应用条目：把当前值视为已写回快照，保证下一次重提只应用差值
+    db.prepare(
+      `UPDATE dailyReportItems
+       SET appliedHours = hours,
+           appliedCountDelta = countDelta,
+           appliedCheckedIds = checkedItemIds,
+           appliedRemainingAfter = remainingAfter,
+           appliedEntryStatus = entryStatus,
+           appliedAt = COALESCE(appliedAt, createdAt)
+       WHERE applied = 1`
+    ).run();
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+}
+
+/**
  * 阶段三迁移：健康度历史/说明、工作日历、请假表由主建表语句创建；
  * 这里只做首次备份、配置种子与 marker，业务数据不回填（首日按原始等级引导）。
  */
@@ -2545,6 +2584,7 @@ dropMemberRoleColumn(db);
 migrateDailyReports();
 migrateWorkProgress();
 migrateExecution();
+migrateReportReapply();
 migrateStage3Health();
 migrateStage4Tuning();
 seedDatabase();
