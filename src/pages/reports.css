@@ -287,23 +287,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* 权限说明放筛选区：仅无「查看全部」时出现，不占副标题 */
-.report-scope-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: 0 0 auto;
-  color: var(--ink-400);
-  font-size: 10px;
-  white-space: nowrap;
-  cursor: help;
-}
-
-.report-scope-hint svg {
-  flex: 0 0 auto;
-  color: var(--ink-300);
-}
-
 .reports-toolbar .reports-group-select {
   flex: 0 0 auto;
   width: 132px;
@@ -331,24 +314,9 @@
   box-shadow: none;
 }
 
-/* 与项目/需求/Issue 列表同一规律：可伸缩、上限 340px */
+/* 搜索框宽度与标签样式由 SearchChips 统一（235 / 有标签 340），靠右与维度下拉同排 */
 .report-search {
-  flex: 1 1 220px;
-  width: 100%;
-  min-width: 0;
-  max-width: 340px;
-}
-
-.report-search .input {
-  height: 34px;
-  border-color: transparent;
-  background: var(--surface-soft);
-  font-size: 11px;
-}
-
-.report-search .input:focus {
-  border-color: var(--accent-500);
-  background: var(--surface);
+  margin-left: auto;
 }
 
 /* Report list */
@@ -2411,6 +2379,17 @@
   .report-risk-col {
     grid-column: span 2;
   }
+
+  /* 与需求/项目/Issue 工具条同一断点：折成竖排后依次为分类、搜索、展示维度 */
+  .reports-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+
+  .report-search {
+    margin-left: 0;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2481,10 +2460,6 @@
     flex-direction: column;
     align-items: stretch;
     gap: 9px;
-  }
-
-  .report-search {
-    width: 100%;
   }
 
   .report-list-head {

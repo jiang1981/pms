@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -9,10 +9,8 @@ import {
   ClipboardCheck,
   Clock3,
   FileText,
-  Info,
   Pencil,
   Plus,
-  Search,
   Send,
   Sparkles,
   Trash2
@@ -28,6 +26,7 @@ import {
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
+import SearchChips, { type SearchToken } from '../components/SearchChips';
 import {
   Avatar,
   ConfirmDialog,
@@ -88,6 +87,39 @@ export default function Reports() {
   const [activeTab, setActiveTab] = useState<ReportTab>('all');
   const [groupMode, setGroupMode] = useState<ReportGroupMode>('week');
   const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
+  const keywords = useMemo(
+    () =>
+      (searchParams.get('q') ?? '')
+        .split('|')
+        .map((word) => word.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const applyKeywords = (nextKeywords: string[]) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
+    else next.delete('q');
+    setSearchParams(next);
+  };
+  const removeKeyword = (word: string) => applyKeywords(keywords.filter((item) => item !== word));
+  const addKeyword = () => {
+    const word = search.trim();
+    if (!word) return;
+    if (!keywords.includes(word)) applyKeywords([...keywords, word]);
+    setSearch('');
+  };
+  const clearSearch = () => {
+    setSearch('');
+    applyKeywords([]);
+  };
+  const searchTokens: SearchToken[] = keywords.map((word) => ({
+    key: `keyword:${word}`,
+    label: word,
+    removeLabel: `移除关键词 ${word}`,
+    onRemove: () => removeKeyword(word)
+  }));
   const [deleting, setDeleting] = useState<WeeklyReport | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const navigate = useNavigate();
@@ -106,20 +138,26 @@ export default function Reports() {
       .filter((project): project is Project => Boolean(project));
 
   const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const terms = keywords.map((word) => word.toLowerCase());
     return reports.filter((report) => {
       if (activeTab !== 'all' && report.status !== activeTab) return false;
-      if (!term) return true;
+      if (!terms.length) return true;
       const related = report.projectIds
         .map((id) => projectById.get(id))
         .map((project) => (project ? `${project.name} ${project.code} ${project.owner}` : ''))
         .join(' ');
-      return [report.title, report.summary, weekLabel(report.weekStart), report.weekStart, related]
+      const haystack = [
+        report.title,
+        report.summary,
+        weekLabel(report.weekStart),
+        report.weekStart,
+        related
+      ]
         .join(' ')
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [reports, activeTab, search, projectById]);
+  }, [reports, activeTab, keywords, projectById]);
 
   const groups = useMemo(() => {
     if (groupMode === 'week') return [];
@@ -360,16 +398,16 @@ export default function Reports() {
                 </button>
               ))}
             </div>
-            <div className="input-icon-wrap report-search">
-              <Search size={15} />
-              <input
-                className="input"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索标题、内容或项目"
-                aria-label="搜索周报"
-              />
-            </div>
+            {/* 关键词以标签内嵌在搜索框内；展示维度下拉保留在原位 */}
+            <SearchChips
+              className="report-search"
+              tokens={searchTokens}
+              value={search}
+              onChange={setSearch}
+              onCommit={addKeyword}
+              placeholder={keywords.length ? '继续搜索，回车生成标签' : '搜索标题、内容或项目'}
+              ariaLabel="搜索周报"
+            />
             <Select
               className="reports-group-select"
               value={groupMode}
@@ -377,15 +415,6 @@ export default function Reports() {
               onChange={(value) => setGroupMode(value)}
               ariaLabel="周报展示维度"
             />
-            {data && !data.canViewAll && (
-              <span
-                className="report-scope-hint"
-                title="角色未开通「周报 · 查看全部」，当前仅列出你本人提交的周报；可在系统设置中为角色开通。"
-              >
-                <Info size={13} />
-                仅本人周报
-              </span>
-            )}
           </div>
 
           {loading && !data ? (
@@ -398,15 +427,15 @@ export default function Reports() {
             <div className="panel">
               <EmptyState
                 icon={FileText}
-                title={search ? '没有找到匹配的周报' : '这个分类下还没有周报'}
+                title={keywords.length ? '没有找到匹配的周报' : '这个分类下还没有周报'}
                 description={
-                  search
+                  keywords.length
                     ? '换一个关键词，或切换到全部周报查看。'
                     : '从本周开始沉淀团队进展，把过程变成可复用的经验。'
                 }
                 action={
-                  search ? (
-                    <button className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>
+                  keywords.length ? (
+                    <button className="btn btn-secondary btn-sm" onClick={clearSearch}>
                       清空搜索
                     </button>
                   ) : (

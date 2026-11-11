@@ -25,23 +25,9 @@
   box-shadow: none;
 }
 
+/* 搜索框宽度与标签样式由 SearchChips 统一（235 / 有标签 340），工具条只负责对齐 */
 .req-search {
-  width: 100%;
-  flex: 1;
-  max-width: 340px;
   margin-left: auto;
-}
-
-.req-search .input {
-  height: 34px;
-  border-color: transparent;
-  background: var(--surface-soft);
-  font-size: 11px;
-}
-
-.req-search .input:focus {
-  border-color: var(--accent-500);
-  background: var(--surface);
 }
 
 .requirement-table-panel {
@@ -356,8 +342,6 @@
   }
 
   .req-search {
-    width: 100%;
-    max-width: none;
     margin-left: 0;
   }
 }

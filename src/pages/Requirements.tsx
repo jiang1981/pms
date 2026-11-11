@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
@@ -10,7 +10,6 @@ import {
   GitMerge,
   Inbox,
   Plus,
-  Search,
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -27,6 +26,7 @@ import { MEMBERS, REQUIREMENT_STATUS_META } from '../lib/constants';
 import { useSession } from '../lib/session';
 import RequirementForm from '../components/RequirementForm';
 import { Pager } from '../components/Pager';
+import SearchChips, { type SearchToken } from '../components/SearchChips';
 import {
   Avatar,
   EmptyState,
@@ -58,6 +58,44 @@ export default function Requirements() {
   const { actor: sessionActor } = useSession();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
+  const keywords = useMemo(
+    () =>
+      (searchParams.get('q') ?? '')
+        .split('|')
+        .map((word) => word.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const applyKeywords = (nextKeywords: string[]) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
+    else next.delete('q');
+    setSearchParams(next);
+  };
+  const removeKeyword = (word: string) => {
+    // 勾选合并立项期间冻结筛选，与状态分类的 changeTab 规则一致
+    if (selected.length) return;
+    applyKeywords(keywords.filter((item) => item !== word));
+  };
+  const addKeyword = () => {
+    const word = search.trim();
+    if (!word) return;
+    if (!keywords.includes(word) && !selected.length) applyKeywords([...keywords, word]);
+    setSearch('');
+  };
+  const clearSearch = () => {
+    if (selected.length) return;
+    setSearch('');
+    applyKeywords([]);
+  };
+  const searchTokens: SearchToken[] = keywords.map((word) => ({
+    key: `keyword:${word}`,
+    label: word,
+    removeLabel: `移除关键词 ${word}`,
+    onRemove: () => removeKeyword(word)
+  }));
   const [formOpen, setFormOpen] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -75,19 +113,25 @@ export default function Requirements() {
 
   const filtered = useMemo(() => {
     if (!data) return [];
-    const term = search.trim().toLowerCase();
+    const terms = keywords.map((word) => word.toLowerCase());
     return data.requirements.filter((requirement) => {
       const statusMatches = activeTab === 'all' || (requirement.displayStatus ?? requirement.status) === activeTab;
       if (!statusMatches) return false;
-      if (!term) return true;
-      return [requirement.title, requirement.code, requirement.description, requirement.proposer, requirement.source]
+      if (!terms.length) return true;
+      const haystack = [
+        requirement.title,
+        requirement.code,
+        requirement.description,
+        requirement.proposer,
+        requirement.source
+      ]
         .join(' ')
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [data, activeTab, search]);
+  }, [data, activeTab, keywords]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
+  const paging = usePagination(filtered, 6, `${activeTab}|${keywords.join('|')}`);
 
   // 立项入口由服务端判定：这条需求审批流里提交过结论、且账号有创建项目权限
   const mergeable = (data?.requirements || []).filter(
@@ -229,16 +273,16 @@ export default function Requirements() {
             </button>
           ))}
         </div>
-        <div className="input-icon-wrap req-search">
-          <Search size={15} />
-          <input
-            className="input"
-            value={search}
-            onChange={(event) => changeSearch(event.target.value)}
-            placeholder="搜索需求、编号或提出人"
-            aria-label="搜索需求"
-          />
-        </div>
+        {/* 关键词以标签内嵌在搜索框内，条件之间取交集；状态分类保留在原位 */}
+        <SearchChips
+          className="req-search"
+          tokens={searchTokens}
+          value={search}
+          onChange={changeSearch}
+          onCommit={addKeyword}
+          placeholder={keywords.length ? '继续搜索，回车生成标签' : '搜索需求、编号或提出人'}
+          ariaLabel="搜索需求"
+        />
       </div>
 
       {mergeable.length > 1 ? (
@@ -296,15 +340,15 @@ export default function Requirements() {
         <div className="panel">
           <EmptyState
             icon={Inbox}
-            title={search ? '没有找到匹配的需求' : '当前筛选下暂无需求'}
+            title={keywords.length ? '没有找到匹配的需求' : '当前筛选下暂无需求'}
             description={
-              search
+              keywords.length
                 ? '尝试更换关键词，或切换其他状态查看。'
                 : '录入一条新需求，让它进入团队的评审流程。'
             }
             action={
-              search ? (
-                <button className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>
+              keywords.length ? (
+                <button className="btn btn-secondary btn-sm" onClick={clearSearch}>
                   清空搜索
                 </button>
               ) : (
