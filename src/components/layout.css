@@ -408,23 +408,28 @@
   transform: rotate(180deg);
 }
 
-/* 折叠动画：用 grid-template-rows 0→auto 实现高度过渡 */
+/* 折叠动画：max-height 0 → 420px。
+   这是久经考验的方案：grid-template-rows 的 0fr 反向过渡在部分浏览器
+   不稳定，而 max-height + overflow:hidden 跨浏览器一致。代价是展开时
+   后半段速度略快，但完全不影响可用性。 */
 .nav-group-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.22s ease, padding 0.18s ease;
+  max-height: 0;
+  overflow: hidden;
   padding-left: 0;
   padding-right: 0;
+  transition: max-height 0.26s ease, padding 0.2s ease, opacity 0.18s ease;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .nav-group.is-open .nav-group-body {
-  grid-template-rows: 1fr;
+  max-height: 420px;
   padding-left: 18px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.nav-group-body > div {
-  overflow: hidden;
-  min-height: 0;
+.nav-group-body > * {
   display: flex;
   flex-direction: column;
   gap: 2px;
