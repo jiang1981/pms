@@ -4,10 +4,10 @@ import {
   ChevronRight,
   Clock3,
   Cpu,
+  FolderKanban,
   GitBranch,
   MapPin,
   Plus,
-  Search,
   ShieldAlert,
   ShieldCheck
 } from 'lucide-react';
@@ -19,6 +19,7 @@ import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import SoftwareFormModal from '../components/SoftwareFormModal';
 import { Pager } from '../components/Pager';
+import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Select } from '../components/Select';
 import {
   Avatar,
@@ -81,23 +82,92 @@ export default function Software() {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
+  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
+  const keywords = useMemo(
+    () =>
+      (searchParams.get('q') ?? '')
+        .split('|')
+        .map((word) => word.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const applyKeywords = (nextKeywords: string[]) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
+    else next.delete('q');
+    setSearchParams(next);
+  };
+  const removeKeyword = (word: string) => applyKeywords(keywords.filter((item) => item !== word));
+  const addKeyword = () => {
+    const word = search.trim();
+    if (!word) return;
+    if (!keywords.includes(word)) applyKeywords([...keywords, word]);
+    setSearch('');
+  };
+  /** 项目条件与关键词同处标签区：删除项目标签即退出项目范围，回到全部软件 */
+  const clearProject = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('project');
+    next.delete('projectName');
+    setSearchParams(next);
+  };
+  const clearAll = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    next.delete('project');
+    next.delete('projectName');
+    setSearchParams(next);
+    setSearch('');
+    setCategory('all');
+  };
+  const searchTokens: SearchToken[] = [
+    ...(projectId
+      ? [
+          {
+            key: 'project',
+            label: `项目：${scopeName || `#${projectId}`}`,
+            icon: <FolderKanban size={11} aria-hidden="true" />,
+            removeLabel: '清除项目筛选',
+            onRemove: clearProject
+          }
+        ]
+      : []),
+    ...keywords.map((word) => ({
+      key: `keyword:${word}`,
+      label: word,
+      removeLabel: `移除关键词 ${word}`,
+      onRemove: () => removeKeyword(word)
+    }))
+  ];
+  const hasFilter = keywords.length > 0 || category !== 'all' || Boolean(projectId);
 
   const filtered = useMemo(() => {
     if (!data) return [];
-    const term = search.trim().toLowerCase();
+    const terms = keywords.map((word) => word.toLowerCase());
     return data.software.filter((software) => {
       if (activeTab !== 'all' && software.status !== activeTab) return false;
       if (category !== 'all' && software.category !== category) return false;
-      if (!term) return true;
-      return [software.name, software.code, software.vendor, software.owner, software.location, software.description]
+      if (!terms.length) return true;
+      const haystack = [
+        software.name,
+        software.code,
+        software.vendor,
+        software.owner,
+        software.location,
+        software.description
+      ]
         .filter(Boolean)
         .join(' ')
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [data, activeTab, category, search]);
+  }, [data, activeTab, category, keywords]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${category}|${search}|${projectId ?? ''}`);
+  const paging = usePagination(
+    filtered,
+    6,
+    `${activeTab}|${category}|${keywords.join('|')}|${projectId ?? ''}`
+  );
 
   const counts = data?.counts;
 
@@ -162,15 +232,6 @@ export default function Software() {
         </div>
       </div>
 
-      {projectId ? (
-        <div className="software-scope-note">
-          <span>{scopeName ? `仅显示项目「${scopeName}」关联的上位机` : `仅显示项目 #${projectId} 关联的上位机`}</span>
-          <button type="button" className="link-button" onClick={() => setSearchParams({}, { replace: true })}>
-            显示全部软件
-          </button>
-        </div>
-      ) : null}
-
       <div className="software-toolbar panel">
         <div className="segmented">
           {tabs.map((tab) => (
@@ -195,16 +256,18 @@ export default function Software() {
             onChange={(value) => setCategory(value)}
             ariaLabel="按类别筛选"
           />
-          <div className="input-icon-wrap software-search">
-            <Search size={15} />
-            <input
-              className="input"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索软件、供应商或负责人"
-              aria-label="搜索工控软件"
-            />
-          </div>
+          {/* 项目条件与关键词都以标签内嵌在搜索框内，条件之间取交集；类别下拉保留原位 */}
+          <SearchChips
+            className="software-search"
+            tokens={searchTokens}
+            value={search}
+            onChange={setSearch}
+            onCommit={addKeyword}
+            placeholder={
+              searchTokens.length ? '继续搜索，回车生成标签' : '搜索软件、供应商或负责人'
+            }
+            ariaLabel="搜索工控软件"
+          />
         </div>
       </div>
 
@@ -218,21 +281,15 @@ export default function Software() {
         <div className="panel">
           <EmptyState
             icon={ShieldCheck}
-            title={search || category !== 'all' ? '没有找到匹配的软件' : '当前筛选下暂无软件'}
+            title={hasFilter ? '没有找到匹配的软件' : '当前筛选下暂无软件'}
             description={
-              search || category !== 'all'
-                ? '尝试更换关键词或类别，查看其他软件资产。'
+              hasFilter
+                ? '尝试更换关键词、类别或项目范围，查看其他软件资产。'
                 : '登记一套工控软件，开始维护版本与授权信息。'
             }
             action={
-              search || category !== 'all' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setSearch('');
-                    setCategory('all');
-                  }}
-                >
+              hasFilter ? (
+                <button className="btn btn-secondary btn-sm" onClick={clearAll}>
                   清空筛选
                 </button>
               ) : (
