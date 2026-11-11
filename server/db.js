@@ -1280,8 +1280,6 @@ function seedDatabase() {
       sortOrder: 4
     });
 
-    // 日报示例数据由 seedDailyReports 统一生成
-
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -1942,30 +1940,6 @@ function migrateDailyReports() {
   }
 }
 
-/** 开发环境示例：为当前用户准备一份当天日报草稿，便于直接进入日报流程。 */
-function seedDailyReports() {
-  const count = db.prepare('SELECT COUNT(*) AS count FROM dailyReports').get().count;
-  if (count > 0) return;
-  const projects = db
-    .prepare(
-      "SELECT id, name FROM projects WHERE status IN ('in_progress', 'on_hold', 'planning') ORDER BY id LIMIT 4"
-    )
-    .all();
-  if (!projects.length) return;
-  const now = new Date().toISOString();
-  const reportDate = toDateStr();
-  const result = db
-    .prepare(
-      `INSERT INTO dailyReports (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt)
-       VALUES (?, ?, 'draft', ?, '', '', '', NULL, ?, ?)`
-    )
-    .run(reportDate, CURRENT_USER.name, '今日项目进展待补充。', now, now);
-  const insertProject = db.prepare(
-    'INSERT OR IGNORE INTO dailyReportProjects (reportId, projectId) VALUES (?, ?)'
-  );
-  projects.forEach((project) => insertProject.run(result.lastInsertRowid, project.id));
-}
-
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -2014,7 +1988,6 @@ dropMemberRoleColumn(db);
 migrateDailyReports();
 seedDatabase();
 seedOperationsDatabase();
-seedDailyReports();
 seedFlowSteps(db);
 seedVersionReviewFlow();
 // 角色数据范围档位：仅首次建列时执行一次映射，后续以角色设置为准
