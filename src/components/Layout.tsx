@@ -3,12 +3,16 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   ArrowUpRight,
   Bell,
+  BellRing,
   BookOpenText,
   Building2,
   Check,
   ChevronUp,
   CircleAlert,
+  ClipboardCheck,
   Cpu,
+  FileCheck2,
+  FileDiff,
   FolderKanban,
   Gauge,
   GitBranch,
@@ -129,6 +133,10 @@ const navigation: NavEntry[] = [
   { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
   { to: '/software', label: '工控软件', icon: Cpu },
   { to: '/daily-reports', label: '日报管理', icon: BookOpenText },
+  { to: '/reviews', label: '日报审阅', icon: ClipboardCheck },
+  { to: '/acceptances', label: '验收审核', icon: FileCheck2 },
+  { to: '/changes', label: '变更中心', icon: FileDiff },
+  { to: '/alerts', label: '预警中心', icon: BellRing },
   { to: '/notifications', label: '通知中心', icon: Bell }
 ];
 

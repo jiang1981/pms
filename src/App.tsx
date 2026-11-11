@@ -21,6 +21,11 @@ import Users from './pages/Users';
 import Flows from './pages/Flows';
 import TeamCockpit from './pages/TeamCockpit';
 import TeamMembers from './pages/TeamMembers';
+import DailyReview from './pages/DailyReview';
+import AcceptanceReview from './pages/AcceptanceReview';
+import ChangeCenter from './pages/ChangeCenter';
+import AlertCenter from './pages/AlertCenter';
+import ProjectCockpit from './pages/ProjectCockpit';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
 
@@ -68,6 +73,11 @@ export default function App() {
         <Route path="projects" element={<Projects />} />
         <Route path="projects/new" element={<ProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
+        <Route path="projects/:id/cockpit" element={<ProjectCockpit />} />
+        <Route path="reviews" element={<DailyReview />} />
+        <Route path="acceptances" element={<AcceptanceReview />} />
+        <Route path="changes" element={<ChangeCenter />} />
+        <Route path="alerts" element={<AlertCenter />} />
         <Route path="issues" element={<Issues />} />
         <Route path="issues/:id" element={<IssueDetail />} />
         <Route path="software" element={<Software />} />

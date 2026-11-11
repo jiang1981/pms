@@ -81,6 +81,9 @@ export function dailyReportView(report) {
   const planItems = db
     .prepare('SELECT * FROM dailyReportPlanItems WHERE reportId = ? ORDER BY id')
     .all(report.id);
+  const tempTasks = db
+    .prepare('SELECT * FROM tempTaskRequests WHERE reportId = ? ORDER BY id')
+    .all(report.id);
   const viewItems = items.map((item) => ({
     ...item,
     completed: Boolean(item.completed),
@@ -100,6 +103,7 @@ export function dailyReportView(report) {
     items: viewItems,
     nonProject,
     planItems,
+    tempTasks,
     itemCount: items.length,
     completedCount: items.filter((item) => item.completed).length,
     late: isLateReport(report)

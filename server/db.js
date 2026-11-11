@@ -676,6 +676,68 @@ db.exec(`
     updatedAt TEXT NOT NULL
   );
 
+  /** 临时任务申请：日报里提出，项目负责人审核，通过后进入 WBS 并追加基线 */
+  CREATE TABLE IF NOT EXISTS tempTaskRequests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reportId INTEGER REFERENCES dailyReports(id) ON DELETE SET NULL,
+    itemId INTEGER REFERENCES dailyReportItems(id) ON DELETE SET NULL,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    estimateHours REAL NOT NULL DEFAULT 0,
+    assignee TEXT NOT NULL DEFAULT '',
+    planDate TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    reviewNote TEXT NOT NULL DEFAULT '',
+    taskId INTEGER,
+    appliedAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
+  /** 基线变更申请：审批通过才改 BAC，驳回则偏差继续体现在 EAC/CPI */
+  CREATE TABLE IF NOT EXISTS baselineChanges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    taskId INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    sourceItemId INTEGER,
+    source TEXT NOT NULL DEFAULT 'manual',
+    reason TEXT NOT NULL DEFAULT '',
+    bacBefore REAL NOT NULL DEFAULT 0,
+    bacAfter REAL NOT NULL DEFAULT 0,
+    remainingBefore REAL,
+    remainingAfter REAL,
+    finishBefore TEXT,
+    finishAfter TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    applicant TEXT NOT NULL,
+    approver TEXT,
+    reviewNote TEXT NOT NULL DEFAULT '',
+    appliedAt TEXT NOT NULL,
+    decidedAt TEXT
+  );
+
+  /** 预警：同一对象同一规则只保留一条，24 小时去重后再次通知 */
+  CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    projectId INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+    targetType TEXT NOT NULL,
+    targetId INTEGER,
+    ruleCode TEXT NOT NULL,
+    level TEXT NOT NULL DEFAULT 'yellow',
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    handleNote TEXT NOT NULL DEFAULT '',
+    handledBy TEXT,
+    handledAt TEXT,
+    firstAt TEXT NOT NULL,
+    lastAt TEXT NOT NULL,
+    lastNotifiedAt TEXT,
+    escalatedAt TEXT,
+    UNIQUE(targetType, targetId, ruleCode)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_task_assignees_task ON taskAssignees(taskId, userName);
   CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON taskChecklistItems(taskId, sortOrder);
   CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON taskDependencies(taskId);
@@ -686,6 +748,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_task_snapshots_date ON taskSnapshots(snapshotDate);
   CREATE INDEX IF NOT EXISTS idx_project_snapshots_date ON projectSnapshots(snapshotDate);
   CREATE INDEX IF NOT EXISTS idx_work_audit_entity ON workAuditLogs(entity, entityId, createdAt);
+  CREATE INDEX IF NOT EXISTS idx_temp_tasks_status ON tempTaskRequests(status, projectId);
+  CREATE INDEX IF NOT EXISTS idx_baseline_changes_status ON baselineChanges(status, projectId);
+  CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, projectId, level);
 `);
 
 const SOFTWARE_VERSION_COLUMNS = {
@@ -2102,7 +2167,21 @@ const WORK_PROGRESS_CONFIG = {
   blockOverdueWorkdays: 2,
   missingReportDays: 2,
   overloadRatio: 1.2,
-  snapshotHour: 0
+  snapshotHour: 0,
+  // 阶段二：挣值口径与预警阈值
+  pvScoreFloor: 0.1,
+  spiYellow: 0.9,
+  spiRed: 0.8,
+  cpiYellow: 0.9,
+  cpiRed: 0.8,
+  milestoneDelayRedDays: 5,
+  aggregateYellowDays: 7,
+  alertDedupHours: 24,
+  escalateWorkdays: 3,
+  longHoursThreshold: 10,
+  stalledWorkdays: 3,
+  weeklyCapacityHours: 40,
+  forecastHorizonDays: 14
 };
 
 function seedWorkProgressConfig() {
@@ -2116,7 +2195,7 @@ function seedWorkProgressConfig() {
 }
 
 /** 读取配置原始值（迁移期间 appConfig 已就绪）。 */
-function configValue(key, fallback) {
+export function configValue(key, fallback) {
   const row = db.prepare('SELECT value FROM appConfig WHERE key = ?').get(key);
   if (!row) return fallback;
   try {
@@ -2255,6 +2334,31 @@ function migrateWorkProgress() {
   }
 }
 
+/**
+ * 阶段二迁移：执行监控所需列。新表由 CREATE TABLE IF NOT EXISTS 建好，
+ * 列补齐与配置种子幂等，可重复启动；首次执行前同样留一份备份。
+ */
+function migrateExecution() {
+  const marker = path.join(dataDir, '.work-execution-v1');
+  if (!fs.existsSync(marker)) {
+    const backupDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const source = path.join(dataDir, 'pms.db');
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+    }
+    fs.writeFileSync(marker, new Date().toISOString());
+  }
+  ensureColumn('tasks', 'blockedAt', 'TEXT');
+  ensureColumn('dailyReportItems', 'reviewNote', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('dailyReportItems', 'reviewedBy', 'TEXT');
+  ensureColumn('dailyReportItems', 'reviewedAt', 'TEXT');
+  ensureColumn('projectSnapshots', 'pvHours', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('projectSnapshots', 'evHours', 'REAL NOT NULL DEFAULT 0');
+  seedWorkProgressConfig();
+}
+
 migrateSoftwareReleaseFlow();
 ensureColumn('notifications', 'changeId', 'INTEGER');
 ensureColumn('requirements', 'reviewNotifiers', "TEXT NOT NULL DEFAULT ''");
@@ -2302,6 +2406,7 @@ migrateRosterRoleColumns(db);
 dropMemberRoleColumn(db);
 migrateDailyReports();
 migrateWorkProgress();
+migrateExecution();
 seedDatabase();
 seedOperationsDatabase();
 seedFlowSteps(db);

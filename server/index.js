@@ -14,6 +14,25 @@ import {
   projectDailyCoverage
 } from './daily-report.js';
 import {
+  alertSummary,
+  evaluateAlerts,
+  handleAlert,
+  listAlerts,
+  startAlertScheduler
+} from './alerts.js';
+import { projectEarnedValue, projectSeries } from './earned-value.js';
+import {
+  baselineChangeFromItem,
+  createBaselineChange,
+  decideBaselineChange,
+  decideReviewItems,
+  decideTempTask,
+  listBaselineChanges,
+  listTempTasks,
+  replaceTempTasks,
+  reviewBoard
+} from './execution.js';
+import {
   MEASURE_METHODS,
   alignAssigneeRemaining,
   applyReportItem,
@@ -3998,6 +4017,7 @@ app.get(
         bacHours: project.baselineBacHours || null
       },
       metrics: rollup,
+      earned: projectEarnedValue(project.id, toDateStr()),
       tasks: leafTasks(tasks).map((task) => ({
         id: task.id,
         title: task.title,
@@ -4037,13 +4057,19 @@ app.get(
       : 'pending';
     const rows = db
       .prepare(
-        `SELECT a.*, t.title AS taskTitle, t.projectId, t.assignee, p.name AS projectName, p.code AS projectCode
+        `SELECT a.*, t.title AS taskTitle, t.projectId, t.assignee, p.name AS projectName, p.code AS projectCode,
+                t.dod, t.deliverableType, t.deliverableUrl, t.bacHours, t.acHours, t.remainingHours,
+                t.confirmedProgress, t.isCritical
          FROM taskAcceptances a
          JOIN tasks t ON t.id = a.taskId
          JOIN projects p ON p.id = t.projectId
          WHERE a.result = ? ORDER BY a.appliedAt DESC`
       )
       .all(status);
+    const today = toDateStr();
+    const checklistStmt = db.prepare(
+      'SELECT id, name, weight, isDod, checked FROM taskChecklistItems WHERE taskId = ? ORDER BY sortOrder, id'
+    );
     const visible = rows.filter((row) => {
       try {
         assertProjectVisible(req, row.projectId);
@@ -4053,11 +4079,25 @@ app.get(
       }
     });
     res.json({
-      acceptances: visible.map((row) => ({
-        ...row,
-        evidence: safeJson(row.evidence, []),
-        applicantMember: memberOf(row.applicant)
-      }))
+      acceptances: visible
+        .map((row) => {
+          const checklist = checklistStmt.all(row.taskId);
+          const evidence = safeJson(row.evidence, []);
+          return {
+            ...row,
+            evidence,
+            evidenceCount: evidence.length,
+            missingEvidence: evidence.length === 0,
+            checklist,
+            dodItems: checklist.filter((item) => item.isDod),
+            daysWaiting: row.appliedAt ? Math.max(0, daysBetween(String(row.appliedAt).slice(0, 10), today)) : 0,
+            applicantMember: memberOf(row.applicant)
+          };
+        })
+        .sort(
+          (a, b) =>
+            Number(b.missingEvidence) - Number(a.missingEvidence) || b.daysWaiting - a.daysWaiting
+        )
     });
   })
 );
@@ -4153,6 +4193,363 @@ app.post(
     const date = parseDateInput(req.body?.date, '快照日期') || toDateStr();
     const result = snapshotDay(date);
     audit(req.actor, 'run_snapshot', result.date, `任务 ${result.tasks} 条，项目 ${result.projects} 条`);
+    res.json(result);
+  })
+);
+
+// ---------------- 阶段二：挣值、审阅、变更与预警 ----------------
+
+/** 业务规则里的显式异常统一转 400，避免落到 500 的通用提示。 */
+function actionError(error) {
+  if (error?.status) throw error;
+  throw httpError(400, error?.message || '操作失败');
+}
+
+function visibleGroup(groups, req) {
+  return groups.filter((group) => {
+    try {
+      assertProjectVisible(req, group.projectId);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function assertProjectReviewer(req, projectId) {
+  assertProjectVisible(req, projectId);
+  if (isProjectOwner(req, projectId)) return;
+  assertPermission(req, 'project:task');
+}
+
+app.get(
+  '/api/projects/:id/earned-value',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const date = parseDateInput(req.query.date, '统计日期') || toDateStr();
+    const earned = projectEarnedValue(req.params.id, date);
+    if (!earned) throw httpError(404, '项目不存在');
+    res.json({ earned });
+  })
+);
+
+app.get(
+  '/api/projects/:id/earned-series',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-29);
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    requireDateRange(from, to);
+    res.json(projectSeries(req.params.id, from, to));
+  })
+);
+
+app.get(
+  '/api/projects/:id/cockpit',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    if (!project) throw httpError(404, '项目不存在');
+    const date = toDateStr();
+    const earned = projectEarnedValue(project.id, date);
+    const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ? ORDER BY sortOrder, id').all(project.id);
+    const leaves = leafTasks(tasks);
+    const pendingAcceptances = db
+      .prepare(
+        `SELECT a.id, a.taskId, a.applicant, a.appliedAt, a.appliedAt AS appliedDate, t.title AS taskTitle, t.assignee,
+                t.dod, t.deliverableType, t.deliverableUrl, t.bacHours, t.isCritical
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE a.result = 'pending' AND t.projectId = ?
+         ORDER BY a.appliedAt`
+      )
+      .all(project.id)
+      .map((row) => ({
+        ...row,
+        daysWaiting: Math.max(0, daysBetween(String(row.appliedAt).slice(0, 10), date))
+      }));
+    const alerts = listAlerts({ status: 'open', projectId: project.id });
+    const todayReports = new Map(
+      db
+        .prepare("SELECT author, status, totalHours FROM dailyReports WHERE reportDate = ?")
+        .all(date)
+        .map((row) => [row.author, row])
+    );
+    const teamToday = [];
+    const teamMap = new Map();
+    leaves.forEach((task) => {
+      const names = assigneesOf(task);
+      names.forEach((name) => {
+        if (!name) return;
+        if (!teamMap.has(name)) {
+          const report = todayReports.get(name);
+          teamMap.set(name, {
+            name,
+            taskCount: 0,
+            blockedCount: 0,
+            remainingHours: 0,
+            reportStatus: report?.status || null,
+            reportHours: Number(report?.totalHours) || 0
+          });
+        }
+        const entry = teamMap.get(name);
+        entry.taskCount += 1;
+        entry.remainingHours += Number(task.remainingHours) || 0;
+        if (Number(task.blocked)) entry.blockedCount += 1;
+      });
+    });
+    teamMap.forEach((entry) => teamToday.push({ ...entry, remainingHours: Math.round(entry.remainingHours * 10) / 10 }));
+    teamToday.sort((a, b) => b.taskCount - a.taskCount || a.name.localeCompare(b.name));
+    const series = projectSeries(project.id, offsetDate(-29), date);
+    const projectView = viewProject(project, tasks);
+    res.json({
+      project: projectView,
+      date,
+      metrics: rollupProject(tasks),
+      earned,
+      series,
+      statusStats: {
+        total: leaves.length,
+        done: leaves.filter((task) => Number(task.confirmedProgress) >= 100).length,
+        blocked: leaves.filter((task) => Number(task.blocked)).length,
+        overdue: leaves.filter(
+          (task) => task.dueDate && task.dueDate < date && Number(task.confirmedProgress) < 100
+        ).length
+      },
+      pendingAcceptances,
+      alerts,
+      teamToday
+    });
+  })
+);
+
+app.get(
+  '/api/reviews',
+  route((req, res) => {
+    const date = parseDateInput(req.query.date, '审阅日期') || toDateStr();
+    const projectId = Number(req.query.projectId) || null;
+    if (projectId) assertProjectVisible(req, projectId);
+    const board = reviewBoard(date, projectId);
+    board.groups = visibleGroup(board.groups, req);
+    board.summary = {
+      projects: board.groups.length,
+      items: board.groups.reduce((sum, group) => sum + group.items.length, 0),
+      anomalies: board.groups.reduce((sum, group) => sum + group.anomalyCount, 0),
+      pending: board.groups.reduce((sum, group) => sum + group.pendingCount, 0)
+    };
+    res.json(board);
+  })
+);
+
+app.post(
+  '/api/reviews/decision',
+  route((req, res) => {
+    const itemIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(Number).filter(Boolean) : [];
+    if (!itemIds.length) throw httpError(400, '请选择要处理的条目');
+    const rows = db
+      .prepare(
+        `SELECT i.id, i.projectId FROM dailyReportItems i
+         WHERE i.id IN (${itemIds.map(() => '?').join(',')})`
+      )
+      .all(...itemIds);
+    if (!rows.length) throw httpError(404, '条目不存在');
+    const projectIds = [...new Set(rows.map((row) => row.projectId))];
+    projectIds.forEach((projectId) => assertProjectReviewer(req, projectId));
+    let result;
+    try {
+      result = decideReviewItems({
+        itemIds,
+        action: text(req.body?.action),
+        comment: text(req.body?.comment),
+        reviewer: req.actorName
+      });
+    } catch (error) {
+      actionError(error);
+    }
+    res.json(result);
+  })
+);
+
+app.get(
+  '/api/temp-tasks',
+  route((req, res) => {
+    const projectId = Number(req.query.projectId) || null;
+    if (projectId) assertProjectVisible(req, projectId);
+    const list = listTempTasks({
+      status: text(req.query.status) || 'pending',
+      projectId
+    }).filter((row) => {
+      try {
+        assertProjectVisible(req, row.projectId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    res.json({ tempTasks: list });
+  })
+);
+
+app.post(
+  '/api/temp-tasks/:id/decision',
+  route((req, res) => {
+    const request = db.prepare('SELECT * FROM tempTaskRequests WHERE id = ?').get(req.params.id);
+    if (!request) throw httpError(404, '临时任务不存在');
+    assertProjectReviewer(req, request.projectId);
+    const result = ['approved', 'rejected'].includes(req.body?.result) ? req.body.result : '';
+    if (!result) throw httpError(400, '请选择通过或驳回');
+    let decided;
+    try {
+      decided = decideTempTask(request.id, {
+        result,
+        note: text(req.body?.note),
+        reviewer: req.actorName
+      });
+    } catch (error) {
+      actionError(error);
+    }
+    audit(req.actor, 'decide_temp_task', request.title, result === 'approved' ? '通过并追加基线' : '驳回并归入计划外工作');
+    res.json(decided);
+  })
+);
+
+app.get(
+  '/api/baseline-changes',
+  route((req, res) => {
+    const projectId = Number(req.query.projectId) || null;
+    if (projectId) assertProjectVisible(req, projectId);
+    const list = listBaselineChanges({
+      status: text(req.query.status) || 'pending',
+      projectId
+    }).filter((row) => {
+      try {
+        assertProjectVisible(req, row.projectId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    res.json({ changes: list });
+  })
+);
+
+app.post(
+  '/api/baseline-changes',
+  route((req, res) => {
+    const projectId = Number(req.body?.projectId);
+    if (!projectId) throw httpError(400, '请选择项目');
+    assertProjectVisible(req, projectId);
+    if (!isProjectOwner(req, projectId)) assertPermission(req, 'project:settings');
+    const taskId = Number(req.body?.taskId) || null;
+    let id;
+    try {
+      id = createBaselineChange({
+        projectId,
+        taskId,
+        reason: text(req.body?.reason),
+        bacAfter: req.body?.bacAfter,
+        remainingAfter: req.body?.remainingAfter ?? null,
+        applicant: req.actorName
+      });
+    } catch (error) {
+      actionError(error);
+    }
+    const change = db.prepare('SELECT * FROM baselineChanges WHERE id = ?').get(id);
+    audit(req.actor, 'apply_baseline_change', `项目 ${projectId}`, `BAC ${change.bacBefore}h → ${change.bacAfter}h`);
+    res.status(201).json({ change });
+  })
+);
+
+app.post(
+  '/api/baseline-changes/:id/decision',
+  route((req, res) => {
+    const change = db.prepare('SELECT * FROM baselineChanges WHERE id = ?').get(req.params.id);
+    if (!change) throw httpError(404, '变更申请不存在');
+    assertProjectVisible(req, change.projectId);
+    if (!hasGlobalScope(req) && change.applicant === req.actorName) {
+      throw httpError(403, '不能审批自己发起的基线变更');
+    }
+    assertPermission(req, 'project:change:decide');
+    const result = ['approved', 'rejected'].includes(req.body?.result) ? req.body.result : '';
+    if (!result) throw httpError(400, '请选择通过或驳回');
+    let decided;
+    try {
+      decided = decideBaselineChange(change.id, {
+        result,
+        note: text(req.body?.note),
+        approver: req.actorName
+      });
+    } catch (error) {
+      actionError(error);
+    }
+    res.json(decided);
+  })
+);
+
+app.get(
+  '/api/alerts',
+  route((req, res) => {
+    const projectId = Number(req.query.projectId) || null;
+    if (projectId) assertProjectVisible(req, projectId);
+    const alerts = listAlerts({
+      status: text(req.query.status) || 'open',
+      projectId,
+      level: text(req.query.level) || null
+    }).filter((row) => {
+      if (!row.projectId) return true;
+      try {
+        assertProjectVisible(req, row.projectId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    res.json({ alerts, summary: alertSummary() });
+  })
+);
+
+app.get(
+  '/api/alerts/summary',
+  route((req, res) => {
+    res.json(alertSummary());
+  })
+);
+
+app.post(
+  '/api/alerts/run',
+  route((req, res) => {
+    assertPermission(req, 'system:audit');
+    const date = parseDateInput(req.body?.date, '评估日期') || toDateStr();
+    const result = evaluateAlerts({ date });
+    audit(req.actor, 'run_alerts', date, `新建 ${result.created}，更新 ${result.updated}，升级 ${result.escalated}`);
+    res.json(result);
+  })
+);
+
+app.post(
+  '/api/alerts/:id/handle',
+  route((req, res) => {
+    const alert = db.prepare('SELECT * FROM alerts WHERE id = ?').get(req.params.id);
+    if (!alert) throw httpError(404, '预警不存在');
+    if (alert.projectId) {
+      assertProjectVisible(req, alert.projectId);
+      if (!isProjectOwner(req, alert.projectId)) assertPermission(req, 'project:task');
+    } else if (alert.targetType === 'member') {
+      const actor = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(req.actorName);
+      if (!hasGlobalScope(req) && Number(actor?.id) !== Number(alert.targetId)) {
+        throw httpError(403, '只能处理本人名下的预警');
+      }
+    }
+    let result;
+    try {
+      result = handleAlert(alert.id, {
+        action: text(req.body?.action),
+        note: text(req.body?.note),
+        actor: req.actorName
+      });
+    } catch (error) {
+      actionError(error);
+    }
+    audit(req.actor, 'handle_alert', alert.title, `${result.status}${text(req.body?.note) ? `：${text(req.body?.note)}` : ''}`);
     res.json(result);
   })
 );
@@ -6281,6 +6678,30 @@ function replacePlanItems(reportId, items) {
   (items || []).forEach((item) => insert.run(reportId, item.taskId, item.planHours, item.note));
 }
 
+/** 日报里的临时任务申请：只校验字段，审核通过后才真正进入 WBS。 */
+function normalizeTempTasks(rawItems, projectIds) {
+  if (!Array.isArray(rawItems)) return [];
+  const projectSet = new Set(projectIds);
+  return rawItems
+    .map((raw) => ({
+      projectId: Number(raw?.projectId) || projectIds[0],
+      title: text(raw?.title),
+      reason: text(raw?.reason),
+      estimateHours: Number(raw?.estimateHours) || 0,
+      assignee: text(raw?.assignee),
+      planDate: parseDateInput(raw?.planDate, '计划开始日期')
+    }))
+    .filter((item) => item.title)
+    .map((item) => {
+      if (!projectSet.has(item.projectId)) throw httpError(400, '临时任务必须属于所选项目');
+      if (item.estimateHours <= 0 || item.estimateHours > 200) {
+        throw httpError(400, `临时任务「${item.title}」的估算工时需在 0-200 小时之间`);
+      }
+      return item;
+    })
+    .slice(0, 10);
+}
+
 function replaceDailyReportProjects(reportId, projectIds) {
   db.prepare('DELETE FROM dailyReportProjects WHERE reportId = ?').run(reportId);
   const insert = db.prepare(
@@ -6410,6 +6831,7 @@ app.post(
     replaceDailyReportItems(reportId, normalized.items);
     replaceNonProject(reportId, nonProject);
     replacePlanItems(reportId, planItems);
+    replaceTempTasks(reportId, normalizeTempTasks(body.tempTasks, projectIds));
     res.status(201).json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(reportId)) });
   })
 );
@@ -6496,6 +6918,9 @@ app.patch(
     if (normalized) replaceDailyReportItems(report.id, normalized.items);
     if (nonProject) replaceNonProject(report.id, nonProject);
     if (planItems) replacePlanItems(report.id, planItems);
+    if (Array.isArray(body.tempTasks)) {
+      replaceTempTasks(report.id, normalizeTempTasks(body.tempTasks, projectIds));
+    }
     res.json({ report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)) });
   })
 );
@@ -6645,6 +7070,28 @@ app.post(
       };
     }).filter(Boolean);
 
+    // 剩余工时上调且原因为需求/范围变更时，自动生成基线变更申请，等审批通过才改 BAC
+    const baselineChanges = [];
+    db.prepare('SELECT * FROM dailyReportItems WHERE reportId = ? AND taskId IS NOT NULL ORDER BY id')
+      .all(report.id)
+      .forEach((item) => {
+        const change = baselineChangeFromItem(item, report.author);
+        if (!change?.created) return;
+        baselineChanges.push(change.id);
+        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(item.taskId);
+        const project = task ? db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId) : null;
+        if (project?.owner) {
+          notify({
+            kind: 'project',
+            title: '新的基线变更申请',
+            body: `${report.author} 在日报中申请调整「${task.title}」的基线：${item.remainingIncreaseReason}`,
+            recipient: project.owner,
+            sender: report.author,
+            link: '/changes'
+          });
+        }
+      });
+
     const projects = projectIds
       .map((projectId) => db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId))
       .filter(Boolean);
@@ -6663,6 +7110,7 @@ app.post(
     res.json({
       report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
       effects,
+      baselineChanges,
       autoCompleted: autoCompleted.map((item) => ({
         projectId: item.project.id,
         projectName: item.project.name,
@@ -7648,6 +8096,7 @@ app.use((error, req, res, next) => {
 });
 
 startSnapshotScheduler();
+startAlertScheduler();
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

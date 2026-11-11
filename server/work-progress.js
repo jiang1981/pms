@@ -1,6 +1,7 @@
 import { db } from './db.js';
 import { toDateStr } from './date.js';
 import { leafTasks, projectHealth, taskStats } from './domain.js';
+import { pvEvFor } from './earned-value.js';
 
 /**
  * 阶段一进度口径：所有进度均由系统按计量方式计算，人工不直接写百分比。
@@ -512,14 +513,16 @@ export function snapshotDay(date = toDateStr()) {
   const projects = db.prepare('SELECT * FROM projects').all();
   const projectStatement = db.prepare(
     `INSERT INTO projectSnapshots
-       (projectId, snapshotDate, bacTotal, selfProgress, confirmedProgress, acHours, remainingHours, healthKey, healthLabel)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (projectId, snapshotDate, bacTotal, selfProgress, confirmedProgress, acHours, remainingHours, pvHours, evHours, healthKey, healthLabel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(projectId, snapshotDate) DO UPDATE SET
        bacTotal = excluded.bacTotal,
        selfProgress = excluded.selfProgress,
        confirmedProgress = excluded.confirmedProgress,
        acHours = excluded.acHours,
        remainingHours = excluded.remainingHours,
+       pvHours = excluded.pvHours,
+       evHours = excluded.evHours,
        healthKey = excluded.healthKey,
        healthLabel = excluded.healthLabel`
   );
@@ -527,6 +530,7 @@ export function snapshotDay(date = toDateStr()) {
     const projectTasks = tasks.filter((task) => task.projectId === project.id);
     const rollup = rollupProject(projectTasks);
     const health = projectHealth(project, rollup.confirmedProgress, taskStats(projectTasks));
+    const earned = pvEvFor(project.id, date);
     projectStatement.run(
       project.id,
       date,
@@ -535,6 +539,8 @@ export function snapshotDay(date = toDateStr()) {
       rollup.confirmedProgress,
       rollup.ac,
       rollup.remaining,
+      earned.pv,
+      earned.ev,
       health.key,
       health.label
     );

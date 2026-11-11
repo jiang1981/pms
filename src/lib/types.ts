@@ -869,6 +869,7 @@ export interface DailyReport {
   items?: DailyReportItem[];
   nonProject?: DailyReportNonProject[];
   planItems?: DailyReportPlanItem[];
+  tempTasks?: TempTask[];
   itemCount: number;
   completedCount: number;
   averageProgress: number;
@@ -892,6 +893,21 @@ export interface TaskAcceptance {
   projectName?: string;
   projectCode?: string;
   applicantMember?: Member;
+  /** 验收页补充字段：证据条数、DoD 逐项与等待天数（服务端计算并已按缺失证据 + 等待天数排序） */
+  evidenceCount?: number;
+  missingEvidence?: boolean;
+  checklist?: TaskChecklistItem[];
+  dodItems?: TaskChecklistItem[];
+  daysWaiting?: number;
+  dod?: string;
+  deliverableType?: string;
+  deliverableUrl?: string;
+  bacHours?: number;
+  acHours?: number;
+  remainingHours?: number | null;
+  confirmedProgress?: number;
+  isCritical?: number;
+  assignee?: string | null;
 }
 
 export interface ProjectSnapshot {
@@ -1810,5 +1826,259 @@ export interface RequirementReviewNode {
   roleDuty: string;
   createdAt: string;
   decidedAt: string | null;
+}
+
+/* ---------- 阶段二：挣值 / 审阅 / 变更 / 预警 ---------- */
+
+export type AlertLevel = 'red' | 'yellow';
+export type AlertStatus = 'open' | 'handled' | 'accepted' | 'false_positive';
+export type ReviewAction = 'through' | 'comment' | 'request_change';
+export type TempTaskStatus = 'pending' | 'approved' | 'rejected';
+export type BaselineChangeStatus = 'pending' | 'approved' | 'rejected';
+
+/** 挣值指标：PV 不足 BAC 的 10% 时 scoreEnabled=false，只展示不评分 */
+export interface EarnedValue {
+  projectId: number;
+  date: string;
+  baseline: { lockedAt: string | null; finishDate: string | null; bacHours: number | null };
+  actualDates: { startDate: string | null; endDate: string | null };
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  remaining: number;
+  spi: number | null;
+  cpi: number | null;
+  scoreEnabled: boolean;
+  pvRatio: number;
+  percentComplete: number;
+  eac: number;
+  etc: number;
+  vac: number;
+  forecastFinishDate: string;
+  forecastDelayWorkdays: number;
+  criticalRemainingHours: number;
+  criticalTaskIds: number[];
+}
+
+export interface EarnedSeriesPoint {
+  date: string;
+  pv: number;
+  ev: number | null;
+  ac: number | null;
+  remaining: number | null;
+}
+
+export interface EarnedSeries {
+  projectId: number;
+  from: string;
+  to: string;
+  baselineFinishDate: string | null;
+  points: EarnedSeriesPoint[];
+}
+
+export interface ProjectCockpitPendingAcceptance {
+  id: number;
+  taskId: number;
+  applicant: string;
+  appliedAt: string;
+  appliedDate: string;
+  taskTitle: string;
+  assignee: string | null;
+  dod: string;
+  deliverableType: string;
+  deliverableUrl: string;
+  bacHours: number;
+  isCritical: number;
+  daysWaiting: number;
+}
+
+export interface ProjectCockpitTeamRow {
+  name: string;
+  taskCount: number;
+  blockedCount: number;
+  remainingHours: number;
+  reportStatus: string | null;
+  reportHours: number;
+}
+
+export interface ProjectCockpitData {
+  project: Project;
+  date: string;
+  metrics: {
+    total: number;
+    bac: number;
+    ac: number;
+    remaining: number;
+    selfProgress: number;
+    confirmedProgress: number;
+  };
+  earned: EarnedValue;
+  series: EarnedSeries;
+  statusStats: { total: number; done: number; blocked: number; overdue: number };
+  pendingAcceptances: ProjectCockpitPendingAcceptance[];
+  alerts: Alert[];
+  teamToday: ProjectCockpitTeamRow[];
+}
+
+export interface Alert {
+  id: number;
+  projectId: number | null;
+  targetType: string;
+  targetId: number;
+  ruleCode: string;
+  ruleLabel: string;
+  level: AlertLevel;
+  title: string;
+  detail: string;
+  status: AlertStatus;
+  statusMeta: { label: string; tone: Tone };
+  firstAt: string;
+  lastAt: string;
+  lastNotifiedAt: string | null;
+  escalatedAt: string | null;
+  handledBy: string | null;
+  handledAt: string | null;
+  handleNote: string;
+  waitingWorkdays: number;
+  projectCode?: string | null;
+  projectName?: string | null;
+  taskTitle?: string | null;
+  memberName?: string | null;
+}
+
+export interface AlertSummary {
+  red: number;
+  yellow: number;
+  open: number;
+}
+
+export interface AlertRunResult {
+  date: string;
+  created: number;
+  updated: number;
+  notified: number;
+  escalated: number;
+}
+
+export interface ReviewAnomaly {
+  code: string;
+  label: string;
+  tone: Tone;
+}
+
+export interface ReviewBoardItem extends DailyReportItem {
+  author: string;
+  projectCode: string;
+  projectName: string;
+  projectOwner: string;
+  taskTitle?: string;
+  taskBac?: number | null;
+  reportStatus: string;
+  submittedAt: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  anomalies: ReviewAnomaly[];
+  isAnomaly: boolean;
+  report: {
+    id: number;
+    author: string;
+    status: string;
+    totalHours: number;
+    reviewNote: string;
+    reviewedBy: string | null;
+    reviewedAt: string | null;
+  } | null;
+}
+
+export interface ReviewBoardGroup {
+  projectId: number;
+  projectCode: string;
+  projectName: string;
+  reports: {
+    id: number;
+    author: string;
+    status: string;
+    totalHours: number;
+    reviewNote: string;
+    reviewedBy: string | null;
+    reviewedAt: string | null;
+  }[];
+  items: ReviewBoardItem[];
+  nonProject: {
+    id: number;
+    reportId: number;
+    category: string;
+    hours: number;
+    note: string;
+    author: string;
+    anomalies: ReviewAnomaly[];
+  }[];
+  tempTasks: TempTask[];
+  anomalyCount: number;
+  pendingCount: number;
+}
+
+export interface ReviewBoard {
+  date: string;
+  groups: ReviewBoardGroup[];
+  summary: { projects: number; items: number; anomalies: number; pending: number };
+}
+
+export interface TempTask {
+  id: number;
+  reportId: number | null;
+  itemId: number | null;
+  projectId: number;
+  title: string;
+  reason: string;
+  estimateHours: number;
+  assignee: string;
+  planDate: string | null;
+  status: TempTaskStatus;
+  reviewer: string | null;
+  reviewNote: string;
+  taskId: number | null;
+  appliedAt: string;
+  decidedAt: string | null;
+  projectCode?: string;
+  projectName?: string;
+  reportDate?: string | null;
+  waitingWorkdays?: number;
+}
+
+export interface BaselineChange {
+  id: number;
+  projectId: number;
+  taskId: number | null;
+  sourceItemId: number | null;
+  source: string;
+  reason: string;
+  bacBefore: number;
+  bacAfter: number;
+  remainingBefore: number | null;
+  remainingAfter: number | null;
+  finishBefore: string | null;
+  finishAfter: string | null;
+  status: BaselineChangeStatus;
+  applicant: string;
+  approver: string | null;
+  reviewNote: string;
+  appliedAt: string;
+  decidedAt: string | null;
+  projectCode?: string;
+  projectName?: string;
+  taskTitle?: string | null;
+  waitingWorkdays?: number;
+}
+
+export interface TempTaskRequestInput {
+  projectId: number;
+  title: string;
+  reason: string;
+  estimateHours: number;
+  assignee: string;
+  planDate: string;
 }
 

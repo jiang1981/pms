@@ -13,6 +13,7 @@ import {
   FolderKanban,
   ListChecks,
   Loader2,
+  Plus,
   Save,
   Send,
   Sparkles,
@@ -25,7 +26,8 @@ import type {
   DailyReport,
   DailyReportDraft,
   DailyReportProjectSection,
-  DailyReportTask
+  DailyReportTask,
+  TempTask
 } from '../lib/types';
 import { measureMethodLabel } from '../lib/constants';
 import { formatDate } from '../lib/format';
@@ -50,6 +52,16 @@ type StagedItem = {
   blockReason: string;
   blockParty: string;
   evidence: EvidenceDraft[];
+};
+
+type TempTaskDraft = {
+  key: string;
+  projectId: number | '';
+  title: string;
+  reason: string;
+  estimateHours: string;
+  assignee: string;
+  planDate: string;
 };
 
 type InlineDraft = {
@@ -122,6 +134,8 @@ export default function ReportEditor() {
   const [form, setForm] = useState({ summary: '', completed: '', blockers: '', nextPlan: '' });
   const [formTouched, setFormTouched] = useState(Boolean(id));
   const [items, setItems] = useState<Record<number, StagedItem>>({});
+  const [tempTasks, setTempTasks] = useState<TempTaskDraft[]>([]);
+  const [existingTempTasks, setExistingTempTasks] = useState<TempTask[]>([]);
   const [editingTask, setEditingTask] = useState<number | null>(null);
   const [inline, setInline] = useState<InlineDraft>(emptyInline);
   const [saving, setSaving] = useState<'draft' | 'submit' | null>(null);
@@ -175,6 +189,21 @@ export default function ReportEditor() {
             };
           });
           setItems(staged);
+          const loadedTemp = report.tempTasks ?? [];
+          setExistingTempTasks(loadedTemp.filter((task) => task.status !== 'pending'));
+          setTempTasks(
+            loadedTemp
+              .filter((task) => task.status === 'pending')
+              .map((task) => ({
+                key: `temp-${task.id}`,
+                projectId: task.projectId,
+                title: task.title,
+                reason: task.reason,
+                estimateHours: String(task.estimateHours || ''),
+                assignee: task.assignee,
+                planDate: task.planDate || ''
+              }))
+          );
         })
         .catch((requestError: Error) => setLoadError(requestError.message));
       return () => {
@@ -381,10 +410,42 @@ export default function ReportEditor() {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
+  const updateTempTask = (key: string, patch: Partial<TempTaskDraft>) => {
+    setFormTouched(true);
+    setTempTasks((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  };
+
+  const addTempTask = () => {
+    if (!projectIds.length) {
+      toast('请先选择关联项目', 'error');
+      return;
+    }
+    setTempTasks((current) => [
+      ...current,
+      {
+        key: `temp-${Date.now()}`,
+        projectId: projectIds[0],
+        title: '',
+        reason: '',
+        estimateHours: '',
+        assignee: actor?.name || '',
+        planDate: reportDate
+      }
+    ]);
+  };
+
+  const removeTempTask = (key: string) => {
+    setTempTasks((current) => current.filter((row) => row.key !== key));
+  };
+
   const validate = () => {
     if (!projectIds.length) return '请至少选择一个项目';
     if (!form.summary.trim()) return '请填写当日进展';
     if (!form.nextPlan.trim()) return '请填写次日计划';
+    const invalidTemp = tempTasks.find(
+      (row) => row.title.trim() && !(Number(row.estimateHours) > 0)
+    );
+    if (invalidTemp) return `临时任务「${invalidTemp.title}」需要填写估算工时`;
     return null;
   };
 
@@ -403,6 +464,16 @@ export default function ReportEditor() {
         blockers: form.blockers.trim(),
         nextPlan: form.nextPlan.trim(),
         projectIds,
+        tempTasks: tempTasks
+          .filter((row) => row.title.trim() && Number(row.estimateHours) > 0)
+          .map((row) => ({
+            projectId: row.projectId === '' ? projectIds[0] : Number(row.projectId),
+            title: row.title.trim(),
+            reason: row.reason.trim(),
+            estimateHours: Number(row.estimateHours),
+            assignee: row.assignee || actor?.name || '',
+            planDate: row.planDate || reportDate
+          })),
         items: Object.values(items).map((item) => {
           const task = sections
             .find((section) => section.projectId === item.projectId)
@@ -1066,6 +1137,117 @@ export default function ReportEditor() {
                   <Send size={13} /> 提交日报
                 </button>
               </div>
+            </div>
+          </section>
+
+          <section className="panel editor-card">
+            <header className="editor-card-head">
+              <span className="editor-card-no">04</span>
+              <div>
+                <h2>临时任务申请</h2>
+                <p>计划外但需要正式排期的工作，随日报提交后由项目负责人审核，通过后进入 WBS 并追加基线</p>
+              </div>
+            </header>
+            <div className="editor-card-body">
+              {tempTasks.length === 0 && existingTempTasks.length === 0 && (
+                <div className="scope-empty">今天没有临时任务申请，可点击下方按钮添加。</div>
+              )}
+              {tempTasks.map((row) => (
+                <div className="form-grid" key={row.key} style={{ marginBottom: 14 }}>
+                  <label className="field">
+                    <span>所属项目</span>
+                    <select
+                      className="select"
+                      value={row.projectId}
+                      onChange={(event) =>
+                        updateTempTask(row.key, {
+                          projectId: event.target.value ? Number(event.target.value) : ''
+                        })
+                      }
+                    >
+                      <option value="">选择项目</option>
+                      {projectIds.map((projectId) => (
+                        <option value={projectId} key={projectId}>
+                          {projectMap.get(projectId)?.name || `项目 #${projectId}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>任务标题</span>
+                    <input
+                      className="input"
+                      value={row.title}
+                      placeholder="例如：补做 PLC 联调"
+                      onChange={(event) => updateTempTask(row.key, { title: event.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>估算工时</span>
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={row.estimateHours}
+                      placeholder="小时"
+                      onChange={(event) => updateTempTask(row.key, { estimateHours: event.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>负责人</span>
+                    <input
+                      className="input"
+                      value={row.assignee}
+                      onChange={(event) => updateTempTask(row.key, { assignee: event.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>计划日期</span>
+                    <input
+                      className="input"
+                      type="date"
+                      value={row.planDate}
+                      onChange={(event) => updateTempTask(row.key, { planDate: event.target.value })}
+                    />
+                  </label>
+                  <label className="field field-span-2">
+                    <span>申请原因</span>
+                    <input
+                      className="input"
+                      value={row.reason}
+                      placeholder="说明为什么不在原计划内、需要正式排期"
+                      onChange={(event) => updateTempTask(row.key, { reason: event.target.value })}
+                    />
+                  </label>
+                  <div className="field">
+                    <span>操作</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => removeTempTask(row.key)}
+                    >
+                      <Trash2 size={13} /> 移除
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {existingTempTasks.length > 0 && (
+                <div className="form-hint" style={{ marginBottom: 10 }}>
+                  已审核：
+                  {existingTempTasks
+                    .map((task) => `${task.title}（${task.status === 'approved' ? '通过' : '驳回'}）`)
+                    .join('、')}
+                </div>
+              )}
+              <button type="button" className="btn btn-ghost btn-sm" onClick={addTempTask}>
+                <Plus size={13} /> 添加临时任务
+              </button>
+            </div>
+            <div className="editor-card-foot">
+              <span>
+                <ClipboardCheck size={12} /> 通过后自动生成任务并追加基线；驳回则归入计划外工作
+              </span>
             </div>
           </section>
         </div>

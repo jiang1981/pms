@@ -2402,9 +2402,13 @@ export default function ProjectDetail() {
           </div>
         </div>
         <aside className="detail-hero-rail">
-          {headerActionButtons.length ? (
-            <div className="detail-hero-actions">{headerActionButtons}</div>
-          ) : null}
+          <div className="detail-hero-actions">
+            <Link className="btn btn-secondary" to={`/projects/${project.id}/cockpit`}>
+              <Activity size={14} />
+              驾驶舱
+            </Link>
+            {headerActionButtons}
+          </div>
         </aside>
       </section>
 

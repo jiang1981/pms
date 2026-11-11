@@ -1,6 +1,10 @@
 import { getIdentity } from './identity';
 import type {
+  Alert,
+  AlertRunResult,
+  AlertSummary,
   AppNotification,
+  BaselineChange,
   Checkin,
   CheckinResult,
   ControlSoftware,
@@ -24,8 +28,11 @@ import type {
   DailyReportEvidence,
   DailyReportNonProject,
   DailyReportPlanItem,
+  EarnedSeries,
+  EarnedValue,
   MeasureMethod,
   Project,
+  ProjectCockpitData,
   ProjectDetailData,
   ProjectDocument,
   ProjectMetrics,
@@ -45,6 +52,8 @@ import type {
   RequirementStage,
   RequirementStatus,
   RbacData,
+  ReviewAction,
+  ReviewBoard,
   ReviewConfig,
   ReviewTrial,
   RoleView,
@@ -54,6 +63,7 @@ import type {
   Task,
   TeamCockpitData,
   TeamData,
+  TempTask,
   Tone,
   Workspace
 } from './types';
@@ -191,6 +201,15 @@ export interface DailyReportItemInput {
   evidence?: DailyReportEvidence[];
 }
 
+export interface DailyReportTempTaskInput {
+  projectId: number;
+  title: string;
+  reason: string;
+  estimateHours: number;
+  assignee: string;
+  planDate: string;
+}
+
 export interface DailyReportInput {
   reportDate: string;
   summary: string;
@@ -201,6 +220,7 @@ export interface DailyReportInput {
   items?: DailyReportItemInput[];
   nonProject?: DailyReportNonProject[];
   planItems?: DailyReportPlanItem[];
+  tempTasks?: DailyReportTempTaskInput[];
   author?: string;
 }
 
@@ -622,6 +642,83 @@ export const api = {
       `/api/tasks/${id}/apply-complete`,
       json('POST', { evidence })
     ),
+
+  /* ---------- 阶段二：挣值 / 日报审阅 / 变更 / 预警 ---------- */
+
+  getEarnedValue: (projectId: number | string, date?: string) => {
+    const suffix = date ? `?date=${date}` : '';
+    return request<{ earned: EarnedValue }>(`/api/projects/${projectId}/earned-value${suffix}`);
+  },
+  getEarnedSeries: (projectId: number | string, params: { from?: string; to?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<EarnedSeries>(`/api/projects/${projectId}/earned-series${suffix}`);
+  },
+  getProjectCockpit: (projectId: number | string) =>
+    request<ProjectCockpitData>(`/api/projects/${projectId}/cockpit`),
+
+  getReviewBoard: (params: { date?: string; projectId?: number | string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.date) query.set('date', params.date);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<ReviewBoard>(`/api/reviews${suffix}`);
+  },
+  decideReviewItems: (input: { itemIds: number[]; action: ReviewAction; comment?: string }) =>
+    request<{ updated: number; action: ReviewAction; reviewResult: string }>(
+      '/api/reviews/decision',
+      json('POST', input)
+    ),
+
+  getTempTasks: (params: { status?: string; projectId?: number | string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ tempTasks: TempTask[] }>(`/api/temp-tasks${suffix}`);
+  },
+  decideTempTask: (id: number, input: { result: 'approved' | 'rejected'; note?: string }) =>
+    request<{ status: 'approved' | 'rejected'; taskId?: number }>(
+      `/api/temp-tasks/${id}/decision`,
+      json('POST', input)
+    ),
+
+  getBaselineChanges: (params: { status?: string; projectId?: number | string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ changes: BaselineChange[] }>(`/api/baseline-changes${suffix}`);
+  },
+  createBaselineChange: (input: {
+    projectId: number;
+    taskId?: number | null;
+    reason: string;
+    bacAfter: number;
+    remainingAfter?: number | null;
+  }) => request<{ change: BaselineChange }>('/api/baseline-changes', json('POST', input)),
+  decideBaselineChange: (id: number, input: { result: 'approved' | 'rejected'; note?: string }) =>
+    request<{ status: 'approved' | 'rejected' }>(
+      `/api/baseline-changes/${id}/decision`,
+      json('POST', input)
+    ),
+
+  getAlerts: (params: { status?: string; level?: string; projectId?: number | string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.level) query.set('level', params.level);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{ alerts: Alert[]; summary: AlertSummary }>(`/api/alerts${suffix}`);
+  },
+  getAlertSummary: () => request<AlertSummary>('/api/alerts/summary'),
+  runAlerts: (date?: string) =>
+    request<AlertRunResult>('/api/alerts/run', json('POST', date ? { date } : {})),
+  handleAlert: (id: number, input: { action: 'handled' | 'accepted' | 'false_positive'; note?: string }) =>
+    request<{ id: number; status: string }>(`/api/alerts/${id}/handle`, json('POST', input)),
+
   getAcceptances: (params: { status?: string; projectId?: number | string } = {}) => {
     const query = new URLSearchParams();
     if (params.status) query.set('status', params.status);
