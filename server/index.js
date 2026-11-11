@@ -909,54 +909,14 @@ app.get(
   })
 );
 
-/** 阶段三：移动端快速填报数据（当前用户当日草稿 + 我的任务剩余） */
+/** 日报待办：待我验收 / 待我审阅 / 待我审批 / 我负责的逾期任务 */
 app.get(
-  '/api/reports/quick',
+  '/api/reports/todos',
   route((req, res) => {
     const date = dayParam(req.query.date);
-    const report = db
-      .prepare('SELECT * FROM dailyReports WHERE author = ? AND reportDate = ?')
-      .get(req.actorName, date);
     const visibleProjects = scopeProjects(req, projectRows()).filter((project) =>
       ['planning', 'in_progress', 'on_hold'].includes(project.status)
     );
-    const visibleIds = new Set(visibleProjects.map((project) => project.id));
-    const tasks = db
-      .prepare(
-        `SELECT t.*, p.code AS projectCode, p.name AS projectName
-         FROM tasks t
-         JOIN projects p ON p.id = t.projectId
-         WHERE p.status IN ('planning', 'in_progress', 'on_hold')
-           AND (t.assignee = ? OR EXISTS (SELECT 1 FROM taskAssignees ta WHERE ta.taskId = t.id AND ta.userName = ?))
-           AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parentId = t.id)
-         ORDER BY p.id, t.sortOrder, t.id`
-      )
-      .all(req.actorName, req.actorName)
-      .filter((task) => visibleIds.has(task.projectId));
-    const projects = visibleProjects
-      .map((project) => ({
-        id: project.id,
-        code: project.code,
-        name: project.name,
-        owner: project.owner,
-        status: project.status,
-        tasks: tasks
-          .filter((task) => task.projectId === project.id)
-          .map((task) => ({
-            id: task.id,
-            title: task.title,
-            measureMethod: task.measureMethod || 'remaining',
-            remainingHours:
-              task.remainingHours == null
-                ? Math.max(0, Number(task.bacHours) - Number(task.acHours))
-                : Number(task.remainingHours),
-            bacHours: Number(task.bacHours),
-            acHours: Number(task.acHours),
-            confirmedProgress: Number(task.confirmedProgress),
-            entryStatus: 'in_progress'
-          }))
-      }))
-      .filter((project) => project.tasks.length);
     const ownerIds = visibleProjects.filter((project) => project.owner === req.actorName).map((project) => project.id);
     const acceptanceIds =
       can(req.actor, 'project:task') || hasGlobalScope(req) ? visibleProjects.map((project) => project.id) : ownerIds;
@@ -1003,13 +963,7 @@ app.get(
       { key: 'approval', label: '待我审批/处理', count: approvalCount, link: '/notifications' },
       { key: 'overdue', label: '我负责的逾期任务', count: overdueCount, link: '/projects' }
     ];
-    res.json({
-      date,
-      author: req.actorName,
-      report: report ? dailyReportView(report) : null,
-      projects,
-      todos
-    });
+    res.json({ date, todos });
   })
 );
 

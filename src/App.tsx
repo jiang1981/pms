@@ -28,7 +28,6 @@ import AlertCenter from './pages/AlertCenter';
 import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
 import WorkCalendar from './pages/WorkCalendar';
-import QuickReport from './pages/QuickReport';
 import Calibration from './pages/Calibration';
 import Assistant from './pages/Assistant';
 import ProjectRetrospective from './pages/ProjectRetrospective';
@@ -129,7 +128,7 @@ export default function App() {
         <Route path="notifications" element={<Notifications />} />
         <Route path="daily-reports" element={<Reports />} />
         <Route path="daily-reports/new" element={<ReportEditor />} />
-        <Route path="daily-reports/quick" element={<QuickReport />} />
+        <Route path="daily-reports/quick" element={<Navigate to="/daily-reports" replace />} />
         <Route path="assistant" element={<Assistant />} />
         <Route path="projects/:id/retrospective" element={<ProjectRetrospective />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />

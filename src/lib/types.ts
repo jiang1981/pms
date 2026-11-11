@@ -2086,7 +2086,7 @@ export interface TempTaskRequestInput {
   planDate: string;
 }
 
-/* ---------- 阶段三：健康度、管理视图、工作日历、快速日报 ---------- */
+/* ---------- 阶段三：健康度、管理视图、工作日历、日报待办 ---------- */
 
 export type HealthLevel = 'green' | 'yellow' | 'red';
 
@@ -2384,39 +2384,16 @@ export interface WorkCalendarData {
   leaves: WorkCalendarLeave[];
 }
 
-export interface QuickReportTask {
-  id: number;
-  title: string;
-  measureMethod: MeasureMethod;
-  remainingHours: number;
-  bacHours: number;
-  acHours: number;
-  confirmedProgress: number;
-  entryStatus: string;
-}
-
-export interface QuickReportProject {
-  id: number;
-  code: string;
-  name: string;
-  owner: string;
-  status: ProjectStatus;
-  tasks: QuickReportTask[];
-}
-
-export interface QuickReportTodo {
+export interface ReportTodo {
   key: string;
   label: string;
   count: number;
   link: string;
 }
 
-export interface QuickReportData {
+export interface ReportTodosData {
   date: string;
-  author: string;
-  report: DailyReport | null;
-  projects: QuickReportProject[];
-  todos: QuickReportTodo[];
+  todos: ReportTodo[];
 }
 
 export interface CalibrationRow {

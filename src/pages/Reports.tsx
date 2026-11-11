@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   FileText,
+  ListChecks,
   Plus,
   Search,
   TrendingUp,
@@ -52,11 +54,13 @@ function projectNames(report: DailyReport, projectMap: Map<number, string>) {
 export default function Reports() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useApi(() => api.getDailyReports(), []);
+  const { data: todoData } = useApi(() => api.getReportTodos(), []);
   const { data: projectData } = useApi(() => api.getProjects(), []);
   const [tab, setTab] = useState<Tab>('all');
   const [groupMode, setGroupMode] = useState<GroupMode>('date');
   const [keyword, setKeyword] = useState('');
   const [searchInput, setSearchInput] = useState('');
+  const [todosOpen, setTodosOpen] = useState(false);
 
   const projectMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -126,6 +130,7 @@ export default function Reports() {
   const counts = data?.counts;
   const coverage = data?.coverage;
   const current = data?.currentDayReport;
+  const todos = (todoData?.todos ?? []).filter((todo) => todo.count > 0);
 
   const createToday = () => navigate('/daily-reports/new');
   const openReport = (report: DailyReport) => {
@@ -195,6 +200,41 @@ export default function Reports() {
           <em>当日 24:00 后提交</em>
         </div>
       </div>
+
+      {todos.length > 0 && (
+        <section className={`report-todos ${todosOpen ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="report-todos-head"
+            aria-expanded={todosOpen}
+            onClick={() => setTodosOpen((open) => !open)}
+          >
+            <span className="report-todos-title">
+              <ListChecks size={15} />
+              <strong>待办处理</strong>
+            </span>
+            <span className="report-todos-summary">
+              {todos.map((todo) => (
+                <span key={todo.key}>
+                  {todo.label} <strong>{todo.count}</strong>
+                </span>
+              ))}
+            </span>
+            <ChevronDown size={15} className="report-todos-caret" />
+          </button>
+          {todosOpen && (
+            <div className="report-todos-grid">
+              {todos.map((todo) => (
+                <Link className="report-todo" to={todo.link} key={todo.key}>
+                  <span>{todo.label}</span>
+                  <strong>{todo.count}</strong>
+                  <ArrowRight size={13} />
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="report-current">
         <span className="report-current-accent" />

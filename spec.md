@@ -613,6 +613,7 @@ WHERE id=?
 - `GET /api/daily-reports/:id`：允许作者、该日报任一关联项目的负责人、`daily:viewAll`、全局范围；其余 403（证据随详情一并受限）。
 - `GET /api/acceptances`：仅保留 `applicant === req.actorName`、`isProjectOwner(req, row.projectId)`、`can(req.actor,'project:task')` 或 `daily:viewAll/全局` 的记录；验收材料随记录一起过滤。
 - `GET /api/alerts`：成员级（`targetType='member'`）仅保留 `targetId === 当前 systemUsers.id`、`team:view` 或全局；项目级继续按 `assertProjectVisible` 过滤。
+
 - `GET /api/alerts/summary`：改为基于与 `GET /api/alerts` 相同的可见集合统计，避免通过汇总数字泄露全员预警。
 - 写接口（审阅决策、验收决策、预警处理）保持现有校验，不改。
 
@@ -641,3 +642,49 @@ WHERE id=?
 - B2 已处理预警不再通知是有意为之；若条件升级为更高等级也不重复推送，避免骚扰，等级仍会更新。
 - S1 连续阻塞以首次时间为准；若业务改为「每次阻塞重置」，只需调整 CASE 条件，不影响数据结构。
 - S3 仅用既有权限键组合，不新增权限、不改角色数据；若团队成员角色缺少 `project:task` 导致审阅入口不可见，由管理员在角色设置中补齐，属于预期行为。
+
+## 35. 日报统一界面：快速日报下线 + 编辑器三层重构
+
+### 35.1 目标
+- 全站只保留一个日报入口：日报管理列表 + 统一编辑器；快速日报 `/daily-reports/quick` 下线。
+- 编辑器按「一份日报，三层信息」重构呈现，不改变 `dailyReports/dailyReportItems/tempTasks` 数据模型与保存/提交接口。
+- 保留快速日报「待办处理」能力，迁移到日报列表顶部。
+
+### 35.2 快速日报下线
+- 删除 `src/pages/QuickReport.tsx`。
+- `src/App.tsx`：删除 QuickReport 引入与路由；`daily-reports/quick` 改为 `<Navigate to="/daily-reports" replace />`，旧链接不出现 404。
+- `src/components/Layout.tsx`：移除「快速日报」导航项与 `Smartphone` 图标引入（移动端复用同一侧边栏，无第二份入口）。
+- 后端：`GET /api/reports/quick` 改为 `GET /api/reports/todos?date=`，只返回 `{ date, todos }`（待验收 / 待审阅日报 / 待审批处理 / 我负责的逾期任务），复用原计数 SQL；删除任务、项目、草稿载荷。
+- `src/lib/api.ts`：删除 `getQuickReport`，新增 `getReportTodos(date?)`。
+- `src/lib/types.ts`：删除 `QuickReportTask/QuickReportProject/QuickReportData`；`QuickReportTodo` 收敛为 `ReportTodo`，新增 `ReportTodosData`。
+- `src/pages/Reports.tsx`：新增折叠式「待办处理」卡片，位置在指标行之后、今日日报卡之前；数据源 `api.getReportTodos()`，四项待办带数量与链接；空待办不渲染。
+
+### 35.3 编辑器信息结构（三层）
+1. **页头（上下文）**：日期切换（前一天 / 今天 / 后一天）、负责人、当天关联项目（已选 chip + 「调整范围」展开全部可选项目）、当天概览（关联项目数、已记条目、合计工时、未填写任务数）。
+2. **主体（按任务聚合）**：
+   - 按项目分组，每个任务一张条目卡，全页仅一个 `.report-shell` 卡片容器，内部用分隔线分区，不再嵌套 `editor-card`，删除右侧 snapshot 卡片区。
+   - 收起态只展示：任务名、项目、计划工时（`bacHours`）、已记工时（`acHours`）、剩余工时（`remainingHours`），以及「已记录/阻塞」状态标记。
+   - 展开态字段：本次工时、剩余工时（remaining/fifty50 时必填）、检查项（checklist）、完成数量增量（count）、条目状态、阻塞原因 + 阻塞方（blocked 时）、证据链接（申请完成必填）、今日进展说明。
+   - 同一任务只有一个条目与一个展开区，不出现重复入口。
+3. **计划与佐证（主体之后）**：当日小结（当日进展 / 完成情况 / 阻塞与风险）、次日计划、计划外工作（临时任务申请 + 已审核结果）；证据只挂在任务条目内，不另设入口。
+4. **底部操作条**：固定在视口底部（内容区留出等量内边距），左侧显示「已记录 N 项 · 合计 Xh · 未填写 M 项」及校验清单摘要，右侧「保存草稿 / 提交日报」。
+5. **校验清单**：提交前检查缺工时、缺剩余、阻塞未写原因、申请完成无证据；沿用既有必填规则（当日进展、次日计划）并在清单中一行展示；错误只显示在字段下方一行，不使用整块彩色告警。
+
+### 35.4 响应式规则
+- 760px 以下：单列；条目卡默认收起；展开后核心字段（本次工时、剩余、状态）直接可见，其余字段通过「更多字段」展开。
+- 宽屏：条目卡默认收起，展开后字段两列排布，`minmax(0, …)` 约束防止横向撑破；不出现横向滚动。
+- 一套组件、一份状态：折叠/展开、范围调整、校验清单均由同一组件内的 state 控制，不做桌面/移动两套 JSX。
+
+### 35.5 样式清理
+- `src/pages/stage3.css`：删除「快速日报」整段（`.page-quick`、`.quick-*`）及 760px 下对应规则。
+- `src/pages/stage4.css`：删除 `.quick-todos*` / `.quick-todo*` 规则，迁移为 `reports.css` 中的 `.report-todos*`。
+- `src/pages/reports.css`：新增 `.report-shell`、`.report-task-*`、`.report-actionbar`、`.report-todos` 等规则；删除检索确认仅旧编辑器使用、重构后无引用的规则（`.editor-card*`、`.checkin-inline-*`、`.snapshot-*` 中确认无其他页面引用的部分），共用规则保留。
+- 删除前对每个选择器做全仓检索，确认无引用再删。
+
+### 35.6 验证
+1. `npm run build` 通过，TypeScript 无新增错误。
+2. 390px：从选项目到填写工时/剩余/状态、展开更多字段、保存草稿、提交日报全流程可用；`document.documentElement.scrollWidth === clientWidth`，无横向溢出；条目卡默认收起。
+3. 1280px：字段齐全（工时、剩余、检查项/数量、阻塞方与原因、证据、计划外工作、次日计划）；展开表单不撑破容器。
+4. 回归：日报列表、编辑器（新建/编辑）、日报详情正常；`/daily-reports/quick` 自动跳转 `/daily-reports`；侧边栏与移动端无「快速日报」入口。
+5. 待办卡片：四项数量与 `/api/reports/todos`、SQL 抽查一致；点击链接落到对应页面。
+6. 仅提交本次相关文件，输出提交号。

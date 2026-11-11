@@ -200,3 +200,40 @@
 ## R 回归汇总
 - [x] `.verify-audit\data` 连续启动两次，迁移幂等、阶段一至四数据行数不变。
 - [x] 阶段一至四关键页面回归；四项实测数据汇总成一次回归报告（含提交号）。
+
+---
+
+# 日报统一界面批次任务清单
+
+> 对应 [spec.md](file:///e:/projects/pms/spec.md) 第 35 节。顺序：下线 → 待办迁移 → 编辑器重构 → 清理 → 实测提交。
+
+## UI1 快速日报下线
+- [x] 删除 `src/pages/QuickReport.tsx`。
+- [x] `src/App.tsx` 移除 QuickReport 引入与路由，`daily-reports/quick` 重定向到 `/daily-reports`。
+- [x] `src/components/Layout.tsx` 移除「快速日报」导航项与 `Smartphone` 引入。
+- [x] 全仓检索 `quick` / `快速日报`，确认无残留入口。
+
+## UI2 待办能力迁移
+- [x] `server/index.js`：`/api/reports/quick` 改为 `/api/reports/todos`，仅返回 `{ date, todos }`，保留四项计数 SQL。
+- [x] `src/lib/types.ts`：删除 `QuickReport*` 类型，新增 `ReportTodo`、`ReportTodosData`。
+- [x] `src/lib/api.ts`：删除 `getQuickReport`，新增 `getReportTodos`。
+- [x] `src/pages/Reports.tsx`：指标行后新增折叠「待办处理」卡片，四项数量 + 链接，空态不渲染。
+
+## UI3 编辑器三层重构
+- [x] `src/pages/ReportEditor.tsx`：页头改为日期切换 + 负责人 + 关联项目 + 当日概览。
+- [x] 主体改为按项目分组的任务条目卡；收起态仅任务名/项目/计划/已记/剩余；展开态含全部填写字段。
+- [x] 删除右侧 snapshot 卡片区，计划与佐证（当日小结、次日计划、计划外工作）移到主体之后。
+- [x] 底部固定操作条：草稿/提交、已记录/合计工时/未填写数、校验清单；错误改为字段下一行。
+- [x] 760px 以下单列、条目默认收起、核心字段直出 + 「更多字段」展开；宽屏两列不横向溢出。
+- [x] 「清空」关联项目后不再被默认范围自动回填（`defaultScopeApplied` 只生效一次）。
+
+## UI4 样式与类型清理
+- [x] `stage3.css` 删除快速日报整段；`stage4.css` 删除 `.quick-todos*`。
+- [x] `reports.css` 新增 `.report-shell` / `.report-task-*` / `.report-actionbar` / `.report-todos`；删除仅旧编辑器使用的规则。
+- [x] 全仓检索确认删除项无引用；`npm run build` 通过。
+
+## UI5 实测与提交
+- [x] 390px：完整填写并提交、无横向溢出、条目卡默认收起、更多字段可展开。
+- [x] 1280px：字段齐全、展开表单不撑破。
+- [x] 日报列表/编辑/详情回归；`/daily-reports/quick` 重定向；待办数量与接口一致。
+- [x] 仅提交相关文件，输出提交号与实测结果。

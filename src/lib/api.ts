@@ -74,7 +74,7 @@ import type {
   ChangesRisksData,
   WorkCalendarData,
   WorkCalendarLeave,
-  QuickReportData,
+  ReportTodosData,
   CalibrationData,
   CalibrationSuggestion,
   AssistantDraftData,
@@ -916,7 +916,7 @@ export const api = {
   deleteDepartment: (id: number) => request<TeamData>(`/api/team/departments/${id}`, json('DELETE')),
   getTeamCockpit: () => request<TeamCockpitData>('/api/team/cockpit'),
 
-  /* ---------- 阶段三：健康度 / 管理视图 / 工作日历 / 快速日报 ---------- */
+  /* ---------- 阶段三：健康度 / 管理视图 / 工作日历 / 日报待办 ---------- */
   getHealthOverview: (date?: string) =>
     request<HealthOverview>(`/api/health/overview${date ? `?date=${date}` : ''}`),
   getProjectHealth: (projectId: number | string, date?: string) =>
@@ -964,8 +964,8 @@ export const api = {
   }) => request<{ leave: WorkCalendarLeave }>('/api/calendar/leaves', json('POST', input)),
   deleteLeave: (id: number) =>
     request<{ id: number; removed: boolean }>(`/api/calendar/leaves/${id}`, json('DELETE')),
-  getQuickReport: (date?: string) =>
-    request<QuickReportData>(`/api/reports/quick${date ? `?date=${date}` : ''}`),
+  getReportTodos: (date?: string) =>
+    request<ReportTodosData>(`/api/reports/todos${date ? `?date=${date}` : ''}`),
 
   getCalibration: (lookbackDays?: number) =>
     request<CalibrationData>(`/api/calibration${lookbackDays ? `?lookbackDays=${lookbackDays}` : ''}`),

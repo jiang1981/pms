@@ -24,7 +24,6 @@ import {
   Menu,
   Settings,
   SlidersHorizontal,
-  Smartphone,
   Sparkles,
   TrendingUp,
   Users,
@@ -160,7 +159,6 @@ const workspaceGroups: NavGroup[] = [
     icon: BookOpenText,
     items: [
       { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
-      { to: '/daily-reports/quick', label: '快速日报', icon: Smartphone },
       { to: '/assistant', label: '智能辅助', icon: Sparkles },
       { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
       { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
