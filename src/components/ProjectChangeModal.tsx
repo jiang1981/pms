@@ -559,20 +559,18 @@ export default function ProjectChangeModal({
                 />
               </FormField>
               <FormField label="挂到一级任务">
-                <select
-                  className="select"
+                <Select
                   value={addForm.parentId}
-                  onChange={(event) => setAddForm((prev) => ({ ...prev, parentId: event.target.value }))}
-                >
-                  <option value="">作为一级任务</option>
-                  {tasks
-                    .filter((task) => !task.parentId)
-                    .map((task) => (
-                      <option key={task.id} value={task.id}>
-                        {taskLabel(task)}
-                      </option>
-                    ))}
-                </select>
+                  options={[
+                    { value: '', label: '作为一级任务' },
+                    ...tasks
+                      .filter((task) => !task.parentId)
+                      .map((task) => ({ value: String(task.id), label: taskLabel(task) }))
+                  ]}
+                  onChange={(value) => setAddForm((prev) => ({ ...prev, parentId: value }))}
+                  placeholder="作为一级任务"
+                  ariaLabel="挂到一级任务"
+                />
               </FormField>
               <div className="form-field form-field-span">
                 <span className="field-label">计划时间</span>
@@ -591,18 +589,16 @@ export default function ProjectChangeModal({
           {itemType === 'task_update' && (
             <div className="form-grid">
               <FormField label="选择任务" required span={2}>
-                <select
-                  className="select"
+                <Select
                   value={updateForm.taskId}
-                  onChange={(event) => pickUpdateTask(event.target.value)}
-                >
-                  <option value="">请选择</option>
-                  {flatTasks.map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {taskLabel(task)}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: '请选择' },
+                    ...flatTasks.map((task) => ({ value: String(task.id), label: taskLabel(task) }))
+                  ]}
+                  onChange={(value) => pickUpdateTask(value)}
+                  placeholder="请选择"
+                  ariaLabel="选择任务"
+                />
               </FormField>
               {selectedUpdateTask && (
                 <>
@@ -653,18 +649,16 @@ export default function ProjectChangeModal({
           {itemType === 'task_delete' && (
             <div className="form-grid">
               <FormField label="选择任务" required span={2}>
-                <select
-                  className="select"
+                <Select
                   value={deleteTaskId}
-                  onChange={(event) => setDeleteTaskId(event.target.value)}
-                >
-                  <option value="">请选择</option>
-                  {flatTasks.map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {taskLabel(task)}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: '请选择' },
+                    ...flatTasks.map((task) => ({ value: String(task.id), label: taskLabel(task) }))
+                  ]}
+                  onChange={(value) => setDeleteTaskId(value)}
+                  placeholder="请选择"
+                  ariaLabel="选择任务"
+                />
               </FormField>
               {selectedDeleteTask && (
                 <p className="change-current-value">

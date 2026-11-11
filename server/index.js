@@ -4747,7 +4747,7 @@ app.post(
     ).run(
       softwareId,
       currentVersion,
-      parseDateInput(body.releaseDate, '发布日期') || toDateStr(),
+      toDateStr(),
       text(body.versionNotes) || '完成软件首次登记，纳入统一台账管理。',
       CURRENT_USER.name,
       now
@@ -4839,7 +4839,7 @@ app.post(
       version,
       parseDateInput(body.releaseDate, '计划发布日期') || toDateStr(),
       notes,
-      text(body.operator) || CURRENT_USER.name,
+      req.actorName,
       text(body.risk),
       text(body.rollback),
       projectId,

@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Send } from 'lucide-react';
 import { api } from '../lib/api';
-import { CURRENT_USER, MEMBERS, roleOf } from '../lib/constants';
+import { CURRENT_USER } from '../lib/constants';
 import type { ControlSoftware } from '../lib/types';
 import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
 import DatePicker from './DatePicker';
-import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
 
 interface Props {
@@ -26,8 +25,7 @@ function initialForm() {
     releaseDate: toDateInput(new Date()),
     notes: '',
     risk: '',
-    rollback: '',
-    operator: CURRENT_USER.name
+    rollback: ''
   };
 }
 
@@ -50,13 +48,7 @@ export default function VersionFormModal({
     setError('');
   }, [open]);
 
-  // 花名册候选项；兼容历史申请人不在花名册中的情况
-  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
-  const operatorOptions =
-    form.operator && !roster.some((member) => member.name === form.operator)
-      ? [{ name: form.operator, role: roleOf(form.operator) }, ...roster]
-      : roster;
-
+  // 申请人固定为当前登录用户，不接受手动指定
   const update = (key: keyof ReturnType<typeof initialForm>, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
@@ -67,7 +59,11 @@ export default function VersionFormModal({
     setError('');
     setSubmitting(true);
     try {
-      const result = await api.submitSoftwareVersion(software.id, { ...form, projectId });
+      const result = await api.submitSoftwareVersion(software.id, {
+        ...form,
+        operator: CURRENT_USER.name,
+        projectId
+      });
       toast(
         `版本 ${form.version} 已提交评审${projectLabel ? `，并关联项目「${projectLabel}」` : ''}`
       );
@@ -129,15 +125,6 @@ export default function VersionFormModal({
               onChange={(value) => update('releaseDate', value)}
               ariaLabel="计划发布日期"
               placeholder="选择计划发布日期"
-            />
-          </FormField>
-          <FormField label="申请人">
-            <MemberPicker
-              members={operatorOptions}
-              value={form.operator}
-              onChange={(value) => update('operator', value as string)}
-              mode="single"
-              placeholder="输入姓名或角色搜索申请人…"
             />
           </FormField>
           <FormField label="变更内容" required span={2}>

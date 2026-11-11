@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { PROJECT_DOC_KINDS } from '../lib/constants';
 import type { ProjectDocumentKind } from '../lib/types';
 import { FormField, Modal, Spinner } from './ui';
+import { Select } from './Select';
 import { useToast } from './Toast';
 import './requirement-flow.css';
 
@@ -129,17 +130,15 @@ export default function ProjectDocumentModal({ open, projectId, onClose, onSaved
         )}
         <div className="form-grid">
           <FormField label="文档类型">
-            <select
-              className="select"
+            <Select<ManualKind>
               value={form.kind}
-              onChange={(event) => setForm((prev) => ({ ...prev, kind: event.target.value as ManualKind }))}
-            >
-              {Object.entries(PROJECT_DOC_KINDS).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              options={Object.entries(PROJECT_DOC_KINDS).map(([key, label]) => ({
+                value: key as ManualKind,
+                label
+              }))}
+              onChange={(value) => setForm((prev) => ({ ...prev, kind: value }))}
+              ariaLabel="文档类型"
+            />
           </FormField>
           <FormField label="文档名称" required>
             <input

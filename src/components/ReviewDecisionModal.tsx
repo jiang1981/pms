@@ -12,6 +12,7 @@ import type {
   TrialField
 } from '../lib/types';
 import { Avatar, FormField, Modal, Spinner } from './ui';
+import { Select } from './Select';
 import { useToast } from './Toast';
 
 interface Props {
@@ -337,13 +338,12 @@ export default function ReviewDecisionModal({
             )}
 
           <FormField label="提交人" required hint="只能是本节点选定的评审人">
-            <select className="select" value={reviewer} onChange={(event) => setReviewer(event.target.value)}>
-              {node.reviewers.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={reviewer}
+              options={node.reviewers.map((name) => ({ value: name, label: name }))}
+              onChange={(value) => setReviewer(value)}
+              ariaLabel="提交人"
+            />
           </FormField>
         </div>
       </form>

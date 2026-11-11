@@ -184,7 +184,6 @@ export interface SoftwareInput {
   licenseType: string;
   licenseExpiry: string;
   description: string;
-  releaseDate?: string;
   versionNotes?: string;
 }
 

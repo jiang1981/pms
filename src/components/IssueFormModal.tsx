@@ -14,6 +14,7 @@ import { useSession } from '../lib/session';
 import { MemberPicker } from './MemberPicker';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import DatePicker from './DatePicker';
+import { Select } from './Select';
 import { useToast } from './Toast';
 
 interface Props {
@@ -181,17 +182,15 @@ export default function IssueFormModal({
             label="Issue 类型"
             hint={ISSUE_TYPE_META[form.type]?.description}
           >
-            <select
-              className="select"
+            <Select
               value={form.type}
-              onChange={(event) => update('type', event.target.value)}
-            >
-              {ISSUE_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {ISSUE_TYPE_META[type].label}
-                </option>
-              ))}
-            </select>
+              options={ISSUE_TYPES.map((type) => ({
+                value: type,
+                label: ISSUE_TYPE_META[type].label
+              }))}
+              onChange={(value) => update('type', value)}
+              ariaLabel="Issue 类型"
+            />
           </FormField>
           <FormField label="严重程度">
             <PrioritySelect
@@ -216,24 +215,29 @@ export default function IssueFormModal({
           </FormField>
           {boundProjectId ? (
             <FormField label="关联项目" hint={`新登记的 Issue 会自动归属「${boundProjectName}」。`}>
-              <select className="select" value={String(boundProjectId)} disabled>
-                <option value={String(boundProjectId)}>{boundProjectName}</option>
-              </select>
+              <Select
+                value={String(boundProjectId)}
+                options={[{ value: String(boundProjectId), label: boundProjectName ?? `#${boundProjectId}` }]}
+                onChange={() => undefined}
+                disabled
+                ariaLabel="关联项目"
+              />
             </FormField>
           ) : (
             <FormField label="关联项目" hint="关联后可在项目上下文中追踪问题。">
-              <select
-                className="select"
+              <Select
                 value={form.projectId}
-                onChange={(event) => update('projectId', event.target.value)}
-              >
-                <option value="">不关联项目</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.code} · {project.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: '不关联项目' },
+                  ...projects.map((project) => ({
+                    value: String(project.id),
+                    label: `${project.code} · ${project.name}`
+                  }))
+                ]}
+                onChange={(value) => update('projectId', value)}
+                placeholder="不关联项目"
+                ariaLabel="关联项目"
+              />
             </FormField>
           )}
           <FormField label="目标解决日期">

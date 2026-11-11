@@ -14,6 +14,7 @@ import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
 import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
+import { Select } from './Select';
 import { useToast } from './Toast';
 
 interface Props {
@@ -136,17 +137,15 @@ export default function VersionPublishModal({
             />
           </FormField>
           <FormField label="发布后软件状态">
-            <select
-              className="select"
+            <Select
               value={form.status}
-              onChange={(event) => update('status', event.target.value)}
-            >
-              {SOFTWARE_RELEASE_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {SOFTWARE_STATUS_META[status].label}
-                </option>
-              ))}
-            </select>
+              options={SOFTWARE_RELEASE_STATUSES.map((status) => ({
+                value: status,
+                label: SOFTWARE_STATUS_META[status].label
+              }))}
+              onChange={(value) => update('status', value)}
+              ariaLabel="发布后软件状态"
+            />
           </FormField>
           <FormField label="现场发布人">
             <MemberPicker

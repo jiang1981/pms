@@ -12,10 +12,10 @@ import {
   roleOf
 } from '../lib/constants';
 import type { ControlSoftware, SoftwareStatus } from '../lib/types';
-import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
 import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
+import { Select } from './Select';
 import { useToast } from './Toast';
 
 interface Props {
@@ -36,7 +36,6 @@ interface FormState {
   licenseType: string;
   licenseExpiry: string;
   description: string;
-  releaseDate: string;
   versionNotes: string;
 }
 
@@ -52,7 +51,6 @@ function emptyForm(): FormState {
     licenseType: LICENSE_TYPES[0],
     licenseExpiry: '',
     description: '',
-    releaseDate: toDateInput(new Date()),
     versionNotes: ''
   };
 }
@@ -79,7 +77,6 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
         licenseType: software.licenseType,
         licenseExpiry: software.licenseExpiry || '',
         description: software.description,
-        releaseDate: toDateInput(new Date()),
         versionNotes: ''
       });
     } else {
@@ -170,15 +167,12 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
             />
           </FormField>
           <FormField label="软件类别">
-            <select
-              className="select"
+            <Select
               value={form.category}
-              onChange={(event) => update('category', event.target.value)}
-            >
-              {SOFTWARE_CATEGORIES.map((category) => (
-                <option key={category}>{category}</option>
-              ))}
-            </select>
+              options={SOFTWARE_CATEGORIES.map((category) => ({ value: category, label: category }))}
+              onChange={(value) => update('category', value)}
+              ariaLabel="软件类别"
+            />
           </FormField>
           <FormField label="供应商">
             <input
@@ -199,17 +193,15 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
             </FormField>
           )}
           <FormField label="发布状态">
-            <select
-              className="select"
+            <Select
               value={form.status}
-              onChange={(event) => update('status', event.target.value as SoftwareStatus)}
-            >
-              {SOFTWARE_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {SOFTWARE_STATUS_META[status].label}
-                </option>
-              ))}
-            </select>
+              options={SOFTWARE_STATUSES.map((status) => ({
+                value: status,
+                label: SOFTWARE_STATUS_META[status].label
+              }))}
+              onChange={(value) => update('status', value)}
+              ariaLabel="发布状态"
+            />
           </FormField>
           <FormField label="负责人">
             <MemberPicker
@@ -229,15 +221,12 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
             />
           </FormField>
           <FormField label="授权方式">
-            <select
-              className="select"
+            <Select
               value={form.licenseType}
-              onChange={(event) => update('licenseType', event.target.value)}
-            >
-              {LICENSE_TYPES.map((license) => (
-                <option key={license}>{license}</option>
-              ))}
-            </select>
+              options={LICENSE_TYPES.map((license) => ({ value: license, label: license }))}
+              onChange={(value) => update('licenseType', value)}
+              ariaLabel="授权方式"
+            />
           </FormField>
           <FormField
             label="授权到期日"
@@ -250,16 +239,6 @@ export default function SoftwareFormModal({ open, onClose, onSaved, software = n
               placeholder="选择授权到期日"
             />
           </FormField>
-          {!isEdit && (
-            <FormField label="首次发布日期">
-              <DatePicker
-                value={form.releaseDate}
-                onChange={(value) => update('releaseDate', value)}
-                ariaLabel="首次发布日期"
-                placeholder="选择首次发布日期"
-              />
-            </FormField>
-          )}
           <FormField label="软件说明" span={2}>
             <textarea
               className="textarea"
