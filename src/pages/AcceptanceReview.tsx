@@ -171,17 +171,17 @@ export default function AcceptanceReview() {
                     <span>申请 {formatDateTime(acceptance.appliedAt)}</span>
                   </div>
                 </div>
-                <div className="s2-evidence">
+                <div className="evidence-stack">
                   {acceptance.missingEvidence ? (
-                    <div className="s2-evidence-warn">
+                    <div className="evidence-link tone-danger">
                       <AlertTriangle size={12} /> 缺少交付证据，不能直接通过；可退回要求补充或说明。
                     </div>
                   ) : evidence.length === 0 ? (
                     <div className="s2-hint">该验收未附证据链接。</div>
                   ) : (
                     evidence.map((item, index) => (
-                      <a key={item.id ?? index} href={item.url} target="_blank" rel="noreferrer">
-                        <Paperclip size={11} /> {item.url}
+                      <a key={item.id ?? index} className="evidence-link" href={item.url} target="_blank" rel="noreferrer">
+                        <Paperclip size={11} /> <span className="evidence-url">{item.url}</span>
                       </a>
                     ))
                   )}

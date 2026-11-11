@@ -629,35 +629,7 @@
   background: var(--accent-50);
 }
 
-.s2-evidence {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.s2-evidence a,
-.s2-evidence span {
-  display: block;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-soft);
-  color: var(--accent-700);
-  font-size: 10.5px;
-  text-decoration: none;
-  word-break: break-all;
-}
-
-.s2-evidence-warn {
-  padding: 8px 10px;
-  border: 1px solid var(--danger-100);
-  border-radius: 8px;
-  background: var(--danger-50);
-  color: var(--danger-700);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.6;
-}
+/* s2-evidence 已下沉至 components.css (.evidence-stack / .evidence-link) */
 
 .s2-accept-foot {
   display: flex;

@@ -95,11 +95,11 @@ export default function Assistant() {
                       <span className="muted">{line.reason}</span>
                     </div>
                     {line.evidence.length > 0 && (
-                      <div className="stage4-evidence">
+                      <div className="evidence-stack stage4-evidence-wrap">
                         {line.evidence.map((evidence) => (
-                          <a key={evidence.url} href={evidence.url} target="_blank" rel="noreferrer">
+                          <a key={evidence.url} className="evidence-link" href={evidence.url} target="_blank" rel="noreferrer">
                             <Badge tone="info">{evidence.classification.label}</Badge>
-                            <span>{evidence.url}</span>
+                            <span className="evidence-url">{evidence.url}</span>
                           </a>
                         ))}
                       </div>
@@ -123,9 +123,9 @@ export default function Assistant() {
           {check.error && <ErrorBlock message={check.error} onRetry={check.reload} />}
           {check.data && (
             <>
-              <div className="stage4-chip-row">
+              <div className="chip-row stage4-chip-row">
                 {check.data.checks.map((rule) => (
-                  <span key={rule.code} className={`stage4-chip ${grouped.get(rule.code) ? 'is-hit' : ''}`}>
+                  <span key={rule.code} className={`chip ${grouped.get(rule.code) ? 'is-hit' : ''}`}>
                     {rule.label}
                     <b>{grouped.get(rule.code) || 0}</b>
                   </span>

@@ -161,61 +161,16 @@
   font-size: 10.5px;
 }
 
-/* 证据链接块：沿用 stage2 .s2-evidence 视觉 */
-.stage4-evidence {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/* 证据链接块已下沉至 components.css (.evidence-stack / .evidence-link)，
+   此处仅保留阶段四布局独有的间距 */
+.stage4-evidence-wrap {
   margin-top: 8px;
 }
 
-.stage4-evidence a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--accent-700);
-  font-size: 10.5px;
-  text-decoration: none;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-soft);
-  overflow: hidden;
-}
-
-.stage4-evidence a span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 规则 chip：胶囊标签；命中态改用 warning 语义色 */
+/* 规则 chip 已下沉至 components.css (.chip / .chip-row / .chip.is-hit)，
+   此处仅保留阶段四面板内的四周 padding */
 .stage4-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   padding: 12px 18px 4px;
-}
-
-.stage4-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--ink-500);
-  font-size: 10px;
-}
-
-.stage4-chip b {
-  color: var(--ink-400);
-}
-
-.stage4-chip.is-hit {
-  border-color: var(--warning-100);
-  background: var(--warning-50);
-  color: var(--warning-700);
 }
 
 /* 不一致发现：左侧色条 + 卡片，沿用 stage2 .s2-item.is-anomaly 的左侧色条模式 */
