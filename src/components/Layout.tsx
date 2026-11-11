@@ -288,7 +288,12 @@ function NavGroupBox({
         {activeChild && <span className="nav-group-head-dot" />}
         <ChevronDown size={14} className="nav-group-caret" />
       </button>
-      <div className="nav-group-body">{children}</div>
+      <div
+        className="nav-group-body"
+        style={{ '--nav-group-count': group.items.length } as React.CSSProperties}
+      >
+        <div className="nav-group-body-inner">{children}</div>
+      </div>
     </div>
   );
 }
@@ -596,11 +601,14 @@ export default function Layout() {
   useEffect(() => {
     const path = location.pathname;
     const matchedKey = allGroups.find((g) => g.items.some((item) => path === item.to || path.startsWith(`${item.to}/`)))?.key;
-    if (matchedKey && !openedGroups.has(matchedKey)) {
-      setOpenedGroups((prev) => new Set(prev).add(matchedKey));
-    }
+    if (!matchedKey) return;
+    setOpenedGroups((prev) => (prev.has(matchedKey) ? prev : new Set(prev).add(matchedKey)));
+  }, [location.pathname, allGroups]);
+
+  // 路由或身份切换时收起移动端抽屉；分组折叠不触发
+  useEffect(() => {
     setMobileOpen(false);
-  }, [location.pathname, identity, allGroups, openedGroups]);
+  }, [location.pathname, identity]);
 
   const toggleGroup = (key: string) => {
     setOpenedGroups((prev) => {

@@ -408,10 +408,9 @@
   transform: rotate(180deg);
 }
 
-/* 折叠动画：max-height 0 → 420px。
-   这是久经考验的方案：grid-template-rows 的 0fr 反向过渡在部分浏览器
-   不稳定，而 max-height + overflow:hidden 跨浏览器一致。代价是展开时
-   后半段速度略快，但完全不影响可用性。 */
+/* 折叠动画：max-height 0 → 按子项数量推导的高度。
+   max-height + overflow:hidden 跨浏览器一致；展开高度取
+   --nav-group-count（38px 子项 + 2px 间距），新增导航项不会被固定值裁切。 */
 .nav-group-body {
   max-height: 0;
   overflow: hidden;
@@ -423,13 +422,13 @@
 }
 
 .nav-group.is-open .nav-group-body {
-  max-height: 420px;
+  max-height: calc(var(--nav-group-count, 6) * 40px + 12px);
   padding-left: 18px;
   opacity: 1;
   pointer-events: auto;
 }
 
-.nav-group-body > * {
+.nav-group-body-inner {
   display: flex;
   flex-direction: column;
   gap: 2px;
