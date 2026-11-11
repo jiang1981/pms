@@ -5,6 +5,7 @@ import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, Spinner
 import { useToast } from '../components/Toast';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
+import { useSession } from '../lib/session';
 import { formatDate, formatDateTime, todayLabel } from '../lib/format';
 import type { BaselineChange, TempTask } from '../lib/types';
 import './stage2.css';
@@ -25,6 +26,7 @@ const CHANGE_STATUS: Record<string, { label: string; tone: 'warning' | 'success'
 
 export default function ChangeCenter() {
   const { toast } = useToast();
+  const { can } = useSession();
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState<Tab>(searchParams.get('tab') === 'baseline' ? 'baseline' : 'temp');
   const [status, setStatus] = useState(searchParams.get('status') || 'pending');
@@ -110,10 +112,12 @@ export default function ChangeCenter() {
         title="变更中心"
         description="临时任务审核、基线变更申请与审批集中在这里；只有审批通过的基线变更才改 BAC。"
         actions={
-          <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-            <Plus size={15} />
-            发起基线变更
-          </button>
+          can('project:change') ? (
+            <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+              <Plus size={15} />
+              发起基线变更
+            </button>
+          ) : undefined
         }
       />
 
@@ -310,6 +314,7 @@ function TempTaskRow({
 }) {
   const meta = TEMP_STATUS[row.status] || TEMP_STATUS.pending;
   const pending = row.status === 'pending';
+  const { can } = useSession();
   return (
     <div className="s2-row-card">
       <div className="s2-row-top">
@@ -357,7 +362,7 @@ function TempTaskRow({
             : '已驳回，工时归入计划外工作。'}
         </div>
       )}
-      {pending && (
+      {pending && can('project:change:decide') && (
         <div className="s2-row-actions">
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onDecide('approved')}>
             <Check size={13} />
@@ -384,6 +389,7 @@ function BaselineChangeRow({
 }) {
   const meta = CHANGE_STATUS[row.status] || CHANGE_STATUS.pending;
   const pending = row.status === 'pending';
+  const { can } = useSession();
   const delta = Number(row.bacAfter) - Number(row.bacBefore);
   return (
     <div className="s2-row-card">
@@ -438,7 +444,7 @@ function BaselineChangeRow({
       {row.status === 'rejected' && (
         <div className="s2-note">已驳回，BAC 保持 {row.bacBefore}h，偏差继续体现在 EAC / CPI。</div>
       )}
-      {pending && (
+      {pending && can('project:change:decide') && (
         <div className="s2-row-actions">
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onDecide('approved')}>
             <Check size={13} />

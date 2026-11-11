@@ -5,6 +5,7 @@ import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, Spinner
 import { useToast } from '../components/Toast';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
+import { useSession } from '../lib/session';
 import { formatDate, toDateInput, todayLabel } from '../lib/format';
 import type { ReviewAction, ReviewBoardGroup, ReviewBoardItem } from '../lib/types';
 import './stage2.css';
@@ -40,6 +41,7 @@ function isPending(item: ReviewBoardItem) {
 
 export default function DailyReview() {
   const { toast } = useToast();
+  const { actor, can } = useSession();
   const [searchParams] = useSearchParams();
   const [date, setDate] = useState(searchParams.get('date') || toDateInput(new Date()));
   const [projectId, setProjectId] = useState(searchParams.get('projectId') || '');
@@ -57,6 +59,9 @@ export default function DailyReview() {
 
   const summary = data?.summary;
   const groups = useMemo(() => data?.groups ?? [], [data]);
+  const canReviewAny =
+    can('daily:viewAll') ||
+    (Boolean(actor) && groups.some((group) => group.items.some((item) => item.projectOwner === actor?.name)));
 
   const decide = async (ids: number[], action: ReviewAction, text?: string) => {
     if (!ids.length) {
@@ -94,8 +99,13 @@ export default function DailyReview() {
 
   const normalItems = (group: ReviewBoardGroup) => group.items.filter((item) => !item.isAnomaly);
 
+  /** 与读接口一致：项目负责人或拥有团队日报查看权限的人才能提交审阅结论。 */
+  const canReview = (projectOwner?: string | null) =>
+    actor ? projectOwner === actor.name || can('daily:viewAll') : false;
+
   const renderItem = (item: ReviewBoardItem) => {
     const pending = isPending(item);
+    const reviewable = pending && canReview(item.projectOwner);
     const anomalies = [...item.anomalies].sort(
       (a, b) => ANOMALY_ORDER.indexOf(a.code) - ANOMALY_ORDER.indexOf(b.code)
     );
@@ -108,6 +118,7 @@ export default function DailyReview() {
               checked={selected.includes(item.id)}
               onChange={() => toggleSelect(item.id)}
               aria-label={`选择 ${item.taskTitle || '条目'}`}
+              disabled={!reviewable}
             />
           )}
         </div>
@@ -153,34 +164,36 @@ export default function DailyReview() {
         </div>
         <div className="s2-item-actions">
           {pending ? (
-            <>
-              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => decide([item.id], 'through')}>
-                <Check size={13} />
-                通过
-              </button>
-              <button
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={() => {
-                  setComment('');
-                  setDialog({ ids: [item.id], action: 'comment' });
-                }}
-              >
-                <MessageSquare size={13} />
-                评论
-              </button>
-              <button
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onClick={() => {
-                  setComment('');
-                  setDialog({ ids: [item.id], action: 'request_change' });
-                }}
-              >
-                <RotateCcw size={13} />
-                要求修改
-              </button>
-            </>
+            reviewable ? (
+              <>
+                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => decide([item.id], 'through')}>
+                  <Check size={13} />
+                  通过
+                </button>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setComment('');
+                    setDialog({ ids: [item.id], action: 'comment' });
+                  }}
+                >
+                  <MessageSquare size={13} />
+                  评论
+                </button>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setComment('');
+                    setDialog({ ids: [item.id], action: 'request_change' });
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  要求修改
+                </button>
+              </>
+            ) : null
           ) : (
             <span className="s2-item-result">
               {resultLabel(item.reviewResult)} · {item.reviewedBy || '—'}
@@ -195,6 +208,8 @@ export default function DailyReview() {
     const pendingNormal = normalItems(group).filter(isPending);
     const expandedGroup = Boolean(expanded[group.projectId]);
     const groupSelected = pendingNormal.filter((item) => selected.includes(item.id)).map((item) => item.id);
+    const reviewGroup =
+      Boolean(actor) && (can('daily:viewAll') || group.items.some((item) => item.projectOwner === actor?.name));
     return (
       <section className="panel s2-review-project" key={group.projectId}>
         <div className="s2-review-head">
@@ -228,14 +243,16 @@ export default function DailyReview() {
               {expandedGroup ? '收起正常条目' : `展开正常条目（${pendingNormal.length} 条待审）`}
             </button>
             <span className="s2-spacer" />
-            <button
-              className="btn btn-secondary btn-sm"
-              disabled={busy}
-              onClick={() => decide([...pendingNormal.map((item) => item.id)], 'through')}
-            >
-              <ClipboardCheck size={13} />
-              正常条目全部通过
-            </button>
+            {reviewGroup && (
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={() => decide([...pendingNormal.map((item) => item.id)], 'through')}
+              >
+                <ClipboardCheck size={13} />
+                正常条目全部通过
+              </button>
+            )}
           </div>
         )}
 
@@ -243,28 +260,32 @@ export default function DailyReview() {
           <>
             {normalItems(group).length > 0 && (
               <div className="s2-review-tools">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={groupSelected.length === pendingNormal.length && pendingNormal.length > 0}
-                    onChange={() =>
-                      setSelected((prev) =>
-                        groupSelected.length === pendingNormal.length
-                          ? prev.filter((id) => !groupSelected.includes(id))
-                          : [...new Set([...prev, ...pendingNormal.map((item) => item.id)])]
-                      )
-                    }
-                  />
-                  选中本组 {pendingNormal.length} 条
-                </label>
-                <span className="s2-spacer" />
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={busy || groupSelected.length === 0}
-                  onClick={() => decide(groupSelected, 'through')}
-                >
-                  批量通过选中（{groupSelected.length}）
-                </button>
+                {reviewGroup && (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={groupSelected.length === pendingNormal.length && pendingNormal.length > 0}
+                        onChange={() =>
+                          setSelected((prev) =>
+                            groupSelected.length === pendingNormal.length
+                              ? prev.filter((id) => !groupSelected.includes(id))
+                              : [...new Set([...prev, ...pendingNormal.map((item) => item.id)])]
+                          )
+                        }
+                      />
+                      选中本组 {pendingNormal.length} 条
+                    </label>
+                    <span className="s2-spacer" />
+                    <button
+                      className="btn btn-primary btn-sm"
+                      disabled={busy || groupSelected.length === 0}
+                      onClick={() => decide(groupSelected, 'through')}
+                    >
+                      批量通过选中（{groupSelected.length}）
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {normalItems(group).map(renderItem)}
@@ -361,13 +382,15 @@ export default function DailyReview() {
             <span className="s2-count-pill">已选 {selected.length}</span>
           </div>
         )}
-        <button
-          className="btn btn-ghost btn-sm"
-          disabled={busy || selected.length === 0}
-          onClick={() => decide(selected, 'through')}
-        >
-          批量通过选中
-        </button>
+        {canReviewAny && (
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={busy || selected.length === 0}
+            onClick={() => decide(selected, 'through')}
+          >
+            批量通过选中
+          </button>
+        )}
       </div>
 
       {loading && !data ? (

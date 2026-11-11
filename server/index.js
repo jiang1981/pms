@@ -14,7 +14,6 @@ import {
   projectDailyCoverage
 } from './daily-report.js';
 import {
-  alertSummary,
   evaluateAlerts,
   handleAlert,
   listAlerts,
@@ -4514,10 +4513,14 @@ app.get(
     const visible = rows.filter((row) => {
       try {
         assertProjectVisible(req, row.projectId);
-        return true;
       } catch {
         return false;
       }
+      // 验收材料：申请人本人、项目负责人、有任务维护权限（验收决策权限）的人或全局数据范围
+      if (row.applicant === req.actorName) return true;
+      if (hasGlobalScope(req)) return true;
+      if (isProjectOwner(req, row.projectId)) return true;
+      return can(req.actor, 'project:task');
     });
     res.json({
       acceptances: visible
@@ -4663,6 +4666,16 @@ function assertProjectReviewer(req, projectId) {
   assertPermission(req, 'project:task');
 }
 
+/**
+ * 日报正文与证据的可见范围：本人、项目负责人、拥有团队日报查看权限（或全局数据范围）的人。
+ * 审阅页与日报详情共用同一口径，避免只靠项目可见性就把他人日报暴露给同项目成员。
+ */
+function canReadReportContent(req, author, projectId) {
+  if (author && author === req.actorName) return true;
+  if (hasGlobalScope(req) || can(req.actor, 'daily:viewAll')) return true;
+  return Boolean(projectId) && isProjectOwner(req, projectId);
+}
+
 app.get(
   '/api/projects/:id/earned-value',
   route((req, res) => {
@@ -4770,7 +4783,29 @@ app.get(
     const projectId = Number(req.query.projectId) || null;
     if (projectId) assertProjectVisible(req, projectId);
     const board = reviewBoard(date, projectId);
-    board.groups = visibleGroup(board.groups, req);
+    board.groups = visibleGroup(board.groups, req)
+      .map((group) => {
+        const items = group.items.filter((item) =>
+          canReadReportContent(req, item.author, group.projectId)
+        );
+        const reports = group.reports.filter((report) =>
+          canReadReportContent(req, report.author, group.projectId)
+        );
+        const nonProject = group.nonProject.filter((entry) =>
+          canReadReportContent(req, entry.author, group.projectId)
+        );
+        const tempTasks = canReadReportContent(req, '', group.projectId) ? group.tempTasks : [];
+        return {
+          ...group,
+          items,
+          reports,
+          nonProject,
+          tempTasks,
+          anomalyCount: items.filter((item) => item.isAnomaly).length + nonProject.length + tempTasks.length,
+          pendingCount: items.filter((item) => !item.reviewResult || item.reviewResult === 'pending').length
+        };
+      })
+      .filter((group) => group.items.length > 0 || group.nonProject.length > 0 || group.tempTasks.length > 0);
     board.summary = {
       projects: board.groups.length,
       items: board.groups.reduce((sum, group) => sum + group.items.length, 0),
@@ -4926,32 +4961,58 @@ app.post(
   })
 );
 
+/** 成员级预警只对本人可见；有团队口径或全局范围的人可看全员预警。项目预警仍按项目可见性。 */
+function canReadAlert(req, row) {
+  if (row.projectId) {
+    try {
+      assertProjectVisible(req, row.projectId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (row.targetType === 'member') {
+    if (hasGlobalScope(req) || can(req.actor, 'team:view') || can(req.actor, 'daily:viewAll')) {
+      return true;
+    }
+    return row.memberName === req.actorName;
+  }
+  return true;
+}
+
+function visibleAlerts(req, query) {
+  return listAlerts(query).filter((row) => canReadAlert(req, row));
+}
+
+function alertSummaryOf(rows) {
+  const summary = { red: 0, yellow: 0, open: 0 };
+  for (const row of rows) {
+    if (row.status !== 'open' || Number(row.active) === 0) continue;
+    summary.open += 1;
+    if (row.level === 'red') summary.red += 1;
+    else summary.yellow += 1;
+  }
+  return summary;
+}
+
 app.get(
   '/api/alerts',
   route((req, res) => {
     const projectId = Number(req.query.projectId) || null;
     if (projectId) assertProjectVisible(req, projectId);
-    const alerts = listAlerts({
+    const alerts = visibleAlerts(req, {
       status: text(req.query.status) || 'open',
       projectId,
       level: text(req.query.level) || null
-    }).filter((row) => {
-      if (!row.projectId) return true;
-      try {
-        assertProjectVisible(req, row.projectId);
-        return true;
-      } catch {
-        return false;
-      }
     });
-    res.json({ alerts, summary: alertSummary() });
+    res.json({ alerts, summary: alertSummaryOf(visibleAlerts(req, { status: 'all' })) });
   })
 );
 
 app.get(
   '/api/alerts/summary',
   route((req, res) => {
-    res.json(alertSummary());
+    res.json(alertSummaryOf(visibleAlerts(req, { status: 'all' })));
   })
 );
 
@@ -7286,7 +7347,16 @@ app.get(
   route((req, res) => {
     const report = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(req.params.id);
     if (!report) throw httpError(404, '日报不存在');
-    if (report.author !== req.actorName && !hasGlobalScope(req) && !can(req.actor, 'daily:viewAll')) {
+    const reportProjectIds = db
+      .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
+      .all(report.id)
+      .map((row) => row.projectId);
+    if (
+      report.author !== req.actorName &&
+      !hasGlobalScope(req) &&
+      !can(req.actor, 'daily:viewAll') &&
+      !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
+    ) {
       throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人日报`);
     }
     res.json(dailyReportDetail(report.id));

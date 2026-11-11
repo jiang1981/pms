@@ -5,6 +5,7 @@ import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, Spinner
 import { useToast } from '../components/Toast';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
+import { useSession } from '../lib/session';
 import { formatDateTime, todayLabel } from '../lib/format';
 import type { Alert } from '../lib/types';
 import './stage2.css';
@@ -19,6 +20,7 @@ const ACTION_META: Record<HandleAction, { label: string; title: string; hint: st
 
 export default function AlertCenter() {
   const { toast } = useToast();
+  const { actor, can } = useSession();
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState(searchParams.get('status') || 'open');
   const [level, setLevel] = useState('');
@@ -67,6 +69,13 @@ export default function AlertCenter() {
   const alerts = data?.alerts ?? [];
   const summary = data?.summary;
 
+  /** 与写接口一致：项目预警需要任务维护权限，成员预警只有本人能处理。 */
+  const canHandle = (alert: Alert) => {
+    if (alert.projectId) return can('project:task');
+    if (alert.targetType === 'member') return Boolean(actor) && alert.memberName === actor?.name;
+    return false;
+  };
+
   return (
     <div className="page">
       <PageHeader
@@ -74,10 +83,12 @@ export default function AlertCenter() {
         title="预警中心"
         description="按规则评估项目健康度：红 / 黄分级、同一对象 24 小时内去重通知、超时未处理自动升级。"
         actions={
-          <button className="btn btn-secondary" onClick={runEvaluation} disabled={busy}>
-            <Zap size={15} />
-            立即评估
-          </button>
+          can('system:audit') ? (
+            <button className="btn btn-secondary" onClick={runEvaluation} disabled={busy}>
+              <Zap size={15} />
+              立即评估
+            </button>
+          ) : undefined
         }
       />
 
@@ -218,7 +229,7 @@ export default function AlertCenter() {
                     由 {alert.handledBy} 于 {formatDateTime(alert.handledAt)} 处理
                   </div>
                 )}
-                {open && (
+                {open && canHandle(alert) && (
                   <div className="s2-row-actions">
                     {(['handled', 'accepted', 'false_positive'] as HandleAction[]).map((action) => (
                       <button

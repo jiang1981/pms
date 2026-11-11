@@ -190,12 +190,12 @@
 - [x] 提交 S1 并汇报。
 
 ## S3 四页权限收口
-- [ ] `src/App.tsx`：`RequirePermission` 支持数组（任一命中），四个路由套上权限。
-- [ ] `src/components/Layout.tsx`：工作空间分组条目支持 `permissions` 过滤，空组隐藏。
-- [ ] `DailyReview.tsx` / `AcceptanceReview.tsx` / `ChangeCenter.tsx` / `AlertCenter.tsx`：按权限隐藏操作按钮。
-- [ ] `server/index.js`：`GET /api/reviews` 按作者/项目负责人/`daily:viewAll` 过滤条目；`GET /api/daily-reports/:id` 放开项目负责人并保持其余 403；`GET /api/acceptances` 按申请人/项目负责人/管理权限过滤；`GET /api/alerts` 与 `/summary` 按本人成员预警 + 可见项目统计。
-- [ ] 验证 32.3：普通成员、项目负责人、管理员三种账号的导航/URL/接口/按钮行为；`npm run build`。
-- [ ] 提交 S3 并汇报。
+- [x] `src/App.tsx`：`RequirePermission` 支持数组（任一命中），四个路由套上权限。
+- [x] `src/components/Layout.tsx`：工作空间分组条目支持 `permissions` 过滤，空组隐藏。
+- [x] `DailyReview.tsx` / `AcceptanceReview.tsx` / `ChangeCenter.tsx` / `AlertCenter.tsx`：按权限隐藏操作按钮。
+- [x] `server/index.js`：`GET /api/reviews` 按作者/项目负责人/`daily:viewAll` 过滤条目；`GET /api/daily-reports/:id` 放开项目负责人并保持其余 403；`GET /api/acceptances` 按申请人/项目负责人/管理权限过滤；`GET /api/alerts` 与 `/summary` 按本人成员预警 + 可见项目统计。
+- [x] 验证 32.3：普通成员、项目负责人、管理员三种账号的导航/URL/接口/按钮行为；`npm run build`。
+- [x] 提交 S3 并汇报。
 
 ## R 回归汇总
 - [ ] `.verify-audit\data` 连续启动两次，迁移幂等、阶段一至四数据行数不变。

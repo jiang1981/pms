@@ -4,6 +4,7 @@ import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, Spinner
 import { useToast } from '../components/Toast';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
+import { useSession } from '../lib/session';
 import { formatDate, formatDateTime, todayLabel } from '../lib/format';
 import type { TaskAcceptance } from '../lib/types';
 import './stage2.css';
@@ -15,6 +16,7 @@ function dodOf(acceptance: TaskAcceptance) {
 
 export default function AcceptanceReview() {
   const { toast } = useToast();
+  const { can } = useSession();
   const [status, setStatus] = useState('pending');
   const [returning, setReturning] = useState<TaskAcceptance | null>(null);
   const [reason, setReason] = useState('');
@@ -198,7 +200,7 @@ export default function AcceptanceReview() {
                 </div>
               </div>
 
-              {pending && (
+              {pending && can('project:task') && (
                 <div className="s2-accept-foot">
                   <span className="s2-grow s2-hint">
                     DoD 共 {dod.length} 项，已勾选 {dod.filter((item) => item.checked).length} 项；

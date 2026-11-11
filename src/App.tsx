@@ -49,9 +49,18 @@ function NotFound() {
   );
 }
 
-function RequirePermission({ permission, children }: { permission: string; children: ReactNode }) {
+function RequirePermission({
+  permission,
+  children
+}: {
+  permission: string | string[];
+  children: ReactNode;
+}) {
   const { actor, can } = useSession();
-  if (actor && !can(permission)) {
+  const allowed = Array.isArray(permission)
+    ? permission.some((item) => can(item))
+    : can(permission);
+  if (actor && !allowed) {
     return (
       <div className="page">
         <EmptyState
@@ -81,10 +90,38 @@ export default function App() {
         <Route path="projects/new" element={<ProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<ProjectCockpit />} />
-        <Route path="reviews" element={<DailyReview />} />
-        <Route path="acceptances" element={<AcceptanceReview />} />
-        <Route path="changes" element={<ChangeCenter />} />
-        <Route path="alerts" element={<AlertCenter />} />
+        <Route
+          path="reviews"
+          element={
+            <RequirePermission permission={['daily:viewAll', 'project:task']}>
+              <DailyReview />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="acceptances"
+          element={
+            <RequirePermission permission="project:task">
+              <AcceptanceReview />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="changes"
+          element={
+            <RequirePermission permission={['project:change', 'project:change:decide']}>
+              <ChangeCenter />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="alerts"
+          element={
+            <RequirePermission permission={['team:view', 'project:task', 'project:checkin']}>
+              <AlertCenter />
+            </RequirePermission>
+          }
+        />
         <Route path="issues" element={<Issues />} />
         <Route path="issues/:id" element={<IssueDetail />} />
         <Route path="software" element={<Software />} />

@@ -130,7 +130,14 @@ function WorkspaceSwitcher() {
   );
 }
 
-type NavEntry = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean };
+type NavEntry = {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  end?: boolean;
+  /** 任一命中即可显示；不填表示所有角色可见 */
+  permissions?: string[];
+};
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
 const standaloneNav: NavEntry[] = [
@@ -155,8 +162,8 @@ const workspaceGroups: NavGroup[] = [
       { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
       { to: '/daily-reports/quick', label: '快速日报', icon: Smartphone },
       { to: '/assistant', label: '智能辅助', icon: Sparkles },
-      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck },
-      { to: '/acceptances', label: '验收审核', icon: FileCheck2 }
+      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
+      { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
     ]
   },
   {
@@ -165,8 +172,8 @@ const workspaceGroups: NavGroup[] = [
     icon: FileDiff,
     items: [
       { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
-      { to: '/changes', label: '变更中心', icon: FileDiff },
-      { to: '/alerts', label: '预警中心', icon: BellRing }
+      { to: '/changes', label: '变更中心', icon: FileDiff, permissions: ['project:change', 'project:change:decide'] },
+      { to: '/alerts', label: '预警中心', icon: BellRing, permissions: ['team:view', 'project:task', 'project:checkin'] }
     ]
   },
   {
@@ -544,7 +551,19 @@ export default function Layout() {
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
 
-  // 权限过滤：团队 & 系统组
+  // 权限过滤：工作空间、团队 & 系统组
+  const workspaceGroupsFiltered = useMemo(
+    () =>
+      workspaceGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter(
+            (item) => !item.permissions || item.permissions.some((permission) => can(permission))
+          )
+        }))
+        .filter((group) => group.items.length > 0),
+    [can, identity]
+  );
   const teamItems = useMemo(
     () => teamNavigation.filter((item) => can(item.permission)) as NavEntry[],
     [can, identity]
@@ -565,11 +584,11 @@ export default function Layout() {
 
   // 合并所有分组 + 路由前缀 → group key 映射
   const allGroups: NavGroup[] = useMemo(() => {
-    const groups: NavGroup[] = [...workspaceGroups];
+    const groups: NavGroup[] = [...workspaceGroupsFiltered];
     if (teamItems.length > 0) groups.push(teamGroupFiltered);
     if (systemItems.length > 0) groups.push(systemGroupFiltered);
     return groups;
-  }, [teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
+  }, [workspaceGroupsFiltered, teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
 
   const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set(['scope', 'execution']));
 
@@ -635,7 +654,7 @@ export default function Layout() {
             />
           ))}
 
-          {workspaceGroups.map((group) => {
+          {workspaceGroupsFiltered.map((group) => {
             const activeChild = group.items.find(
               (item) =>
                 location.pathname === item.to ||
