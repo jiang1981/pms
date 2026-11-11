@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -7,10 +7,8 @@ import {
   Flame,
   FolderKanban,
   Plus,
-  Search,
   ShieldCheck,
-  TimerOff,
-  X
+  TimerOff
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { ISSUE_STATUS_META, ISSUE_TYPE_META, ISSUE_TYPES } from '../lib/constants';
@@ -21,6 +19,7 @@ import { useSession } from '../lib/session';
 import { usePagination } from '../lib/usePagination';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
+import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Select } from '../components/Select';
 import {
   Avatar,
@@ -60,7 +59,6 @@ export default function Issues() {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
-  const searchRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
   /** 项目详情「查看全部」带 ?project=<id>[&projectName=<名称>] 进入，只保留该项目下的 Issue */
@@ -95,9 +93,10 @@ export default function Issues() {
         .filter(Boolean),
     [searchParams]
   );
-  const composingRef = useRef(false);
-
-  /** chip 与 URL 同源：新增/删除都直接改写查询参数，刷新与前进后退可还原 */
+  /**
+   * chip 与 URL 同源：新增/删除都直接改写查询参数，
+   * 写入历史（push）以便前进后退按条件步进，复制链接/刷新都能还原。
+   */
   const applyChips = (nextKeywords: string[], project: string | null = projectFilter) => {
     const next = new URLSearchParams(searchParams);
     if (project) {
@@ -111,7 +110,7 @@ export default function Issues() {
     }
     if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
     else next.delete('q');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
   const removeKeyword = (word: string) => applyChips(keywords.filter((item) => item !== word));
   const clearProjectFilter = () => applyChips(keywords, null);
@@ -121,6 +120,26 @@ export default function Issues() {
     if (!keywords.includes(word)) applyChips([...keywords, word]);
     setSearch('');
   };
+  /** 项目条件在前、关键词按加入顺序，二者共用同一套标签 */
+  const searchTokens: SearchToken[] = [
+    ...(projectFilter
+      ? [
+          {
+            key: 'project',
+            label: `项目：${projectFilterName}`,
+            icon: <FolderKanban size={11} aria-hidden="true" />,
+            removeLabel: '清除项目筛选',
+            onRemove: clearProjectFilter
+          }
+        ]
+      : []),
+    ...keywords.map((word) => ({
+      key: `keyword:${word}`,
+      label: word,
+      removeLabel: `移除关键词 ${word}`,
+      onRemove: () => removeKeyword(word)
+    }))
+  ];
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -237,81 +256,20 @@ export default function Issues() {
             onChange={(value) => setTypeFilter(value)}
             ariaLabel="按类型筛选"
           />
-          {/* 项目条件与关键词都以 chip 内嵌在搜索框内，条件之间取交集；删除 chip 即取消该条件 */}
-          <div
-            className={`input-icon-wrap issue-search ${
-              projectFilter || keywords.length ? 'has-chips' : ''
-            }`}
-            onClick={(event) => {
-              if ((event.target as HTMLElement).closest('button')) return;
-              searchRef.current?.focus();
-            }}
-          >
-            <Search size={15} />
-            {projectFilter ? (
-              <span className="issue-search-token is-project">
-                <FolderKanban size={11} aria-hidden="true" />
-                <span className="issue-search-token-label">项目：{projectFilterName}</span>
-                <button type="button" onClick={clearProjectFilter} aria-label="清除项目筛选" title="清除项目筛选">
-                  <X size={11} strokeWidth={2.4} />
-                </button>
-              </span>
-            ) : null}
-            {keywords.map((word) => (
-              <span className="issue-search-token is-keyword" key={word}>
-                <span className="issue-search-token-label">{word}</span>
-                <button
-                  type="button"
-                  onClick={() => removeKeyword(word)}
-                  aria-label={`移除关键词 ${word}`}
-                  title={`移除关键词 ${word}`}
-                >
-                  <X size={11} strokeWidth={2.4} />
-                </button>
-              </span>
-            ))}
-            <input
-              ref={searchRef}
-              className="input"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onCompositionStart={() => {
-                composingRef.current = true;
-              }}
-              onCompositionEnd={() => {
-                composingRef.current = false;
-              }}
-              onKeyDown={(event) => {
-                // 输入法组合中（中文候选未上屏）不提交 chip
-                if (event.nativeEvent.isComposing || composingRef.current) return;
-                if (event.key === 'Enter' || event.key === ' ') {
-                  if (search.trim()) {
-                    event.preventDefault();
-                    addKeyword();
-                  } else if (event.key === ' ') {
-                    event.preventDefault();
-                  }
-                  return;
-                }
-                // 输入框为空时退格：先删最后一个关键词 chip，再删项目 chip
-                if (event.key === 'Backspace' && !search) {
-                  if (keywords.length) {
-                    event.preventDefault();
-                    removeKeyword(keywords[keywords.length - 1]);
-                  } else if (projectFilter) {
-                    event.preventDefault();
-                    clearProjectFilter();
-                  }
-                }
-              }}
-              placeholder={
-                projectFilter || keywords.length
-                  ? '继续搜索，回车生成标签'
-                  : '搜索 Issue、项目或负责人'
-              }
-              aria-label="搜索 Issue"
-            />
-          </div>
+          {/* 项目条件与关键词都以标签内嵌在搜索框内，条件之间取交集；删除标签即取消该条件 */}
+          <SearchChips
+            className="issue-search"
+            tokens={searchTokens}
+            value={search}
+            onChange={setSearch}
+            onCommit={addKeyword}
+            placeholder={
+              projectFilter || keywords.length
+                ? '继续搜索，回车生成标签'
+                : '搜索 Issue、项目或负责人'
+            }
+            ariaLabel="搜索 Issue"
+          />
         </div>
       </div>
 

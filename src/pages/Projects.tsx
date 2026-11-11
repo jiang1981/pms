@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
   CheckCircle2,
@@ -12,7 +12,6 @@ import {
   GitMerge,
   ListChecks,
   Plus,
-  Search,
   Timer
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -22,6 +21,7 @@ import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
+import SearchChips, { type SearchToken } from '../components/SearchChips';
 import {
   Avatar,
   Badge,
@@ -213,22 +213,56 @@ export default function Projects() {
   const [activeTab, setActiveTab] = useState<ProjectTab>('all');
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
+  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const keywords = useMemo(
+    () =>
+      (searchParams.get('q') ?? '')
+        .split('|')
+        .map((word) => word.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const applyKeywords = (nextKeywords: string[]) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
+    else next.delete('q');
+    setSearchParams(next);
+  };
+  const removeKeyword = (word: string) => applyKeywords(keywords.filter((item) => item !== word));
+  const addKeyword = () => {
+    const word = search.trim();
+    if (!word) return;
+    if (!keywords.includes(word)) applyKeywords([...keywords, word]);
+    setSearch('');
+  };
+  const clearSearch = () => {
+    setSearch('');
+    applyKeywords([]);
+  };
+  const searchTokens: SearchToken[] = keywords.map((word) => ({
+    key: `keyword:${word}`,
+    label: word,
+    removeLabel: `移除关键词 ${word}`,
+    onRemove: () => removeKeyword(word)
+  }));
 
   const filtered = useMemo(() => {
     if (!data) return [];
-    const term = search.trim().toLowerCase();
+    const terms = keywords.map((word) => word.toLowerCase());
     return data.projects.filter((project) => {
       const statusMatch = activeTab === 'all' || project.status === activeTab;
       if (!statusMatch) return false;
-      if (!term) return true;
-      return [project.name, project.code, project.owner, project.description]
+      if (!terms.length) return true;
+      const haystack = [project.name, project.code, project.owner, project.description]
+        .filter(Boolean)
         .join(' ')
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [data, activeTab, search]);
+  }, [data, activeTab, keywords]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${search}`);
+  const paging = usePagination(filtered, 6, `${activeTab}|${keywords.join('|')}`);
 
   const counts = data?.counts;
   // 风险项目：非终态且健康度偏离理想状态（有风险、进度滞后、临近交付、已暂停）
@@ -328,16 +362,17 @@ export default function Projects() {
           ))}
         </div>
         <div className="projects-toolbar-right">
-          <div className="input-icon-wrap project-search">
-            <Search size={15} />
-            <input
-              className="input"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索项目、编号或负责人"
-              aria-label="搜索项目"
-            />
-          </div>
+          <SearchChips
+            className="project-search"
+            tokens={searchTokens}
+            value={search}
+            onChange={setSearch}
+            onCommit={addKeyword}
+            placeholder={
+              keywords.length ? '继续搜索，回车生成标签' : '搜索项目、编号或负责人'
+            }
+            ariaLabel="搜索项目"
+          />
         </div>
       </div>
 
@@ -351,17 +386,17 @@ export default function Projects() {
         <div className="panel">
           <EmptyState
             icon={FolderKanban}
-            title={search ? '没有找到匹配的项目' : '当前筛选下暂无项目'}
+            title={keywords.length ? '没有找到匹配的项目' : '当前筛选下暂无项目'}
             description={
-              search
-                ? '尝试其他关键词，或清除搜索查看全部项目。'
+              keywords.length
+                ? '尝试其他关键词，或清除搜索标签查看全部项目。'
                 : canCreate
                   ? '可以从待立项的需求创建立项，也可以直接创建一个新项目。'
                   : '当前可见范围内暂无项目，可联系具备创建项目权限的成员发起立项。'
             }
             action={
-              search ? (
-                <button className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>
+              keywords.length ? (
+                <button className="btn btn-secondary btn-sm" onClick={clearSearch}>
                   清空搜索
                 </button>
               ) : canCreate ? (

@@ -27,31 +27,14 @@
   box-shadow: none;
 }
 
+/* 搜索框宽度由 SearchChips 统一（235 / 有标签 340），右块按内容宽度靠右 */
 .projects-toolbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex: 1 1 245px;
-  max-width: 340px;
+  flex: 0 0 auto;
   margin-left: auto;
-}
-
-.project-search {
-  width: 100%;
-  min-width: 0;
-}
-
-.project-search .input {
-  height: 34px;
-  border-color: transparent;
-  background: var(--surface-soft);
-  font-size: 11px;
-}
-
-.project-search .input:focus {
-  border-color: var(--accent-500);
-  background: var(--surface);
 }
 
 .project-create-layout {
@@ -604,11 +587,6 @@
     width: 100%;
     max-width: none;
     margin-left: 0;
-  }
-
-  .project-search {
-    flex: 1;
-    width: 100%;
   }
 }
 
