@@ -39,7 +39,6 @@ import {
   Spinner
 } from '../components/ui';
 import { useToast } from '../components/Toast';
-import './issues.css';
 import '../components/change-timeline.css';
 
 function statusLabel(value: string | null) {
@@ -198,7 +197,10 @@ export default function IssueDetail() {
       { label: '关联需求', value: '未记录（Issue 无需求关联字段）' }
     ],
     extra: issue.projectId ? (
-      <Link className="issue-journey-link" to={`/projects/${issue.projectId}`}>
+      <Link
+        className="mt-2 inline-flex items-center gap-[6px] rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-[6px_9px] text-[10px] font-semibold text-[color:var(--accent-700)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]"
+        to={`/projects/${issue.projectId}`}
+      >
         <FolderKanban size={13} />
         查看关联项目：{issue.projectCode} · {issue.projectName}
         <ArrowRight size={12} />
@@ -382,7 +384,7 @@ export default function IssueDetail() {
   };
 
   return (
-    <div className="page issue-detail-page">
+    <div className="page [&_.panel]:bg-[var(--panel-surface)]">
       <Link to="/issues" className="back-link">
         <ArrowLeft size={14} /> 返回 Issue 列表
       </Link>
@@ -401,7 +403,11 @@ export default function IssueDetail() {
             <IssueTypeBadge type={issue.type} />
             <PriorityBadge priority={issue.severity} />
             <IssueStatusBadge status={issue.status} />
-            {issue.isOverdue && <span className="issue-overdue-tag">已逾期</span>}
+            {issue.isOverdue && (
+              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[9px] font-semibold text-[color:var(--danger-700)]">
+                已逾期
+              </span>
+            )}
           </div>
           <h1 className="detail-hero-title">{issue.title}</h1>
           <div className="detail-hero-meta">
@@ -551,7 +557,7 @@ export default function IssueDetail() {
                 <i>/</i>
                 影响评估
               </span>
-              <div className="issue-facts">
+              <div className="grid grid-cols-3 gap-[10px] max-[761px]:grid-cols-1 [&>div]:flex [&>div]:min-h-[86px] [&>div]:flex-col [&>div]:gap-[5px] [&>div]:rounded-[10px] [&>div]:border [&>div]:border-[var(--line)] [&>div]:bg-[var(--surface)] [&>div]:p-[12px_13px] [&>div>em]:text-[9.5px] [&>div>em]:not-italic [&>div>em]:leading-[1.5] [&>div>em]:text-[color:var(--ink-400)] [&>div>span:first-child]:text-[9.5px] [&>div>span:first-child]:font-semibold [&>div>span:first-child]:tracking-[0.04em] [&>div>span:first-child]:text-[color:var(--ink-400)] [&>div>strong]:text-[12px] [&>div>strong]:font-semibold [&>div>strong]:text-[color:var(--ink-800)] max-[761px]:[&>div]:min-h-0">
                 <div>
                   <span>Issue 类型</span>
                   <strong>{typeMeta.label}</strong>
@@ -591,7 +597,7 @@ export default function IssueDetail() {
                 处理结论
               </span>
               {issue.resolvedAt && (
-                <p className="issue-resolution-date">解决于 {formatDateTime(issue.resolvedAt)}</p>
+                <p className="mb-2 mt-0 text-[10px] leading-[1.6] text-[color:var(--ink-400)]">解决于 {formatDateTime(issue.resolvedAt)}</p>
               )}
               {issue.resolution ? (
                 <p className="detail-text pre-line">{issue.resolution}</p>

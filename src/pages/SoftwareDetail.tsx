@@ -174,7 +174,9 @@ export default function SoftwareDetail() {
             <SoftwareStatusBadge status={software.status} />
             <span className="tag">{software.category}</span>
             {!isRetired && software.licenseExpired && (
-              <span className="issue-overdue-tag">授权已过期</span>
+              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[9px] font-semibold text-[color:var(--danger-700)]">
+                授权已过期
+              </span>
             )}
           </div>
           <h1 className="detail-hero-title">{software.name}</h1>
