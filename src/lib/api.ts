@@ -724,7 +724,6 @@ export const api = {
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return request<{ alerts: Alert[]; summary: AlertSummary }>(`/api/alerts${suffix}`);
   },
-  getAlertSummary: () => request<AlertSummary>('/api/alerts/summary'),
   runAlerts: (date?: string) =>
     request<AlertRunResult>('/api/alerts/run', json('POST', date ? { date } : {})),
   handleAlert: (id: number, input: { action: 'handled' | 'accepted' | 'false_positive'; note?: string }) =>

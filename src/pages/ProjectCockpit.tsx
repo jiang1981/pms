@@ -393,11 +393,8 @@ export default function ProjectCockpit() {
           <div className={cardHeadClass}>
             <div>
               <h2 className={cardTitleClass}>待处理</h2>
-              <p className={cardDescClass}>本项目未关闭的预警与待验收任务，处理入口直接跳转到对应页面。</p>
+              <p className={cardDescClass}>本项目未关闭的预警与待验收任务，验收处理入口直接跳转到对应页面。</p>
             </div>
-            <Link className="btn btn-ghost btn-sm" to={`/alerts?projectId=${project.id}`}>
-              全部预警
-            </Link>
           </div>
           <div className={cardBodyClass}>
             {openAlerts.length === 0 && pendingAcceptances.length === 0 ? (

@@ -13,19 +13,21 @@ import {
   Inbox,
   ListTodo,
   Plus,
-  Timer
+  Timer,
+  Zap
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { REQUIREMENT_STATUS_META, SOFTWARE_VERSION_STATUS_META, TASK_STATUS_META, roleOf } from '../lib/constants';
 import {
   formatDate,
+  formatDateTime,
   greeting,
   timeAgo,
   todayLabel
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { Issue, MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
+import type { Alert, Issue, MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
 import { useToast } from '../components/Toast';
 import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
@@ -40,10 +42,12 @@ import {
   ErrorBlock,
   HealthBadge,
   LoadingBlock,
+  Modal,
   PageHeader,
   PriorityBadge,
   ProgressBar,
-  ReportStatusBadge
+  ReportStatusBadge,
+  Spinner
 } from '../components/ui';
 
 const METRIC_TONE: Record<string, string> = {
@@ -68,6 +72,33 @@ const WB_FLAG = 'flex-none not-italic text-xs text-[var(--ink-400)] max-[761px]:
 const WB_KIND =
   'flex-none whitespace-nowrap rounded-md border border-solid border-[var(--line)] px-[7px] py-px text-[11px] font-medium text-[var(--ink-500)]';
 const WB_CHEVRON = 'flex-none text-[var(--ink-300)]';
+
+/** 工作台预警组：级别、目标与处理动作沿用原预警中心口径 */
+type AlertHandleAction = 'handled' | 'accepted' | 'false_positive';
+
+const ALERT_ACTION_META: Record<AlertHandleAction, { label: string; title: string; hint: string }> = {
+  handled: { label: '已处理', title: '标记为已处理', hint: '填写处理措施与结果，预警关闭。' },
+  accepted: { label: '接受风险', title: '接受风险', hint: '确认风险在可接受范围，预警转为接受风险状态。' },
+  false_positive: { label: '误报', title: '标记为误报', hint: '规则误判时使用，预警不再计入待处理。' }
+};
+
+const ALERT_LEVEL_CLASS =
+  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[9.5px] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
+const ALERT_TAG_CLASS = 'inline-flex items-center rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+const ALERT_TAG_TONE: Record<string, string> = {
+  danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
+  warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  info: 'bg-[var(--info-50)] text-[color:var(--info-700)]',
+  neutral: 'bg-[var(--surface-muted)] text-[color:var(--ink-600)]'
+};
+const ALERT_ROW = 'border-b border-[var(--line)] px-5 py-3 last:border-b-0 max-[761px]:px-[15px]';
+const ALERT_TOP = 'flex flex-wrap items-center gap-2';
+const ALERT_TITLE = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
+const ALERT_DETAIL = 'mb-0 mt-[6px] line-clamp-2 text-[11px] leading-[1.6] text-[color:var(--ink-600)]';
+const ALERT_META = 'mt-[5px] text-[10px] text-[color:var(--ink-400)]';
+const ALERT_ACTIONS = 'mt-2 flex flex-wrap gap-[6px]';
+const ALERT_NOTE =
+  'min-h-[68px] w-full resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
 
 function StatCard({
   icon: Icon,
@@ -117,6 +148,7 @@ function WorkbenchGroup({
   title,
   count,
   emptyHint,
+  action,
   children
 }: {
   index: number;
@@ -124,38 +156,50 @@ function WorkbenchGroup({
   title: string;
   count: number;
   emptyHint: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = open ?? count > 0;
   return (
     <section className="panel overflow-hidden p-0" id={id}>
-      <button
-        type="button"
-        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-5 py-3.5 text-left hover:bg-[var(--surface-soft)] max-[761px]:px-[15px] max-[761px]:py-3"
-        aria-expanded={expanded}
-        onClick={() => setOpen(!expanded)}
-      >
-        <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[11px] font-semibold text-[var(--ink-500)]">
-          {index}
-        </span>
-        <span className="text-sm font-semibold text-[var(--ink-900)]">{title}</span>
-        <span
-          className={`ml-auto min-w-[22px] rounded-full px-[7px] py-px text-center text-xs font-semibold ${
-            count > 0
-              ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
-              : 'bg-[var(--surface-soft)] text-[var(--ink-400)]'
-          }`}
+      <div className="flex w-full items-center gap-2.5 px-5 py-3.5 hover:bg-[var(--surface-soft)] max-[761px]:px-[15px] max-[761px]:py-3">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent text-left"
+          aria-expanded={expanded}
+          onClick={() => setOpen(!expanded)}
         >
-          {count}
-        </span>
-        <ChevronDown
-          size={15}
-          className={`flex-none text-[var(--ink-400)] transition-transform duration-[var(--hover-dur)] ${
-            expanded ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
+          <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[11px] font-semibold text-[var(--ink-500)]">
+            {index}
+          </span>
+          <span className="text-sm font-semibold text-[var(--ink-900)]">{title}</span>
+        </button>
+        {action}
+        <button
+          type="button"
+          className="ml-auto flex cursor-pointer items-center gap-2 border-0 bg-transparent"
+          aria-expanded={expanded}
+          aria-label={expanded ? `收起${title}` : `展开${title}`}
+          onClick={() => setOpen(!expanded)}
+        >
+          <span
+            className={`min-w-[22px] rounded-full px-[7px] py-px text-center text-xs font-semibold ${
+              count > 0
+                ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
+                : 'bg-[var(--surface-soft)] text-[var(--ink-400)]'
+            }`}
+          >
+            {count}
+          </span>
+          <ChevronDown
+            size={15}
+            className={`flex-none text-[var(--ink-400)] transition-transform duration-[var(--hover-dur)] ${
+              expanded ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+      </div>
       {expanded ? (
         <div className="border-t border-solid border-[var(--line)]">
           {count > 0 ? children : <p className="m-0 px-5 py-4 text-xs text-[var(--ink-400)]">{emptyHint}</p>}
@@ -408,6 +452,10 @@ export default function Dashboard() {
   const [flowModalOpen, setFlowModalOpen] = useState(false);
   const [pendingContent, setPendingContent] = useState<(Partial<RequirementInput> & { clearDoc?: boolean }) | null>(null);
   const [issueList, setIssueList] = useState<Issue[]>([]);
+  const [alertList, setAlertList] = useState<Alert[]>([]);
+  const [alertHandling, setAlertHandling] = useState<{ alert: Alert; action: AlertHandleAction } | null>(null);
+  const [alertNote, setAlertNote] = useState('');
+  const [alertBusy, setAlertBusy] = useState(false);
   const { toast } = useToast();
 
   // 工作台待办需要完整 Issue 列表，overview 只下发高亮前 4 条
@@ -425,6 +473,66 @@ export default function Dashboard() {
       alive = false;
     };
   }, [identity]);
+
+  // 预警组：只取当前用户可见范围内的待处理预警
+  useEffect(() => {
+    let alive = true;
+    api
+      .getAlerts({ status: 'open' })
+      .then((res) => {
+        if (alive) setAlertList(res.alerts);
+      })
+      .catch(() => {
+        if (alive) setAlertList([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [identity]);
+
+  const openAlerts = alertList.filter((alert) => alert.status === 'open' && alert.active !== 0);
+
+  /** 与写接口一致：项目预警需要任务维护权限，成员预警只有本人能处理。 */
+  const canHandleAlert = (alert: Alert) => {
+    if (alert.projectId) return can('project:task');
+    if (alert.targetType === 'member') return Boolean(sessionActor) && alert.memberName === sessionActor?.name;
+    return false;
+  };
+
+  const handleAlertAction = async () => {
+    if (!alertHandling) return;
+    setAlertBusy(true);
+    try {
+      await api.handleAlert(alertHandling.alert.id, {
+        action: alertHandling.action,
+        note: alertNote.trim()
+      });
+      toast(`已标记为「${ALERT_ACTION_META[alertHandling.action].label}」`);
+      setAlertList((prev) => prev.filter((item) => item.id !== alertHandling.alert.id));
+      setAlertHandling(null);
+      setAlertNote('');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
+  const runAlertEvaluation = async () => {
+    setAlertBusy(true);
+    try {
+      const result = await api.runAlerts();
+      toast(
+        `预警评估完成：新建 ${result.created} 条，刷新 ${result.updated} 条，通知 ${result.notified} 条，升级 ${result.escalated} 条，消除 ${result.resolved ?? 0} 条`
+      );
+      const res = await api.getAlerts({ status: 'open' });
+      setAlertList(res.alerts);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setAlertBusy(false);
+    }
+  };
 
   // 打开评审链路弹窗时拉一次评审链配置
   useEffect(() => {
@@ -972,6 +1080,81 @@ export default function Dashboard() {
         </WorkbenchGroup>
 
         <WorkbenchGroup
+          index={5}
+          title="预警"
+          count={openAlerts.length}
+          emptyHint="当前没有待处理的预警。"
+          action={
+            can('system:audit') ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-7! px-2! text-[11px]!"
+                onClick={() => void runAlertEvaluation()}
+                disabled={alertBusy}
+              >
+                <Zap size={12} />
+                重新评估
+              </button>
+            ) : undefined
+          }
+        >
+          {openAlerts.map((alert) => (
+            <div className={ALERT_ROW} key={`alert-${alert.id}`}>
+              <div className={ALERT_TOP}>
+                <span
+                  className={`${ALERT_LEVEL_CLASS} ${
+                    alert.level === 'red'
+                      ? 'bg-[var(--danger-50)] text-[color:var(--danger-700)]'
+                      : 'bg-[var(--warning-50)] text-[color:var(--warning-700)]'
+                  }`}
+                >
+                  {alert.level === 'red' ? '红色' : '黄色'}
+                </span>
+                {alert.escalatedAt ? (
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.danger}`}>升级</span>
+                ) : null}
+                <strong className={ALERT_TITLE}>{alert.ruleLabel}</strong>
+                {alert.targetType === 'task' ? (
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.neutral}`}>任务 · {alert.taskTitle}</span>
+                ) : alert.targetType === 'member' ? (
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.neutral}`}>成员 · {alert.memberName}</span>
+                ) : null}
+                {alert.projectId ? (
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.info}`}>
+                    {alert.projectCode} {alert.projectName}
+                  </span>
+                ) : null}
+                <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                  触发于 {formatDateTime(alert.firstAt)}
+                </span>
+              </div>
+              <p className={ALERT_DETAIL}>{alert.detail}</p>
+              {alert.waitingWorkdays > 0 ? (
+                <div className={ALERT_META}>已持续 {alert.waitingWorkdays} 个工作日</div>
+              ) : null}
+              {canHandleAlert(alert) ? (
+                <div className={ALERT_ACTIONS}>
+                  {(['handled', 'accepted', 'false_positive'] as AlertHandleAction[]).map((action) => (
+                    <button
+                      key={action}
+                      type="button"
+                      className={`btn btn-sm ${action === 'handled' ? 'btn-primary' : 'btn-ghost'}`}
+                      disabled={alertBusy}
+                      onClick={() => {
+                        setAlertNote('');
+                        setAlertHandling({ alert, action });
+                      }}
+                    >
+                      {ALERT_ACTION_META[action].label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </WorkbenchGroup>
+
+        <WorkbenchGroup
           index={6}
           id="wb-submitted"
           title="我提交的"
@@ -1095,6 +1278,32 @@ export default function Dashboard() {
           </section>
         </div>
       </div>
+
+      <Modal
+        open={Boolean(alertHandling)}
+        onClose={() => setAlertHandling(null)}
+        title={alertHandling ? ALERT_ACTION_META[alertHandling.action].title : ''}
+        subtitle={alertHandling ? ALERT_ACTION_META[alertHandling.action].hint : ''}
+        width={520}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setAlertHandling(null)} disabled={alertBusy}>
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={handleAlertAction} disabled={alertBusy}>
+              {alertBusy && <Spinner size={14} />}
+              确认
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className={ALERT_NOTE}
+          value={alertNote}
+          onChange={(event) => setAlertNote(event.target.value)}
+          placeholder="填写处理记录或理由"
+        />
+      </Modal>
 
       <RequirementForm
         open={requirementModalOpen}

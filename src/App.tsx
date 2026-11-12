@@ -24,7 +24,6 @@ import TeamMembers from './pages/TeamMembers';
 import DailyReview from './pages/DailyReview';
 import AcceptanceReview from './pages/AcceptanceReview';
 import ChangeCenter from './pages/ChangeCenter';
-import AlertCenter from './pages/AlertCenter';
 import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
 import WorkCalendar from './pages/WorkCalendar';
@@ -110,14 +109,8 @@ export default function App() {
             </RequirePermission>
           }
         />
-        <Route
-          path="alerts"
-          element={
-            <RequirePermission permission={['team:view', 'project:task', 'project:checkin']}>
-              <AlertCenter />
-            </RequirePermission>
-          }
-        />
+        {/* 预警中心已并入工作台待办分组，旧链接统一回到工作台 */}
+        <Route path="alerts" element={<Navigate to="/" replace />} />
         <Route path="issues" element={<Issues />} />
         <Route path="issues/:id" element={<IssueDetail />} />
         <Route path="software" element={<Software />} />

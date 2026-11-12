@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   ArrowUpRight,
   Bell,
-  BellRing,
   BookOpenText,
   CalendarDays,
   Check,
@@ -144,15 +143,7 @@ const primaryNav: NavEntry[] = [
   {
     to: '/projects',
     label: '项目',
-    icon: FolderKanban,
-    children: [
-      {
-        to: '/alerts',
-        label: '预警中心',
-        icon: BellRing,
-        permissions: ['team:view', 'project:task', 'project:checkin']
-      }
-    ]
+    icon: FolderKanban
   },
   {
     to: '/requirements',
