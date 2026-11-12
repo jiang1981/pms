@@ -1,7 +1,20 @@
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import './software-picker.css';
+
+/** 触发器：尺寸/边框/聚焦环与 Select、MemberPicker 一致 */
+const CONTROL =
+  'relative flex h-[39px] w-full cursor-pointer items-center gap-2 rounded-[9px] border border-solid border-[var(--field-line)] bg-[var(--field-bg)] px-[11px] text-left text-[12.5px] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow,background] duration-[180ms] hover:border-[var(--field-line-hover)] focus-visible:border-[var(--accent-500)] focus-visible:bg-[var(--surface)] focus-visible:shadow-[0_0_0_3px_rgba(60,138,113,0.1)]';
+
+const CONTROL_OPEN =
+  'border-[var(--accent-500)]! bg-[var(--surface)] shadow-[0_0_0_3px_rgba(60,138,113,0.1)]';
+
+/** 清除按钮：视觉 16×16，负 inset 伪元素把热区扩到 24×24，不改变触发器排版 */
+const CLEAR =
+  "relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 text-[var(--ink-400)] transition-[background,color] duration-[120ms] after:absolute after:-inset-1 after:rounded-full after:content-[''] hover:bg-[var(--danger-50)] hover:text-[var(--danger-700)] focus-visible:bg-[var(--danger-50)] focus-visible:text-[var(--danger-700)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:[outline-color:var(--danger-700)]";
+
+const OPTION =
+  'flex w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[10px] py-2 text-left transition-[background] duration-[120ms] last:border-b-0 hover:bg-[var(--hover-surface)]';
 
 export interface SoftwarePickerOption {
   id: number;
@@ -147,7 +160,7 @@ export function SoftwarePicker({
   useLayoutEffect(() => {
     if (!open) return;
     const list = listRef.current;
-    const option = list?.querySelectorAll<HTMLElement>('.sp-option')[activeIndex];
+    const option = list?.querySelectorAll<HTMLElement>('[data-sp-option]')[activeIndex];
     if (!list || !option) return;
     const sticky = searchRef.current?.offsetHeight ?? 0;
     const top = option.offsetTop;
@@ -213,16 +226,19 @@ export function SoftwarePicker({
     ? createPortal(
         <div
           ref={listRef}
-          className="sp-dropdown"
+          className="fixed z-[400] max-h-[240px] overflow-y-auto rounded-[9px] border border-solid border-[var(--line)] bg-white shadow-[0_6px_16px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] [scrollbar-width:thin]"
           style={menuStyle ?? { visibility: 'hidden' }}
           role="listbox"
           aria-label={ariaLabel}
         >
-          <div ref={searchRef} className="sp-search">
-            <Search size={13} className="sp-search-icon" />
+          <div
+            ref={searchRef}
+            className="sticky top-0 z-[2] flex items-center gap-[7px] border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-white px-[10px] py-1.5"
+          >
+            <Search size={13} className="shrink-0 text-[var(--ink-400)]" />
             <input
               ref={inputRef}
-              className="sp-search-input"
+              className="h-[22px] min-w-0 flex-[1_1_auto] rounded-none border-none bg-transparent p-0 text-[12px] leading-[22px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-300)]"
               placeholder="搜索软件名或编号"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -233,7 +249,7 @@ export function SoftwarePicker({
             {query && (
               <button
                 type="button"
-                className="sp-clear"
+                className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-none bg-[var(--line)] p-0 text-[var(--ink-500)] transition-[background,color] duration-[120ms] hover:bg-[var(--ink-300)] hover:text-[var(--ink-700)]"
                 onClick={(event) => {
                   event.stopPropagation();
                   setQuery('');
@@ -245,7 +261,9 @@ export function SoftwarePicker({
               </button>
             )}
           </div>
-          {query.trim() && filtered.length === 0 && <div className="sp-empty">{emptyHint}</div>}
+          {query.trim() && filtered.length === 0 && (
+            <div className="px-3 py-3.5 text-center text-[11px] text-[var(--ink-400)]">{emptyHint}</div>
+          )}
           {matches.map((item, idx) => {
               const isSelected = item ? item.id === value : value === null;
               return (
@@ -253,21 +271,32 @@ export function SoftwarePicker({
                   key={item ? item.id : 'none'}
                   type="button"
                   role="option"
+                  data-sp-option
                   aria-selected={isSelected}
-                  className={`sp-option ${idx === activeIndex ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
+                  className={`${OPTION} ${
+                    isSelected
+                      ? 'bg-[var(--accent-50)]!'
+                      : idx === activeIndex
+                        ? 'bg-[var(--hover-surface)]'
+                        : 'bg-transparent'
+                  }`}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => select(item)}
                 >
-                  <span className="sp-option-copy">
-                    <span className={`sp-option-name ${item ? '' : 'is-placeholder'}`}>
+                  <span className="flex min-w-0 flex-[1_1_auto] flex-col gap-px">
+                    <span
+                      className={`overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-[1.55] ${
+                        item ? 'font-semibold text-[var(--ink-800)]' : 'font-medium text-[var(--ink-500)]'
+                      }`}
+                    >
                       {item ? item.name : '不指定'}
                     </span>
-                    <span className="sp-option-meta">
+                    <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[1.5] text-[var(--ink-500)]">
                       {item ? `${item.code} · ${item.versions.length} 个版本` : '不关联工控软件'}
                     </span>
                   </span>
-                  {isSelected && <Check size={13} className="sp-option-check" />}
+                  {isSelected && <Check size={13} className="shrink-0 text-[var(--accent-600)]" />}
                 </button>
               );
             })}
@@ -277,10 +306,10 @@ export function SoftwarePicker({
     : null;
 
   return (
-    <div className="sp-picker" ref={wrapperRef}>
+    <div className="relative w-full" ref={wrapperRef} data-picker="software">
       <div
         ref={controlRef}
-        className={`sp-control ${open ? 'is-open' : ''} ${selected ? '' : 'is-empty'}`}
+        className={`${CONTROL} ${open ? CONTROL_OPEN : ''}`}
         role="combobox"
         tabIndex={0}
         aria-haspopup="listbox"
@@ -289,13 +318,18 @@ export function SoftwarePicker({
         onClick={() => (open ? (setOpen(false), setQuery('')) : openPicker())}
         onKeyDown={handleTriggerKeyDown}
       >
-        <span className="sp-value" title={selected ? `${selected.name}（${selected.code}）` : placeholder}>
+        <span
+          className={`min-w-0 flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap ${
+            selected ? '' : 'text-[var(--ink-300)]'
+          }`}
+          title={selected ? `${selected.name}（${selected.code}）` : placeholder}
+        >
           {selected ? selected.name : placeholder}
         </span>
         {selected && (
           <button
             type="button"
-            className="sp-value-clear"
+            className={CLEAR}
             aria-label="清除工控软件"
             onClick={(event) => {
               event.stopPropagation();
@@ -307,7 +341,12 @@ export function SoftwarePicker({
             <X size={12} strokeWidth={2.4} />
           </button>
         )}
-        <ChevronDown size={13} className="sp-chevron" />
+        <ChevronDown
+          size={13}
+          className={`ml-auto shrink-0 text-[var(--ink-400)] transition-transform duration-[180ms] ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
       </div>
       {dropdown}
     </div>
