@@ -1,4 +1,4 @@
-/* ---------- 阶段四：估算校准 / 复盘 / 规则调优 ----------
+/* ---------- 阶段四：结项复盘 ----------
    仅保留阶段四独有的布局与结构类。公共语义（按钮/徽章/色点/色条/表单/表格/标签/空态）
    统一由 base.css / components.css / stage2.css / stage3.css 提供，本文件不再重复定义。 */
 
@@ -18,33 +18,6 @@
   overflow: hidden;
 }
 
-.stage4-head-tools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-/* 说明 / 口径：中性提示卡，沿用 stage2 .s2-note 的边框与背景，只保留阶段四独有内边距 */
-.stage4-note,
-.stage4-notes {
-  padding: 10px 14px;
-  color: var(--ink-600);
-  font-size: 11px;
-  line-height: 1.7;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-soft);
-}
-
-.stage4-notes p {
-  margin: 0;
-}
-
-.stage4-notes p + p {
-  margin-top: 6px;
-}
-
 /* 统一列表：沿用全局 ul 默认缩进，只定制 marker 颜色 */
 .stage4-list {
   margin: 0;
@@ -62,48 +35,9 @@
   color: var(--ink-300);
 }
 
-.stage4-boundary {
-  padding: 0 18px 16px;
-  margin: 0;
-}
-
 .stage4-pad {
   padding: 12px 18px;
   margin: 0;
-}
-
-/* 估算计算器：表单布局复用全局 .form-field / .input */
-.stage4-calc {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  gap: 10px;
-  align-items: end;
-  padding: 14px 18px 6px;
-}
-
-.stage4-suggestion {
-  margin: 12px 18px 18px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px dashed var(--line-strong);
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--ink-600);
-  background: var(--surface);
-}
-
-.stage4-suggestion strong {
-  font-family: var(--font-display);
-  font-size: 20px;
-  color: var(--accent-600);
-}
-
-.stage4-suggestion em {
-  color: var(--ink-500);
-  font-style: normal;
 }
 
 /* 复盘 KV 卡：沿用全局 .detail-facts 骨架 */
@@ -212,19 +146,7 @@
   white-space: pre-wrap;
 }
 
-/* 规则调优原因：长文本换行截断 */
-.stage4-reason {
-  max-width: 420px;
-  color: var(--ink-500);
-  font-size: 10.5px;
-  line-height: 1.6;
-}
-
 @media (max-width: 760px) {
-
-  .stage4-calc {
-    grid-template-columns: minmax(0, 1fr);
-  }
 
   .stage4-retro .stage4-kv,
   .stage4-mix {

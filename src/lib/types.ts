@@ -2396,46 +2396,6 @@ export interface ReportTodosData {
   todos: ReportTodo[];
 }
 
-export interface CalibrationRow {
-  key: string;
-  label: string;
-  kind: string;
-  samples: number;
-  completed: number;
-  baselineHours: number;
-  actualHours: number;
-  coefficient: number | null;
-  confidence: 'ok' | 'low' | 'none';
-}
-
-export interface CalibrationData {
-  asOf: string;
-  from: string;
-  config: {
-    lookbackDays: number;
-    minSamples: number;
-    priorHours: number;
-    minRatio: number;
-    maxRatio: number;
-  };
-  overall: CalibrationRow;
-  byPerson: CalibrationRow[];
-  byType: CalibrationRow[];
-  samples: number;
-  basis: string[];
-  note: string;
-}
-
-export interface CalibrationSuggestion {
-  baseHours: number;
-  coefficient: number | null;
-  suggestedBacHours: number | null;
-  source: string;
-  confidence: 'ok' | 'low' | 'none';
-  samples?: number;
-  note: string;
-}
-
 export interface RetrospectiveTaskVariance {
   taskId: number;
   title: string;
@@ -2518,53 +2478,6 @@ export interface RetrospectiveData {
     notes: { deviation: string; mitigation: string; updatedBy: string; updatedAt: string } | null;
   };
   markdown: string;
-}
-
-export interface TuningSuggestion {
-  key: string;
-  group: 'alert' | 'health';
-  label: string;
-  current: number;
-  suggested: number;
-  reason: string;
-  evidence: unknown;
-  applied: boolean;
-}
-
-export interface TuningReviewData {
-  period: string;
-  from: string;
-  to: string;
-  config: { reviewDays: number; minDecisions: number; falsePositiveRate: number; weightShareLimit: number };
-  evidence: {
-    alerts: {
-      total: number;
-      open: number;
-      decisions: number;
-      handled: number;
-      accepted: number;
-      falsePositive: number;
-      falsePositiveRate: number | null;
-      averageHandleDays: number | null;
-      byRule: { ruleCode: string; total: number; open: number; red: number }[];
-      list: { id: number; ruleCode: string; level: string; status: string; title: string; projectId: number | null; firstAt: string; handledAt: string | null }[];
-    };
-    health: {
-      days: number;
-      projects: number;
-      levels: Record<string, number>;
-      flips: number;
-      dimensions: { key: string; label: string; deduction: number; weight: number; share: number }[];
-      note: string;
-    };
-    configKeys: string[];
-  };
-  suggestions: TuningSuggestion[];
-  appliedKeys: string[];
-  appliedAt: string | null;
-  appliedBy: string;
-  notes: string[];
-  history: { period: string; appliedKeys: string[]; operator: string; createdAt: string }[];
 }
 
 export interface NotifyChannelStatus {

@@ -28,9 +28,7 @@ import AlertCenter from './pages/AlertCenter';
 import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
 import WorkCalendar from './pages/WorkCalendar';
-import Calibration from './pages/Calibration';
 import ProjectRetrospective from './pages/ProjectRetrospective';
-import RuleTuning from './pages/RuleTuning';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
 
@@ -154,22 +152,6 @@ export default function App() {
           element={
             <RequirePermission permission="team:view">
               <WorkCalendar />
-            </RequirePermission>
-          }
-        />
-        <Route
-          path="team/calibration"
-          element={
-            <RequirePermission permission="team:view">
-              <Calibration />
-            </RequirePermission>
-          }
-        />
-        <Route
-          path="team/tuning"
-          element={
-            <RequirePermission permission="team:view">
-              <RuleTuning />
             </RequirePermission>
           }
         />

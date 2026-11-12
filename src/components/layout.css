@@ -469,6 +469,17 @@
   height: 22px;
 }
 
+/* 一级项下挂的次级入口：保持子项缩进与间距 */
+.nav-item-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-item-stack .nav-item.is-sub.active::after {
+  left: 0;
+}
+
 /* 折叠完全收起时隐藏 active 左侧标记 */
 .nav-group:not(.is-open) .nav-item.is-sub.active::after {
   display: none;

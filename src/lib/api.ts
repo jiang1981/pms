@@ -75,10 +75,7 @@ import type {
   WorkCalendarData,
   WorkCalendarLeave,
   ReportTodosData,
-  CalibrationData,
-  CalibrationSuggestion,
   RetrospectiveData,
-  TuningReviewData,
   NotifyChannelStatus
 } from './types';
 
@@ -965,24 +962,9 @@ export const api = {
   getReportTodos: (date?: string) =>
     request<ReportTodosData>(`/api/reports/todos${date ? `?date=${date}` : ''}`),
 
-  getCalibration: (lookbackDays?: number) =>
-    request<CalibrationData>(`/api/calibration${lookbackDays ? `?lookbackDays=${lookbackDays}` : ''}`),
-  suggestBac: (params: { hours: number; userName?: string; taskType?: string }) => {
-    const query = new URLSearchParams({ hours: String(params.hours) });
-    if (params.userName) query.set('userName', params.userName);
-    if (params.taskType) query.set('taskType', params.taskType);
-    return request<CalibrationSuggestion>(`/api/calibration/suggest?${query.toString()}`);
-  },
   getProjectRetrospective: (projectId: number, asOf?: string) =>
     request<{ retrospective: RetrospectiveData }>(
       `/api/projects/${projectId}/retrospective${asOf ? `?asOf=${asOf}` : ''}`
-    ),
-  getTuningReview: (period?: string) =>
-    request<TuningReviewData>(`/api/tuning/quarterly${period ? `?period=${encodeURIComponent(period)}` : ''}`),
-  applyTuning: (period: string, keys: string[]) =>
-    request<{ period: string; applied: { key: string; from: number; to: number; label: string }[]; message?: string }>(
-      '/api/tuning/apply',
-      json('POST', { period, keys })
     ),
   getNotifyChannels: () => request<NotifyChannelStatus>('/api/notifications/channels'),
 

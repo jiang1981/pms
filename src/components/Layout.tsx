@@ -23,9 +23,7 @@ import {
   LayoutDashboard,
   Menu,
   Settings,
-  SlidersHorizontal,
   Sparkles,
-  TrendingUp,
   Users,
   UsersRound,
   X
@@ -136,47 +134,60 @@ type NavEntry = {
   end?: boolean;
   /** 任一命中即可显示；不填表示所有角色可见 */
   permissions?: string[];
+  /** 挂在该一级项下的次级入口 */
+  children?: NavEntry[];
 };
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
 const workbenchNav: NavEntry = { to: '/', label: '工作台', icon: LayoutDashboard, end: true };
 
-// 高频一级入口：工作台之外，按业务主体顺序直达
+// 一级业务入口：五个业务主体各自直达，次级入口挂在对应模块下
 const primaryNav: NavEntry[] = [
-  { to: '/projects', label: '项目管理', icon: FolderKanban },
+  {
+    to: '/projects',
+    label: '项目',
+    icon: FolderKanban,
+    children: [
+      {
+        to: '/alerts',
+        label: '预警中心',
+        icon: BellRing,
+        permissions: ['team:view', 'project:task', 'project:checkin']
+      }
+    ]
+  },
+  {
+    to: '/requirements',
+    label: '需求',
+    icon: Inbox,
+    children: [
+      {
+        to: '/changes',
+        label: '变更中心',
+        icon: FileDiff,
+        permissions: ['project:change', 'project:change:decide']
+      }
+    ]
+  },
+  {
+    to: '/daily-reports',
+    label: '日报',
+    icon: BookOpenText,
+    end: true,
+    children: [
+      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
+      { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
+    ]
+  },
   { to: '/issues', label: 'Issue', icon: CircleAlert },
   { to: '/software', label: '上位机', icon: Cpu },
   { to: '/notifications', label: '消息', icon: Bell }
 ];
 
-const dailyGroup: NavGroup = {
-  key: 'daily',
-  label: '日常工作',
-  icon: BookOpenText,
-  items: [
-    { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
-    { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
-    { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
-  ]
-};
-
-const demandGroup: NavGroup = {
-  key: 'demand',
-  label: '需求变更',
-  icon: FileDiff,
-  items: [
-    { to: '/requirements', label: '需求管理', icon: Inbox },
-    { to: '/changes', label: '变更中心', icon: FileDiff, permissions: ['project:change', 'project:change:decide'] },
-    { to: '/alerts', label: '预警中心', icon: BellRing, permissions: ['team:view', 'project:task', 'project:checkin'] }
-  ]
-};
-
 const teamNavigation = [
   { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permission: 'team:view' },
   { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permission: 'team:view' },
   { to: '/team/calendar', label: '工作日历', icon: CalendarDays, permission: 'team:view' },
-  { to: '/team/calibration', label: '估算校准', icon: TrendingUp, permission: 'team:view' },
-  { to: '/team/tuning', label: '规则调优', icon: SlidersHorizontal, permission: 'team:view' },
   { to: '/team/members', label: '团队成员', icon: UsersRound, permission: 'team:members' }
 ];
 
@@ -540,15 +551,18 @@ export default function Layout() {
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
 
-  // 权限过滤：日常、需求变更、团队 & 系统组
-  const filterNavGroup = (group: NavGroup): NavGroup => ({
-    ...group,
-    items: group.items.filter(
-      (item) => !item.permissions || item.permissions.some((permission) => can(permission))
-    )
-  });
-  const dailyGroupFiltered = useMemo(() => filterNavGroup(dailyGroup), [can, identity]);
-  const demandGroupFiltered = useMemo(() => filterNavGroup(demandGroup), [can, identity]);
+  // 权限过滤：一级项及其子项、团队 & 系统组
+  const filterNavEntry = (item: NavEntry): NavEntry | null => {
+    if (item.permissions && !item.permissions.some((permission) => can(permission))) return null;
+    const children = item.children
+      ?.map(filterNavEntry)
+      .filter((child): child is NavEntry => child !== null);
+    return { ...item, children };
+  };
+  const primaryNavFiltered = useMemo(
+    () => primaryNav.map(filterNavEntry).filter((item): item is NavEntry => item !== null),
+    [can, identity]
+  );
   const teamItems = useMemo(
     () => teamNavigation.filter((item) => can(item.permission)) as NavEntry[],
     [can, identity]
@@ -569,13 +583,13 @@ export default function Layout() {
 
   // 合并所有分组 + 路由前缀 → group key 映射
   const allGroups: NavGroup[] = useMemo(() => {
-    const groups: NavGroup[] = [dailyGroupFiltered, demandGroupFiltered];
+    const groups: NavGroup[] = [];
     if (teamItems.length > 0) groups.push(teamGroupFiltered);
     if (systemItems.length > 0) groups.push(systemGroupFiltered);
-    return groups.filter((group) => group.items.length > 0);
-  }, [dailyGroupFiltered, demandGroupFiltered, teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
+    return groups;
+  }, [teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
 
-  const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set(['daily', 'demand']));
+  const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set<string>());
 
   // active → group：当前路径前缀命中某个 group 的子项时，自动展开该组
   useEffect(() => {
@@ -668,18 +682,27 @@ export default function Layout() {
             icon={workbenchNav.icon}
             end={workbenchNav.end}
           />
-          {renderGroup(dailyGroupFiltered)}
-          {primaryNav.map((item) => (
-            <NavItem
-              key={item.to}
-              to={item.to}
-              label={item.label}
-              icon={item.icon}
-              end={item.end}
-              badge={item.to === '/notifications' ? unread : undefined}
-            />
+          {primaryNavFiltered.map((item) => (
+            <div key={item.to} className="nav-item-stack">
+              <NavItem
+                to={item.to}
+                label={item.label}
+                icon={item.icon}
+                end={item.end}
+                badge={item.to === '/notifications' ? unread : undefined}
+              />
+              {item.children?.map((child) => (
+                <NavItem
+                  key={child.to}
+                  to={child.to}
+                  label={child.label}
+                  icon={child.icon}
+                  end={child.end}
+                  sub
+                />
+              ))}
+            </div>
           ))}
-          {renderGroup(demandGroupFiltered)}
           {renderGroup(teamGroupFiltered)}
           {renderGroup(systemGroupFiltered)}
         </nav>

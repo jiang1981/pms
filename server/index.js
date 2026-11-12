@@ -132,9 +132,7 @@ import {
 import { approvalBlock, managementOverview } from './management.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
-import { calibrationModel, suggestBac } from './calibration.js';
 import { buildRetrospective } from './retrospective.js';
-import { applySuggestions, quarterlyReview, tuningHistory } from './tuning.js';
 import { repairDuplicateReportApplications } from './repair.js';
 import {
   capacityRange,
@@ -966,32 +964,6 @@ app.get(
   })
 );
 
-/** 阶段四：估算校准（按可见项目的历史基线任务统计） */
-app.get(
-  '/api/calibration',
-  route((req, res) => {
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    res.json(calibrationModel({
-      projectIds,
-      lookbackDays: req.query.lookbackDays,
-      asOf: dayParam(req.query.asOf)
-    }));
-  })
-);
-
-app.get(
-  '/api/calibration/suggest',
-  route((req, res) => {
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    res.json(suggestBac({
-      hours: req.query.hours,
-      userName: text(req.query.userName),
-      taskType: text(req.query.taskType),
-      projectIds
-    }));
-  })
-);
-
 /** 阶段四：结项复盘（JSON 或 Markdown） */
 app.get(
   '/api/projects/:id/retrospective',
@@ -1006,39 +978,6 @@ app.get(
       return;
     }
     res.json({ retrospective });
-  })
-);
-
-/** 阶段四：季度规则复核与建议应用 */
-app.get(
-  '/api/tuning/quarterly',
-  route((req, res) => {
-    assertTeamReader(req);
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    res.json({ ...quarterlyReview({ period: text(req.query.period), projectIds }), history: tuningHistory() });
-  })
-);
-
-app.post(
-  '/api/tuning/apply',
-  route((req, res) => {
-    if (!can(req.actor, 'system:audit')) throw httpError(403, '没有应用规则调优的权限');
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    const result = applySuggestions({
-      period: text(req.body?.period),
-      keys: Array.isArray(req.body?.keys) ? req.body.keys.map((key) => text(key)) : [],
-      operator: req.actorName,
-      projectIds
-    });
-    audit(
-      req.actor,
-      'tuning-apply',
-      result.period,
-      result.applied.length
-        ? result.applied.map((item) => `${item.key}:${item.from}→${item.to}`).join('；')
-        : result.message
-    );
-    res.json(result);
   })
 );
 
