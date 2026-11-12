@@ -2266,15 +2266,12 @@ const WORK_PROGRESS_CONFIG = {
   loadHighRatio: 1,
   loadOverloadRatio: 1.2,
   dailyAvailableHours: 8,
-  // 阶段四：估算校准、智能辅助、规则调优与 IM 通道
+  // 阶段四：估算校准、规则调优与 IM 通道
   calibrationLookbackDays: 180,
   calibrationMinSamples: 3,
   calibrationPriorHours: 24,
   calibrationMinRatio: 0.5,
   calibrationMaxRatio: 2,
-  assistantEvidenceDays: 7,
-  assistantProgressJump: 30,
-  assistantHoursNoNote: 6,
   tuningReviewDays: 90,
   tuningMinDecisions: 5,
   tuningFalsePositiveRate: 0.3,

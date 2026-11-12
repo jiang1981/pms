@@ -280,7 +280,7 @@
 }
 
 /* ---------- Evidence：交付证据链接栈 ----------
-   阶段二验收详情（s2-evidence）与阶段四智能辅助（stage4-evidence）共用此组。
+   阶段二验收详情（s2-evidence）与阶段四复盘共用此组。
    容器 .evidence-stack 纵向堆叠；子项 .evidence-link 为单条证据卡片（可 a 可 div）；
    语义色变体用 .evidence-link.tone-{danger|warning|info|neutral}。 */
 .evidence-stack {

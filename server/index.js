@@ -133,7 +133,6 @@ import { approvalBlock, managementOverview } from './management.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
 import { calibrationModel, suggestBac } from './calibration.js';
-import { inconsistencies, reportDraft } from './assistant.js';
 import { buildRetrospective } from './retrospective.js';
 import { applySuggestions, quarterlyReview, tuningHistory } from './tuning.js';
 import { repairDuplicateReportApplications } from './repair.js';
@@ -988,37 +987,6 @@ app.get(
       hours: req.query.hours,
       userName: text(req.query.userName),
       taskType: text(req.query.taskType),
-      projectIds
-    }));
-  })
-);
-
-/** 阶段四：日报草稿建议（只读站内数据） */
-app.get(
-  '/api/assistant/report-draft',
-  route((req, res) => {
-    const author = text(req.query.author) || req.actorName;
-    if (author !== req.actorName) assertTeamReader(req);
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    res.json(reportDraft({ author, date: dayParam(req.query.date), projectIds }));
-  })
-);
-
-/** 阶段四：描述与进度不一致检查 */
-app.get(
-  '/api/assistant/inconsistencies',
-  route((req, res) => {
-    if (!can(req.actor, 'team:view') && !can(req.actor, 'project:task') && !can(req.actor, 'system:audit')) {
-      throw httpError(403, '没有查看日报一致性检查的权限');
-    }
-    const projectIds = scopeProjects(req, projectRows()).map((project) => project.id);
-    const projectId = req.query.projectId ? Number(req.query.projectId) : null;
-    if (projectId && !projectIds.includes(projectId)) throw httpError(403, '无权查看该项目');
-    res.json(inconsistencies({
-      date: dayParam(req.query.date),
-      from: req.query.from ? dayParam(req.query.from) : '',
-      to: req.query.to ? dayParam(req.query.to) : '',
-      projectId,
       projectIds
     }));
   })

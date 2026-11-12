@@ -77,8 +77,6 @@ import type {
   ReportTodosData,
   CalibrationData,
   CalibrationSuggestion,
-  AssistantDraftData,
-  InconsistencyData,
   RetrospectiveData,
   TuningReviewData,
   NotifyChannelStatus
@@ -974,24 +972,6 @@ export const api = {
     if (params.userName) query.set('userName', params.userName);
     if (params.taskType) query.set('taskType', params.taskType);
     return request<CalibrationSuggestion>(`/api/calibration/suggest?${query.toString()}`);
-  },
-  getAssistantDraft: (params: { date?: string; author?: string } = {}) => {
-    const query = new URLSearchParams();
-    if (params.date) query.set('date', params.date);
-    if (params.author) query.set('author', params.author);
-    return request<AssistantDraftData>(
-      `/api/assistant/report-draft${query.toString() ? `?${query.toString()}` : ''}`
-    );
-  },
-  getInconsistencies: (params: { date?: string; from?: string; to?: string; projectId?: number } = {}) => {
-    const query = new URLSearchParams();
-    if (params.date) query.set('date', params.date);
-    if (params.from) query.set('from', params.from);
-    if (params.to) query.set('to', params.to);
-    if (params.projectId) query.set('projectId', String(params.projectId));
-    return request<InconsistencyData>(
-      `/api/assistant/inconsistencies${query.toString() ? `?${query.toString()}` : ''}`
-    );
   },
   getProjectRetrospective: (projectId: number, asOf?: string) =>
     request<{ retrospective: RetrospectiveData }>(

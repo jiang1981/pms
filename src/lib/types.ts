@@ -2436,57 +2436,6 @@ export interface CalibrationSuggestion {
   note: string;
 }
 
-export interface AssistantDraftLine {
-  taskId: number;
-  projectId: number;
-  projectCode: string;
-  projectName: string;
-  taskTitle: string;
-  measureMethod: MeasureMethod;
-  confirmedProgress: number;
-  remainingHours: number;
-  hours: number | null;
-  note: string;
-  reason: string;
-  evidence: { url: string; type: string; reportDate: string; classification: { kind: string; label: string; provider: string } }[];
-}
-
-export interface AssistantDraftData {
-  author: string;
-  date: string;
-  reportId: number | null;
-  reportStatus: string | null;
-  lines: AssistantDraftLine[];
-  evidence: { url: string; reportDate: string; classification: { kind: string; label: string } }[];
-  text: string;
-  boundary: string;
-}
-
-export interface InconsistencyFinding {
-  code: string;
-  label: string;
-  severity: 'warning' | 'info';
-  detail: string;
-  reportId: number;
-  reportDate: string;
-  author: string;
-  projectId: number;
-  projectName: string;
-  taskId: number | null;
-  taskTitle: string | null;
-  itemId: number;
-  link: string;
-}
-
-export interface InconsistencyData {
-  date: string;
-  from: string;
-  to: string;
-  checks: { code: string; label: string; severity: string }[];
-  summary: { total: number; warning: number; info: number; items: number };
-  findings: InconsistencyFinding[];
-}
-
 export interface RetrospectiveTaskVariance {
   taskId: number;
   title: string;
