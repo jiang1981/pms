@@ -1345,3 +1345,14 @@ input[type='number']:focus {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  .sidebar,
+  .mobile-topbar {
+    display: none !important;
+  }
+
+  .main-content {
+    padding: 0 !important;
+  }
+}

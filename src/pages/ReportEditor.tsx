@@ -34,7 +34,20 @@ import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProjectStatusBadge } from
 import { Checkbox } from '../components/ui/checkbox';
 import { Select } from '../components/ui/select';
 import { useToast } from '../components/Toast';
-import './reports.css';
+
+const dateNavBtnClass =
+  'h-6 min-w-6 cursor-pointer rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-[7px] text-[11px] text-[color:var(--ink-600)] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-45';
+const dateNavCurrentClass = 'border-[var(--accent-200)] bg-[var(--accent-50)] text-[color:var(--accent-700)]';
+const fieldClass =
+  'flex min-w-0 flex-col gap-[6px] [&>span]:text-[11px] [&>span]:[font-weight:600] [&>span]:text-[color:var(--ink-600)] [&_.form-hint]:text-[10.5px]';
+const scopeEmptyClass =
+  'rounded-[10px] border border-dashed border-[var(--line-strong)] p-5 text-center text-[10.5px] text-[color:var(--ink-400)]';
+const blockHeadClass = 'flex items-start gap-3 px-5 pb-[10px] pt-4 max-[761px]:px-[14px]';
+const blockBodyClass = 'px-5 pb-5 pt-1 max-[761px]:px-[14px]';
+const blockNoClass =
+  'grid h-[26px] w-[26px] flex-none place-items-center rounded-lg bg-[var(--accent-50)] text-[11px] text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:600]';
+const taskCaretClass =
+  'flex-none text-[color:var(--ink-300)] transition-transform duration-[var(--hover-dur)] max-[761px]:order-2';
 
 type EvidenceDraft = { type: string; url: string };
 
@@ -620,7 +633,7 @@ export default function ReportEditor() {
 
   if (loadError) {
     return (
-      <div className="page report-editor-page">
+      <div className="page pb-24 max-[761px]:pb-[84px]">
         <ErrorBlock message={loadError} onRetry={() => navigate('/daily-reports')} />
       </div>
     );
@@ -628,7 +641,7 @@ export default function ReportEditor() {
 
   if (projectsLoading) {
     return (
-      <div className="page report-editor-page">
+      <div className="page pb-24 max-[761px]:pb-[84px]">
         <div className="panel">
           <LoadingBlock label="正在加载项目与任务…" />
         </div>
@@ -637,7 +650,7 @@ export default function ReportEditor() {
   }
 
   return (
-    <div className="page report-editor-page">
+    <div className="page pb-24 max-[761px]:pb-[84px]">
       <PageHeader
         eyebrow={
           <>
@@ -657,20 +670,25 @@ export default function ReportEditor() {
         }
       />
 
-      <section className="report-shell">
-        <header className="report-shell-head">
-          <div className="report-context">
-            <div className="report-context-date">
-              <span className="report-context-label">日报日期</span>
-              <strong>{formatDate(reportDate, true)}</strong>
-              <span className="report-context-note">{reportDate === today ? '今天' : '历史日报'}</span>
-              <div className="report-date-nav">
-                <button type="button" aria-label="前一天" onClick={() => setReportDate(shiftDate(reportDate, -1))}>
+      <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)]">
+        <header className="border-b border-[var(--line)] bg-[var(--surface-soft)] p-[18px_20px] max-[761px]:px-[14px]">
+          <div className="flex flex-wrap items-center gap-[14px_28px] max-[761px]:gap-3">
+            <div>
+              <span className="mb-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">日报日期</span>
+              <strong className="mr-2 text-[17px] text-[color:var(--ink-900)]">{formatDate(reportDate, true)}</strong>
+              <span className="text-[11px] text-[color:var(--ink-500)]">{reportDate === today ? '今天' : '历史日报'}</span>
+              <div className="ml-[10px] inline-flex items-center gap-1 align-middle">
+                <button
+                  type="button"
+                  aria-label="前一天"
+                  className={dateNavBtnClass}
+                  onClick={() => setReportDate(shiftDate(reportDate, -1))}
+                >
                   <ChevronLeft size={14} />
                 </button>
                 <button
                   type="button"
-                  className={reportDate === today ? 'is-current' : ''}
+                  className={`${dateNavBtnClass} ${reportDate === today ? dateNavCurrentClass : ''}`}
                   onClick={() => setReportDate(today)}
                 >
                   今天
@@ -678,6 +696,7 @@ export default function ReportEditor() {
                 <button
                   type="button"
                   aria-label="后一天"
+                  className={dateNavBtnClass}
                   disabled={reportDate >= today}
                   onClick={() => setReportDate(shiftDate(reportDate, 1))}
                 >
@@ -685,15 +704,17 @@ export default function ReportEditor() {
                 </button>
               </div>
             </div>
-            <div className="report-context-owner">
-              <span className="report-context-label">填报人</span>
-              <span className="report-owner">
+            <div>
+              <span className="mb-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">填报人</span>
+              <span className="inline-flex items-center gap-[7px] text-[12.5px] text-[color:var(--ink-800)]">
                 <Avatar name={actor?.name || '我'} size={20} />
                 <strong>{actor?.name || '我'}</strong>
-                {actor?.roleLabel && <em>{actor.roleLabel}</em>}
+                {actor?.roleLabel && (
+                  <em className="text-[10.5px] not-italic text-[color:var(--ink-400)]">{actor.roleLabel}</em>
+                )}
               </span>
             </div>
-            <div className="report-context-stats">
+            <div className="ml-auto flex flex-wrap gap-[8px_18px] text-[11.5px] text-[color:var(--ink-500)] [&_.is-warn>strong]:text-[color:var(--warning-700)] [&_strong]:text-[14px] [&_strong]:text-[color:var(--ink-900)] max-[761px]:ml-0 max-[761px]:w-full max-[761px]:justify-between max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line)] max-[761px]:pt-[10px] max-[481px]:gap-[6px_10px] max-[481px]:text-[10.5px] max-[481px]:[&_strong]:text-[12.5px]">
               <span>
                 关联项目 <strong>{projectIds.length}</strong>
               </span>
@@ -709,11 +730,14 @@ export default function ReportEditor() {
             </div>
           </div>
 
-          <div className="report-scope">
-            <div className="report-scope-selected">
-              <span className="report-context-label">当天关联项目</span>
+          <div className="mt-[14px] border-t border-dashed border-[var(--line)] pt-[14px]">
+            <div className="flex flex-wrap items-center gap-[7px]">
+              <span className="mr-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">当天关联项目</span>
               {selectedProjects.map((project) => (
-                <span className="report-scope-chip is-selected" key={project.id}>
+                <span
+                  className="inline-flex items-center gap-[6px] rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] py-1 pl-[9px] pr-[6px] text-[11px] text-[color:var(--ink-600)] [&>span]:text-[10px] [&>span]:tracking-[0.04em] [&>span]:text-[color:var(--accent-700)] [&>span]:[font-family:var(--font-display)] [&_button]:h-[17px] [&_button]:w-[17px] [&_button]:cursor-pointer [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-transparent [&_button]:leading-none [&_button]:text-[color:var(--ink-400)] [&_button:hover]:bg-[var(--surface-muted)] [&_button:hover]:text-[color:var(--danger-600)] [&_strong]:text-[11.5px] [&_strong]:text-[color:var(--ink-800)] [&_strong]:[font-weight:600]"
+                  key={project.id}
+                >
                   <span>{project.code}</span>
                   <strong>{project.name}</strong>
                   <button
@@ -732,12 +756,12 @@ export default function ReportEditor() {
                 onClick={() => setScopeOpen((open) => !open)}
               >
                 {scopeOpen ? '收起范围' : '调整范围'}
-                <ChevronDown size={13} className={scopeOpen ? 'is-open' : ''} />
+                <ChevronDown size={13} className={scopeOpen ? 'rotate-180' : ''} />
               </button>
             </div>
             {scopeOpen && (
-              <div className="report-scope-options">
-                <div className="report-scope-tools">
+              <div className="mt-3 rounded-[10px] border border-[var(--line-soft)] bg-[var(--surface)] p-3">
+                <div className="mb-[10px] flex items-center gap-[10px] [&>span]:h-[10px] [&>span]:w-px [&>span]:bg-[var(--line)] [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-[11px] [&_button]:text-[color:var(--accent-700)]">
                   <button type="button" onClick={() => setProjectIds(openProjects.map((project) => project.id))}>
                     全选
                   </button>
@@ -746,24 +770,40 @@ export default function ReportEditor() {
                     清空
                   </button>
                 </div>
-                <div className="report-scope-grid">
+                <div className="grid grid-cols-3 gap-2 max-[901px]:grid-cols-2 max-[761px]:grid-cols-1">
                   {openProjects.map((project) => {
                     const selected = projectIds.includes(project.id);
                     return (
                       <button
                         type="button"
                         key={project.id}
-                        className={`report-scope-option ${selected ? 'is-selected' : ''}`}
+                        className={`flex cursor-pointer items-start gap-2 rounded-[9px] border p-[9px_10px] text-left transition-colors ${
+                          selected
+                            ? 'border-[var(--accent-200)] bg-[var(--accent-50)]'
+                            : 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--hover-line)] hover:bg-[var(--surface-hover)]'
+                        }`}
                         onClick={() => toggleProject(project.id)}
                       >
-                        <span className="report-scope-check">{selected && <Check size={11} />}</span>
-                        <span className="report-scope-option-copy">
-                          <span className="report-scope-option-top">
-                            <span className="report-scope-code">{project.code}</span>
+                        <span
+                          className={`mt-[2px] grid h-[15px] w-[15px] flex-none place-items-center rounded-[4px] border text-[var(--surface)] ${
+                            selected
+                              ? 'border-[var(--accent-600)] bg-[var(--accent-600)]'
+                              : 'border-[var(--field-line)]'
+                          }`}
+                        >
+                          {selected && <Check size={11} />}
+                        </span>
+                        <span className="flex min-w-0 flex-col gap-[3px]">
+                          <span className="flex items-center gap-[6px]">
+                            <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                              {project.code}
+                            </span>
                             <ProjectStatusBadge status={project.status} />
                           </span>
-                          <strong>{project.name}</strong>
-                          <span className="report-scope-option-meta">
+                          <strong className="text-[12px] text-[color:var(--ink-800)] [font-weight:600]">
+                            {project.name}
+                          </strong>
+                          <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ink-400)]">
                             <Avatar name={project.owner} size={13} /> {project.owner} · {project.progress}%
                           </span>
                         </span>
@@ -771,45 +811,53 @@ export default function ReportEditor() {
                     );
                   })}
                 </div>
-                {!openProjects.length && <div className="scope-empty">当前还没有可关联的项目。</div>}
+                {!openProjects.length && <div className={scopeEmptyClass}>当前还没有可关联的项目。</div>}
               </div>
             )}
           </div>
-          {showIssues && !projectIds.length && <p className="report-field-error">请至少选择一个关联项目</p>}
+          {showIssues && !projectIds.length && (
+            <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">
+              请至少选择一个关联项目
+            </p>
+          )}
         </header>
 
-        <section className="report-block">
-          <header className="report-block-head">
-            <span className="report-block-no">01</span>
+        <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
+          <header className={blockHeadClass}>
+            <span className={blockNoClass}>01</span>
             <div>
-              <h2>任务进展</h2>
-              <p>按任务聚合；点开条目填写今日工时、剩余与证据，提交后统一写回项目</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">任务进展</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">
+                按任务聚合；点开条目填写今日工时、剩余与证据，提交后统一写回项目
+              </p>
             </div>
-            <span className="report-block-count">
+            <span className="ml-auto flex-none text-[11px] text-[color:var(--ink-500)]">
               {stagedList.length}/{taskEntries.length} 项
             </span>
           </header>
-          <div className="report-block-body">
+          <div className={blockBodyClass}>
             {draftLoading && !sections.length ? (
               <LoadingBlock label="正在加载任务…" />
             ) : sections.length ? (
-              <div className="report-project-list">
+              <div className="flex flex-col gap-4">
                 {sections.map((section) => {
                   const tasks = section.tasks.filter((task) => allowedTask(task, section.projectId));
                   if (!tasks.length) return null;
                   return (
-                    <div className="report-project-group" key={section.projectId}>
-                      <header className="report-project-head">
-                        <span className="report-scope-code">{section.code}</span>
-                        <strong>{section.name}</strong>
-                        <span className="report-project-meta">
+                    <div key={section.projectId}>
+                      <header className="flex items-center gap-2 border-b border-[var(--line-soft)] px-[2px] pb-2 pt-[6px]">
+                        <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                          {section.code}
+                        </span>
+                        <strong className="text-[12.5px] text-[color:var(--ink-800)]">{section.name}</strong>
+                        <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ink-400)]">
                           <Avatar name={section.owner} size={13} /> {section.owner} · 项目 {section.progress}%
                         </span>
-                        <span className="report-project-count">
+                        <span className="ml-auto text-[10.5px] text-[color:var(--ink-400)]">
                           {tasks.filter((task) => items[task.id]).length}/{tasks.length}
                         </span>
                       </header>
-                      <div className="report-task-list">
+                      <div className="flex flex-col">
                         {tasks.map((task) => {
                           const staged = items[task.id];
                           const editing = editingTask === task.id;
@@ -817,21 +865,23 @@ export default function ReportEditor() {
                           const done = stageDone(staged, task);
                           return (
                             <article
-                              className={`report-task-card ${staged ? 'is-staged' : ''} ${
-                                editing ? 'is-open' : ''
-                              } ${task.blocked ? 'is-blocked' : ''}`}
+                              className={`border-b border-[var(--line-soft)] last:border-b-0 ${
+                                editing ? 'bg-[var(--surface-hover)]' : ''
+                              }`}
                               key={task.id}
                             >
-                              <div className="report-task-head">
+                              <div className="flex items-stretch gap-1">
                                 <button
                                   type="button"
-                                  className="report-task-toggle"
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-[14px] border-0 bg-transparent p-[11px_4px] text-left max-[761px]:flex-wrap max-[761px]:gap-2"
                                   aria-expanded={editing}
                                   onClick={() => (editing ? setEditingTask(null) : openInline(task))}
                                 >
-                                  <span className="report-task-title">
-                                    <strong>{task.title}</strong>
-                                    <span className="report-task-sub">
+                                  <span className="flex min-w-0 flex-1 flex-col gap-1 max-[761px]:flex-[1_1_100%]">
+                                    <strong className="text-[12.5px] leading-[1.45] text-[color:var(--ink-800)] [font-weight:600]">
+                                      {task.title}
+                                    </strong>
+                                    <span className="flex flex-wrap items-center gap-[6px] text-[10.5px] text-[color:var(--ink-400)] [&_em.is-risk]:bg-[var(--danger-50)] [&_em.is-risk]:text-[color:var(--danger-600)] [&_em.is-warn]:bg-[var(--warning-50)] [&_em.is-warn]:text-[color:var(--warning-700)] [&_em]:rounded-full [&_em]:bg-[var(--surface-muted)] [&_em]:px-[6px] [&_em]:py-[1px] [&_em]:text-[9.5px] [&_em]:not-italic [&_em]:text-[color:var(--ink-500)]">
                                       {section.code} · {section.name}
                                       <em>{task.priority}</em>
                                       <em>{measureMethodLabel(method)}</em>
@@ -839,33 +889,46 @@ export default function ReportEditor() {
                                       {task.isOverdue && <em className="is-warn">逾期</em>}
                                     </span>
                                   </span>
-                                  <span className="report-task-numbers">
+                                  <span className="flex flex-none items-center gap-4 max-[761px]:order-3 max-[761px]:w-full max-[761px]:justify-between max-[761px]:gap-2 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line-soft)] max-[761px]:pt-[6px] [&>span]:flex [&>span]:flex-col [&>span]:items-end [&>span]:gap-[2px] max-[761px]:[&>span]:items-start">
                                     <span>
-                                      <em>计划</em>
-                                      <strong>{task.bacHours ?? 0}h</strong>
+                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">计划</em>
+                                      <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
+                                        {task.bacHours ?? 0}h
+                                      </strong>
                                     </span>
                                     <span>
-                                      <em>已记</em>
-                                      <strong>{task.acHours ?? 0}h</strong>
+                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">已记</em>
+                                      <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
+                                        {task.acHours ?? 0}h
+                                      </strong>
                                     </span>
                                     <span>
-                                      <em>剩余</em>
-                                      <strong>
+                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">剩余</em>
+                                      <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
                                         {task.remainingHours == null ? '—' : `${task.remainingHours}h`}
                                       </strong>
                                     </span>
                                   </span>
                                   {staged && (
-                                    <span className={`report-task-badge ${done ? 'is-done' : ''}`}>
+                                    <span
+                                      className={`flex-none whitespace-nowrap rounded-full px-[7px] py-[2px] text-[9.5px] max-[761px]:order-2 max-[761px]:ml-auto ${
+                                        done
+                                          ? 'bg-[var(--accent-600)] text-white'
+                                          : 'bg-[var(--accent-50)] text-[color:var(--accent-700)]'
+                                      }`}
+                                    >
                                       {done ? '完成' : '已记录'}
                                     </span>
                                   )}
-                                  <ChevronDown size={15} className="report-task-caret" />
+                                  <ChevronDown
+                                    size={15}
+                                    className={`${taskCaretClass} ${editing ? 'rotate-180' : ''}`}
+                                  />
                                 </button>
                                 {staged && !editing && (
                                   <button
                                     type="button"
-                                    className="icon-btn report-task-remove"
+                                    className="icon-btn mr-[2px] self-center"
                                     aria-label="移除进展"
                                     onClick={() => removeItem(task.id)}
                                   >
@@ -875,10 +938,10 @@ export default function ReportEditor() {
                               </div>
 
                               {editing && (
-                                <div className="report-task-body">
-                                  <div className="report-task-form">
-                                    <div className="report-task-core">
-                                      <label className="field">
+                                <div className="px-1 pb-4 pt-[2px]">
+                                  <div className="flex flex-col gap-3 border-t border-dashed border-[var(--line)] pt-[14px]">
+                                    <div className="grid grid-cols-3 gap-3 max-[901px]:grid-cols-2 max-[761px]:grid-cols-1">
+                                      <label className={fieldClass}>
                                         <span>本次工时（小时）</span>
                                         <input
                                           className="input"
@@ -895,7 +958,7 @@ export default function ReportEditor() {
                                         />
                                       </label>
                                       {(method === 'remaining' || method === 'fifty50') && (
-                                        <label className="field">
+                                        <label className={fieldClass}>
                                           <span>剩余工时（小时）</span>
                                           <input
                                             className="input"
@@ -918,7 +981,7 @@ export default function ReportEditor() {
                                           />
                                         </label>
                                       )}
-                                      <label className="field">
+                                      <label className={fieldClass}>
                                         <span>条目状态</span>
                                         <Select
                                           value={inline.entryStatus}
@@ -940,18 +1003,25 @@ export default function ReportEditor() {
 
                                     <button
                                       type="button"
-                                      className="report-task-more"
+                                      className="hidden cursor-pointer items-center gap-[5px] self-start border-0 bg-transparent p-0 text-[11px] text-[color:var(--accent-700)] max-[761px]:inline-flex"
                                       onClick={() => setMoreOpen((open) => !open)}
                                     >
                                       {moreOpen ? '收起更多字段' : '更多字段（检查项 / 数量 / 阻塞 / 证据 / 说明）'}
-                                      <ChevronDown size={13} className={moreOpen ? 'is-open' : ''} />
+                                      <ChevronDown
+                                        size={13}
+                                        className={`transition-transform duration-150 ${moreOpen ? 'rotate-180' : ''}`}
+                                      />
                                     </button>
 
-                                    <div className={`report-task-advanced ${moreOpen ? 'is-open' : ''}`}>
+                                    <div
+                                      className={`grid grid-cols-2 gap-3 max-[761px]:hidden max-[761px]:grid-cols-1 ${
+                                        moreOpen ? 'max-[761px]:!grid' : ''
+                                      }`}
+                                    >
                                       {(method === 'remaining' || method === 'fifty50') &&
                                         inline.remainingAfter !== '' &&
                                         Number(inline.remainingAfter) > Number(task.remainingHours ?? 0) && (
-                                          <label className="field">
+                                          <label className={fieldClass}>
                                             <span>剩余工时上调原因</span>
                                             <input
                                               className="input"
@@ -967,9 +1037,9 @@ export default function ReportEditor() {
                                           </label>
                                         )}
                                       {method === 'checklist' && (
-                                        <div className="field">
+                                        <div className={fieldClass}>
                                           <span>检查项勾选</span>
-                                          <div className="report-checklist">
+                                          <div className="flex flex-col gap-[6px] [&_label.is-checked]:opacity-55 [&_label_em]:ml-auto [&_label_em]:text-[10px] [&_label_em]:not-italic [&_label_em]:text-[color:var(--ink-400)] [&_label]:flex [&_label]:items-center [&_label]:gap-[7px] [&_label]:text-[11.5px] [&_label]:text-[color:var(--ink-600)]">
                                             {(task.checklist || []).map((item) => {
                                               const baseChecked = item.checked;
                                               const selected = inline.checkedItemIds.includes(item.id);
@@ -1002,7 +1072,7 @@ export default function ReportEditor() {
                                         </div>
                                       )}
                                       {method === 'count' && (
-                                        <label className="field">
+                                        <label className={fieldClass}>
                                           <span>
                                             完成数量增量（{task.doneCount ?? 0}/{task.totalCount ?? 0}）
                                           </span>
@@ -1022,7 +1092,7 @@ export default function ReportEditor() {
                                         </label>
                                       )}
                                       {(method === 'zero100' || method === 'fifty50') && (
-                                        <div className="field">
+                                        <div className={fieldClass}>
                                           <span>计量说明</span>
                                           <div className="form-hint">
                                             {measureMethodLabel(method)}：进度由验收结果决定，日报只累计工时与证据。
@@ -1031,7 +1101,7 @@ export default function ReportEditor() {
                                       )}
                                       {inline.entryStatus === 'blocked' && (
                                         <>
-                                          <label className="field">
+                                          <label className={fieldClass}>
                                             <span>阻塞原因</span>
                                             <input
                                               className="input"
@@ -1045,7 +1115,7 @@ export default function ReportEditor() {
                                               }
                                             />
                                           </label>
-                                          <label className="field">
+                                          <label className={fieldClass}>
                                             <span>阻塞方</span>
                                             <input
                                               className="input"
@@ -1061,7 +1131,7 @@ export default function ReportEditor() {
                                           </label>
                                         </>
                                       )}
-                                      <label className="field">
+                                      <label className={fieldClass}>
                                         <span>
                                           证据链接
                                           {inline.entryStatus === 'apply_complete' ? '（必填）' : '（可选）'}
@@ -1079,7 +1149,7 @@ export default function ReportEditor() {
                                           }}
                                         />
                                       </label>
-                                      <label className="field report-task-note">
+                                      <label className={`${fieldClass} col-span-2 max-[761px]:col-span-1`}>
                                         <span>今日进展说明</span>
                                         <textarea
                                           className="textarea"
@@ -1096,9 +1166,13 @@ export default function ReportEditor() {
                                       </label>
                                     </div>
 
-                                    {inlineError && <p className="report-field-error">{inlineError}</p>}
+                                    {inlineError && (
+                                      <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">
+                                        {inlineError}
+                                      </p>
+                                    )}
 
-                                    <div className="report-task-actions">
+                                    <div className="flex justify-end gap-2 pt-[2px]">
                                       <button
                                         type="button"
                                         className="btn btn-ghost btn-sm"
@@ -1129,22 +1203,22 @@ export default function ReportEditor() {
                 })}
               </div>
             ) : (
-              <div className="scope-empty">先选择关联项目，任务进展会自动带入。</div>
+              <div className={scopeEmptyClass}>先选择关联项目，任务进展会自动带入。</div>
             )}
           </div>
         </section>
 
-        <section className="report-block">
-          <header className="report-block-head">
-            <span className="report-block-no">02</span>
+        <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
+          <header className={blockHeadClass}>
+            <span className={blockNoClass}>02</span>
             <div>
-              <h2>当日小结</h2>
-              <p>整体进展、完成情况与阻塞风险</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">当日小结</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">整体进展、完成情况与阻塞风险</p>
             </div>
           </header>
-          <div className="report-block-body">
+          <div className={blockBodyClass}>
             <div className="form-grid">
-              <label className="field field-span-2">
+              <label className={fieldClass}>
                 <span>当日进展</span>
                 <textarea
                   className="textarea"
@@ -1153,9 +1227,9 @@ export default function ReportEditor() {
                   onChange={(event) => updateForm('summary', event.target.value)}
                   placeholder="今天推进了什么、整体节奏如何"
                 />
-                {summaryError && <p className="report-field-error">请填写当日进展</p>}
+                {summaryError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写当日进展</p>}
               </label>
-              <label className="field">
+              <label className={fieldClass}>
                 <span>完成情况</span>
                 <textarea
                   className="textarea"
@@ -1165,7 +1239,7 @@ export default function ReportEditor() {
                   placeholder="今天收尾的任务与阶段性成果"
                 />
               </label>
-              <label className="field">
+              <label className={fieldClass}>
                 <span>阻塞与风险</span>
                 <textarea
                   className="textarea"
@@ -1179,16 +1253,16 @@ export default function ReportEditor() {
           </div>
         </section>
 
-        <section className="report-block">
-          <header className="report-block-head">
-            <span className="report-block-no">03</span>
+        <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
+          <header className={blockHeadClass}>
+            <span className={blockNoClass}>03</span>
             <div>
-              <h2>次日计划</h2>
-              <p>明天优先推进的关键任务</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">次日计划</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">明天优先推进的关键任务</p>
             </div>
           </header>
-          <div className="report-block-body">
-            <label className="field">
+          <div className={blockBodyClass}>
+            <label className={fieldClass}>
               <span>次日计划</span>
               <textarea
                 className="textarea"
@@ -1197,27 +1271,27 @@ export default function ReportEditor() {
                 onChange={(event) => updateForm('nextPlan', event.target.value)}
                 placeholder="明天优先推进的关键任务"
               />
-              {nextPlanError && <p className="report-field-error">请填写次日计划</p>}
+              {nextPlanError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写次日计划</p>}
             </label>
           </div>
         </section>
 
-        <section className="report-block">
-          <header className="report-block-head">
-            <span className="report-block-no">04</span>
+        <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
+          <header className={blockHeadClass}>
+            <span className={blockNoClass}>04</span>
             <div>
-              <h2>计划外工作</h2>
-              <p>计划外但需要正式排期的工作；随日报提交后由项目负责人审核</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">计划外工作</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">计划外但需要正式排期的工作；随日报提交后由项目负责人审核</p>
             </div>
           </header>
-          <div className="report-block-body">
+          <div className={blockBodyClass}>
             {tempTasks.length === 0 && existingTempTasks.length === 0 && (
-              <div className="scope-empty">今天没有计划外工作，可点击下方按钮添加。</div>
+              <div className={scopeEmptyClass}>今天没有计划外工作，可点击下方按钮添加。</div>
             )}
             {tempTasks.map((row) => (
-              <div className="report-temp-row" key={row.key}>
+              <div className="border-b border-dashed border-[var(--line-soft)] py-[14px] first:pt-1" key={row.key}>
                 <div className="form-grid">
-                  <label className="field">
+                  <label className={fieldClass}>
                     <span>所属项目</span>
                     <Select
                       value={row.projectId === '' ? '__none__' : String(row.projectId)}
@@ -1236,7 +1310,7 @@ export default function ReportEditor() {
                       ariaLabel="所属项目"
                     />
                   </label>
-                  <label className="field">
+                  <label className={fieldClass}>
                     <span>任务标题</span>
                     <input
                       className="input"
@@ -1245,7 +1319,7 @@ export default function ReportEditor() {
                       onChange={(event) => updateTempTask(row.key, { title: event.target.value })}
                     />
                   </label>
-                  <label className="field">
+                  <label className={fieldClass}>
                     <span>估算工时</span>
                     <input
                       className="input"
@@ -1257,10 +1331,10 @@ export default function ReportEditor() {
                       onChange={(event) => updateTempTask(row.key, { estimateHours: event.target.value })}
                     />
                     {showIssues && row.title.trim() && !(Number(row.estimateHours) > 0) && (
-                      <p className="report-field-error">需要填写估算工时</p>
+                      <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">需要填写估算工时</p>
                     )}
                   </label>
-                  <label className="field">
+                  <label className={fieldClass}>
                     <span>负责人</span>
                     <input
                       className="input"
@@ -1268,7 +1342,7 @@ export default function ReportEditor() {
                       onChange={(event) => updateTempTask(row.key, { assignee: event.target.value })}
                     />
                   </label>
-                  <label className="field">
+                  <label className={fieldClass}>
                     <span>计划日期</span>
                     <input
                       className="input"
@@ -1277,7 +1351,7 @@ export default function ReportEditor() {
                       onChange={(event) => updateTempTask(row.key, { planDate: event.target.value })}
                     />
                   </label>
-                  <label className="field field-span-2">
+                  <label className={fieldClass}>
                     <span>申请原因</span>
                     <input
                       className="input"
@@ -1286,7 +1360,7 @@ export default function ReportEditor() {
                       onChange={(event) => updateTempTask(row.key, { reason: event.target.value })}
                     />
                   </label>
-                  <div className="field">
+                  <div className={fieldClass}>
                     <span>操作</span>
                     <button
                       type="button"
@@ -1300,7 +1374,7 @@ export default function ReportEditor() {
               </div>
             ))}
             {existingTempTasks.length > 0 && (
-              <div className="form-hint report-temp-existing">
+              <div className="my-[10px] form-hint">
                 已审核：
                 {existingTempTasks
                   .map((task) => `${task.title}（${task.status === 'approved' ? '通过' : '驳回'}）`)
@@ -1310,33 +1384,33 @@ export default function ReportEditor() {
             <button type="button" className="btn btn-ghost btn-sm" onClick={addTempTask}>
               <Plus size={13} /> 添加计划外工作
             </button>
-            <div className="form-hint report-temp-hint">
+            <div className="form-hint mt-[10px] inline-flex items-center gap-[5px]">
               <ClipboardCheck size={12} /> 审核通过后自动生成任务并追加基线；驳回则归入计划外工作
             </div>
           </div>
         </section>
       </section>
 
-      <div className="report-actionbar">
-        <div className="report-actionbar-info">
-          <span className="report-actionbar-stats">
+      <div className="sticky bottom-3 z-30 mt-[14px] flex items-center gap-4 rounded-[14px] border border-[var(--line-strong)] bg-[var(--surface)] p-[12px_16px] shadow-[var(--shadow-lift)] max-[761px]:bottom-2 max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[10px] max-[761px]:p-[10px_12px]">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px_16px]">
+          <span className="inline-flex items-center gap-[5px] text-[11.5px] text-[color:var(--ink-500)] [&_strong]:text-[13px] [&_strong]:text-[color:var(--ink-900)]">
             <ListChecks size={14} />
             已记录 <strong>{stagedList.length}</strong> 项 · 合计 <strong>{totalHours}h</strong> · 未填写{' '}
             <strong>{unfilledCount}</strong> 项
           </span>
           {issues.length ? (
-            <span className="report-actionbar-issue">
+            <span className="inline-flex items-center gap-[5px] text-[11px] text-[color:var(--danger-600)]">
               <CircleAlert size={13} />
               {issues[0].message}
               {issues.length > 1 ? `（共 ${issues.length} 项待补充）` : ''}
             </span>
           ) : (
-            <span className="report-actionbar-ok">
+            <span className="inline-flex items-center gap-[5px] text-[11px] text-[color:var(--accent-700)]">
               <CheckCircle2 size={13} /> 校验通过，可提交
             </span>
           )}
         </div>
-        <div className="report-actionbar-actions">
+        <div className="flex flex-none gap-2 max-[761px]:w-full max-[761px]:[&_.btn]:flex-1 max-[761px]:[&_.btn]:justify-center">
           <button
             className="btn btn-secondary"
             onClick={() => persist('draft')}

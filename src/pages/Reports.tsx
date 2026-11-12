@@ -27,7 +27,6 @@ import {
   ReportStatusBadge
 } from '../components/ui';
 import { Select } from '../components/ui/select';
-import './reports.css';
 
 type Tab = 'all' | 'draft' | 'submitted';
 type GroupMode = 'date' | 'project' | 'owner' | 'status';
@@ -145,7 +144,7 @@ export default function Reports() {
   };
 
   return (
-    <div className="page reports-page">
+    <div className="page">
       <PageHeader
         eyebrow={
           <>
