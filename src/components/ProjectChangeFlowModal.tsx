@@ -7,7 +7,6 @@ import RequirementFlowConfig, {
   type RequirementFlowConfigHandle
 } from './RequirementFlowConfig';
 import './requirement-flow.css';
-import './member-picker.css';
 
 export interface ProjectChangeFlowInput {
   nodes: { roleKey: string; reviewers: string[] }[];

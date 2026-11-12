@@ -28,7 +28,6 @@ import DateRangePicker from './DateRangePicker';
 import { Select } from './ui/select';
 import { useToast } from './Toast';
 import './change.css';
-import './member-picker.css';
 
 interface Props {
   open: boolean;

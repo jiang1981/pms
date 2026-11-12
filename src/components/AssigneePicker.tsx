@@ -1,6 +1,5 @@
 import { MEMBERS, roleOf } from '../lib/constants';
 import { MemberPicker } from './MemberPicker';
-import './member-picker.css';
 
 /** 任务责任人多选：首位为主责任人（带主责徽章）。 */
 export function AssigneePicker({

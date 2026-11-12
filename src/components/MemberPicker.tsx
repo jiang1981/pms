@@ -3,7 +3,29 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { employeeIdOf } from '../lib/constants';
 import { Avatar } from './ui';
-import './member-picker.css';
+
+/** 输入容器：chip 与占位换行、箭头固定右侧；聚焦环与 MemberPicker 同款 */
+const CONTROL =
+  'flex min-h-[39px] w-full cursor-text flex-wrap items-center gap-[5px] rounded-[9px] border border-solid border-[var(--field-line)] bg-[var(--field-bg)] px-2 py-1 outline-none transition-[border-color,box-shadow,background] duration-[180ms] hover:border-[var(--field-line-hover)] focus-within:border-[var(--accent-500)] focus-within:bg-[var(--surface)] focus-within:shadow-[0_0_0_3px_rgba(60,138,113,0.1)]';
+
+const CONTROL_OPEN =
+  'border-[var(--accent-500)]! bg-[var(--surface)] shadow-[0_0_0_3px_rgba(60,138,113,0.1)]';
+
+const CONTROL_DISABLED =
+  'cursor-default bg-[var(--surface-soft)] hover:border-[var(--field-line)]! focus-within:border-[var(--field-line)]! focus-within:shadow-none!';
+
+const CHIP =
+  'inline-flex max-w-full items-center gap-1 rounded-full border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] py-[2px] pr-[6px] pl-[2px] text-[11px] leading-[1.4] text-[var(--accent-700)] [font-weight:550]';
+
+const CHIP_PRIMARY =
+  'border-[var(--accent-500)]! bg-[var(--accent-100)] font-semibold!';
+
+/** 透明热区：点击区扩到 24×24，但不参与布局，chip 尺寸与间距不变 */
+const CHIP_REMOVE =
+  "relative inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 text-[var(--ink-700)] transition-[background,color] duration-[120ms] after:absolute after:-inset-[5px] after:rounded-full after:content-[''] hover:bg-[var(--danger-50)] hover:text-[var(--danger-700)] focus-visible:bg-[var(--danger-50)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:[outline-color:var(--danger-700)] disabled:cursor-default! disabled:text-[var(--ink-500)]";
+
+const OPTION =
+  'flex w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[10px] py-2 text-left transition-[background] duration-[120ms] last:border-b-0 hover:bg-[var(--hover-surface)]';
 
 interface Member {
   name: string;
@@ -204,7 +226,7 @@ export function MemberPicker({
   useLayoutEffect(() => {
     if (!open) return;
     const list = listRef.current;
-    const option = list?.querySelectorAll<HTMLElement>('.mp-option')[activeIndex];
+    const option = list?.querySelectorAll<HTMLElement>('[data-mp-option]')[activeIndex];
     if (!list || !option) return;
     const sticky = searchRef.current?.offsetHeight ?? 0;
     const top = option.offsetTop;
@@ -308,15 +330,18 @@ export function MemberPicker({
     ? createPortal(
         <div
           ref={listRef}
-          className="mp-dropdown"
+          className="fixed z-[400] max-h-[240px] overflow-y-auto rounded-[9px] border border-solid border-[var(--line)] bg-white shadow-[0_6px_16px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] [scrollbar-width:thin]"
           style={menuStyle ?? { visibility: 'hidden' }}
         >
           {/* 顶部固定搜索行：列表滚动时不滚走 */}
-          <div ref={searchRef} className="mp-search">
-            <Search size={13} className="mp-search-icon" />
+          <div
+            ref={searchRef}
+            className="sticky top-0 z-[2] flex items-center gap-[7px] border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-white px-[10px] py-1.5"
+          >
+            <Search size={13} className="shrink-0 text-[var(--ink-400)]" />
             <input
               ref={inputRef}
-              className="mp-search-input"
+              className="h-[22px] min-w-0 flex-[1_1_auto] rounded-none border-none bg-transparent p-0 text-[12px] leading-[22px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-300)]"
               placeholder="搜索"
               value={query}
               onChange={handleInputChange}
@@ -326,7 +351,7 @@ export function MemberPicker({
             {query && (
               <button
                 type="button"
-                className="mp-clear"
+                className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-none bg-[var(--line)] p-0 text-[var(--ink-500)] transition-[background,color] duration-[120ms] hover:bg-[var(--ink-300)] hover:text-[var(--ink-700)]"
                 onClick={(event) => {
                   event.stopPropagation();
                   setQuery('');
@@ -339,7 +364,9 @@ export function MemberPicker({
             )}
           </div>
           {matches.length === 0 ? (
-            <div className="mp-empty">{typed ? emptyHint : '没有更多可选人员'}</div>
+            <div className="p-4 text-center text-[11px] text-[var(--ink-400)]">
+              {typed ? emptyHint : '没有更多可选人员'}
+            </div>
           ) : (
             matches.map((member, idx) => {
               const isSelected = selectedNames.includes(member.name);
@@ -349,22 +376,34 @@ export function MemberPicker({
                   key={member.name}
                   type="button"
                   role="option"
+                  data-mp-option
                   aria-selected={isSelected}
-                  className={`mp-option ${idx === activeIndex ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}`}
+                  className={`${OPTION} ${
+                    isSelected
+                      ? 'bg-[var(--accent-50)]!'
+                      : idx === activeIndex
+                        ? 'bg-[var(--hover-surface)]'
+                        : 'bg-transparent'
+                  }`}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => toggle(member.name)}
                 >
-                  <Avatar name={member.name} size={20} />
-                  <span className="mp-option-text">
-                    <span className="mp-option-name">{member.name}</span>
+                  <Avatar name={member.name} size={20} className="shrink-0" />
+                  <span className="flex min-h-[20px] min-w-0 flex-[1_1_auto] flex-row items-baseline justify-between gap-2">
+                    <span className="max-w-[70%] shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-semibold leading-[20px] text-[var(--ink-800)]">
+                      {member.name}
+                    </span>
                     {secondary && (
-                      <span className="mp-option-meta" title={secondary}>
+                      <span
+                        className="min-w-0 flex-[1_1_auto] overflow-hidden text-right text-ellipsis whitespace-nowrap text-[10px] leading-[20px] text-[var(--ink-500)]"
+                        title={secondary}
+                      >
                         {secondary}
                       </span>
                     )}
                   </span>
-                  {isSelected && <Check size={13} className="mp-option-check" />}
+                  {isSelected && <Check size={13} className="shrink-0 text-[var(--accent-600)]" />}
                 </button>
               );
             })
@@ -379,24 +418,24 @@ export function MemberPicker({
     : placeholder || (isMulti ? '输入姓名、账号或角色搜索…' : '输入姓名或账号搜索…');
 
   return (
-    <div className="mp-picker" ref={wrapperRef}>
-      {label && <span className="mp-label">{label}</span>}
+    <div className="relative grid gap-1.5" ref={wrapperRef} data-picker="member">
+      {label && <span className="text-[11px] font-medium text-[var(--ink-500)]">{label}</span>}
 
       {/* 输入容器：只放已选 chip；点击展开下拉，搜索行在下拉顶部 */}
       <div
         ref={controlRef}
-        className={`mp-control ${disabled ? 'is-disabled' : ''} ${isFull ? 'is-full' : ''} ${open ? 'is-open' : ''}`}
+        className={`${CONTROL} ${disabled ? CONTROL_DISABLED : ''} ${open ? CONTROL_OPEN : ''}`}
         tabIndex={disabled ? -1 : 0}
         onClick={(event) => {
           if (disabled) return;
           const target = event.target as HTMLElement;
-          if (target.closest('.mp-chip-remove')) return;
+          if (target.closest('[data-chip-remove]')) return;
           openPicker();
         }}
         onKeyDown={handleControlKeyDown}
       >
         {/* 内容区独占伸缩：chip / 占位可换行省略，右侧箭头固定贴住右内边距 */}
-        <span className="mp-values">
+        <span className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-[5px]">
           {selected.map((member, idx) => {
             const isPrimary = primary && idx === 0;
             const account = accountOf(member);
@@ -404,15 +443,22 @@ export function MemberPicker({
             return (
               <span
                 key={member.name}
-                className={`mp-chip ${isPrimary ? 'is-primary' : ''}`}
+                className={`${CHIP} ${isPrimary ? CHIP_PRIMARY : ''}`}
                 title={chipTitle}
               >
-                <Avatar name={member.name} size={18} />
-                <span>{member.name}</span>
-                {isPrimary && <b className="mp-primary-badge">主责</b>}
+                <Avatar name={member.name} size={18} className="shrink-0" />
+                <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                  {member.name}
+                </span>
+                {isPrimary && (
+                  <b className="ml-[2px] rounded-[3px] bg-[var(--accent-500)] px-[5px] text-[9px] font-medium leading-[14px] text-white">
+                    主责
+                  </b>
+                )}
                 <button
                   type="button"
-                  className="mp-chip-remove"
+                  data-chip-remove
+                  className={CHIP_REMOVE}
                   disabled={disabled}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -433,10 +479,24 @@ export function MemberPicker({
             );
           })}
 
-          {selected.length === 0 && <span className="mp-placeholder">{controlPlaceholder}</span>}
-          {isFull && !disabled && <span className="mp-inline-hint">已选满 {max} 位</span>}
+          {selected.length === 0 && (
+            <span className="min-w-[56px] flex-[1_1_80px] overflow-hidden text-ellipsis whitespace-nowrap text-[12.5px] leading-[22px] text-[var(--ink-300)]">
+              {controlPlaceholder}
+            </span>
+          )}
+          {isFull && !disabled && (
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] text-[var(--ink-400)]">
+              已选满 {max} 位
+            </span>
+          )}
         </span>
-        <ChevronDown size={13} className="mp-chevron" aria-hidden="true" />
+        <ChevronDown
+          size={13}
+          className={`ml-auto shrink-0 text-[var(--ink-400)] transition-transform duration-[180ms] ${
+            open ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
       </div>
 
       {dropdown}

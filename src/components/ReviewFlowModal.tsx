@@ -7,7 +7,6 @@ import type { ControlSoftware, ReviewConfig, ReviewRoleConfig, SoftwareVersion }
 import { MemberPicker } from './MemberPicker';
 import { Avatar, Modal, Spinner } from './ui';
 import { useToast } from './Toast';
-import './member-picker.css';
 
 interface Props {
   open: boolean;
