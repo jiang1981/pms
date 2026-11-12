@@ -139,44 +139,38 @@ type NavEntry = {
 };
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
-const standaloneNav: NavEntry[] = [
-  { to: '/', label: '工作台', icon: LayoutDashboard, end: true },
-  { to: '/software', label: '上位机', icon: Cpu },
+const workbenchNav: NavEntry = { to: '/', label: '工作台', icon: LayoutDashboard, end: true };
+
+// 高频一级入口：工作台之外，按业务主体顺序直达
+const primaryNav: NavEntry[] = [
+  { to: '/projects', label: '项目管理', icon: FolderKanban },
   { to: '/issues', label: 'Issue', icon: CircleAlert },
+  { to: '/software', label: '上位机', icon: Cpu },
   { to: '/notifications', label: '消息', icon: Bell }
 ];
 
-const workspaceGroups: NavGroup[] = [
-  {
-    key: 'scope',
-    label: '规划与范围',
-    icon: Inbox,
-    items: [
-      { to: '/requirements', label: '需求管理', icon: Inbox },
-      { to: '/projects', label: '项目管理', icon: FolderKanban }
-    ]
-  },
-  {
-    key: 'execution',
-    label: '执行与日报',
-    icon: BookOpenText,
-    items: [
-      { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
-      { to: '/assistant', label: '智能辅助', icon: Sparkles },
-      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
-      { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
-    ]
-  },
-  {
-    key: 'change',
-    label: '变更与预警',
-    icon: FileDiff,
-    items: [
-      { to: '/changes', label: '变更中心', icon: FileDiff, permissions: ['project:change', 'project:change:decide'] },
-      { to: '/alerts', label: '预警中心', icon: BellRing, permissions: ['team:view', 'project:task', 'project:checkin'] }
-    ]
-  }
-];
+const dailyGroup: NavGroup = {
+  key: 'daily',
+  label: '日常工作',
+  icon: BookOpenText,
+  items: [
+    { to: '/daily-reports', label: '日报管理', icon: BookOpenText, end: true },
+    { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
+    { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] },
+    { to: '/assistant', label: '智能辅助', icon: Sparkles }
+  ]
+};
+
+const demandGroup: NavGroup = {
+  key: 'demand',
+  label: '需求变更',
+  icon: FileDiff,
+  items: [
+    { to: '/requirements', label: '需求管理', icon: Inbox },
+    { to: '/changes', label: '变更中心', icon: FileDiff, permissions: ['project:change', 'project:change:decide'] },
+    { to: '/alerts', label: '预警中心', icon: BellRing, permissions: ['team:view', 'project:task', 'project:checkin'] }
+  ]
+};
 
 const teamNavigation = [
   { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permission: 'team:view' },
@@ -189,7 +183,7 @@ const teamNavigation = [
 
 const teamGroup: NavGroup = {
   key: 'team',
-  label: '团队管理',
+  label: '团队',
   icon: UsersRound,
   items: teamNavigation as NavEntry[]
 };
@@ -203,7 +197,7 @@ const systemNavigation = [
 
 const systemGroup: NavGroup = {
   key: 'system',
-  label: '系统管理',
+  label: '系统',
   icon: Settings,
   items: systemNavigation as NavEntry[]
 };
@@ -547,19 +541,15 @@ export default function Layout() {
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
 
-  // 权限过滤：工作空间、团队 & 系统组
-  const workspaceGroupsFiltered = useMemo(
-    () =>
-      workspaceGroups
-        .map((group) => ({
-          ...group,
-          items: group.items.filter(
-            (item) => !item.permissions || item.permissions.some((permission) => can(permission))
-          )
-        }))
-        .filter((group) => group.items.length > 0),
-    [can, identity]
-  );
+  // 权限过滤：日常、需求变更、团队 & 系统组
+  const filterNavGroup = (group: NavGroup): NavGroup => ({
+    ...group,
+    items: group.items.filter(
+      (item) => !item.permissions || item.permissions.some((permission) => can(permission))
+    )
+  });
+  const dailyGroupFiltered = useMemo(() => filterNavGroup(dailyGroup), [can, identity]);
+  const demandGroupFiltered = useMemo(() => filterNavGroup(demandGroup), [can, identity]);
   const teamItems = useMemo(
     () => teamNavigation.filter((item) => can(item.permission)) as NavEntry[],
     [can, identity]
@@ -580,13 +570,13 @@ export default function Layout() {
 
   // 合并所有分组 + 路由前缀 → group key 映射
   const allGroups: NavGroup[] = useMemo(() => {
-    const groups: NavGroup[] = [...workspaceGroupsFiltered];
+    const groups: NavGroup[] = [dailyGroupFiltered, demandGroupFiltered];
     if (teamItems.length > 0) groups.push(teamGroupFiltered);
     if (systemItems.length > 0) groups.push(systemGroupFiltered);
-    return groups;
-  }, [workspaceGroupsFiltered, teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
+    return groups.filter((group) => group.items.length > 0);
+  }, [dailyGroupFiltered, demandGroupFiltered, teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
 
-  const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set(['scope', 'execution']));
+  const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set(['daily', 'demand']));
 
   // active → group：当前路径前缀命中某个 group 的子项时，自动展开该组
   useEffect(() => {
@@ -614,6 +604,36 @@ export default function Layout() {
     window.scrollTo({ top: 0, behavior: 'instant' });
     refreshInbox(identity);
   }, [location.pathname, identity]);
+
+  const renderGroup = (group: NavGroup) => {
+    if (group.items.length === 0) return null;
+    const activeChild = group.items.find(
+      (item) =>
+        location.pathname === item.to ||
+        (!item.end && location.pathname.startsWith(`${item.to}/`))
+    )?.to;
+    return (
+      <NavGroupBox
+        key={group.key}
+        group={group}
+        open={openedGroups.has(group.key)}
+        onToggle={() => toggleGroup(group.key)}
+        activeChild={activeChild}
+      >
+        {group.items.map((item) => (
+          <NavItem
+            key={item.to}
+            to={item.to}
+            label={item.label}
+            icon={item.icon}
+            end={item.end}
+            sub
+            badge={item.to === '/notifications' ? unread : undefined}
+          />
+        ))}
+      </NavGroupBox>
+    );
+  };
 
   return (
     <div className="app-shell">
@@ -643,7 +663,14 @@ export default function Layout() {
 
         <nav className="sidebar-nav">
           <span className="nav-caption">工作空间</span>
-          {standaloneNav.map((item) => (
+          <NavItem
+            to={workbenchNav.to}
+            label={workbenchNav.label}
+            icon={workbenchNav.icon}
+            end={workbenchNav.end}
+          />
+          {renderGroup(dailyGroupFiltered)}
+          {primaryNav.map((item) => (
             <NavItem
               key={item.to}
               to={item.to}
@@ -653,75 +680,9 @@ export default function Layout() {
               badge={item.to === '/notifications' ? unread : undefined}
             />
           ))}
-
-          {workspaceGroupsFiltered.map((group) => {
-            const activeChild = group.items.find(
-              (item) =>
-                location.pathname === item.to ||
-                (!item.end && location.pathname.startsWith(`${item.to}/`))
-            )?.to;
-            return (
-              <NavGroupBox
-                key={group.key}
-                group={group}
-                open={openedGroups.has(group.key)}
-                onToggle={() => toggleGroup(group.key)}
-                activeChild={activeChild}
-              >
-                {group.items.map((item) => (
-                  <NavItem
-                    key={item.to}
-                    to={item.to}
-                    label={item.label}
-                    icon={item.icon}
-                    end={item.end}
-                    sub
-                    badge={item.to === '/notifications' ? unread : undefined}
-                  />
-                ))}
-              </NavGroupBox>
-            );
-          })}
-
-          {teamItems.length > 0 && (
-            <>
-              <span className="nav-caption nav-caption-group">团队管理</span>
-              <NavGroupBox
-                group={teamGroupFiltered}
-                open={openedGroups.has('team')}
-                onToggle={() => toggleGroup('team')}
-                activeChild={teamGroupFiltered.items.find(
-                  (item) =>
-                    location.pathname === item.to ||
-                    (!item.end && location.pathname.startsWith(`${item.to}/`))
-                )?.to}
-              >
-                {teamGroupFiltered.items.map((item) => (
-                  <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} sub />
-                ))}
-              </NavGroupBox>
-            </>
-          )}
-
-          {systemItems.length > 0 && (
-            <>
-              <span className="nav-caption nav-caption-group">系统管理</span>
-              <NavGroupBox
-                group={systemGroupFiltered}
-                open={openedGroups.has('system')}
-                onToggle={() => toggleGroup('system')}
-                activeChild={systemGroupFiltered.items.find(
-                  (item) =>
-                    location.pathname === item.to ||
-                    (!item.end && location.pathname.startsWith(`${item.to}/`))
-                )?.to}
-              >
-                {systemGroupFiltered.items.map((item) => (
-                  <NavItem key={item.to} to={item.to} label={item.label} icon={item.icon} sub />
-                ))}
-              </NavGroupBox>
-            </>
-          )}
+          {renderGroup(demandGroupFiltered)}
+          {renderGroup(teamGroupFiltered)}
+          {renderGroup(systemGroupFiltered)}
         </nav>
 
         <div className="sidebar-insight">
