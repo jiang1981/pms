@@ -9,7 +9,6 @@ import { formatDate, todayLabel } from '../lib/format';
 import type { Alert } from '../lib/types';
 import { HealthScoreCard } from '../components/HealthScoreCard';
 import './stage2.css';
-import './stage3.css';
 
 function levelClass(alert: Alert) {
   return alert.level === 'red' ? 's2-level s2-level-red' : 's2-level s2-level-yellow';

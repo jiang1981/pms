@@ -17,7 +17,47 @@ import {
   PageHeader
 } from '../components/ui';
 import { Select } from '../components/ui/select';
-import './team.css';
+
+const teamGridClass = 'mb-[18px] grid grid-cols-1 items-start gap-[18px]';
+const teamGridFlushClass = 'grid grid-cols-1 items-start gap-[18px]';
+const teamCardClass = '@container flex flex-col gap-[14px] px-5 pb-5 pt-[18px]';
+const teamCardHeadClass = 'flex items-start justify-between gap-[14px]';
+const teamCardTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[14.5px] font-bold text-[color:var(--ink-900)]';
+const teamCardDescClass = 'mb-0 mt-[5px] text-[11px] leading-[1.6] text-[color:var(--ink-500)]';
+const cardActionsClass = 'flex flex-none items-center gap-1';
+const cardMetaClass =
+  'flex flex-wrap items-center gap-x-[14px] gap-y-2 rounded-[10px] bg-[var(--surface-muted)] px-3 py-[10px] text-[11px] text-[color:var(--ink-500)] @max-[460px]:text-[10.5px]';
+const leadChipClass = 'inline-flex items-center gap-[6px] text-[color:var(--ink-700)]';
+const addBtnClass =
+  'inline-flex cursor-pointer items-center gap-[5px] rounded-full border border-dashed border-[#cfdcd3] bg-[var(--surface)] px-[10px] py-[5px] text-[11px] text-[#2f6b5f] transition-[background,border-color] duration-[0.16s] ease-[ease] hover:border-[var(--accent-500)] hover:bg-[var(--hover-surface)]';
+const deptListClass = 'mb-[18px] flex flex-col gap-6';
+const deptBlockClass = 'flex flex-col gap-3';
+const deptHeadClass =
+  'flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] pb-[10px]';
+const deptTitleClass =
+  'm-0 flex items-center gap-[7px] [font-family:var(--font-display)] text-[15.5px] font-bold text-[color:var(--ink-900)] [&_svg]:text-[#2f6b5f]';
+const deptDescClass = 'mb-0 mt-[5px] text-[11.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const deptMetaClass = 'flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-[color:var(--ink-500)]';
+const memberListClass = 'flex flex-col gap-[2px]';
+const memberRowClass =
+  'grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-[10px] border-b border-[var(--line)] px-[6px] py-[9px] last:border-b-0 @max-[460px]:grid-cols-[auto_minmax(0,1fr)_auto]';
+const memberMainClass =
+  'flex min-w-0 flex-col gap-[2px] [&>span]:text-[10px] [&>span]:text-[color:var(--ink-500)] [&>strong]:flex [&>strong]:items-center [&>strong]:gap-[6px] [&>strong]:text-[12.5px] [&>strong]:font-semibold [&>strong]:text-[color:var(--ink-900)]';
+const meBadgeClass = 'not-italic rounded-full bg-[#e6efe9] px-[6px] py-px text-[8.5px] font-semibold text-[#2f6b5f]';
+const positionBaseClass =
+  'inline-flex min-w-[96px] items-center justify-end gap-[6px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-right text-[11px] text-[color:var(--ink-700)] @max-[460px]:col-[2/-1] @max-[460px]:row-start-2 @max-[460px]:min-w-0 @max-[460px]:justify-start @max-[460px]:pl-0 @max-[460px]:text-left';
+const positionEditableClass =
+  'cursor-pointer text-[#2f6b5f] [&_svg]:opacity-0 [&_svg]:transition-opacity [&_svg]:duration-[0.16s] hover:border-[var(--hover-line)] hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] hover:[&_svg]:opacity-100';
+const positionEditClass = 'inline-flex @max-[460px]:col-[2/-1] @max-[460px]:row-start-2';
+const removeBtnClass =
+  'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] border border-transparent bg-transparent text-[color:var(--ink-300)] transition-[color,background] duration-[0.16s] hover:bg-[#fbeeec] hover:text-[color:var(--danger-500)] @max-[460px]:col-start-3 @max-[460px]:row-start-1';
+const emptyMembersClass = 'm-0 pb-[2px] pt-[14px] text-[11px] text-[color:var(--ink-300)]';
+const confirmBoxClass =
+  'm-0 rounded-[10px] border border-dashed border-[#d7e0d8] bg-[#f5f8f5] p-[12px_14px] text-[11.5px] leading-[1.7] text-[color:var(--ink-500)]';
+const deptEmptyClass =
+  'm-0 rounded-xl border border-dashed border-[var(--line)] p-4 text-[11.5px] text-[color:var(--ink-300)]';
+const fixedDeptClass = 'm-0 pt-1 text-xs text-[color:var(--ink-700)]';
 
 function PositionCell({
   member,
@@ -35,7 +75,7 @@ function PositionCell({
     return editable ? (
       <button
         type="button"
-        className="team-position is-editable"
+        className={`${positionBaseClass} ${positionEditableClass}`}
         title="点击设定岗位"
         onClick={() => {
           setValue(member.position);
@@ -46,14 +86,14 @@ function PositionCell({
         <Pencil size={11} />
       </button>
     ) : (
-      <span className="team-position">{member.position || '未设定岗位'}</span>
+      <span className={positionBaseClass}>{member.position || '未设定岗位'}</span>
     );
   }
 
   return (
-    <span className="team-position-edit">
+    <span className={positionEditClass}>
       <input
-        className="input"
+        className="input h-7! w-[132px]! px-2! text-[11px]! text-right @max-[460px]:text-left"
         autoFocus
         value={value}
         placeholder="例如：上位机开发"
@@ -295,14 +335,14 @@ export default function TeamMembers() {
   };
 
   const renderTeamCard = (team: TeamRow) => (
-    <section className="panel team-card" key={team.id}>
-      <header className="team-card-head">
+    <section className={`panel ${teamCardClass}`} key={team.id}>
+      <header className={teamCardHeadClass}>
         <div>
-          <h2>{team.name}</h2>
-          <p>{team.description || '暂无团队说明'}</p>
+          <h2 className={teamCardTitleClass}>{team.name}</h2>
+          <p className={teamCardDescClass}>{team.description || '暂无团队说明'}</p>
         </div>
         {editable ? (
-          <div className="team-card-actions">
+          <div className={cardActionsClass}>
             <button className="btn btn-ghost btn-sm" onClick={() => openEdit(team)}>
               <Pencil size={13} />
               编辑
@@ -318,15 +358,15 @@ export default function TeamMembers() {
         ) : null}
       </header>
 
-      <div className="team-card-meta">
-        <span className="team-lead-chip">
+      <div className={cardMetaClass}>
+        <span className={leadChipClass}>
           <Avatar name={team.lead || '未指定'} size={20} />
           负责人 · {team.lead || '未指定'}
         </span>
         <span>{team.members.length} 名成员</span>
         {editable ? (
           <button
-            className="team-add-btn"
+            className={`${addBtnClass} ml-auto`}
             onClick={() => {
               setAddTarget(team);
               setPicked([]);
@@ -340,16 +380,20 @@ export default function TeamMembers() {
       </div>
 
       {team.members.length === 0 ? (
-        <p className="team-empty-members">这个团队还没有成员。</p>
+        <p className={emptyMembersClass}>这个团队还没有成员。</p>
       ) : (
-        <ul className="team-members">
+        <ul className={memberListClass}>
           {team.members.map((member) => (
-            <li className="team-member-row" key={member.membershipId}>
-              <Avatar name={member.name} size={26} />
-              <div className="team-member-main">
+            <li className={memberRowClass} key={member.membershipId}>
+              <Avatar
+                name={member.name}
+                size={26}
+                className="@max-[460px]:col-start-1 @max-[460px]:row-start-1"
+              />
+              <div className={`${memberMainClass} @max-[460px]:col-start-2 @max-[460px]:row-start-1`}>
                 <strong>
                   {member.name}
-                  {member.name === actor?.name ? <em className="team-member-me">本人</em> : null}
+                  {member.name === actor?.name ? <em className={meBadgeClass}>本人</em> : null}
                   {member.accountStatus === 'disabled' ? <Badge tone="neutral">已停用</Badge> : null}
                 </strong>
                 <span>{member.roleLabel}</span>
@@ -361,7 +405,7 @@ export default function TeamMembers() {
               />
               {editable ? (
                 <button
-                  className="team-remove-btn"
+                  className={removeBtnClass}
                   title={`移出「${team.name}」`}
                   onClick={() => void removeMember(member, team)}
                 >
@@ -375,10 +419,12 @@ export default function TeamMembers() {
     </section>
   );
 
-  const renderTeamGrid = (list: TeamRow[]) => <div className="team-grid">{list.map(renderTeamCard)}</div>;
+  const renderTeamGrid = (list: TeamRow[], flush = false) => (
+    <div className={flush ? teamGridFlushClass : teamGridClass}>{list.map(renderTeamCard)}</div>
+  );
 
   return (
-    <div className="page team-page">
+    <div className="page">
       <PageHeader
         eyebrow={managesDepartments ? '系统设置' : '团队管理'}
         title={managesDepartments ? '团队管理' : '团队成员'}
@@ -424,21 +470,21 @@ export default function TeamMembers() {
           />
         </div>
       ) : managesDepartments ? (
-        <div className="dept-list">
+        <div className={deptListClass}>
           {departments.map((department) => {
             const owned = teamsOf(department.id);
             return (
-              <section className="dept-block" key={department.id}>
-                <header className="dept-head">
-                  <div className="dept-head-main">
-                    <h2>
+              <section className={deptBlockClass} key={department.id}>
+                <header className={deptHeadClass}>
+                  <div>
+                    <h2 className={deptTitleClass}>
                       <Building2 size={16} />
                       {department.name}
                     </h2>
-                    <p>{department.description || '暂无部门说明'}</p>
+                    <p className={deptDescClass}>{department.description || '暂无部门说明'}</p>
                   </div>
-                  <div className="dept-head-meta">
-                    <span className="team-lead-chip">
+                  <div className={deptMetaClass}>
+                    <span className={leadChipClass}>
                       <Avatar name={department.lead || '未指定'} size={20} />
                       负责人 · {department.lead || '未指定'}
                     </span>
@@ -446,13 +492,13 @@ export default function TeamMembers() {
                       {department.teamCount} 个团队 / {department.memberCount} 名成员
                     </span>
                     {editable ? (
-                      <button className="team-add-btn" onClick={() => openCreate(department.id)}>
+                      <button className={addBtnClass} onClick={() => openCreate(department.id)}>
                         <Plus size={13} />
                         新建团队
                       </button>
                     ) : null}
                     {editable ? (
-                      <div className="team-card-actions">
+                      <div className={cardActionsClass}>
                         <button className="btn btn-ghost btn-sm" onClick={() => openEditDept(department)}>
                           <Pencil size={13} />
                           编辑
@@ -470,9 +516,9 @@ export default function TeamMembers() {
                   </div>
                 </header>
                 {owned.length === 0 ? (
-                  <p className="dept-empty">这个部门还没有团队，点右上「新建团队」建一个。</p>
+                  <p className={deptEmptyClass}>这个部门还没有团队，点右上「新建团队」建一个。</p>
                 ) : (
-                  renderTeamGrid(owned)
+                  renderTeamGrid(owned, true)
                 )}
               </section>
             );
@@ -491,14 +537,16 @@ export default function TeamMembers() {
       )}
 
       {orphanTeams.length > 0 ? (
-        <section className="dept-block dept-orphan">
-          <header className="dept-head">
-            <div className="dept-head-main">
-              <h2>未分配部门</h2>
-              <p>这些团队还没有归属部门，团队管理角色维护不到它们，请由系统管理员归到某个部门下。</p>
+        <section className={deptBlockClass}>
+          <header className={deptHeadClass}>
+            <div>
+              <h2 className={deptTitleClass}>未分配部门</h2>
+              <p className={deptDescClass}>
+                这些团队还没有归属部门，团队管理角色维护不到它们，请由系统管理员归到某个部门下。
+              </p>
             </div>
           </header>
-          {renderTeamGrid(orphanTeams)}
+          {renderTeamGrid(orphanTeams, true)}
         </section>
       ) : null}
 
@@ -555,7 +603,7 @@ export default function TeamMembers() {
             </FormField>
           ) : (
             <FormField label="所属部门">
-              <p className="team-fixed-dept">
+              <p className={fixedDeptClass}>
                 {departments.map((department) => department.name).join('、') || '由系统管理员分配'}
               </p>
             </FormField>
@@ -692,7 +740,7 @@ export default function TeamMembers() {
           </>
         }
       >
-        <p className="team-confirm">
+        <p className={confirmBoxClass}>
           删除「{deleting?.name}」不会删除账号，{deleting?.members.length || 0} 名成员只是回到未分配团队，
           随时可以再加入其他团队。
         </p>
@@ -718,7 +766,7 @@ export default function TeamMembers() {
           </>
         }
       >
-        <p className="team-confirm">
+        <p className={confirmBoxClass}>
           {deletingDept && deletingDept.teamCount > 0
             ? `「${deletingDept.name}」下还有 ${deletingDept.teamCount} 个团队，先在团队编辑里把它们移到其他部门。`
             : `删除「${deletingDept?.name}」不会影响任何账号，只是这个部门下不再有团队。`}

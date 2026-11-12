@@ -6,9 +6,151 @@ import type { HealthOverviewRow, ProjectHealth, ResourceLoadCell } from '../lib/
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { HealthScoreCard } from '../components/HealthScoreCard';
-import './stage3.css';
 
 const LEVEL_TONE = { green: 'accent', yellow: 'warning', red: 'danger' } as const;
+
+const pageClass = 'page flex flex-col gap-4';
+const headActionsClass = 'inline-flex items-center gap-2';
+const dateInputClass = 'h-[31px]! rounded-[7px]! px-[9px]! text-[11.5px]! leading-[31px]';
+const summaryGridClass =
+  'grid grid-cols-6 gap-3 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2';
+const summaryCardClass =
+  'flex flex-col gap-[6px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-[14px] shadow-[var(--shadow-sm)]';
+const summaryLabelClass = 'text-[10.5px] text-[color:var(--ink-500)]';
+const summaryValueClass =
+  '[font-family:var(--font-display)] text-[22px] font-[650] leading-none';
+const summaryValueToneClass: Record<string, string> = {
+  neutral: 'text-[color:var(--ink-900)]',
+  danger: 'text-[color:var(--danger-700)]',
+  warning: 'text-[color:var(--warning-700)]',
+  success: 'text-[color:var(--accent-600)]'
+};
+const summaryHintClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const panelHeadClass =
+  'panel-head flex items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
+const panelTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
+const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const matrixClass = 'flex flex-col';
+const rowBaseClass =
+  'border-b border-[var(--line-soft)] border-l-[3px] border-l-transparent last:border-b-0';
+const rowToneClass: Record<string, string> = {
+  red: 'border-l-[var(--danger-500)] bg-[linear-gradient(90deg,var(--danger-50),transparent_42%)]',
+  yellow: 'border-l-[var(--warning-500)]',
+  green: 'border-l-[var(--accent-500)]'
+};
+const rowLifecycleClass = 'border-l-[var(--line-strong)] bg-[var(--surface-soft)]';
+const rowMainClass =
+  'grid w-full grid-cols-[66px_minmax(180px,1.4fr)_minmax(260px,2fr)_minmax(160px,1.2fr)_130px] items-center gap-[14px] border-0 bg-transparent px-5 pb-[10px] pt-[14px] text-left hover:bg-[var(--hover-wash)] ' +
+  'max-[1181px]:grid-cols-[62px_minmax(160px,1.4fr)_minmax(180px,1.6fr)_120px] ' +
+  "max-[981px]:grid-cols-[58px_minmax(0,1fr)_minmax(0,1fr)] max-[981px]:[grid-template-areas:'score_title_flags'_'score_dims_dims'] " +
+  'max-[721px]:flex max-[721px]:flex-wrap max-[721px]:gap-[8px_12px] max-[721px]:px-[14px] max-[721px]:pb-2 max-[721px]:pt-3';
+const rowScoreClass =
+  'inline-flex h-10 items-baseline justify-center gap-[2px] rounded-[10px] [font-family:var(--font-display)] text-[19px] font-[650] leading-[40px] max-[981px]:[grid-area:score]';
+const rowScoreToneClass: Record<string, string> = {
+  green: 'bg-[var(--accent-50)] text-[color:var(--accent-700)]',
+  yellow: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  red: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]'
+};
+const rowScoreLifecycleClass =
+  'bg-[var(--surface-muted)] text-[15px] text-[color:var(--ink-500)]';
+const rowTitleClass = 'flex min-w-0 flex-col gap-[3px] max-[981px]:[grid-area:title]';
+const rowTitleNameClass =
+  'overflow-hidden text-ellipsis whitespace-nowrap text-[12.5px] font-[650] text-[color:var(--ink-900)]';
+const rowTitleMetaClass = 'not-italic text-[10px] text-[color:var(--ink-500)]';
+const rowDimsClass =
+  'flex flex-wrap gap-[5px] max-[981px]:[grid-area:dims] max-[421px]:hidden';
+const rowDimClass =
+  'whitespace-nowrap rounded-[6px] border border-[var(--line)] bg-[var(--surface-soft)] px-[7px] py-[2px] not-italic text-[9.5px] text-[color:var(--ink-600)]';
+const rowDimDisabledClass = 'border-dashed text-[color:var(--ink-300)]';
+const rowFlagsClass =
+  'flex flex-wrap gap-[5px] max-[981px]:justify-end max-[981px]:[grid-area:flags]';
+const rowProgressClass = 'flex items-center gap-2 max-[1181px]:hidden';
+const rowProgressValueClass = 'not-italic text-[10px] text-[color:var(--ink-500)]';
+const rowMetaClass =
+  'flex flex-wrap items-center gap-3 px-5 pb-[13px] pl-[100px] text-[10px] text-[color:var(--ink-500)] max-[1181px]:pl-[90px] max-[981px]:pl-5 max-[721px]:pb-3 max-[721px]:pl-[14px] max-[721px]:pr-[14px]';
+const rowNoteClass = 'text-[color:var(--ink-600)]';
+const rowNoteMissingClass = 'text-[color:var(--danger-700)]';
+const rowLinkClass =
+  'ml-auto text-[11px] text-[color:var(--accent-600)] no-underline hover:text-[color:var(--accent-800)] hover:underline';
+const rowExpandClass = 'px-5 pb-4 max-[721px]:px-[14px] max-[721px]:pb-[14px]';
+
+const heatLegendClass = 'flex flex-wrap gap-[10px] px-5 pt-3';
+const heatKeyBaseClass =
+  "inline-flex items-center gap-[5px] text-[9.5px] text-[color:var(--ink-500)] before:h-[10px] before:w-[10px] before:rounded-[3px] before:border before:content-['']";
+const heatKeySwatch: Record<string, string> = {
+  idle: 'before:border-[var(--line-strong)] before:bg-[var(--surface-muted)]',
+  normal: 'before:border-[var(--accent-200)] before:bg-[var(--accent-100)]',
+  high: 'before:border-[var(--warning-500)] before:bg-[var(--warning-100)]',
+  over: 'before:border-[var(--danger-500)] before:bg-[var(--danger-100)]'
+};
+function heatKeyClass(band: string) {
+  return `${heatKeyBaseClass} ${heatKeySwatch[band] || ''}`;
+}
+const bandClass: Record<string, string> = {
+  idle: 'bg-[var(--surface-muted)] text-[color:var(--ink-500)]',
+  normal: 'bg-[var(--accent-100)] text-[color:var(--accent-700)]',
+  high: 'bg-[var(--warning-100)] text-[color:var(--warning-700)]',
+  over: 'bg-[var(--danger-100)] text-[color:var(--danger-700)]'
+};
+const heatTableWrapClass = 'overflow-x-auto px-5 pb-4 pt-[10px]';
+const heatTableClass =
+  '[&_td:first-child]:sticky [&_td:first-child]:left-0 [&_td:first-child]:z-[1] [&_td:first-child]:bg-[var(--surface)] [&_td:first-child]:text-left [&_td]:text-center [&_th:first-child]:sticky [&_th:first-child]:left-0 [&_th:first-child]:z-[1] [&_th:first-child]:bg-[var(--surface)] [&_th:first-child]:text-left [&_th]:text-center';
+const heatCellClass =
+  'flex w-full min-w-[58px] cursor-pointer flex-col items-center gap-px rounded-[7px] border border-transparent px-[5px] py-[6px] transition-[transform,border-color] duration-[0.12s] hover:-translate-y-px hover:border-[var(--hover-line)]';
+const heatCellActiveClass =
+  'border-[var(--accent-500)] shadow-[0_0_0_2px_var(--accent-100)] hover:border-[var(--accent-500)]';
+const heatCellValueClass = 'text-[11px] font-[650]';
+const heatCellMetaClass = 'whitespace-nowrap text-[8.5px] opacity-80';
+const heatCellEstimateClass = 'not-italic text-[8px] opacity-75';
+const heatTotalClass =
+  'inline-flex min-w-[46px] justify-center rounded-[6px] px-[7px] py-[3px] text-[10.5px] font-[650]';
+const heatTotalMetaClass = 'mt-[2px] block text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const heatDetailClass =
+  'mx-5 mb-4 rounded-[11px] border border-[var(--line)] bg-[var(--surface-soft)] px-[15px] py-[13px]';
+const heatDetailTitleClass =
+  'mb-[9px] mt-0 flex flex-wrap items-baseline gap-[10px] text-[11.5px] font-[650] text-[color:var(--ink-800)]';
+const memberBarsClass = 'flex flex-col gap-[7px]';
+const memberBarRowClass =
+  'grid grid-cols-[88px_minmax(0,1fr)_40px] items-center gap-[9px] text-[10px] text-[color:var(--ink-500)]';
+const heatBarClass = 'h-[9px] rounded-[5px]';
+const memberBarValueClass = 'text-right not-italic';
+const twoColClass =
+  'grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4 max-[981px]:grid-cols-1';
+const effortTotalClass = 'px-5 pb-[6px] pt-[14px]';
+const effortBarClass = 'flex h-[14px] overflow-hidden rounded-[7px] bg-[var(--surface-muted)]';
+const effortSegClass = 'h-full';
+const effortSegToneClass: Record<string, string> = {
+  project: 'bg-[var(--accent-500)]',
+  nonProject: 'bg-[var(--info-500)]',
+  unplanned: 'bg-[var(--warning-500)]'
+};
+const effortLegendClass = 'mt-[9px] flex flex-wrap gap-3 text-[10px] text-[color:var(--ink-500)]';
+const effortTotalValueClass = 'ml-auto font-[650] text-[color:var(--ink-800)]';
+const qualitySummaryClass =
+  'grid grid-cols-2 gap-[10px] px-5 pb-1 pt-[14px] max-[721px]:grid-cols-1';
+const qualityCardClass =
+  'flex flex-col gap-[3px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[11px]';
+const qualityLabelClass = 'text-[9.5px] text-[color:var(--ink-500)]';
+const qualityValueClass =
+  '[font-family:var(--font-display)] text-[19px] font-[650] text-[color:var(--ink-900)]';
+const qualityHintClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const qualityOverdueClass = 'mx-5 mb-4 mt-1 flex list-none flex-col gap-[5px] p-0';
+const qualityOverdueItemClass =
+  'flex items-center justify-between gap-[10px] rounded-[7px] bg-[var(--danger-50)] px-[9px] py-[6px] text-[10px]';
+const qualityOverdueLinkClass = 'text-[color:var(--danger-700)] no-underline';
+const qualityOverdueMetaClass = 'whitespace-nowrap text-[color:var(--ink-500)]';
+const changesGridClass =
+  'grid grid-cols-3 gap-4 px-5 pb-[18px] pt-[14px] max-[1181px]:grid-cols-2 max-[981px]:grid-cols-1';
+const changesTitleClass = 'mb-2 mt-0 text-[11px] font-[650] text-[color:var(--ink-700)]';
+const riskListClass = 'm-0 flex list-none flex-col gap-[5px] p-0';
+const riskItemClass =
+  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[9px] py-[7px] text-[10px]';
+const riskLinkClass =
+  'min-w-[100px] flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink-700)] no-underline hover:text-[color:var(--accent-700)] hover:underline';
+const riskMetaClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const effortTableClass =
+  'mb-[14px] [&_td]:px-[20px] [&_td]:py-[6px] [&_th]:px-[20px] [&_th]:py-[6px]';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -37,15 +179,17 @@ function HeatCell({
   return (
     <button
       type="button"
-      className={`heat-cell band-${cell.band} ${active ? 'is-active' : ''}`}
+      className={`${heatCellClass} ${bandClass[cell.band] || ''} ${active ? heatCellActiveClass : ''}`}
       onClick={onClick}
       title={`计划 ${cell.plannedHours}h / 可用 ${cell.availableHours}h（${Math.round(cell.ratio * 100)}%）`}
     >
-      <strong>{cell.plannedHours > 0 ? `${Math.round(cell.ratio * 100)}%` : '-'}</strong>
-      <span>
+      <strong className={heatCellValueClass}>
+        {cell.plannedHours > 0 ? `${Math.round(cell.ratio * 100)}%` : '-'}
+      </strong>
+      <span className={heatCellMetaClass}>
         {cell.plannedHours}/{cell.availableHours}h
       </span>
-      {cell.estimated && <em>估算</em>}
+      {cell.estimated && <em className={heatCellEstimateClass}>估算</em>}
     </button>
   );
 }
@@ -94,13 +238,18 @@ export default function TeamHealth() {
   const maxRatio = Math.max(0.4, ...(resourceData?.members || []).map((member) => member.totalRatio || 0));
 
   return (
-    <div className="page page-stage3">
+    <div className={pageClass}>
       <PageHeader
         title="健康与负荷"
         description="五维健康度、资源负荷、工时投向、变更风险与数据质量；红色项目置顶并要求填写应对措施。"
         actions={
-          <div className="stage3-head-actions">
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          <div className={headActionsClass}>
+            <input
+              type="date"
+              className={dateInputClass}
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => overview.reload()}>
               刷新
             </button>
@@ -112,64 +261,68 @@ export default function TeamHealth() {
       {overview.error && <ErrorBlock message={overview.error} onRetry={overview.reload} />}
 
       {summary && (
-        <div className="stage3-summary">
-          <div className="stage3-summary-card">
-            <span>项目</span>
-            <strong>{summary.total}</strong>
-            <em>含暂停/收尾 {summary.lifecycle}</em>
+        <div className={summaryGridClass}>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>项目</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.neutral}`}>{summary.total}</strong>
+            <em className={summaryHintClass}>含暂停/收尾 {summary.lifecycle}</em>
           </div>
-          <div className="stage3-summary-card tone-danger">
-            <span>红</span>
-            <strong>{summary.red}</strong>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>红</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.danger}`}>{summary.red}</strong>
           </div>
-          <div className="stage3-summary-card tone-warning">
-            <span>黄</span>
-            <strong>{summary.yellow}</strong>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>黄</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.warning}`}>{summary.yellow}</strong>
           </div>
-          <div className="stage3-summary-card tone-success">
-            <span>绿</span>
-            <strong>{summary.green}</strong>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>绿</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.success}`}>{summary.green}</strong>
           </div>
-          <div className="stage3-summary-card">
-            <span>缺偏差说明</span>
-            <strong>{summary.notesMissing}</strong>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>缺偏差说明</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.neutral}`}>{summary.notesMissing}</strong>
           </div>
-          <div className="stage3-summary-card">
-            <span>数据可信度低</span>
-            <strong>{summary.dataLow}</strong>
+          <div className={summaryCardClass}>
+            <span className={summaryLabelClass}>数据可信度低</span>
+            <strong className={`${summaryValueClass} ${summaryValueToneClass.neutral}`}>{summary.dataLow}</strong>
           </div>
         </div>
       )}
 
       <section className="panel">
-        <div className="panel-head">
-          <h3>团队健康矩阵</h3>
-          <span className="muted">红色置顶，同色按得分升序；分数可展开到维度与扣分项。</span>
+        <div className={panelHeadClass}>
+          <h3 className={panelTitleClass}>团队健康矩阵</h3>
+          <span className={mutedClass}>红色置顶，同色按得分升序；分数可展开到维度与扣分项。</span>
         </div>
-        <div className="health-matrix">
+        <div className={matrixClass}>
           {rows.map((row) => (
             <article
               key={row.projectId}
-              className={`health-row ${row.lifecycle ? 'is-lifecycle' : `level-${row.level}`}`}
+              className={`${rowBaseClass} ${row.lifecycle ? rowLifecycleClass : rowToneClass[row.level] || ''}`}
             >
-              <button type="button" className="health-row-main" onClick={() => toggleProject(row)}>
-                <span className={`health-row-score ${row.lifecycle ? 'is-lifecycle' : `level-${row.level}`}`}>
+              <button type="button" className={rowMainClass} onClick={() => toggleProject(row)}>
+                <span
+                  className={`${rowScoreClass} ${
+                    row.lifecycle ? rowScoreLifecycleClass : rowScoreToneClass[row.level] || ''
+                  }`}
+                >
                   {row.lifecycle ? '—' : row.score.toFixed(1)}
                 </span>
-                <span className="health-row-title">
-                  <strong>{row.name}</strong>
-                  <em>
+                <span className={rowTitleClass}>
+                  <strong className={rowTitleNameClass}>{row.name}</strong>
+                  <em className={rowTitleMetaClass}>
                     {row.code}｜{row.owner}｜{row.label}
                   </em>
                 </span>
-                <span className="health-row-dims">
+                <span className={rowDimsClass}>
                   {row.dimensions.map((dim) => (
-                    <em key={dim.key} className={dim.enabled ? '' : 'is-disabled'}>
+                    <em key={dim.key} className={`${rowDimClass} ${dim.enabled ? '' : rowDimDisabledClass}`}>
                       {dim.label.slice(0, 2)} {dim.enabled ? dim.score : '-'}
                     </em>
                   ))}
                 </span>
-                <span className="health-row-flags">
+                <span className={rowFlagsClass}>
                   {row.pendingChange && <Badge tone="info">待变色</Badge>}
                   {row.dataLow && <Badge tone="warning">数据低</Badge>}
                   {row.notesMissing && <Badge tone="danger">缺说明</Badge>}
@@ -179,12 +332,16 @@ export default function TeamHealth() {
                     </Badge>
                   ))}
                 </span>
-                <span className="health-row-progress">
-                  <ProgressBar value={row.progress} tone={row.lifecycle ? 'info' : LEVEL_TONE[row.level]} />
-                  <em>{row.progress}%</em>
+                <span className={rowProgressClass}>
+                  <ProgressBar
+                    value={row.progress}
+                    tone={row.lifecycle ? 'info' : LEVEL_TONE[row.level]}
+                    className="flex-1"
+                  />
+                  <em className={rowProgressValueClass}>{row.progress}%</em>
                 </span>
               </button>
-              <div className="health-row-meta">
+              <div className={rowMetaClass}>
                 {row.lifecycle ? (
                   <span>生命周期状态：{row.label}，不参与红黄绿统计</span>
                 ) : (
@@ -193,18 +350,18 @@ export default function TeamHealth() {
                   </span>
                 )}
                 {row.notes ? (
-                  <span className="health-row-note">
+                  <span className={rowNoteClass}>
                     应对：{row.notes.mitigation}
                   </span>
                 ) : !row.lifecycle && row.level !== 'green' ? (
-                  <span className="health-row-note is-missing">未填写偏差说明与应对措施</span>
+                  <span className={`${rowNoteClass} ${rowNoteMissingClass}`}>未填写偏差说明与应对措施</span>
                 ) : null}
-                <Link to={`/projects/${row.projectId}/cockpit`} className="link">
+                <Link to={`/projects/${row.projectId}/cockpit`} className={rowLinkClass}>
                   驾驶舱
                 </Link>
               </div>
               {!row.lifecycle && expandedProject === row.projectId && (
-                <div className="health-row-expand">
+                <div className={rowExpandClass}>
                   {healthMap[row.projectId] ? (
                     <HealthScoreCard
                       health={healthMap[row.projectId]}
@@ -223,9 +380,9 @@ export default function TeamHealth() {
       </section>
 
       <section className="panel">
-        <div className="panel-head">
-          <h3>资源负荷热力图</h3>
-          <span className="muted">
+        <div className={panelHeadClass}>
+          <h3 className={panelTitleClass}>资源负荷热力图</h3>
+          <span className={mutedClass}>
             人员 × 周｜计划工时 ÷ 可用工时｜{resourceData ? Object.values(resourceData.bands).join('｜') : '加载中'}
           </span>
         </div>
@@ -233,14 +390,14 @@ export default function TeamHealth() {
         {resources.error && <ErrorBlock message={resources.error} onRetry={resources.reload} />}
         {resourceData && (
           <>
-            <div className="heat-legend">
-              <span className="heat-key band-idle">空闲</span>
-              <span className="heat-key band-normal">正常</span>
-              <span className="heat-key band-high">偏高</span>
-              <span className="heat-key band-over">过载</span>
+            <div className={heatLegendClass}>
+              <span className={heatKeyClass('idle')}>空闲</span>
+              <span className={heatKeyClass('normal')}>正常</span>
+              <span className={heatKeyClass('high')}>偏高</span>
+              <span className={heatKeyClass('over')}>过载</span>
             </div>
-            <div className="heat-table-wrap">
-              <Table className="heat-table">
+            <div className={heatTableWrapClass}>
+              <Table className={heatTableClass}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>成员</TableHead>
@@ -280,10 +437,22 @@ export default function TeamHealth() {
                         </TableCell>
                       ))}
                       <TableCell>
-                        <div className={`heat-total band-${member.totalRatio >= 1.2 ? 'over' : member.totalRatio >= 1 ? 'high' : member.totalRatio >= 0.7 ? 'normal' : 'idle'}`}>
+                        <div
+                          className={`${heatTotalClass} ${
+                            bandClass[
+                              member.totalRatio >= 1.2
+                                ? 'over'
+                                : member.totalRatio >= 1
+                                  ? 'high'
+                                  : member.totalRatio >= 0.7
+                                    ? 'normal'
+                                    : 'idle'
+                            ]
+                          }`}
+                        >
                           {Math.round(member.totalRatio * 100)}%
                         </div>
-                        <em className="muted">
+                        <em className={heatTotalMetaClass}>
                           {member.totalPlanned}/{member.totalAvailable}h
                         </em>
                       </TableCell>
@@ -293,10 +462,10 @@ export default function TeamHealth() {
               </Table>
             </div>
             {selectedCell && (
-              <div className="heat-detail">
-                <h4>
+              <div className={heatDetailClass}>
+                <h4 className={heatDetailTitleClass}>
                   {selectedCell.member.userName}｜{selectedCell.cell.label}
-                  <span className="muted">
+                  <span className={mutedClass}>
                     计划 {selectedCell.cell.plannedHours}h / 可用 {selectedCell.cell.availableHours}h ={' '}
                     {Math.round(selectedCell.cell.ratio * 100)}%
                   </span>
@@ -326,21 +495,24 @@ export default function TeamHealth() {
                   <EmptyState title="本周无计划工时" />
                 )}
                 {selectedCell.cell.estimated && (
-                  <p className="muted">部分任务缺计划日期，按项目周期/本周兜底分配并标记「估算」。</p>
+                  <p className={mutedClass}>部分任务缺计划日期，按项目周期/本周兜底分配并标记「估算」。</p>
                 )}
               </div>
             )}
             {expandedMember && (
-              <div className="heat-detail">
-                <h4>{expandedMember} 的周负荷</h4>
-                <div className="heat-member-bars">
+              <div className={heatDetailClass}>
+                <h4 className={heatDetailTitleClass}>{expandedMember} 的周负荷</h4>
+                <div className={memberBarsClass}>
                   {resourceData.members
                     .find((member) => member.userName === expandedMember)
                     ?.cells.map((cell) => (
-                      <div key={cell.weekStart}>
+                      <div key={cell.weekStart} className={memberBarRowClass}>
                         <span>{cell.label}</span>
-                        <div className={`heat-bar band-${cell.band}`} style={{ width: `${Math.min(100, (cell.ratio / maxRatio) * 100)}%` }} />
-                        <em>
+                        <div
+                          className={`${heatBarClass} ${bandClass[cell.band] || ''}`}
+                          style={{ width: `${Math.min(100, (cell.ratio / maxRatio) * 100)}%` }}
+                        />
+                        <em className={memberBarValueClass}>
                           {Math.round(cell.ratio * 100)}%
                         </em>
                       </div>
@@ -352,42 +524,42 @@ export default function TeamHealth() {
         )}
       </section>
 
-      <div className="stage3-two-col">
+      <div className={twoColClass}>
         <section className="panel">
-          <div className="panel-head">
-            <h3>工时投向</h3>
-            <span className="muted">项目工作 / 非项目工作 / 计划外工作</span>
+          <div className={panelHeadClass}>
+            <h3 className={panelTitleClass}>工时投向</h3>
+            <span className={mutedClass}>项目工作 / 非项目工作 / 计划外工作</span>
           </div>
           {effort.loading && <LoadingBlock label="正在汇总工时…" />}
           {effort.error && <ErrorBlock message={effort.error} onRetry={effort.reload} />}
           {effort.data && (
             <>
-              <div className="effort-total">
-                <div className="effort-bar">
+              <div className={effortTotalClass}>
+                <div className={effortBarClass}>
                   <span
-                    className="effort-seg project"
+                    className={`${effortSegClass} ${effortSegToneClass.project}`}
                     style={{ width: `${effort.data.totals.projectRatio * 100}%` }}
                     title={`项目 ${ratioText(effort.data.totals.projectRatio)}`}
                   />
                   <span
-                    className="effort-seg non-project"
+                    className={`${effortSegClass} ${effortSegToneClass.nonProject}`}
                     style={{ width: `${effort.data.totals.nonProjectRatio * 100}%` }}
                     title={`非项目 ${ratioText(effort.data.totals.nonProjectRatio)}`}
                   />
                   <span
-                    className="effort-seg unplanned"
+                    className={`${effortSegClass} ${effortSegToneClass.unplanned}`}
                     style={{ width: `${effort.data.totals.unplannedRatio * 100}%` }}
                     title={`计划外 ${ratioText(effort.data.totals.unplannedRatio)}`}
                   />
                 </div>
-                <div className="effort-legend">
+                <div className={effortLegendClass}>
                   <span>项目 {ratioText(effort.data.totals.projectRatio)}（{effort.data.totals.projectHours}h）</span>
                   <span>非项目 {ratioText(effort.data.totals.nonProjectRatio)}（{effort.data.totals.nonProjectHours}h）</span>
                   <span>计划外 {ratioText(effort.data.totals.unplannedRatio)}（{effort.data.totals.unplannedHours}h）</span>
-                  <strong>合计 {effort.data.totals.totalHours}h</strong>
+                  <strong className={effortTotalValueClass}>合计 {effort.data.totals.totalHours}h</strong>
                 </div>
               </div>
-              <Table className="mb-[14px] [&_th]:px-[20px] [&_th]:py-[6px] [&_td]:px-[20px] [&_td]:py-[6px]">
+              <Table className={effortTableClass}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>成员</TableHead>
@@ -414,31 +586,31 @@ export default function TeamHealth() {
         </section>
 
         <section className="panel">
-          <div className="panel-head">
-            <h3>数据质量</h3>
-            <span className="muted">
+          <div className={panelHeadClass}>
+            <h3 className={panelTitleClass}>数据质量</h3>
+            <span className={mutedClass}>
               近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率
             </span>
           </div>
           {overview.data && (
             <>
-              <div className="quality-summary">
-                <div>
-                  <span>日报提交率</span>
-                  <strong>{ratioText(overview.data.dataQuality.submission.rate)}</strong>
-                  <em>
+              <div className={qualitySummaryClass}>
+                <div className={qualityCardClass}>
+                  <span className={qualityLabelClass}>日报提交率</span>
+                  <strong className={qualityValueClass}>{ratioText(overview.data.dataQuality.submission.rate)}</strong>
+                  <em className={qualityHintClass}>
                     {overview.data.dataQuality.submission.submitted}/{overview.data.dataQuality.submission.expected} 人日
                   </em>
                 </div>
-                <div>
-                  <span>验收及时率（≤{overview.data.dataQuality.acceptance.timelyDays} 工作日）</span>
-                  <strong>{ratioText(overview.data.dataQuality.acceptance.rate)}</strong>
-                  <em>
+                <div className={qualityCardClass}>
+                  <span className={qualityLabelClass}>验收及时率（≤{overview.data.dataQuality.acceptance.timelyDays} 工作日）</span>
+                  <strong className={qualityValueClass}>{ratioText(overview.data.dataQuality.acceptance.rate)}</strong>
+                  <em className={qualityHintClass}>
                     已决 {overview.data.dataQuality.acceptance.decided}｜超时待审 {overview.data.dataQuality.acceptance.overduePending}
                   </em>
                 </div>
               </div>
-              <Table className="mb-[14px] [&_th]:px-[20px] [&_th]:py-[6px] [&_td]:px-[20px] [&_td]:py-[6px]">
+              <Table className={effortTableClass}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>成员</TableHead>
@@ -453,17 +625,17 @@ export default function TeamHealth() {
                       <TableCell>
                         {member.submittedDays}/{member.expectedDays}（{ratioText(member.rate)}）
                       </TableCell>
-                      <TableCell className="muted">{member.missingDates.slice(0, 3).join('、') || '-'}</TableCell>
+                      <TableCell className={mutedClass}>{member.missingDates.slice(0, 3).join('、') || '-'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
               {!!overview.data.dataQuality.acceptance.items.length && (
-                <ul className="quality-overdue">
+                <ul className={qualityOverdueClass}>
                   {overview.data.dataQuality.acceptance.items.map((item) => (
                     <li key={item.id}>
-                      <Link to={item.link}>{item.title}</Link>
-                      <span>等待 {item.waiting} 个工作日</span>
+                      <Link to={item.link} className={qualityOverdueLinkClass}>{item.title}</Link>
+                      <span className={qualityOverdueMetaClass}>等待 {item.waiting} 个工作日</span>
                     </li>
                   ))}
                 </ul>
@@ -474,30 +646,30 @@ export default function TeamHealth() {
       </div>
 
       <section className="panel">
-        <div className="panel-head">
-          <h3>变更与风险清单</h3>
-          <span className="muted">
+        <div className={panelHeadClass}>
+          <h3 className={panelTitleClass}>变更与风险清单</h3>
+          <span className={mutedClass}>
             待审批基线变更 {overview.data?.changes.counts.baselineChanges || 0}｜临时任务{' '}
             {overview.data?.changes.counts.tempTasks || 0}｜未关闭预警 {overview.data?.changes.counts.alerts || 0}｜P0/P1 风险{' '}
             {overview.data?.changes.counts.issues || 0}
           </span>
         </div>
         {overview.data && (
-          <div className="changes-grid">
+          <div className={changesGridClass}>
             <div>
-              <h4>待审批变更</h4>
+              <h4 className={changesTitleClass}>待审批变更</h4>
               {[...overview.data.changes.baselineChanges, ...overview.data.changes.tempTasks].length ? (
-                <ul className="risk-list">
+                <ul className={riskListClass}>
                   {overview.data.changes.baselineChanges.map((item) => (
-                    <li key={`b-${item.id}`}>
+                    <li key={`b-${item.id}`} className={riskItemClass}>
                       <Badge tone="warning">基线</Badge>
-                      <Link to={item.link}>{item.projectCode}｜{item.reason}</Link>
+                      <Link to={item.link} className={riskLinkClass}>{item.projectCode}｜{item.reason}</Link>
                     </li>
                   ))}
                   {overview.data.changes.tempTasks.map((item) => (
-                    <li key={`t-${item.id}`}>
+                    <li key={`t-${item.id}`} className={riskItemClass}>
                       <Badge tone="info">临时任务</Badge>
-                      <Link to={item.link}>
+                      <Link to={item.link} className={riskLinkClass}>
                         {item.projectCode}｜{item.title}
                       </Link>
                     </li>
@@ -508,14 +680,14 @@ export default function TeamHealth() {
               )}
             </div>
             <div>
-              <h4>预警</h4>
+              <h4 className={changesTitleClass}>预警</h4>
               {overview.data.changes.alerts.length ? (
-                <ul className="risk-list">
+                <ul className={riskListClass}>
                   {overview.data.changes.alerts.slice(0, 8).map((item) => (
-                    <li key={`a-${item.id}`}>
+                    <li key={`a-${item.id}`} className={riskItemClass}>
                       <Badge tone={item.level === 'red' ? 'danger' : 'warning'}>{item.level === 'red' ? '红' : '黄'}</Badge>
-                      <Link to={item.link}>{item.title}</Link>
-                      <em className="muted">{item.lastAt?.slice(0, 10)}</em>
+                      <Link to={item.link} className={riskLinkClass}>{item.title}</Link>
+                      <em className={riskMetaClass}>{item.lastAt?.slice(0, 10)}</em>
                     </li>
                   ))}
                 </ul>
@@ -524,14 +696,14 @@ export default function TeamHealth() {
               )}
             </div>
             <div>
-              <h4>P0/P1 风险</h4>
+              <h4 className={changesTitleClass}>P0/P1 风险</h4>
               {overview.data.changes.issues.length ? (
-                <ul className="risk-list">
+                <ul className={riskListClass}>
                   {overview.data.changes.issues.slice(0, 8).map((item) => (
-                    <li key={`i-${item.id}`}>
+                    <li key={`i-${item.id}`} className={riskItemClass}>
                       <Badge tone={item.severity === 'P0' ? 'danger' : 'warning'}>{item.severity}</Badge>
-                      <Link to={item.link}>{item.title}</Link>
-                      <em className="muted">
+                      <Link to={item.link} className={riskLinkClass}>{item.title}</Link>
+                      <em className={riskMetaClass}>
                         {item.projectCode || '-'}｜{item.owner}
                       </em>
                     </li>

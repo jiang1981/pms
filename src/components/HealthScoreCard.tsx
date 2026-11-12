@@ -13,23 +13,100 @@ const LEVEL_TONE: Record<string, 'success' | 'warning' | 'danger'> = {
   red: 'danger'
 };
 
+const cardClass = 'rounded-[14px] border border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-sm)]';
+const cardExpandedClass = 'shadow-[var(--shadow-card)]';
+const cardHeadClass =
+  'flex items-start justify-between gap-[14px] px-[18px] py-4 max-[721px]:flex-col';
+const scoreBlockClass = 'flex min-w-0 items-center gap-[14px]';
+const scoreClass =
+  'inline-flex h-[58px] min-w-[78px] items-baseline justify-center gap-[2px] rounded-[12px] px-3 [font-family:var(--font-display)] text-[26px] font-[650] leading-[58px] max-[421px]:h-[50px] max-[421px]:min-w-[66px] max-[421px]:text-[22px] max-[421px]:leading-[50px]';
+const scoreUnitClass = 'text-[11px] font-[500]';
+const scoreToneClass: Record<string, string> = {
+  green: 'bg-[var(--accent-50)] text-[color:var(--accent-700)]',
+  yellow: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  red: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]'
+};
+const headlineClass = 'flex flex-wrap items-center gap-[7px]';
+const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const subClass = 'mt-[5px] text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const pendingClass = 'text-[color:var(--warning-700)]';
+const dimStripClass =
+  'grid grid-cols-5 gap-2 px-[18px] pb-[14px] max-[721px]:grid-cols-2';
+const dimChipClass =
+  'flex flex-col gap-[2px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]';
+const dimChipDisabledClass = 'border-dashed opacity-[0.72]';
+const dimLabelClass = 'text-[9.5px] text-[color:var(--ink-500)]';
+const dimValueClass =
+  '[font-family:var(--font-display)] text-[15px] font-[650] text-[color:var(--ink-900)]';
+const dimWeightClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const detailClass =
+  'flex flex-col gap-4 border-t border-[var(--line)] px-[18px] pb-[18px] pt-4';
+const detailTitleClass = 'mb-2 mt-0 text-[11px] font-[650] text-[color:var(--ink-700)]';
+const gridClass =
+  'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[18px] max-[981px]:grid-cols-1';
+const gridWideClass = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-[18px] max-[981px]:grid-cols-1';
+const tableWrapClass = 'overflow-x-auto';
+const drillClass = 'mt-[5px] flex flex-wrap gap-[6px]';
+const drillLinkClass =
+  'rounded-[5px] border border-[var(--line)] bg-[var(--surface-soft)] px-[6px] py-px text-[9.5px] text-[color:var(--accent-600)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]';
+const deductionsClass = 'm-0 flex list-none flex-col gap-2 p-0 [counter-reset:deduction]';
+const deductionItemClass =
+  'rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[11px] py-[9px] [counter-increment:deduction] before:float-left before:mr-2 before:inline-flex before:h-[17px] before:w-[17px] before:items-center before:justify-center before:rounded-full before:bg-[var(--danger-50)] before:text-[9px] before:font-[650] before:text-[color:var(--danger-700)] before:content-[counter(deduction)]';
+const deductionHeadClass = 'flex items-center justify-between gap-2';
+const deductionNameClass = 'text-[11px] text-[color:var(--ink-800)]';
+const deductionValueClass = 'text-[10px] font-[600] text-[color:var(--danger-700)]';
+const rulesClass = 'm-0 flex list-none flex-col gap-[6px] p-0';
+const ruleItemClass =
+  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2 text-[10px] text-[color:var(--ink-600)]';
+const ruleItemRedClass = 'border-[var(--danger-100)] bg-[var(--danger-50)]';
+const ruleItemYellowClass = 'border-[var(--warning-100)] bg-[var(--warning-50)]';
+const ruleDetailClass = 'min-w-[120px] flex-1 not-italic text-[color:var(--ink-500)]';
+const ruleLinkClass = 'text-[10px] text-[color:var(--accent-600)]';
+const trendClass = 'flex h-[92px] items-end gap-[5px] px-[2px] pt-[6px]';
+const trendBarClass =
+  'relative min-w-3 flex-1 rounded-t-[4px] opacity-[0.85]';
+const trendBarTone: Record<string, string> = {
+  green: 'bg-[var(--accent-200)]',
+  yellow: 'border border-[var(--warning-500)] bg-[var(--warning-100)]',
+  red: 'border border-[var(--danger-500)] bg-[var(--danger-100)]'
+};
+const trendValueClass =
+  'absolute -top-[14px] left-1/2 -translate-x-1/2 whitespace-nowrap text-[8.5px] text-[color:var(--ink-500)]';
+const noteLineClass = 'mt-[10px]';
+const configListClass = 'flex max-h-[150px] flex-col gap-1 overflow-auto';
+const configRowClass =
+  'flex items-baseline justify-between gap-[10px] rounded-[6px] bg-[var(--surface-soft)] px-[7px] py-1';
+const configLabelClass = 'whitespace-nowrap text-[9.5px] text-[color:var(--ink-600)]';
+const configValueClass =
+  'text-right text-[9px] text-[color:var(--ink-500)] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace]';
+const noteFormClass =
+  'grid grid-cols-2 gap-x-[14px] gap-y-[10px] rounded-[11px] border border-[var(--warning-100)] bg-[var(--warning-50)] p-[14px] max-[981px]:grid-cols-1';
+const noteFormTitleClass =
+  'col-span-full m-0 text-[11px] font-[650] text-[color:var(--warning-700)]';
+const noteFieldClass = 'flex flex-col gap-[5px]';
+const noteFieldLabelClass = 'text-[9.5px] text-[color:var(--ink-600)]';
+const noteTextareaClass =
+  'min-h-[58px] resize-y rounded-[8px]! px-[9px]! py-[7px]! text-[11px]! leading-[1.6]';
+const noteActionsClass = 'col-span-full flex items-center justify-between gap-3';
+const triggeredClass = 'flex flex-wrap gap-[6px]';
+
 function formatScore(value: number | null | undefined) {
   return value == null ? '-' : Number(value).toFixed(1);
 }
 
 function TrendBars({ points }: { points: ProjectHealth['trend'] }) {
-  if (!points.length) return <span className="muted">暂无历史</span>;
+  if (!points.length) return <span className={mutedClass}>暂无历史</span>;
   const max = Math.max(100, ...points.map((point) => point.score));
   return (
-    <div className="health-trend" aria-label="健康度趋势">
+    <div className={trendClass} aria-label="健康度趋势">
       {points.map((point) => (
         <div
           key={point.date}
-          className={`health-trend-bar level-${point.level}`}
+          className={`${trendBarClass} ${trendBarTone[point.level] || ''}`}
           style={{ height: `${Math.max(8, (point.score / max) * 100)}%` }}
           title={`${point.date}｜${formatScore(point.score)} 分｜${LEVEL_LABEL[point.level] || point.level}`}
         >
-          <span>{formatScore(point.score)}</span>
+          <span className={trendValueClass}>{formatScore(point.score)}</span>
         </div>
       ))}
     </div>
@@ -70,19 +147,19 @@ export function HealthScoreCard({
   }
 
   return (
-    <section className={`health-card ${expanded ? 'is-expanded' : ''}`}>
-      <div className="health-card-head">
-        <div className="health-score-block">
-          <div className={`health-score level-${health.level}`}>
+    <section className={`${cardClass} ${expanded ? cardExpandedClass : ''}`}>
+      <div className={cardHeadClass}>
+        <div className={scoreBlockClass}>
+          <div className={`${scoreClass} ${scoreToneClass[health.level] || ''}`}>
             {formatScore(health.score)}
-            <span>分</span>
+            <span className={scoreUnitClass}>分</span>
           </div>
           <div>
-            <div className="health-headline">
+            <div className={headlineClass}>
               <Badge tone={LEVEL_TONE[health.level]} dot>
                 {health.label}
               </Badge>
-              <span className="muted">
+              <span className={mutedClass}>
                 {health.lifecycle
                   ? '生命周期状态，不参与五维评分'
                   : `生效 ${LEVEL_LABEL[health.level]}｜当日计算 ${LEVEL_LABEL[health.rawLevel]}`}
@@ -90,13 +167,13 @@ export function HealthScoreCard({
               {health.dataLow && <Badge tone="warning">数据可信度低</Badge>}
               {health.notesMissing && <Badge tone="danger">缺偏差说明</Badge>}
             </div>
-            <div className="health-sub">
+            <div className={subClass}>
               {health.lifecycle ? (
                 <span>
                   {health.date}｜项目已进入「{health.label}」，健康度按生命周期展示，不再计算偏差说明。
                 </span>
               ) : health.pendingChange ? (
-                <span className="health-pending">{health.pendingChange.message}</span>
+                <span className={pendingClass}>{health.pendingChange.message}</span>
               ) : (
                 <span>
                   {health.date}｜
@@ -118,23 +195,26 @@ export function HealthScoreCard({
       </div>
 
       {!health.lifecycle && (
-        <div className="health-dim-strip">
+        <div className={dimStripClass}>
           {health.dimensions.map((dim) => (
-            <div key={dim.key} className={`health-dim-chip ${dim.enabled ? '' : 'is-disabled'}`}>
-              <span>{dim.label}</span>
-              <strong>{dim.enabled ? dim.score : '不计分'}</strong>
-              <em>权重 {dim.effectiveWeight}%</em>
+            <div
+              key={dim.key}
+              className={`${dimChipClass} ${dim.enabled ? '' : dimChipDisabledClass}`}
+            >
+              <span className={dimLabelClass}>{dim.label}</span>
+              <strong className={dimValueClass}>{dim.enabled ? dim.score : '不计分'}</strong>
+              <em className={dimWeightClass}>权重 {dim.effectiveWeight}%</em>
             </div>
           ))}
         </div>
       )}
 
       {expanded && !health.lifecycle && (
-        <div className="health-detail">
-          <div className="health-grid">
+        <div className={detailClass}>
+          <div className={gridClass}>
             <div>
-              <h4>五维拆解</h4>
-              <div className="health-table-wrap">
+              <h4 className={detailTitleClass}>五维拆解</h4>
+              <div className={tableWrapClass}>
                 <Table dense>
                   <TableHeader>
                     <TableRow>
@@ -146,7 +226,7 @@ export function HealthScoreCard({
                   </TableHeader>
                   <TableBody>
                     {health.dimensions.map((dim) => (
-                      <TableRow key={dim.key} className={dim.enabled ? '' : 'is-muted'}>
+                      <TableRow key={dim.key}>
                         <TableCell>{dim.label}</TableCell>
                         <TableCell>
                           <strong>{dim.enabled ? dim.score : '不参与'}</strong>
@@ -154,11 +234,11 @@ export function HealthScoreCard({
                         <TableCell>{dim.effectiveWeight}%</TableCell>
                         <TableCell>
                           <div>{dim.valueLabel}</div>
-                          <div className="muted">{dim.reason}</div>
+                          <div className={mutedClass}>{dim.reason}</div>
                           {!!dim.drill.length && (
-                            <div className="health-drill">
+                            <div className={drillClass}>
                               {dim.drill.slice(0, 4).map((item) => (
-                                <Link key={`${item.type}-${item.id}`} to={item.link} className="health-drill-link">
+                                <Link key={`${item.type}-${item.id}`} to={item.link} className={drillLinkClass}>
                                   {item.type === 'task' ? '任务' : item.type === 'member' ? '成员' : item.type === 'report' ? '日报' : item.type === 'issue' ? '风险' : '项目'}：
                                   {item.title}
                                 </Link>
@@ -174,20 +254,20 @@ export function HealthScoreCard({
             </div>
 
             <div>
-              <h4>扣分 TOP3</h4>
+              <h4 className={detailTitleClass}>扣分 TOP3</h4>
               {health.deductions.length ? (
-                <ol className="health-deductions">
+                <ol className={deductionsClass}>
                   {health.deductions.map((item) => (
-                    <li key={item.dimension}>
-                      <div>
-                        <strong>{item.dimensionLabel}</strong>
-                        <span className="health-minus">-{item.points} 分</span>
+                    <li key={item.dimension} className={deductionItemClass}>
+                      <div className={deductionHeadClass}>
+                        <strong className={deductionNameClass}>{item.dimensionLabel}</strong>
+                        <span className={deductionValueClass}>-{item.points} 分</span>
                       </div>
-                      <div className="muted">{item.reason}</div>
+                      <div className={mutedClass}>{item.reason}</div>
                       {!!item.drill.length && (
-                        <div className="health-drill">
+                        <div className={drillClass}>
                           {item.drill.slice(0, 3).map((drill) => (
-                            <Link key={`${drill.type}-${drill.id}`} to={drill.link} className="health-drill-link">
+                            <Link key={`${drill.type}-${drill.id}`} to={drill.link} className={drillLinkClass}>
                               {drill.title}
                             </Link>
                           ))}
@@ -200,38 +280,53 @@ export function HealthScoreCard({
                 <EmptyState title="没有扣分项" description="五维均为满分或未参与评分" />
               )}
 
-              <h4>强制规则</h4>
-              <ul className="health-rules">
+              <h4 className={detailTitleClass}>强制规则</h4>
+              <ul className={rulesClass}>
                 {health.forcedRules.map((rule) => (
-                  <li key={rule.code} className={rule.triggered ? `is-${rule.level}` : ''}>
+                  <li
+                    key={rule.code}
+                    className={`${ruleItemClass} ${
+                      rule.triggered
+                        ? rule.level === 'red'
+                          ? ruleItemRedClass
+                          : rule.level === 'yellow'
+                            ? ruleItemYellowClass
+                            : ''
+                        : ''
+                    }`}
+                  >
                     <Badge tone={rule.triggered ? (rule.level === 'red' ? 'danger' : rule.level === 'yellow' ? 'warning' : 'neutral') : 'neutral'}>
                       {rule.triggered ? '已触发' : '未触发'}
                     </Badge>
                     <span>{rule.label}</span>
-                    <em>{rule.detail}</em>
-                    {rule.triggered && rule.link && <Link to={rule.link}>查看</Link>}
+                    <em className={ruleDetailClass}>{rule.detail}</em>
+                    {rule.triggered && rule.link && (
+                      <Link to={rule.link} className={ruleLinkClass}>
+                        查看
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>
             </div>
           </div>
 
-          <div className="health-grid health-grid-wide">
+          <div className={gridWideClass}>
             <div>
-              <h4>近 10 次趋势</h4>
+              <h4 className={detailTitleClass}>近 10 次趋势</h4>
               <TrendBars points={health.trend} />
-              <p className="muted health-note-line">
+              <p className={`${mutedClass} ${noteLineClass}`}>
                 防抖：需连续 {health.rules.stabilizeWorkdays} 个工作日满足才变色；阈值绿 ≥{health.rules.green}、黄 ≥
                 {health.rules.yellow}。
               </p>
             </div>
             <div>
-              <h4>规则与配置（appConfig）</h4>
-              <div className="health-config-list">
+              <h4 className={detailTitleClass}>规则与配置（appConfig）</h4>
+              <div className={configListClass}>
                 {health.rules.configs.map((item) => (
-                  <div key={item.key}>
-                    <span>{item.label}</span>
-                    <code>
+                  <div key={item.key} className={configRowClass}>
+                    <span className={configLabelClass}>{item.label}</span>
+                    <code className={configValueClass}>
                       {item.key}={JSON.stringify(item.value)}
                     </code>
                   </div>
@@ -241,28 +336,30 @@ export function HealthScoreCard({
           </div>
 
           {health.notesRequired && (
-            <div className="health-note-form">
-              <h4>偏差说明与应对措施（黄/红项目必填）</h4>
-              <label>
-                <span>偏差说明</span>
+            <div className={noteFormClass}>
+              <h4 className={noteFormTitleClass}>偏差说明与应对措施（黄/红项目必填）</h4>
+              <label className={noteFieldClass}>
+                <span className={noteFieldLabelClass}>偏差说明</span>
                 <textarea
+                  className={noteTextareaClass}
                   value={deviation}
                   onChange={(event) => setDeviation(event.target.value)}
                   placeholder="说明与计划的偏差、影响范围"
                   rows={2}
                 />
               </label>
-              <label>
-                <span>应对措施</span>
+              <label className={noteFieldClass}>
+                <span className={noteFieldLabelClass}>应对措施</span>
                 <textarea
+                  className={noteTextareaClass}
                   value={mitigation}
                   onChange={(event) => setMitigation(event.target.value)}
                   placeholder="责任人、完成时间、纠偏动作"
                   rows={2}
                 />
               </label>
-              <div className="health-note-actions">
-                <span className="muted">
+              <div className={noteActionsClass}>
+                <span className={mutedClass}>
                   {health.notes ? `最近更新：${health.notes.updatedBy} ${health.notes.updatedAt?.slice(0, 16).replace('T', ' ')}` : '尚未填写'}
                 </span>
                 <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={saveNote}>
@@ -272,7 +369,7 @@ export function HealthScoreCard({
             </div>
           )}
 
-          <div className="health-triggered">
+          <div className={triggeredClass}>
             {triggeredRules.length ? (
               triggeredRules.map((rule) => (
                 <Badge key={rule.code} tone={rule.level === 'red' ? 'danger' : 'warning'}>
@@ -280,7 +377,7 @@ export function HealthScoreCard({
                 </Badge>
               ))
             ) : (
-              <span className="muted">未触发强制规则</span>
+              <span className={mutedClass}>未触发强制规则</span>
             )}
           </div>
         </div>

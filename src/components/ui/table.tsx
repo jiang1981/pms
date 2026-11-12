@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * 表格：基类逐项对应旧 .table（11px、折叠边框），th/td 的线色与前缀内距也沿用；
- * dense 对应旧 .table-compact（6px 8px 内距）。额外的业务类（heat-table 等）仍可透传。
+ * dense 对应旧 .table-compact（6px 8px 内距）。额外的业务类仍可透传。
  */
 function Table({
   className,

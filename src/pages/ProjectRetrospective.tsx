@@ -8,6 +8,17 @@ import { Badge, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import './stage4.css';
 
+const headActionsClass = 'inline-flex items-center gap-2';
+const summaryGridClass =
+  'grid grid-cols-6 gap-3 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2';
+const summaryCardClass =
+  'flex flex-col gap-[6px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-[14px] shadow-[var(--shadow-sm)] [&>em]:text-[9px] [&>em]:not-italic [&>em]:text-[color:var(--ink-400)] [&>span]:text-[10.5px] [&>span]:text-[color:var(--ink-500)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[22px] [&>strong]:font-[650] [&>strong]:leading-none [&>strong]:text-[color:var(--ink-900)]';
+const panelHeadClass =
+  'panel-head flex items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
+const panelTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
+const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+
 function pct(value: number | null | undefined) {
   if (value == null) return '—';
   return `${Math.round(value * 100)}%`;
@@ -34,12 +45,12 @@ export default function ProjectRetrospective() {
   }
 
   return (
-    <div className="page page-stage3 page-stage4 stage4-retro">
+    <div className="page page-stage4 stage4-retro flex flex-col gap-4">
       <PageHeader
         title={data ? `${data.project.name} · 结项复盘` : '结项复盘'}
         description={data ? `${data.project.code}｜负责人 ${data.project.owner}｜生成于 ${data.asOf}` : '汇总偏差、变更、工时投向与质量数据'}
         actions={
-          <div className="stage3-head-actions">
+          <div className={headActionsClass}>
             <Link className="btn btn-ghost btn-sm" to={`/projects/${projectId}`}>
               <ArrowLeft size={15} /> 返回项目
             </Link>
@@ -58,29 +69,29 @@ export default function ProjectRetrospective() {
 
       {data && (
         <>
-          <div className="stage3-summary">
-            <div className="stage3-summary-card">
+          <div className={summaryGridClass}>
+            <div className={summaryCardClass}>
               <span>BAC / AC / EAC</span>
               <strong>
                 {data.cost.bac}h / {data.cost.ac}h / {data.cost.eac}h
               </strong>
               <em>VAC {data.cost.vac}h</em>
             </div>
-            <div className="stage3-summary-card">
+            <div className={summaryCardClass}>
               <span>SPI / CPI</span>
               <strong>
                 {data.cost.spi ?? '—'} / {data.cost.cpi ?? '—'}
               </strong>
               <em>{data.cost.scoreEnabled ? `完成率 ${pct(data.cost.percentComplete)}` : 'PV 不足 10%，不参与评分'}</em>
             </div>
-            <div className="stage3-summary-card">
+            <div className={summaryCardClass}>
               <span>工期偏差</span>
               <strong>{data.schedule.delayWorkdays} 个工作日</strong>
               <em>
                 基线 {data.schedule.baselineFinishDate || '未锁定'} → 预测 {data.schedule.forecastFinishDate || '—'}
               </em>
             </div>
-            <div className="stage3-summary-card">
+            <div className={summaryCardClass}>
               <span>验收一次通过率</span>
               <strong>{pct(data.acceptance.firstPassRate)}</strong>
               <em>
@@ -91,9 +102,9 @@ export default function ProjectRetrospective() {
           </div>
 
           <section className="panel stage4-panel">
-            <header className="panel-head">
-              <h3>任务偏差 Top {data.variance.topTasks.length}</h3>
-              <span className="muted">{data.variance.note}</span>
+            <header className={panelHeadClass}>
+              <h3 className={panelTitleClass}>任务偏差 Top {data.variance.topTasks.length}</h3>
+              <span className={mutedClass}>{data.variance.note}</span>
             </header>
             {data.variance.topTasks.length ? (
               <div className="table-wrap">
@@ -126,15 +137,15 @@ export default function ProjectRetrospective() {
                 </Table>
               </div>
             ) : (
-              <p className="muted stage4-pad">没有带基线的工作任务，无法计算任务级偏差。</p>
+              <p className={`stage4-pad ${mutedClass}`}>没有带基线的工作任务，无法计算任务级偏差。</p>
             )}
           </section>
 
           <div className="stage4-grid">
             <section className="panel stage4-panel">
-              <header className="panel-head">
-                <h3>变更记录</h3>
-                <span className="muted">基线累计调整 {data.changes.baselineDeltaHours}h</span>
+              <header className={panelHeadClass}>
+                <h3 className={panelTitleClass}>变更记录</h3>
+                <span className={mutedClass}>基线累计调整 {data.changes.baselineDeltaHours}h</span>
               </header>
               <div className="stage4-kv">
                 <div>
@@ -150,7 +161,7 @@ export default function ProjectRetrospective() {
                   <strong>{data.changes.tempTasks.length}</strong>
                 </div>
               </div>
-              <p className="muted stage4-pad">{data.changes.note}</p>
+              <p className={`stage4-pad ${mutedClass}`}>{data.changes.note}</p>
               <ul className="stage4-list stage4-list-tight">
                 {data.changes.projectChanges.slice(0, 6).map((row) => (
                   <li key={`change-${row.id}`}>
@@ -175,9 +186,9 @@ export default function ProjectRetrospective() {
             </section>
 
             <section className="panel stage4-panel">
-              <header className="panel-head">
-                <h3>工时投向</h3>
-                <span className="muted">
+              <header className={panelHeadClass}>
+                <h3 className={panelTitleClass}>工时投向</h3>
+                <span className={mutedClass}>
                   {data.effort.from} ~ {data.effort.to}
                 </span>
               </header>
@@ -228,9 +239,9 @@ export default function ProjectRetrospective() {
 
           <div className="stage4-grid">
             <section className="panel stage4-panel">
-              <header className="panel-head">
-                <h3>质量与风险</h3>
-                <span className="muted">{data.issues.note}</span>
+              <header className={panelHeadClass}>
+                <h3 className={panelTitleClass}>质量与风险</h3>
+                <span className={mutedClass}>{data.issues.note}</span>
               </header>
               <div className="stage4-kv">
                 <div>
@@ -259,9 +270,9 @@ export default function ProjectRetrospective() {
             </section>
 
             <section className="panel stage4-panel">
-              <header className="panel-head">
-                <h3>健康度收官</h3>
-                <span className="muted">
+              <header className={panelHeadClass}>
+                <h3 className={panelTitleClass}>健康度收官</h3>
+                <span className={mutedClass}>
                   {data.health.latest ? `${data.health.latest.date} · ${data.health.latest.score} 分` : '暂无历史'}
                 </span>
               </header>
@@ -286,14 +297,14 @@ export default function ProjectRetrospective() {
                   {data.health.notes?.mitigation && <p className="stage4-pad">应对措施：{data.health.notes.mitigation}</p>}
                 </>
               ) : (
-                <p className="muted stage4-pad">项目没有健康度历史，无法回顾颜色变化。</p>
+                <p className={`stage4-pad ${mutedClass}`}>项目没有健康度历史，无法回顾颜色变化。</p>
               )}
             </section>
           </div>
 
           <section className="panel stage4-panel">
-            <header className="panel-head">
-              <h3>复盘正文</h3>
+            <header className={panelHeadClass}>
+              <h3 className={panelTitleClass}>复盘正文</h3>
               <button type="button" className="btn btn-ghost btn-sm" onClick={copyMarkdown}>
                 <Copy size={15} /> {copied ? '已复制' : '复制 Markdown'}
               </button>

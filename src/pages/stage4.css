@@ -1,6 +1,6 @@
 /* ---------- 阶段四：结项复盘 ----------
    仅保留阶段四独有的布局与结构类。公共语义（按钮/徽章/色点/色条/表单/表格/标签/空态）
-   统一由 base.css / components.css / stage2.css / stage3.css 提供，本文件不再重复定义。 */
+   统一由 base.css / components.css / stage2.css 提供，本文件不再重复定义。 */
 
 .stage4-grid {
   display: grid;
@@ -78,7 +78,7 @@
   font-style: normal;
 }
 
-/* 工时投向分段条：沿用 stage3 .effort-bar 骨架 */
+/* 工时投向分段条：与健康页同款骨架 */
 .stage4-effort-bars {
   display: flex;
   height: 14px;
