@@ -3352,7 +3352,7 @@ export default function ProjectDetail() {
               )}
             </section>
 
-            <section className="panel daily-coverage-panel overview-activity">
+            <section className="panel daily-coverage-panel">
               <div className="panel-header detail-section-head detail-card-head">
                 <div className="detail-card-head-row">
                   <DetailKicker text="DAILY REPORTS" />
