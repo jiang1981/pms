@@ -28,7 +28,37 @@ import { refreshInbox, useInbox } from '../lib/inbox';
 import { useSession } from '../lib/session';
 import type { WorkspaceTeam } from '../lib/types';
 import { Avatar } from './ui';
-import './layout.css';
+
+/** 侧栏细滚动条：6px、透明底、半透明白滑块 */
+const THIN_SCROLL =
+  '[scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-0 [&::-webkit-scrollbar-thumb]:bg-[rgba(255,255,255,0.16)] [&::-webkit-scrollbar-thumb]:[background-clip:content-box] [&::-webkit-scrollbar-thumb:hover]:bg-[rgba(255,255,255,0.28)]';
+
+const NAV_ITEM_BASE =
+  'relative flex items-center gap-[11px] rounded-[10px] px-3 no-underline transition-[background,color,transform] duration-[180ms] hover:bg-[rgba(255,255,255,0.055)] hover:text-[#f3f7f4]!';
+
+/** 一级项 / 子项两套口径；子项激活标记左移 24px，挂在一级项下时贴左 0 */
+function navItemClass(active: boolean, sub: boolean, stacked: boolean) {
+  if (sub) {
+    return `${NAV_ITEM_BASE} ml-1.5 min-h-[38px] rounded-l-none rounded-r-[8px] border-y-0 border-l border-r-0 border-solid border-[rgba(255,255,255,0.08)] text-[12.5px] [font-weight:450] text-[#8da59b]! hover:bg-[rgba(255,255,255,0.04)]! hover:text-[#eaf0ec]! [@media(max-height:820px)]:min-h-[30px] [@media(max-height:820px)]:text-[12px] ${
+      active
+        ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! after:absolute after:h-[22px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-[''] ${stacked ? 'after:left-0' : 'after:left-[-24px]'}`
+        : ''
+    }`;
+  }
+  return `${NAV_ITEM_BASE} min-h-[43px] text-[13px] font-medium text-[#a8bbb2]! [@media(max-height:820px)]:min-h-[34px] ${
+    active
+      ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! shadow-[0_7px_16px_rgba(4,15,11,0.18)] after:absolute after:left-[-18px] after:h-[18px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-['']`
+      : ''
+  }`;
+}
+
+/** 通知分类的圆点取色 */
+const PROFILE_DOT_TONE: Record<string, string> = {
+  warning: 'bg-[#d9a95f]',
+  success: 'bg-[#6dbf96]',
+  danger: 'bg-[#d97b7b]',
+  info: 'bg-[#79aec7]'
+};
 
 function WorkspaceSwitcher() {
   const { workspace, switchWorkspace } = useSession();
@@ -72,46 +102,62 @@ function WorkspaceSwitcher() {
   if (!current) return null;
 
   return (
-    <div className="workspace-switcher" ref={panelRef}>
+    <div className="relative mx-1 mt-[30px] mb-[22px]" ref={panelRef}>
       <button
         type="button"
-        className="workspace-trigger"
+        className="flex w-full items-center gap-2.5 rounded-xl border border-solid border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.045)] p-2.5 text-left transition-[background,border-color] duration-150 enabled:hover:border-[rgba(255,255,255,0.14)] enabled:hover:bg-[rgba(255,255,255,0.08)] disabled:cursor-default"
         onClick={() => setOpen((o) => !o)}
         disabled={!canSwitch}
         title={canSwitch ? '点击切换团队' : `当前归属：${current.teamName}`}
       >
-        <span className="workspace-avatar">{current.teamName.charAt(0)}</span>
-        <div>
-          <strong>{current.teamName}</strong>
-          <span>{current.deptName || '未分配部门'}</span>
+        <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[linear-gradient(135deg,#38796b,#2f6b5f)] font-[family-name:var(--font-display)] text-sm font-bold text-white">
+          {current.teamName.charAt(0)}
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <strong className="text-xs font-semibold text-[#eef3f0]">{current.teamName}</strong>
+          <span className="text-[10px] text-[#8ea49a]">{current.deptName || '未分配部门'}</span>
         </div>
-        {canSwitch && <ArrowUpRight size={14} />}
+        {canSwitch && <ArrowUpRight size={14} className="ml-auto shrink-0 text-[#71897d]" />}
       </button>
 
       {open && canSwitch && (
-        <div className="workspace-dropdown">
-          <div className="workspace-dropdown-head">
-            <strong>切换工作团队</strong>
-            <span>你同时归属 {workspace.teams.length} 个团队，点击切换当前活动团队</span>
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-[10px] border border-solid border-[rgba(255,255,255,0.1)] bg-[#1e2a25] p-2 shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
+          <div className="mb-1.5 border-x-0 border-b border-t-0 border-solid border-[rgba(255,255,255,0.06)] px-1.5 pt-1 pb-2.5">
+            <strong className="block text-xs font-semibold text-[#eef3f0]">切换工作团队</strong>
+            <span className="mt-0.5 block text-[10px] text-[#8ea49a]">
+              你同时归属 {workspace.teams.length} 个团队，点击切换当前活动团队
+            </span>
           </div>
-          <div className="workspace-list">
+          <div className="flex flex-col gap-0.5">
             {workspace.teams.map((team) => (
               <button
                 key={team.teamId}
                 type="button"
-                className={`workspace-item ${team.isCurrent ? 'is-current' : ''}`}
+                className={`flex w-full items-center gap-2.5 rounded-[8px] border border-solid p-2 text-left transition-[background,border-color] duration-[120ms] disabled:cursor-default ${
+                  team.isCurrent
+                    ? 'border-[rgba(61,139,111,0.3)] bg-[rgba(61,139,111,0.15)]'
+                    : 'border-transparent bg-transparent enabled:hover:bg-[rgba(255,255,255,0.06)]'
+                }`}
                 onClick={() => handleSwitch(team)}
                 disabled={busy || team.isCurrent}
               >
-                <span className="workspace-item-avatar">{team.teamName.charAt(0)}</span>
-                <div>
-                  <strong>{team.teamName}</strong>
-                  <span>
+                <span
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] text-[13px] font-semibold ${
+                    team.isCurrent
+                      ? 'bg-[rgba(61,139,111,0.3)]! text-[#7ee4c5]!'
+                      : 'bg-[rgba(255,255,255,0.08)] text-[#c4d6cd]'
+                  }`}
+                >
+                  {team.teamName.charAt(0)}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <strong className="text-xs font-semibold text-[#eef3f0]">{team.teamName}</strong>
+                  <span className="text-[10px] text-[#8ea49a]">
                     {team.deptName || '未分配部门'}
                     {team.position ? ` · ${team.position}` : ''}
                   </span>
                 </div>
-                {team.isCurrent && <Check size={16} />}
+                {team.isCurrent && <Check size={16} className="shrink-0 text-[#3d8b6f]" />}
               </button>
             ))}
           </div>
@@ -195,12 +241,15 @@ const systemGroup: NavGroup = {
   items: systemNavigation as NavEntry[]
 };
 
-function BrandMark() {
+function BrandMark({ className = '' }: { className?: string }) {
   return (
-    <span className="brand-mark" aria-hidden="true">
-      <span className="brand-orbit orbit-one" />
-      <span className="brand-orbit orbit-two" />
-      <span className="brand-core" />
+    <span
+      className={`relative inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-[11px] bg-[linear-gradient(145deg,#e8eee4,#bdd8c9)] shadow-[0_7px_20px_rgba(0,0,0,0.22)] ${className}`}
+      aria-hidden="true"
+    >
+      <span className="absolute h-6 w-6 rotate-[26deg] scale-x-[0.55] rounded-full border border-solid border-[#315d4e]" />
+      <span className="absolute h-6 w-6 rotate-[-32deg] scale-x-[0.55] rounded-full border border-solid border-[#315d4e]" />
+      <span className="h-[7px] w-[7px] rounded-full bg-[#173e31] shadow-[0_0_0_3px_rgba(23,62,49,0.12)]" />
     </span>
   );
 }
@@ -212,7 +261,8 @@ function NavItem({
   end,
   badge,
   dot,
-  sub
+  sub,
+  stacked
 }: {
   to: string;
   label: string;
@@ -221,17 +271,22 @@ function NavItem({
   badge?: number;
   dot?: boolean;
   sub?: boolean;
+  stacked?: boolean;
 }) {
   return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${sub ? 'is-sub' : ''}`}
-    >
-      <Icon size={18} strokeWidth={1.9} />
-      <span>{label}</span>
-      {dot && <span className="nav-dot" />}
-      {badge ? <span className="nav-badge">{badge > 99 ? '99+' : badge}</span> : null}
+    <NavLink to={to} end={end} className={({ isActive }) => navItemClass(isActive, !!sub, !!stacked)}>
+      {({ isActive }) => (
+        <>
+          <Icon size={18} strokeWidth={1.9} className={isActive ? 'text-[#245746]' : undefined} />
+          <span>{label}</span>
+          {dot && <span className="ml-auto h-[5px] w-[5px] rounded-full bg-[#d9b66d]" />}
+          {badge ? (
+            <span className="ml-auto min-w-[20px] rounded-full bg-[var(--danger-600,#b4483c)] px-1.5 py-px text-center text-[11px] font-semibold leading-[17px] text-white">
+              {badge > 99 ? '99+' : badge}
+            </span>
+          ) : null}
+        </>
+      )}
     </NavLink>
   );
 }
@@ -251,26 +306,39 @@ function NavGroupBox({
 }) {
   const { icon: GroupIcon } = group;
   return (
-    <div className={`nav-group ${activeChild ? 'has-active' : ''} ${open ? 'is-open' : ''}`}>
+    <div className="relative my-0.5">
       <button
         type="button"
-        className="nav-group-head"
+        className={`flex min-h-[40px] w-full items-center gap-[11px] rounded-[10px] border-none bg-transparent px-3 text-left text-xs transition-[background,color] duration-[180ms] hover:bg-[rgba(255,255,255,0.045)] hover:text-[#eaf0ec] [@media(max-height:820px)]:min-h-[34px] ${
+          activeChild
+            ? 'bg-[rgba(255,255,255,0.06)]! font-semibold! text-[#f3f7f4]!'
+            : 'text-[#9db3a9] [font-weight:550]'
+        }`}
         onClick={onToggle}
         aria-expanded={open}
         aria-label={`${group.label} 导航组`}
       >
-        <span className="nav-group-head-icon">
+        <span className="inline-flex w-[18px] shrink-0 items-center justify-center">
           <GroupIcon size={18} strokeWidth={1.9} />
         </span>
-        <span className="nav-group-head-label">{group.label}</span>
-        {activeChild && <span className="nav-group-head-dot" />}
-        <ChevronDown size={14} className="nav-group-caret" />
+        <span className="min-w-0 flex-1 truncate">{group.label}</span>
+        {activeChild && (
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#d9bd85] shadow-[0_0_0_3px_rgba(217,189,133,0.14)]" />
+        )}
+        <ChevronDown
+          size={14}
+          className={`shrink-0 text-[#728b80] transition-transform duration-[220ms] ${open ? 'rotate-180' : ''}`}
+        />
       </button>
       <div
-        className="nav-group-body"
+        className={`overflow-hidden [transition:max-height_0.26s_ease,padding_0.2s_ease,opacity_0.18s_ease] ${
+          open
+            ? 'max-h-[calc(var(--nav-group-count,6)*40px+12px)] pl-[18px] opacity-100'
+            : 'pointer-events-none max-h-0 pl-0 pr-0 opacity-0'
+        }`}
         style={{ '--nav-group-count': group.items.length } as React.CSSProperties}
       >
-        <div className="nav-group-body-inner">{children}</div>
+        <div className="flex flex-col gap-0.5 pt-1 pb-0.5">{children}</div>
       </div>
     </div>
   );
@@ -338,50 +406,63 @@ function IdentitySwitcher() {
   };
 
   return (
-    <div className="identity-switcher" ref={panelRef}>
+    <div className="relative" ref={panelRef}>
       {open && (
-        <div className="identity-panel profile-panel">
-          <div className="profile-head">
+        <div
+          className={`fixed bottom-[14px] left-[14px] z-[5] max-h-[min(620px,calc(100vh-34px))] w-[min(326px,calc(100vw-28px))] overflow-y-auto rounded-[14px] border border-solid border-[rgba(255,255,255,0.1)] bg-[#16302a] p-3 shadow-[0_20px_44px_rgba(4,15,11,0.44)] ${THIN_SCROLL}`}
+        >
+          <div className="flex items-center gap-2.5 border-x-0 border-b border-t-0 border-solid border-[rgba(255,255,255,0.08)] pb-[11px]">
             <Avatar name={displayName} size={40} />
-            <div className="profile-id">
-              <strong>{displayName}</strong>
-              <span>{displayRole}</span>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <strong className="text-sm font-[650] tracking-[-0.02em] text-[#f2f7f4]">{displayName}</strong>
+              <span className="text-[10px] text-[#8fa79c]">{displayRole}</span>
             </div>
-            <button className="profile-close" aria-label="关闭个人信息" onClick={() => setOpen(false)}>
+            <button
+              className="ml-auto grid h-[26px] w-[26px] place-items-center rounded-[8px] border-none bg-[rgba(255,255,255,0.06)] p-0 text-[#a9beb5] hover:bg-[rgba(255,255,255,0.12)] hover:text-[#eef4f0]"
+              aria-label="关闭个人信息"
+              onClick={() => setOpen(false)}
+            >
               <X size={15} />
             </button>
           </div>
 
-          <dl className="profile-meta">
+          <dl className="m-0 mt-3 grid grid-cols-2 gap-x-3 gap-y-[9px]">
             <div>
-              <dt>工号</dt>
-              <dd>{profile?.employeeId || '未登记'}</dd>
+              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">工号</dt>
+              <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{profile?.employeeId || '未登记'}</dd>
             </div>
             <div>
-              <dt>邮箱</dt>
-              <dd>{profile?.email || '未登记'}</dd>
+              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">邮箱</dt>
+              <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{profile?.email || '未登记'}</dd>
             </div>
             <div>
-              <dt>权限</dt>
-              <dd>{actor ? `${actor.permissions.length} 项` : '—'}</dd>
+              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">权限</dt>
+              <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">
+                {actor ? `${actor.permissions.length} 项` : '—'}
+              </dd>
             </div>
           </dl>
 
           {grantedGroups.length > 0 && (
-            <div className="profile-chips">
+            <div className="mt-[11px] flex flex-wrap gap-[5px]">
               {grantedGroups.map((group) => (
-                <span key={group.label}>
-                  {group.label} <em>{group.count}</em>
+                <span
+                  key={group.label}
+                  className="inline-flex items-center gap-1 rounded-[7px] border border-solid border-[rgba(217,189,133,0.28)] bg-[rgba(217,189,133,0.1)] px-[7px] py-[3px] text-[9.5px] font-semibold text-[#dcc79b]"
+                >
+                  {group.label} <em className="not-italic text-[#f0e3c4]">{group.count}</em>
                 </span>
               ))}
             </div>
           )}
 
-          <div className="profile-tabs" role="tablist">
+          <div className="my-3 grid grid-cols-2 gap-1 rounded-[9px] bg-[rgba(255,255,255,0.05)] p-[3px]" role="tablist">
             <button
               role="tab"
               aria-selected={tab === 'info'}
-              className={tab === 'info' ? 'active' : ''}
+              className={`rounded-[7px] border-none py-1.5 text-[10.5px] font-semibold transition-[background,color] duration-[160ms] ${
+                tab === 'info' ? 'bg-[#1f3d35]! text-[#eef4f0]!' : 'bg-transparent text-[#93aa9f]'
+              }`}
               onClick={() => setTab('info')}
             >
               信息与待办
@@ -389,7 +470,9 @@ function IdentitySwitcher() {
             <button
               role="tab"
               aria-selected={tab === 'switch'}
-              className={tab === 'switch' ? 'active' : ''}
+              className={`rounded-[7px] border-none py-1.5 text-[10.5px] font-semibold transition-[background,color] duration-[160ms] ${
+                tab === 'switch' ? 'bg-[#1f3d35]! text-[#eef4f0]!' : 'bg-transparent text-[#93aa9f]'
+              }`}
               onClick={() => setTab('switch')}
             >
               切换身份
@@ -397,57 +480,75 @@ function IdentitySwitcher() {
           </div>
 
           {tab === 'info' ? (
-            <div className="profile-body">
-              <section className="profile-section">
-                <header>
-                  <span>待我处理</span>
-                  <em>{todoTotal ? `${todoTotal} 项` : '无'}</em>
+            <div className="flex flex-col gap-[13px]">
+              <section>
+                <header className="mb-[7px] flex items-baseline justify-between gap-2">
+                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">待我处理</span>
+                  <em className="text-[9.5px] not-italic text-[#8aa298]">{todoTotal ? `${todoTotal} 项` : '无'}</em>
                 </header>
                 {todos.length > 0 ? (
-                  <ul className="profile-todos">
+                  <ul className="m-0 flex list-none flex-col gap-[3px] p-0">
                     {todos.slice(0, 4).map((item) => (
                       <li key={item.key}>
-                        <button onClick={() => go(item.link)}>
-                          <span>{item.label}</span>
-                          <em>{item.count}</em>
+                        <button
+                          className="flex w-full items-center gap-2 rounded-[8px] border-none bg-[rgba(255,255,255,0.04)] px-2 py-1.5 text-left text-[#dbe6e0] transition-[background] duration-[160ms] hover:bg-[rgba(255,255,255,0.1)]"
+                          onClick={() => go(item.link)}
+                        >
+                          <span className="min-w-0 flex-1 truncate text-[11px]">{item.label}</span>
+                          <em className="shrink-0 text-[11.5px] font-bold not-italic text-[#f0d3a0]">{item.count}</em>
                         </button>
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="profile-empty">评审、审批、逾期任务都不在你名下。</p>
+                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[10px] leading-[1.6] text-[#87a096]">
+                    评审、审批、逾期任务都不在你名下。
+                  </p>
                 )}
               </section>
 
-              <section className="profile-section">
-                <header>
-                  <span>消息分类</span>
-                  <em>{unread ? `${unread} 条未读` : '全部已读'}</em>
+              <section>
+                <header className="mb-[7px] flex items-baseline justify-between gap-2">
+                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">消息分类</span>
+                  <em className="text-[9.5px] not-italic text-[#8aa298]">{unread ? `${unread} 条未读` : '全部已读'}</em>
                 </header>
-                <div className="profile-groups">
+                <div className="grid grid-cols-2 gap-[5px]">
                   {(inbox?.groups ?? []).map((group) => (
-                    <button key={group.key} onClick={() => go(group.link)}>
+                    <button
+                      key={group.key}
+                      className="flex items-center justify-between gap-1.5 rounded-[9px] border border-solid border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] px-[9px] py-[7px] text-[10.5px] text-[#cfdbd5] transition-[background,border-color] duration-[160ms] hover:border-[rgba(217,189,133,0.34)] hover:bg-[rgba(255,255,255,0.08)]"
+                      onClick={() => go(group.link)}
+                    >
                       <span>{group.label}</span>
-                      <em>{group.count}</em>
+                      <em className="text-[11px] font-bold not-italic text-[#e7c98f]">{group.count}</em>
                     </button>
                   ))}
                 </div>
               </section>
 
-              <section className="profile-section">
-                <header>
-                  <span>最近消息</span>
-                  <em>{inbox?.total ?? 0} 条</em>
+              <section>
+                <header className="mb-[7px] flex items-baseline justify-between gap-2">
+                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">最近消息</span>
+                  <em className="text-[9.5px] not-italic text-[#8aa298]">{inbox?.total ?? 0} 条</em>
                 </header>
                 {inbox?.latest?.length ? (
-                  <ul className="profile-latest">
+                  <ul className="m-0 flex list-none flex-col gap-[3px] p-0">
                     {inbox.latest.map((notification) => (
                       <li key={notification.id}>
-                        <button onClick={() => openNotification(notification.id, notification.link, notification.read)}>
-                          <span className={`profile-dot tone-${notification.kindMeta.tone} ${notification.read ? '' : 'is-unread'}`} />
-                          <div>
-                            <strong>{notification.title}</strong>
-                            <em>
+                        <button
+                          className="flex w-full items-start gap-2 rounded-[8px] border-none bg-[rgba(255,255,255,0.04)] px-2 py-1.5 text-left text-[#dbe6e0] transition-[background] duration-[160ms] hover:bg-[rgba(255,255,255,0.1)]"
+                          onClick={() => openNotification(notification.id, notification.link, notification.read)}
+                        >
+                          <span
+                            className={`mt-1 h-[7px] w-[7px] shrink-0 rounded-full ${
+                              PROFILE_DOT_TONE[notification.kindMeta.tone] ?? 'bg-[#5f7a70]'
+                            } ${notification.read ? '' : 'shadow-[0_0_0_3px_rgba(217,189,133,0.16)]'}`}
+                          />
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <strong className="truncate text-[11px] font-semibold text-[#e6efe9]">
+                              {notification.title}
+                            </strong>
+                            <em className="text-[9.5px] not-italic text-[#87a096]">
                               {notification.kindMeta.label} · {timeAgo(notification.createdAt)}
                             </em>
                           </div>
@@ -456,23 +557,35 @@ function IdentitySwitcher() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="profile-empty">消息中心还没有属于你的动态。</p>
+                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[10px] leading-[1.6] text-[#87a096]">
+                    消息中心还没有属于你的动态。
+                  </p>
                 )}
               </section>
 
-              <div className="profile-actions">
-                <button className="profile-primary" onClick={() => go('/notifications')}>
+              <div className="flex flex-wrap gap-1.5 pt-[3px]">
+                <button
+                  className="inline-flex items-center gap-[5px] rounded-[8px] border-none bg-[#d9bd85] px-2.5 py-[7px] text-[10.5px] font-semibold text-[#15221c] no-underline transition-[background,color] duration-[160ms] hover:bg-[#e7cd9b]"
+                  onClick={() => go('/notifications')}
+                >
                   <Bell size={14} />
                   进入消息中心
                 </button>
                 {unread > 0 && (
-                  <button className="profile-quiet" onClick={readAll}>
+                  <button
+                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[10.5px] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[#eef4f0]!"
+                    onClick={readAll}
+                  >
                     <Check size={14} />
                     全部标为已读
                   </button>
                 )}
                 {can('system:role') && (
-                  <Link className="profile-quiet" to="/system/roles" onClick={() => setOpen(false)}>
+                  <Link
+                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[10.5px] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[#eef4f0]!"
+                    to="/system/roles"
+                    onClick={() => setOpen(false)}
+                  >
                     <Settings size={14} />
                     权限设置
                   </Link>
@@ -480,34 +593,42 @@ function IdentitySwitcher() {
               </div>
             </div>
           ) : (
-            <div className="profile-body">
-              <span className="identity-caption">切换身份体验权限</span>
-              <div className="identity-list">
+            <div className="flex flex-col gap-[13px]">
+              <span className="mb-[9px] block text-[9px] font-semibold tracking-[0.14em] text-[#8fa79c]">
+                切换身份体验权限
+              </span>
+              <div className={`flex max-h-[min(320px,38vh)] flex-col gap-[3px] overflow-y-auto ${THIN_SCROLL}`}>
                 {accounts.map((account) => (
                   <button
                     key={account.name}
-                    className={`identity-item ${account.name === (identity || actor?.name) ? 'selected' : ''}`}
+                    className={`flex w-full items-center gap-[9px] rounded-[9px] border-none p-[6px_7px] text-left text-[#cddad4] transition-[background] duration-[160ms] hover:bg-[rgba(255,255,255,0.06)] ${
+                      account.name === (identity || actor?.name) ? 'bg-[rgba(219,187,126,0.14)]!' : 'bg-transparent'
+                    }`}
                     onClick={() => {
                       switchTo(account.name);
                       setOpen(false);
                     }}
                   >
                     <Avatar name={account.name} size={24} />
-                    <div>
-                      <strong>{account.name}</strong>
-                      <span>{account.roleLabel}</span>
+                    <div className="flex min-w-0 flex-col gap-px">
+                      <strong className="text-[11.5px] font-semibold text-[#eaf1ed]">{account.name}</strong>
+                      <span className="text-[9.5px] text-[#8ea49a]">{account.roleLabel}</span>
                     </div>
-                    {account.name === (identity || actor?.name) && <Check size={15} />}
+                    {account.name === (identity || actor?.name) && (
+                      <Check size={15} className="ml-auto shrink-0 text-[#d9bd85]" />
+                    )}
                   </button>
                 ))}
               </div>
-              <p className="identity-hint">演示环境以身份切换代替登录，权限与工作台内容会随角色变化。</p>
+              <p className="mt-2.5 text-[9.5px] leading-[1.6] text-[#728b80]">
+                演示环境以身份切换代替登录，权限与工作台内容会随角色变化。
+              </p>
             </div>
           )}
         </div>
       )}
       <button
-        className="user-card"
+        className="flex w-full items-center gap-2.5 rounded-[10px] bg-transparent p-[7px_8px] text-left text-inherit transition-[background] duration-[180ms] hover:bg-[rgba(255,255,255,0.05)]"
         aria-expanded={open}
         onClick={() => {
           setTab('info');
@@ -515,12 +636,19 @@ function IdentitySwitcher() {
         }}
       >
         <Avatar name={displayName} size={36} />
-        <div>
-          <strong>{displayName}</strong>
-          <span>{displayRole}</span>
+        <div className="flex flex-col gap-0.5">
+          <strong className="text-xs font-semibold text-[#e6ede9]">{displayName}</strong>
+          <span className="text-[10px] text-[#829a8f]">{displayRole}</span>
         </div>
-        {unread > 0 && <span className="user-card-badge">{unread > 99 ? '99+' : unread}</span>}
-        <ChevronUp size={15} className={open ? 'identity-caret is-open' : 'identity-caret'} />
+        {unread > 0 && (
+          <span className="ml-auto grid h-[18px] min-w-[18px] place-items-center rounded-[9px] bg-[#d9bd85] px-[5px] text-[10px] font-bold text-[#15221c]">
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
+        <ChevronUp
+          size={15}
+          className={`ml-1.5 shrink-0 text-[#728b80] transition-transform duration-[180ms] ${open ? 'rotate-180' : ''}`}
+        />
       </button>
     </div>
   );
@@ -634,22 +762,30 @@ export default function Layout() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="min-h-screen bg-[var(--page-surface)]">
       <div
-        className={`sidebar-backdrop ${mobileOpen ? 'is-visible' : ''}`}
+        className={`fixed inset-0 z-[70] hidden bg-[rgba(6,18,13,0.55)] backdrop-blur-[2px] transition-opacity duration-[250ms] max-[901px]:block ${
+          mobileOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+        }`}
         onClick={() => setMobileOpen(false)}
       />
-      <aside className={`sidebar ${mobileOpen ? 'is-open' : ''}`}>
-        <div className="sidebar-top">
-          <NavLink to="/" className="brand">
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-[var(--sidebar-width)] flex-col overflow-hidden border-y-0 border-r border-l-0 border-solid border-[rgba(255,255,255,0.04)] bg-[radial-gradient(circle_at_22%_12%,rgba(91,145,124,0.17),transparent_30%),radial-gradient(circle_at_85%_86%,rgba(199,167,104,0.08),transparent_24%),#10231d] px-[18px] pt-[25px] pb-4 text-[#d6e0db] [@media(max-height:820px)]:pt-[18px] [@media(max-height:820px)]:pb-2.5 [&>*]:relative [&>*]:z-[1] [&>*]:shrink-0 after:pointer-events-none after:absolute after:inset-0 after:bg-[url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20180%20180'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.9'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'%20opacity='.25'/%3E%3C/svg%3E")] after:opacity-15 after:content-[''] max-[901px]:z-[80] max-[901px]:w-[260px] max-[901px]:transition-transform max-[901px]:duration-[250ms] ${
+          mobileOpen ? 'max-[901px]:translate-x-0' : 'max-[901px]:-translate-x-full'
+        } print:hidden!`}
+      >
+        <div className="flex items-center justify-between px-2">
+          <NavLink to="/" className="inline-flex items-center gap-[11px] text-[#f2f6f3]! no-underline">
             <BrandMark />
-            <div className="brand-copy">
-              <strong>Insight</strong>
-              <span>PROJECT OS</span>
+            <div className="flex flex-col gap-px leading-none">
+              <strong className="[font-family:var(--font-display)] text-[19px] font-bold tracking-[0.08em]">
+                Insight
+              </strong>
+              <span className="text-[8px] font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
             </div>
           </NavLink>
           <button
-            className="mobile-close"
+            className="hidden h-8 w-8 items-center justify-center rounded-[8px] border-none bg-[rgba(255,255,255,0.08)] text-[#d7e1dc] max-[901px]:inline-flex"
             aria-label="关闭导航"
             onClick={() => setMobileOpen(false)}
           >
@@ -659,8 +795,12 @@ export default function Layout() {
 
         <WorkspaceSwitcher />
 
-        <nav className="sidebar-nav">
-          <span className="nav-caption">工作空间</span>
+        <nav
+          className={`mr-[-8px] flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto overscroll-contain pr-2 [@media(max-height:820px)]:gap-0.5 ${THIN_SCROLL}`}
+        >
+          <span className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
+            工作空间
+          </span>
           <NavItem
             to={workbenchNav.to}
             label={workbenchNav.label}
@@ -668,7 +808,7 @@ export default function Layout() {
             end={workbenchNav.end}
           />
           {primaryNavFiltered.map((item) => (
-            <div key={item.to} className="nav-item-stack">
+            <div key={item.to} className="flex flex-col gap-0.5">
               <NavItem
                 to={item.to}
                 label={item.label}
@@ -684,6 +824,7 @@ export default function Layout() {
                   icon={child.icon}
                   end={child.end}
                   sub
+                  stacked
                 />
               ))}
             </div>
@@ -692,25 +833,33 @@ export default function Layout() {
           {renderGroup(systemGroupFiltered)}
         </nav>
 
-        <div className="sidebar-footer">
+        <div className="border-x-0 border-t border-b-0 border-solid border-[rgba(255,255,255,0.075)] px-1 pt-3.5 [@media(max-height:820px)]:pt-2">
           <IdentitySwitcher />
         </div>
       </aside>
 
-      <div className="mobile-topbar">
-        <NavLink to="/" className="brand brand-mobile">
-          <BrandMark />
-          <div className="brand-copy">
-            <strong>Insight</strong>
-            <span>PROJECT OS</span>
+      <div className="sticky top-0 z-50 hidden items-center justify-between border-x-0 border-b border-t-0 border-solid border-[rgba(255,255,255,0.06)] bg-[#10231d] px-5 py-[13px] max-[901px]:flex print:hidden!">
+        <NavLink to="/" className="inline-flex items-center gap-[11px] text-[#f2f6f3] no-underline">
+          <BrandMark className="h-[30px]! w-[30px]! rounded-[9px]!" />
+          <div className="flex flex-col gap-px leading-none">
+            <strong className="[font-family:var(--font-display)] text-[16px]! font-bold tracking-[0.08em]">
+              Insight
+            </strong>
+            <span className="text-[7px]! font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
           </div>
         </NavLink>
-        <button className="mobile-menu" onClick={() => setMobileOpen(true)} aria-label="打开导航">
+        <button
+          className="inline-flex h-9 w-9 items-center justify-center rounded-[9px] border border-solid border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.04)] text-[#dce6e0]"
+          onClick={() => setMobileOpen(true)}
+          aria-label="打开导航"
+        >
           <Menu size={22} />
         </button>
       </div>
 
-      <main className="main-content">
+      <main
+        className="ml-[var(--sidebar-width)] min-h-screen max-w-[1640px] px-[clamp(28px,4vw,58px)] pt-[38px] pb-[60px] max-[1101px]:px-7 max-[1101px]:pt-8 max-[1101px]:pb-[50px] max-[901px]:ml-0 max-[901px]:px-5 max-[901px]:pt-[26px] max-[901px]:pb-[50px] max-[561px]:px-[15px] max-[561px]:pt-5 max-[561px]:pb-11 print:p-0!"
+      >
         <Outlet key={identity || 'default'} />
       </main>
     </div>
