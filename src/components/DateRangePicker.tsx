@@ -2,7 +2,26 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import './daterange-picker.css';
+
+/** 面板骨架：浮层阴影比下拉更重（日历是大块面），层级与优先级下拉一致 */
+const PANEL =
+  'fixed z-[400] overflow-y-auto rounded-[9px] border border-solid border-[var(--line)] bg-[var(--surface)] text-[11.5px] text-[var(--ink-800)] shadow-[0_20px_44px_-22px_rgba(9,22,16,0.4),0_8px_18px_-12px_rgba(9,22,16,0.28)]';
+
+const NAV =
+  'inline-flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[6px] border border-solid border-transparent bg-transparent p-0 text-[var(--ink-500)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink-800)] focus-visible:border-[var(--accent-500)] focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-[var(--ink-300)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--ink-300)]';
+
+const HEAD_BTN =
+  'h-[26px] cursor-pointer rounded-[6px] border-0 bg-transparent px-[5px] text-[12px] font-semibold whitespace-nowrap text-[var(--ink-900)] transition-[background-color,color] duration-[140ms] [font-family:var(--font-display)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent-700)] focus-visible:shadow-[0_0_0_2px_var(--accent-200)] focus-visible:outline-none';
+
+/** 月/年格：与日期格同语言（34 高、9 圆角、浅底 hover），选中态压过 hover 与焦点环 */
+const CELL =
+  'flex h-[34px] cursor-pointer items-center justify-center rounded-[9px] border-0 bg-transparent p-0 text-[11.5px] text-[var(--ink-700)] transition-[background-color,color] duration-[120ms] [font-variant-numeric:tabular-nums] hover:bg-[var(--surface-muted)] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent-500)] focus-visible:outline-none';
+
+const CELL_ACTIVE =
+  'bg-[var(--accent-50)]! font-semibold text-[var(--accent-700)]! shadow-[inset_0_0_0_1px_var(--accent-200)]!';
+
+const DAY =
+  'flex items-center justify-center border-0 p-0 transition-[background-color,color] duration-[120ms] [font-variant-numeric:tabular-nums] focus-visible:shadow-[inset_0_0_0_1.5px_var(--accent-500)] focus-visible:outline-none enabled:cursor-pointer enabled:hover:bg-[var(--surface-muted)]';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -201,24 +220,24 @@ export default function DateRangePicker({
   useEffect(() => {
     if (!open) return;
     let element: HTMLButtonElement | undefined;
-    let cellClass = '';
+    let cellKind: 'day' | 'month' | 'year' = 'day';
     let shouldFocus = false;
     if (section === 'days') {
       element = dayRefs.current.get(dateToValue(focused));
-      cellClass = 'drp-day';
+      cellKind = 'day';
       shouldFocus = shouldFocusDay.current;
     } else if (section === 'months') {
       element = monthRefs.current.get(monthFocus);
-      cellClass = 'drp-month-cell';
+      cellKind = 'month';
       shouldFocus = shouldFocusMonth.current;
     } else {
       element = yearRefs.current.get(yearFocus);
-      cellClass = 'drp-year-cell';
+      cellKind = 'year';
       shouldFocus = shouldFocusYear.current;
     }
     if (!element) return;
     const active = document.activeElement as HTMLElement | null;
-    if (!shouldFocus && !active?.classList?.contains(cellClass)) return;
+    if (!shouldFocus && active?.getAttribute('data-drp-cell') !== cellKind) return;
     let timer = 0;
     let attempts = 0;
     const tryFocus = () => {
@@ -451,19 +470,19 @@ export default function DateRangePicker({
     ? createPortal(
         <div
           ref={panelRef}
-          className={`drp-panel ${dual ? 'is-dual' : 'is-single'} ${compact ? 'is-compact' : ''}`}
+          className={`${PANEL} ${compact ? 'p-2' : 'px-3 pt-[10px] pb-2'}`}
           style={panelStyle ?? { visibility: 'hidden' }}
           role="dialog"
           aria-label={ariaLabel}
           onKeyDown={handlePanelKeyDown}
         >
           {mode === 'range' && (
-            <div className="drp-shortcuts">
+            <div className="mb-2 flex flex-wrap gap-1.5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] pb-2">
               {shortcutItems.map((item) => (
                 <button
                   key={item.key}
                   type="button"
-                  className="drp-shortcut"
+                  className="h-6 cursor-pointer rounded-[6px] border-0 bg-[var(--surface-muted)] px-[9px] text-[10.5px] font-medium text-[var(--ink-600)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--accent-50)] hover:text-[var(--accent-700)] focus-visible:shadow-[0_0_0_2px_var(--accent-200)] focus-visible:outline-none"
                   onClick={() => applyShortcut(item)}
                 >
                   {item.label}
@@ -472,23 +491,23 @@ export default function DateRangePicker({
             </div>
           )}
 
-          <div className="drp-head">
+          <div className="flex items-center justify-between gap-2 pb-1.5">
             {section === 'days' && (
               <>
                 <button
                   type="button"
-                  className="drp-nav"
+                  className={NAV}
                   aria-label="上一月"
                   aria-disabled={!canPrevMonth}
                   onClick={() => canPrevMonth && setViewMonth(addMonths(viewMonth, -1))}
                 >
                   <ChevronLeft size={14} />
                 </button>
-                <div className="drp-head-groups">
-                  <div className="drp-head-group">
+                <div className="flex flex-[1_1_auto] items-center justify-around gap-3">
+                  <div className="inline-flex min-w-0 flex-[1_1_0] items-center justify-center gap-[2px]">
                     <button
                       type="button"
-                      className="drp-head-btn"
+                      className={HEAD_BTN}
                       aria-label={`切换年份，当前 ${viewMonth.getFullYear()} 年`}
                       onClick={() => openYears()}
                     >
@@ -496,7 +515,7 @@ export default function DateRangePicker({
                     </button>
                     <button
                       type="button"
-                      className="drp-head-btn"
+                      className={HEAD_BTN}
                       aria-label={`切换月份，当前 ${viewMonth.getMonth() + 1} 月`}
                       onClick={openMonths}
                     >
@@ -504,15 +523,19 @@ export default function DateRangePicker({
                     </button>
                   </div>
                   {dual && (
-                    <div className="drp-head-group is-static">
-                      <span className="drp-head-static">{rightMonth.getFullYear()} 年</span>
-                      <span className="drp-head-static">{rightMonth.getMonth() + 1} 月</span>
+                    <div className="inline-flex min-w-0 flex-[1_1_0] items-center justify-center gap-[2px]">
+                      <span className="px-[5px] text-[12px] font-semibold whitespace-nowrap text-[var(--ink-400)] [font-family:var(--font-display)]">
+                        {rightMonth.getFullYear()} 年
+                      </span>
+                      <span className="px-[5px] text-[12px] font-semibold whitespace-nowrap text-[var(--ink-400)] [font-family:var(--font-display)]">
+                        {rightMonth.getMonth() + 1} 月
+                      </span>
                     </div>
                   )}
                 </div>
                 <button
                   type="button"
-                  className="drp-nav"
+                  className={NAV}
                   aria-label="下一月"
                   aria-disabled={!canNextMonth}
                   onClick={() => canNextMonth && setViewMonth(addMonths(viewMonth, 1))}
@@ -525,7 +548,7 @@ export default function DateRangePicker({
               <>
                 <button
                   type="button"
-                  className="drp-nav"
+                  className={NAV}
                   aria-label="上一年"
                   aria-disabled={!canPrevYear}
                   onClick={() => canPrevYear && setMonthYear(monthYear - 1)}
@@ -534,7 +557,7 @@ export default function DateRangePicker({
                 </button>
                 <button
                   type="button"
-                  className="drp-head-btn is-title"
+                  className={`${HEAD_BTN} flex-[1_1_auto] text-center`}
                   aria-label={`切换年份，当前 ${monthYear} 年`}
                   onClick={() => openYears(monthYear)}
                 >
@@ -542,7 +565,7 @@ export default function DateRangePicker({
                 </button>
                 <button
                   type="button"
-                  className="drp-nav"
+                  className={NAV}
                   aria-label="下一年"
                   aria-disabled={!canNextYear}
                   onClick={() => canNextYear && setMonthYear(monthYear + 1)}
@@ -552,26 +575,32 @@ export default function DateRangePicker({
               </>
             )}
             {section === 'years' && (
-              <span className="drp-head-range">
+              <span className="flex-[1_1_auto] text-center text-[12px] font-semibold text-[var(--ink-900)] [font-family:var(--font-display)] [font-variant-numeric:tabular-nums]">
                 {MIN_YEAR} – {MAX_YEAR}
               </span>
             )}
           </div>
 
           {section === 'days' && (
-            <div className="drp-months">
+            <div className="flex gap-4">
               {months.map((month) => (
-                <div key={monthLabel(month)} className="drp-month">
-                  <div className="drp-weekdays">
+                <div key={monthLabel(month)} className="min-w-0 flex-[1_1_0]">
+                  <div className="grid grid-cols-7 pb-[2px]">
                     {WEEKDAYS.map((weekday) => (
-                      <span key={weekday} className="drp-weekday">
+                      <span key={weekday} className="flex h-6 items-center justify-center text-[10px] font-medium text-[var(--ink-400)]">
                         {weekday}
                       </span>
                     ))}
                   </div>
-                  <div className="drp-grid" onKeyDown={handleGridKeyDown} role="grid">
+                  <div className="grid grid-cols-7 gap-[2px]" onKeyDown={handleGridKeyDown} role="grid">
                     {monthCells(month).map((day, index) => {
-                      if (!day) return <span key={`blank-${index}`} className="drp-day is-blank" />;
+                      if (!day)
+                        return (
+                          <span
+                            key={`blank-${index}`}
+                            className={`flex items-center justify-center ${compact ? 'h-[34px]' : 'h-8'}`}
+                          />
+                        );
                       const timestamp = dateToValue(day);
                       const isStart = sameDay(day, rangeStart);
                       const isEnd = sameDay(day, rangeEnd);
@@ -587,14 +616,26 @@ export default function DateRangePicker({
                             if (node) dayRefs.current.set(timestamp, node);
                             else dayRefs.current.delete(timestamp);
                           }}
+                          data-drp-cell="day"
                           className={[
-                            'drp-day',
-                            inRange ? 'is-in-range' : '',
-                            isStart || isEnd ? 'is-endpoint' : '',
-                            isStart ? 'is-start' : '',
-                            isEnd ? 'is-end' : '',
-                            isDisabled ? 'is-disabled' : '',
-                            isToday ? 'is-today' : ''
+                            DAY,
+                            compact ? 'h-[34px] text-[12px]' : 'h-8 text-[11.5px]',
+                            isStart || isEnd
+                              ? 'bg-[var(--accent-600)] font-semibold text-white'
+                              : inRange
+                                ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
+                                : 'bg-transparent text-[var(--ink-700)]',
+                            isStart && isEnd
+                              ? 'rounded-none'
+                              : isStart
+                                ? 'rounded-r-none rounded-l-[6px]'
+                                : isEnd
+                                  ? 'rounded-r-[6px] rounded-l-none'
+                                  : 'rounded-[6px]',
+                            isDisabled ? 'cursor-not-allowed text-[var(--ink-300)]!' : '',
+                            isToday && !isStart && !isEnd
+                              ? 'shadow-[inset_0_0_0_1px_var(--accent-200)]!'
+                              : ''
                           ]
                             .filter(Boolean)
                             .join(' ')}
@@ -617,7 +658,9 @@ export default function DateRangePicker({
 
           {section === 'months' && (
             <div
-              className="drp-picker drp-picker-months"
+              className={`mx-auto mt-[2px] grid w-full max-w-[420px] ${compact ? 'gap-[3px]' : 'gap-1'} ${
+                dual ? 'grid-cols-4' : 'grid-cols-3'
+              }`}
               role="grid"
               aria-label={`${monthYear} 年月份选择`}
               onKeyDown={handleMonthGridKeyDown}
@@ -632,7 +675,8 @@ export default function DateRangePicker({
                       if (node) monthRefs.current.set(index, node);
                       else monthRefs.current.delete(index);
                     }}
-                    className={`drp-cell drp-month-cell ${isActive ? 'is-active' : ''}`}
+                    data-drp-cell="month"
+                    className={`${CELL} ${compact ? 'text-[12px]!' : ''} ${isActive ? CELL_ACTIVE : ''}`}
                     tabIndex={index === monthFocus ? 0 : -1}
                     aria-label={`${monthYear} 年 ${index + 1} 月`}
                     aria-pressed={isActive}
@@ -647,7 +691,9 @@ export default function DateRangePicker({
 
           {section === 'years' && (
             <div
-              className="drp-picker drp-picker-years"
+              className={`mx-auto mt-[2px] grid w-full max-w-[420px] ${compact ? 'gap-[3px]' : 'gap-1'} ${
+                dual ? 'grid-cols-5' : compact ? 'grid-cols-3' : 'grid-cols-4'
+              }`}
               role="grid"
               aria-label="年份选择"
               onKeyDown={handleYearGridKeyDown}
@@ -662,7 +708,8 @@ export default function DateRangePicker({
                       if (node) yearRefs.current.set(year, node);
                       else yearRefs.current.delete(year);
                     }}
-                    className={`drp-cell drp-year-cell ${isActive ? 'is-active' : ''}`}
+                    data-drp-cell="year"
+                    className={`${CELL} ${compact ? 'text-[12px]!' : ''} ${isActive ? CELL_ACTIVE : ''}`}
                     tabIndex={year === yearFocus ? 0 : -1}
                     aria-label={`${year} 年`}
                     aria-pressed={isActive}
@@ -675,8 +722,8 @@ export default function DateRangePicker({
             </div>
           )}
 
-          <div className="drp-footer">
-            <span className="drp-footer-text">
+          <div className="mt-2 flex items-center justify-between gap-[10px] border-x-0 border-t border-b-0 border-solid border-[var(--line)] pt-2">
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] text-[var(--ink-500)] [font-variant-numeric:tabular-nums]">
               {mode === 'single'
                 ? draftStart
                   ? dateToValue(draftStart)
@@ -687,13 +734,17 @@ export default function DateRangePicker({
                     ? '请选择结束日期'
                     : '未选择日期'}
             </span>
-            <span className="drp-footer-actions">
-              <button type="button" className="drp-clear" onClick={() => commit(null, null)}>
+            <span className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--line-strong)] bg-[var(--surface)] px-[10px] text-[10.5px] text-[var(--ink-600)] hover:border-[var(--ink-300)] hover:text-[var(--ink-800)]"
+                onClick={() => commit(null, null)}
+              >
                 清空
               </button>
               <button
                 type="button"
-                className="drp-confirm"
+                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--accent-600)] bg-[var(--accent-600)] px-3 text-[10.5px] font-semibold text-white hover:border-[var(--accent-700)] hover:bg-[var(--accent-700)] disabled:cursor-not-allowed disabled:border-[var(--line-strong)] disabled:bg-[var(--surface-muted)] disabled:text-[var(--ink-400)] disabled:hover:border-[var(--line-strong)] disabled:hover:bg-[var(--surface-muted)]"
                 disabled={!canConfirm}
                 onClick={() => {
                   if (!draftStart) return;
@@ -710,11 +761,11 @@ export default function DateRangePicker({
     : null;
 
   return (
-    <div className={`drp ${className ?? ''}`}>
+    <div className={`w-full ${className ?? ''}`}>
       <button
         ref={triggerRef}
         type="button"
-        className="drp-trigger"
+        className="flex h-[39px] w-full cursor-pointer items-center gap-2 rounded-[9px] border border-solid border-[var(--field-line)] bg-[var(--field-bg)] px-[11px] text-left text-[12.5px] leading-[1.2] text-[var(--ink-900)] outline-none transition-[border-color,box-shadow,background-color] duration-[160ms] hover:border-[var(--field-line-hover)] focus-visible:border-[var(--accent-500)] focus-visible:bg-[var(--surface)] focus-visible:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] aria-expanded:border-[var(--accent-500)] aria-expanded:bg-[var(--surface)] aria-expanded:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[var(--ink-400)] disabled:hover:border-[var(--field-line)]"
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="dialog"
@@ -730,8 +781,16 @@ export default function DateRangePicker({
           }
         }}
       >
-        <CalendarDays size={14} className="drp-trigger-icon" aria-hidden="true" />
-        <span className={`drp-trigger-text ${startDate || endDate ? '' : 'is-placeholder'}`}>
+        <CalendarDays
+          size={14}
+          className={disabled ? 'shrink-0 text-[var(--ink-300)]' : 'shrink-0 text-[var(--ink-400)]'}
+          aria-hidden="true"
+        />
+        <span
+          className={`min-w-0 flex-[1_1_auto] overflow-hidden text-ellipsis whitespace-nowrap ${
+            startDate || endDate ? '' : 'text-[var(--ink-400)]'
+          }`}
+        >
           {triggerText}
         </span>
       </button>
