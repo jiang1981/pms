@@ -5,7 +5,18 @@ import { roleOf } from '../lib/constants';
 import { projectDocUrl, requirementDocUrl } from '../lib/api';
 import type { ProjectDocument, Requirement, RequirementStage } from '../lib/types';
 import { Avatar, Badge, ProgressBar } from './ui';
-import './requirement-stage-panel.css';
+
+/** 事实项网格：宽档单行等宽分栏（三项 1fr + 完成度 2fr），760 及以下折成 2×2。
+ *  需求详情与 Issue 详情复用同一套事实项，导出后三处共用，避免样式漂移。 */
+export const STAGE_GRID =
+  'grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,2fr)] gap-x-[14px] gap-y-[11px] max-[761px]:grid-cols-[repeat(2,minmax(0,1fr))]';
+export const STAGE_LABEL = 'block text-[9px] tracking-[0.02em] text-[var(--ink-400)]';
+export const STAGE_FACT = 'flex min-h-[19px] items-center text-[10.5px] font-medium text-[var(--ink-800)]';
+export const STAGE_OWNER = 'inline-flex min-h-[19px] items-center gap-1.5 text-[10.5px] font-medium text-[var(--ink-800)]';
+export const STAGE_ROLE = 'text-[8.5px] not-italic text-[var(--ink-400)]';
+export const STAGE_IDLE = 'flex items-start gap-[7px] text-[10.5px] leading-[1.7] text-[var(--ink-600)]';
+export const STAGE_IDLE_ICON = 'mt-[3px] shrink-0 text-[var(--ink-400)]';
+export const STAGE_CELL = 'flex min-w-0 flex-col gap-1';
 
 interface Props {
   stage: RequirementStage;
@@ -36,8 +47,8 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
 
   if (!project) {
     return (
-      <p className="req-stage-idle">
-        <FolderKanban size={13} />
+      <p className={STAGE_IDLE}>
+        <FolderKanban size={13} className={STAGE_IDLE_ICON} />
         {step === 'delivery'
           ? '需求还没有立项，交付产出物要等项目立项并推进到发布后才会出现在这里。'
           : requirement.status === 'approved'
@@ -50,30 +61,33 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
   return (
     <>
       {step === 'project' && !delivered && (
-        <div className="req-stage-grid">
-          <div>
-            <span className="req-stage-label">立项时间</span>
-            <strong>{dayText(project.startDate)}</strong>
+        <div className={`${STAGE_GRID} mt-0`}>
+          <div className={STAGE_CELL}>
+            <span className={STAGE_LABEL}>立项时间</span>
+            <strong className={STAGE_FACT}>{dayText(project.startDate)}</strong>
           </div>
-          <div>
-            <span className="req-stage-label">预计完成</span>
-            <strong>{dayText(project.endDate)}</strong>
+          <div className={STAGE_CELL}>
+            <span className={STAGE_LABEL}>预计完成</span>
+            <strong className={STAGE_FACT}>{dayText(project.endDate)}</strong>
           </div>
-          <div>
-            <span className="req-stage-label">项目负责人</span>
-            <strong className="req-stage-owner">
+          <div className={STAGE_CELL}>
+            <span className={STAGE_LABEL}>项目负责人</span>
+            <strong className={STAGE_OWNER}>
               <Avatar name={project.owner} size={19} />
               {project.owner}
-              <i>{roleOf(project.owner)}</i>
+              <i className={STAGE_ROLE}>{roleOf(project.owner)}</i>
             </strong>
           </div>
-          <div className="req-stage-progress">
-            <span className="req-stage-label">
-              项目完成度 <b>{project.progress}%</b>
+          <div className={STAGE_CELL}>
+            <span className={STAGE_LABEL}>
+              项目完成度{' '}
+              <b className="[font-family:var(--font-display)] font-semibold text-[var(--accent-700)]">
+                {project.progress}%
+              </b>
             </span>
-            <span className="req-stage-progress-value">
-              <ProgressBar value={project.progress} height={6} />
-              <em>
+            <span className="flex min-h-[19px] items-center gap-2">
+              <ProgressBar value={project.progress} height={6} className="min-w-0 flex-[1_1_auto]" />
+              <em className="shrink-0 whitespace-nowrap text-[8.5px] not-italic text-[var(--ink-400)]">
                 {project.taskStats.done} / {project.taskStats.total} 项
               </em>
             </span>
@@ -82,14 +96,14 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
       )}
 
       {step === 'delivery' && !delivered && (
-        <div className="req-stage-deliverables">
-          <div className="req-stage-sec">
-            <span className="req-stage-sec-title">交付产出物</span>
-            <em>{artifactCount} 项</em>
+        <div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[10.5px] font-semibold text-[var(--ink-700)]">交付产出物</span>
+            <em className="text-[9px] not-italic text-[var(--ink-400)]">{artifactCount} 项</em>
           </div>
 
           {artifactCount ? (
-            <div className="req-stage-list">
+            <div className="mt-[9px] flex flex-col gap-[7px]">
               {stage.versions.map((item) => (
                 <button
                   className="resource-row hover-card"
@@ -156,9 +170,9 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
               })}
             </div>
           ) : (
-            <div className="req-stage-empty">
-              <p>尚未关联上位机版本或文档</p>
-              <div>
+            <div className="mt-[9px] rounded-[9px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-3">
+              <p className="text-[10.5px] leading-[1.6] text-[var(--ink-600)]">尚未关联上位机版本或文档</p>
+              <div className="mt-1.5 flex flex-wrap gap-3">
                 <button type="button" className="link-button" onClick={() => navigate('/software')}>
                   去关联上位机版本
                 </button>
@@ -170,7 +184,7 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
           )}
 
           {/* 项目信息降级为一条次要信息行，不再与产出物抢层级；空值不占位 */}
-          <p className="req-stage-facts">
+          <p className="mt-2.5 flex flex-wrap gap-x-3 gap-y-[3px] text-[9px] leading-[1.6] text-[var(--ink-400)]">
             {project.startDate && <span>立项 {dayText(project.startDate)}</span>}
             {project.endDate && <span>预计完成 {dayText(project.endDate)}</span>}
             <span>负责人 {project.owner}</span>

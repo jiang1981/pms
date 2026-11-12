@@ -25,6 +25,13 @@ import DetailKicker from '../components/DetailKicker';
 import IssueFormModal from '../components/IssueFormModal';
 import IssueNotes from '../components/IssueNotes';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import {
+  STAGE_CELL,
+  STAGE_FACT,
+  STAGE_GRID,
+  STAGE_LABEL,
+  STAGE_OWNER
+} from '../components/RequirementStagePanel';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -720,62 +727,66 @@ export default function IssueDetail() {
             {stepOpen && (
               <div className="req-process-body">
                 {activeStep === 'report' && (
-                  <div className="req-stage-grid">
-                    <div>
-                      <span className="req-stage-label">提出人</span>
-                      <strong className="req-stage-owner">
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>提出人</span>
+                      <strong className={STAGE_OWNER}>
                         <Avatar name={issue.reporter || '未留痕'} size={19} />
                         {issue.reporter || '未留痕'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">登记时间</span>
-                      <strong>{formatDateTime(issue.createdAt)}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>登记时间</span>
+                      <strong className={STAGE_FACT}>{formatDateTime(issue.createdAt)}</strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">Issue 类型</span>
-                      <strong>{typeMeta.label}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>Issue 类型</span>
+                      <strong className={STAGE_FACT}>{typeMeta.label}</strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">严重程度</span>
-                      <strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>严重程度</span>
+                      <strong className={STAGE_FACT}>
                         <PriorityBadge priority={issue.severity} />
                       </strong>
                     </div>
                   </div>
                 )}
                 {activeStep === 'handle' && (
-                  <div className="req-stage-grid">
-                    <div>
-                      <span className="req-stage-label">负责人</span>
-                      <strong className="req-stage-owner">
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>负责人</span>
+                      <strong className={STAGE_OWNER}>
                         <Avatar name={issue.owner || '未指派'} size={19} />
                         {issue.owner || '未指派'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">目标解决日期</span>
-                      <strong className={issue.isOverdue && !isSettled ? 'text-danger' : ''}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>目标解决日期</span>
+                      <strong
+                        className={`${STAGE_FACT} ${issue.isOverdue && !isSettled ? 'text-danger' : ''}`}
+                      >
                         {issue.dueDate ? formatDate(issue.dueDate, true) : '未设置'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">剩余时间</span>
-                      <strong className={issue.isOverdue && !isSettled ? 'text-danger' : ''}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>剩余时间</span>
+                      <strong
+                        className={`${STAGE_FACT} ${issue.isOverdue && !isSettled ? 'text-danger' : ''}`}
+                      >
                         {dueCopy(issue.dueDate, issue.daysLeft, isSettled)}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">处理记录</span>
-                      <strong>{events.length} 条</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>处理记录</span>
+                      <strong className={STAGE_FACT}>{events.length} 条</strong>
                     </div>
                   </div>
                 )}
                 {activeStep === 'resolved' && (
-                  <div className="req-stage-grid">
-                    <div>
-                      <span className="req-stage-label">解决时间</span>
-                      <strong>
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>解决时间</span>
+                      <strong className={STAGE_FACT}>
                         {issue.resolvedAt
                           ? formatDateTime(issue.resolvedAt)
                           : isResolved
@@ -783,47 +794,47 @@ export default function IssueDetail() {
                             : '尚未解决'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">处理人</span>
-                      <strong className="req-stage-owner">
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>处理人</span>
+                      <strong className={STAGE_OWNER}>
                         <Avatar name={issue.owner || '未指派'} size={19} />
                         {issue.owner || '未指派'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">解决说明</span>
-                      <strong>{issue.resolution ? '已记录' : '未记录'}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>解决说明</span>
+                      <strong className={STAGE_FACT}>{issue.resolution ? '已记录' : '未记录'}</strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">当前状态</span>
-                      <strong>{statusMeta.label}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>当前状态</span>
+                      <strong className={STAGE_FACT}>{statusMeta.label}</strong>
                     </div>
                   </div>
                 )}
                 {activeStep === 'closed' && (
-                  <div className="req-stage-grid">
-                    <div>
-                      <span className="req-stage-label">关闭时间</span>
-                      <strong>
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>关闭时间</span>
+                      <strong className={STAGE_FACT}>
                         {isClosed
                           ? formatDateTime(issue.resolvedAt ?? issue.updatedAt)
                           : '尚未关闭'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">处理人</span>
-                      <strong className="req-stage-owner">
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>处理人</span>
+                      <strong className={STAGE_OWNER}>
                         <Avatar name={issue.owner || '未指派'} size={19} />
                         {issue.owner || '未指派'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">解决说明</span>
-                      <strong>{issue.resolution ? '已记录' : '未记录'}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>解决说明</span>
+                      <strong className={STAGE_FACT}>{issue.resolution ? '已记录' : '未记录'}</strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">处理记录</span>
-                      <strong>{events.length} 条 · 见历程</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>处理记录</span>
+                      <strong className={STAGE_FACT}>{events.length} 条 · 见历程</strong>
                     </div>
                   </div>
                 )}

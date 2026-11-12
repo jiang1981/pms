@@ -45,7 +45,16 @@ import DetailKicker from '../components/DetailKicker';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
 import RequirementRemindModal from '../components/RequirementRemindModal';
-import RequirementStagePanel from '../components/RequirementStagePanel';
+import RequirementStagePanel, {
+  STAGE_CELL,
+  STAGE_FACT,
+  STAGE_GRID,
+  STAGE_IDLE,
+  STAGE_IDLE_ICON,
+  STAGE_LABEL,
+  STAGE_OWNER,
+  STAGE_ROLE
+} from '../components/RequirementStagePanel';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -1307,28 +1316,30 @@ export default function RequirementDetail() {
             {stepOpen && (
               <div className="req-process-body">
                 {activeStep === 'propose' && (
-                  <div className="req-stage-grid">
-                    <div>
-                      <span className="req-stage-label">提出人</span>
-                      <strong className="req-stage-owner">
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>提出人</span>
+                      <strong className={STAGE_OWNER}>
                         <Avatar name={requirement.proposer} size={19} />
                         {requirement.proposer}
-                        <i>{roleOf(requirement.proposer)}</i>
+                        <i className={STAGE_ROLE}>{roleOf(requirement.proposer)}</i>
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">{isDraft ? '暂存时间' : '提出时间'}</span>
-                      <strong>{formatDateTime(isDraft ? requirement.updatedAt : requirement.createdAt)}</strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>{isDraft ? '暂存时间' : '提出时间'}</span>
+                      <strong className={STAGE_FACT}>
+                        {formatDateTime(isDraft ? requirement.updatedAt : requirement.createdAt)}
+                      </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">期望完成</span>
-                      <strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>期望完成</span>
+                      <strong className={STAGE_FACT}>
                         {displayed.expectedDate ? formatDate(displayed.expectedDate, true) : '待补充'}
                       </strong>
                     </div>
-                    <div>
-                      <span className="req-stage-label">需求文档</span>
-                      <strong>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>需求文档</span>
+                      <strong className={STAGE_FACT}>
                         {displayed.docName || (displayed.docUrl ? docLinkLabel(displayed.docUrl) : '未上传')}
                       </strong>
                     </div>
@@ -1397,8 +1408,8 @@ export default function RequirementDetail() {
                       )}
                     </>
                   ) : (
-                    <p className="req-stage-idle">
-                      <ClipboardList size={13} />
+                    <p className={STAGE_IDLE}>
+                      <ClipboardList size={13} className={STAGE_IDLE_ICON} />
                       {isDraft
                         ? '这条需求还是草稿，没有提交评审，暂时没有评审留痕。'
                         : requirement.reviewer

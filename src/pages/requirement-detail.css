@@ -405,10 +405,6 @@
   pointer-events: none;
 }
 
-.req-process-body > .req-stage-grid {
-  margin-top: 0;
-}
-
 .req-process-body .req-node-list,
 .req-process-body .req-flow-cc {
   margin: 0 -8px;
