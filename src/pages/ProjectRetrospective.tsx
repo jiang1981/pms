@@ -107,7 +107,7 @@ export default function ProjectRetrospective() {
               <span className={mutedClass}>{data.variance.note}</span>
             </header>
             {data.variance.topTasks.length ? (
-              <div className="table-wrap">
+              <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -214,7 +214,7 @@ export default function ProjectRetrospective() {
                 <span style={{ width: `${Math.round(data.effort.mix.nonProject * 100)}%` }} className="is-nonproject" />
                 <span style={{ width: `${Math.round(data.effort.mix.unplanned * 100)}%` }} className="is-unplanned" />
               </div>
-              <div className="table-wrap">
+              <div className="overflow-x-auto">
                 <Table dense>
                   <TableHeader>
                     <TableRow>

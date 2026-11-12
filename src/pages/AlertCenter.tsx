@@ -8,9 +8,36 @@ import { api } from '../lib/api';
 import { useSession } from '../lib/session';
 import { formatDateTime, todayLabel } from '../lib/format';
 import type { Alert } from '../lib/types';
-import './stage2.css';
+import { Select } from '../components/ui/select';
 
 type HandleAction = 'handled' | 'accepted' | 'false_positive';
+
+const toolbarClass = 'mb-4 flex flex-wrap items-center gap-[10px]';
+const fieldClass = 'flex flex-col gap-[4px]';
+const fieldLabelClass = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const selectTriggerClass = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
+const spacerClass = 'flex-1';
+const hintClass = 'text-[10px] leading-[1.6] text-[color:var(--ink-400)]';
+const tagClass = 'rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+const tagToneClass: Record<string, string> = {
+  danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
+  warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  info: 'bg-[var(--info-50)] text-[color:var(--info-700)]',
+  neutral: 'bg-[var(--surface-muted)] text-[color:var(--ink-600)]'
+};
+const levelClass =
+  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[9.5px] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
+const levelRedClass = 'bg-[var(--danger-50)] text-[color:var(--danger-700)]';
+const levelYellowClass = 'bg-[var(--warning-50)] text-[color:var(--warning-700)]';
+const rowCardClass = 'border-b border-[var(--line-soft)] px-[18px] py-[14px] last:border-b-0';
+const rowTopClass = 'flex flex-wrap items-center gap-2';
+const rowTopStrongClass = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
+const rowReasonClass = 'mt-2 text-[11px] leading-[1.65] text-[color:var(--ink-700)]';
+const alertMetaClass = 'mt-[7px] flex flex-wrap gap-3 text-[10px] text-[color:var(--ink-500)]';
+const noteClass =
+  'mt-2 rounded-r-[7px] border-l-2 border-[var(--line-strong)] bg-[var(--surface-soft)] px-[10px] py-[7px] text-[10.5px] leading-[1.6] text-[color:var(--ink-600)]';
+const rowActionsClass = 'mt-[10px] flex flex-wrap gap-[6px]';
+const textareaClass = 'min-h-[68px] resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
 
 const ACTION_META: Record<HandleAction, { label: string; title: string; hint: string }> = {
   handled: { label: '已处理', title: '标记为已处理', hint: '填写处理措施与结果，预警关闭。' },
@@ -100,7 +127,7 @@ export default function AlertCenter() {
             </span>
             <div>
               <span>红色预警</span>
-              <strong>{summary.red}</strong>
+              <strong className="text-[color:var(--danger-700)]!">{summary.red}</strong>
               <span className="metric-note">需当日处理</span>
             </div>
           </div>
@@ -110,7 +137,7 @@ export default function AlertCenter() {
             </span>
             <div>
               <span>黄色预警</span>
-              <strong>{summary.yellow}</strong>
+              <strong className="text-[color:var(--warning-700)]!">{summary.yellow}</strong>
               <span className="metric-note">按计划跟进</span>
             </div>
           </div>
@@ -130,46 +157,63 @@ export default function AlertCenter() {
             </span>
             <div>
               <span>去重窗口</span>
-              <strong>24h</strong>
+              <strong className="text-[color:var(--accent-600)]!">24h</strong>
               <span className="metric-note">同对象同规则不重复通知</span>
             </div>
           </div>
         </div>
       )}
 
-      <div className="s2-toolbar">
-        <label className="s2-field">
-          <span>状态</span>
-          <select className="s2-select" value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="open">待处理</option>
-            <option value="all">全部</option>
-            <option value="handled">已处理</option>
-            <option value="accepted">接受风险</option>
-            <option value="false_positive">误报</option>
-            <option value="resolved">已消除</option>
-          </select>
+      <div className={toolbarClass}>
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>状态</span>
+          <Select
+            value={status}
+            options={[
+              { value: 'open', label: '待处理' },
+              { value: 'all', label: '全部' },
+              { value: 'handled', label: '已处理' },
+              { value: 'accepted', label: '接受风险' },
+              { value: 'false_positive', label: '误报' },
+              { value: 'resolved', label: '已消除' }
+            ]}
+            onChange={(value) => setStatus(value)}
+            ariaLabel="按状态筛选"
+            triggerClassName={selectTriggerClass}
+          />
         </label>
-        <label className="s2-field">
-          <span>级别</span>
-          <select className="s2-select" value={level} onChange={(event) => setLevel(event.target.value)}>
-            <option value="">全部级别</option>
-            <option value="red">红色</option>
-            <option value="yellow">黄色</option>
-          </select>
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>级别</span>
+          <Select
+            value={level}
+            options={[
+              { value: '', label: '全部级别' },
+              { value: 'red', label: '红色' },
+              { value: 'yellow', label: '黄色' }
+            ]}
+            onChange={(value) => setLevel(value)}
+            ariaLabel="按级别筛选"
+            triggerClassName={selectTriggerClass}
+          />
         </label>
-        <label className="s2-field">
-          <span>项目</span>
-          <select className="s2-select" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-            <option value="">全部项目</option>
-            {(projectData?.projects ?? []).map((project) => (
-              <option value={project.id} key={project.id}>
-                {project.code} {project.name}
-              </option>
-            ))}
-          </select>
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>项目</span>
+          <Select
+            value={projectId}
+            options={[
+              { value: '', label: '全部项目' },
+              ...(projectData?.projects ?? []).map((project) => ({
+                value: String(project.id),
+                label: `${project.code} ${project.name}`
+              }))
+            ]}
+            onChange={(value) => setProjectId(value)}
+            ariaLabel="按项目筛选"
+            triggerClassName={selectTriggerClass}
+          />
         </label>
-        <span className="s2-spacer" />
-        <span className="s2-hint">已升级预警在标题前标记「升级」，升级后仍按 24 小时窗口通知。</span>
+        <span className={spacerClass} />
+        <span className={hintClass}>已升级预警在标题前标记「升级」，升级后仍按 24 小时窗口通知。</span>
         <button className="btn btn-ghost btn-sm" onClick={reload}>
           刷新
         </button>
@@ -194,43 +238,43 @@ export default function AlertCenter() {
           {alerts.map((alert) => {
             const open = alert.status === 'open' && alert.active !== 0;
             return (
-              <div className="s2-row-card" key={alert.id}>
-                <div className="s2-row-top">
-                  <span className={alert.level === 'red' ? 's2-level s2-level-red' : 's2-level s2-level-yellow'}>
+              <div className={rowCardClass} key={alert.id}>
+                <div className={rowTopClass}>
+                  <span className={alert.level === 'red' ? `${levelClass} ${levelRedClass}` : `${levelClass} ${levelYellowClass}`}>
                     {alert.level === 'red' ? '红色' : '黄色'}
                   </span>
-                  {alert.escalatedAt && <span className="s2-tag s2-tag-danger">升级</span>}
-                  <strong>{alert.title}</strong>
+                  {alert.escalatedAt && <span className={`${tagClass} ${tagToneClass.danger}`}>升级</span>}
+                  <strong className={rowTopStrongClass}>{alert.title}</strong>
                   <Badge tone={alert.statusMeta.tone} dot>
                     {alert.statusMeta.label}
                   </Badge>
-                  <span className="s2-tag s2-tag-neutral">{alert.ruleLabel}</span>
+                  <span className={`${tagClass} ${tagToneClass.neutral}`}>{alert.ruleLabel}</span>
                   {alert.projectCode && (
-                    <span className="s2-tag s2-tag-info">
+                    <span className={`${tagClass} ${tagToneClass.info}`}>
                       {alert.projectCode} {alert.projectName}
                     </span>
                   )}
-                  {alert.taskTitle && <span className="s2-tag s2-tag-neutral">{alert.taskTitle}</span>}
-                  {alert.memberName && <span className="s2-tag s2-tag-neutral">{alert.memberName}</span>}
+                  {alert.taskTitle && <span className={`${tagClass} ${tagToneClass.neutral}`}>{alert.taskTitle}</span>}
+                  {alert.memberName && <span className={`${tagClass} ${tagToneClass.neutral}`}>{alert.memberName}</span>}
                 </div>
-                <div className="s2-row-reason">{alert.detail}</div>
-                <div className="s2-alert-meta">
+                <div className={rowReasonClass}>{alert.detail}</div>
+                <div className={alertMetaClass}>
                   <span>首次触发 {formatDateTime(alert.firstAt)}</span>
                   <span>最近触发 {formatDateTime(alert.lastAt)}</span>
                   <span>已持续 {alert.waitingWorkdays} 个工作日</span>
                   <span>最近通知 {alert.lastNotifiedAt ? formatDateTime(alert.lastNotifiedAt) : '未通知'}</span>
                 </div>
-                {alert.handleNote && <div className="s2-note">处理记录：{alert.handleNote}</div>}
+                {alert.handleNote && <div className={noteClass}>处理记录：{alert.handleNote}</div>}
                 {alert.resolvedAt && (
-                  <div className="s2-note">条件已消失，于 {formatDateTime(alert.resolvedAt)} 自动消除</div>
+                  <div className={noteClass}>条件已消失，于 {formatDateTime(alert.resolvedAt)} 自动消除</div>
                 )}
                 {alert.handledBy && (
-                  <div className="s2-note">
+                  <div className={noteClass}>
                     由 {alert.handledBy} 于 {formatDateTime(alert.handledAt)} 处理
                   </div>
                 )}
                 {open && canHandle(alert) && (
-                  <div className="s2-row-actions">
+                  <div className={rowActionsClass}>
                     {(['handled', 'accepted', 'false_positive'] as HandleAction[]).map((action) => (
                       <button
                         key={action}
@@ -271,7 +315,7 @@ export default function AlertCenter() {
         }
       >
         <textarea
-          className="s2-textarea"
+          className={textareaClass}
           value={note}
           onChange={(event) => setNote(event.target.value)}
           placeholder="填写处理记录或理由"

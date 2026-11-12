@@ -1,6 +1,6 @@
 /* ---------- 阶段四：结项复盘 ----------
    仅保留阶段四独有的布局与结构类。公共语义（按钮/徽章/色点/色条/表单/表格/标签/空态）
-   统一由 base.css / components.css / stage2.css 提供，本文件不再重复定义。 */
+   统一由 base.css / components.css 提供，本文件不再重复定义。 */
 
 .stage4-grid {
   display: grid;

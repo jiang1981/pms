@@ -20,7 +20,62 @@ import { Select } from '../components/ui/select';
 import type { FlowStep, FlowView } from '../lib/types';
 import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import { Checkbox } from '../components/ui/checkbox';
-import './system.css';
+
+const headerActionsClass = 'flex flex-wrap gap-2';
+const toolbarClass =
+  'panel mb-[14px] flex items-center gap-[18px] rounded-[12px]! px-[13px] py-[10px] shadow-[var(--shadow-sm)]!';
+const toolbarSegmentedClass =
+  'segmented flex-wrap! bg-transparent! p-0!';
+const tabButtonClass = 'gap-[7px]!';
+const tabActiveClass = 'bg-[var(--surface-muted)]! shadow-none!';
+const flowModifiedClass =
+  'rounded-full bg-[#f4ead6] px-[6px] py-px text-[8.5px] not-italic font-[600] text-[#8a6a2c]';
+const summaryClass =
+  'panel mb-[18px] grid grid-cols-[260px_minmax(0,1fr)_auto] items-center gap-[18px] px-5 py-4 max-[1181px]:grid-cols-1';
+const summaryTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[14px] text-[color:var(--ink-900)]';
+const summaryDescClass = 'mb-0 mt-[5px] text-[10px] leading-[1.6] text-[color:var(--ink-500)]';
+const chainColClass = 'min-w-0';
+const chainClass =
+  'flex flex-nowrap items-center gap-[5px] overflow-x-auto pb-1 [scrollbar-width:thin]';
+const chainStepClass = 'inline-flex shrink-0 items-center gap-[5px]';
+const chainArrowClass = 'text-[#a8b8ad]';
+const chainNodeClass =
+  'inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border border-[#d3ded5] bg-[#f4f8f5] py-[5px] pl-[6px] pr-[11px] text-[10.5px] font-[600] text-[color:var(--ink-800)]';
+const chainNodeRunningClass = 'border-[#e2c88f] bg-[#fbf5e8]';
+const chainIndexClass =
+  'inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-[#2f6b5f] text-[9px] text-white';
+const chainIndexRunningClass = 'bg-[#b08a3e]';
+const chainRunningClass = 'not-italic text-[8.5px] text-[#8a6a2c]';
+const readonlyClass =
+  'panel mb-4 flex items-center gap-[9px] px-4 py-[13px] text-[11px] text-[color:var(--ink-600)] [&_svg]:text-[#b08a3e]';
+const stepsClass = 'flex flex-col gap-[14px]';
+const stepClass = 'p-[16px_18px_18px]';
+const stepHeadClass = 'flex items-start gap-3 border-b border-[var(--line)] pb-[14px]';
+const sequenceClass =
+  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#eef4f0] [font-family:var(--font-display)] text-[13px] font-bold text-[#2f6b5f]';
+const stepTitleClass = 'flex min-w-0 flex-1 flex-col gap-1';
+const labelInputClass =
+  'input border-0! bg-transparent! pl-0! [font-family:var(--font-display)] text-[14px]! font-bold text-[color:var(--ink-900)]! shadow-none! focus:rounded-none! focus:border-b! focus:border-[#cfdcd3]! focus:bg-transparent! focus:shadow-none!';
+const stepMetaClass = 'pl-px text-[9.5px] text-[color:var(--ink-400)]';
+const stepToolsClass = 'flex shrink-0 items-center gap-[6px]';
+const defaultsClass = 'grid gap-[7px]';
+const defaultsNoteClass = 'm-0 text-[9.5px] text-[color:var(--ink-400)]';
+const switchesClass =
+  'mt-1 flex flex-wrap items-center gap-4 rounded-[11px] border border-[var(--line)] bg-[#fbfcfa] px-[13px] py-[11px]';
+const switchClass =
+  'inline-flex cursor-pointer items-center gap-2 text-[10.5px] text-[color:var(--ink-700)] has-[button:disabled]:cursor-default has-[button:disabled]:opacity-60';
+const runningClass = 'ml-auto inline-flex items-center gap-[5px] text-[9.5px] text-[#8a6a2c]';
+const checklistClass = 'mt-[14px]';
+const checklistHeadClass =
+  'flex items-center gap-2 text-[color:var(--ink-900)] [&_.btn]:ml-auto';
+const checklistTitleClass = 'text-[11px] font-bold tracking-[0.05em]';
+const checklistHintClass = 'text-[9.5px] text-[color:var(--ink-400)]';
+const checklistRowClass = 'mt-2 flex items-center gap-2';
+const checklistEmptyClass = 'mb-0 mt-[9px] text-[10px] text-[color:var(--ink-400)]';
+const flowAddClass = 'self-start';
+const confirmClass =
+  'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
 
 type DraftStep = FlowStep & { keyDraft: string };
 
@@ -165,13 +220,13 @@ export default function Flows() {
   };
 
   return (
-    <div className="page system-page flows-page">
+    <div className="page">
       <PageHeader
         eyebrow="系统设置"
         title="审批流设置"
         description="维护需求评审、项目变更、工控软件发布的节点链路、评审要点与证据要求。节点分审批节点与通知节点：通知节点到达即自动完成、只发通知不阻塞流程。调整只影响新发起的流程，进行中的流程保留当时快照。"
         actions={
-          <div className="flow-header-actions">
+          <div className={headerActionsClass}>
             <button className="btn btn-secondary" onClick={() => setResetting(flow)} disabled={!editable}>
               <RotateCcw size={15} />
               恢复默认
@@ -188,37 +243,43 @@ export default function Flows() {
         }
       />
 
-      <div className="panel flow-toolbar">
-        <div className="segmented flow-tabs">
+      <div className={toolbarClass}>
+        <div className={toolbarSegmentedClass}>
           {flows.map((item) => (
             <button
               key={item.key}
-              className={item.key === flow.key ? 'active' : ''}
+              className={`${tabButtonClass} ${
+                item.key === flow.key ? `active ${tabActiveClass}` : ''
+              }`}
               onClick={() => setActiveKey(item.key)}
             >
               {item.label}
               <span className="count">{item.steps.length}</span>
-              {item.modified ? <em className="flow-modified">已自定义</em> : null}
+              {item.modified ? <em className={flowModifiedClass}>已自定义</em> : null}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="flow-summary panel">
+      <div className={`panel ${summaryClass}`}>
         <div>
-          <h2>{flow.label}</h2>
-          <p>{flow.description}</p>
+          <h2 className={summaryTitleClass}>{flow.label}</h2>
+          <p className={summaryDescClass}>{flow.description}</p>
         </div>
-        <div className="flow-chain-col">
-          <div className="flow-chain">
+        <div className={chainColClass}>
+          <div className={chainClass}>
             {draft.map((step, index) => (
-              <span className="chain-step" key={`${step.key}-${index}`}>
-                {index > 0 ? <ArrowRight size={13} className="chain-arrow" aria-hidden="true" /> : null}
-                <span className={`chain-node ${step.running ? 'running' : ''}`}>
-                  <b>{index + 1}</b>
+              <span className={chainStepClass} key={`${step.key}-${index}`}>
+                {index > 0 ? (
+                  <ArrowRight size={13} className={chainArrowClass} aria-hidden="true" />
+                ) : null}
+                <span className={`${chainNodeClass} ${step.running ? chainNodeRunningClass : ''}`}>
+                  <b className={`${chainIndexClass} ${step.running ? chainIndexRunningClass : ''}`}>
+                    {index + 1}
+                  </b>
                   {step.nodeType === 'notify' ? '通知 · ' : ''}
                   {step.label}
-                  {step.running ? <em>{step.running} 个在跑</em> : null}
+                  {step.running ? <em className={chainRunningClass}>{step.running} 个在跑</em> : null}
                 </span>
               </span>
             ))}
@@ -228,25 +289,25 @@ export default function Flows() {
       </div>
 
       {!editable ? (
-        <div className="panel flow-readonly">
+        <div className={`panel ${readonlyClass}`}>
           <ShieldAlert size={16} />
           <span>当前角色没有「审批流设置」权限，仅可查看链路。请让系统管理员在角色设置中开放。</span>
         </div>
       ) : null}
 
-      <div className="flow-steps">
+      <div className={stepsClass}>
         {draft.map((step, index) => (
-          <section className="panel flow-step" key={`${step.key}-${index}`}>
-            <header className="flow-step-head">
-              <span className="flow-sequence">{index + 1}</span>
-              <div className="flow-step-title">
+          <section className={`panel ${stepClass}`} key={`${step.key}-${index}`}>
+            <header className={stepHeadClass}>
+              <span className={sequenceClass}>{index + 1}</span>
+              <div className={stepTitleClass}>
                 <input
-                  className="input flow-label-input"
+                  className={`input ${labelInputClass}`}
                   value={step.label}
                   disabled={!editable}
                   onChange={(event) => update(index, { label: event.target.value })}
                 />
-                <span className="flow-step-meta">
+                <span className={stepMetaClass}>
                   {step.nodeType === 'notify'
                     ? `通知节点 · 通知对象 ${step.defaultReviewers.length} 人`
                     : `${step.candidateSource === 'projectOwner' ? '项目负责人' : '阶段命名，评审人由提出人挑选'}${
@@ -254,7 +315,7 @@ export default function Flows() {
                       } · ${permissionLabel(data?.permissionOptions || [], step.requiredPermission)}`}
                 </span>
               </div>
-              <div className="flow-step-tools">
+              <div className={stepToolsClass}>
                 <Badge tone={step.nodeType === 'notify' ? 'info' : 'neutral'}>
                   {step.nodeType === 'notify' ? '通知节点' : '审批节点'}
                 </Badge>
@@ -285,7 +346,7 @@ export default function Flows() {
               </div>
             </header>
 
-            <div className="form-grid flow-step-grid">
+            <div className="form-grid mt-[14px]">
               <FormField label="节点标识" hint="保存后作为流程快照的 roleKey">
                 <input
                   className="input"
@@ -331,9 +392,9 @@ export default function Flows() {
                 }
                 span={2}
               >
-                <div className="flow-defaults">
+                <div className={defaultsClass}>
                   {step.nodeType !== 'notify' && step.candidateSource === 'projectOwner' ? (
-                    <p className="flow-defaults-note">该节点由项目负责人审批，不设默认候选人</p>
+                    <p className={defaultsNoteClass}>该节点由项目负责人审批，不设默认候选人</p>
                   ) : (
                     <>
                       <MemberPicker
@@ -350,7 +411,7 @@ export default function Flows() {
                           })
                         }
                       />
-                      <p className="flow-defaults-note">
+                      <p className={defaultsNoteClass}>
                         {step.defaultReviewers.length
                           ? `已选 ${step.defaultReviewers.length} 位：${step.defaultReviewers.join('、')}`
                           : step.nodeType === 'notify'
@@ -391,8 +452,8 @@ export default function Flows() {
 
             {step.nodeType !== 'notify' ? (
               <>
-                <div className="flow-switches">
-                  <label className="switch">
+                <div className={switchesClass}>
+                  <label className={switchClass}>
                     <Checkbox
                       className="h-[15px] w-[15px]"
                       checked={step.skippable}
@@ -401,7 +462,7 @@ export default function Flows() {
                     />
                     <span>发起时允许跳过</span>
                   </label>
-                  <label className="switch">
+                  <label className={switchClass}>
                     <Checkbox
                       className="h-[15px] w-[15px]"
                       checked={step.evidence.trial === 'required'}
@@ -413,18 +474,18 @@ export default function Flows() {
                     <span>通过需提交试流结论</span>
                   </label>
                   {step.running ? (
-                    <span className="flow-running">
+                    <span className={runningClass}>
                       <GitBranch size={13} />
                       {step.running} 个流程正停在该节点，暂时不能删除
                     </span>
                   ) : null}
                 </div>
 
-                <div className="flow-checklist">
-                  <div className="flow-checklist-head">
+                <div className={checklistClass}>
+                  <div className={checklistHeadClass}>
                     <ListChecks size={15} />
-                    <strong>评审要点清单</strong>
-                    <span>{step.checklist.length} 项 · 通过前需逐项确认</span>
+                    <strong className={checklistTitleClass}>评审要点清单</strong>
+                    <span className={checklistHintClass}>{step.checklist.length} 项 · 通过前需逐项确认</span>
                     {editable ? (
                       <button
                         className="btn btn-ghost btn-sm"
@@ -437,9 +498,9 @@ export default function Flows() {
                     ) : null}
                   </div>
                   {step.checklist.map((item, itemIndex) => (
-                    <div className="checklist-row" key={itemIndex}>
+                    <div className={checklistRowClass} key={itemIndex}>
                       <input
-                        className="input"
+                        className="input flex-1"
                         value={item}
                         disabled={!editable}
                         placeholder="例如：已把测试结果上传至 SVN 目录"
@@ -465,28 +526,28 @@ export default function Flows() {
                     </div>
                   ))}
                   {!step.checklist.length ? (
-                    <p className="checklist-empty">未配置要点，评审人只需给出结论。</p>
+                    <p className={checklistEmptyClass}>未配置要点，评审人只需给出结论。</p>
                   ) : null}
                 </div>
               </>
             ) : (
-              <div className="flow-switches">
+              <div className={switchesClass}>
                 {step.running ? (
-                  <span className="flow-running">
+                  <span className={runningClass}>
                     <GitBranch size={13} />
                     {step.running} 个流程正停在该节点，暂时不能删除
                   </span>
                 ) : null}
-                <span className="flow-running">通知节点到达即自动完成，不需要任何人审批</span>
+                <span className={runningClass}>通知节点到达即自动完成，不需要任何人审批</span>
               </div>
             )}
           </section>
         ))}
 
         {editable ? (
-          <div className="flow-header-actions">
+          <div className={headerActionsClass}>
             <button
-              className="btn btn-secondary flow-add"
+              className={`btn btn-secondary ${flowAddClass}`}
               disabled={draft.length >= 8}
               onClick={() => addStep('approval')}
             >
@@ -494,7 +555,7 @@ export default function Flows() {
               新增审批节点（最多 8 个，当前 {draft.length} 个）
             </button>
             <button
-              className="btn btn-secondary flow-add"
+              className={`btn btn-secondary ${flowAddClass}`}
               disabled={draft.length >= 8}
               onClick={() => addStep('notify')}
             >
@@ -521,7 +582,7 @@ export default function Flows() {
           </>
         }
       >
-        <p className="system-confirm">
+        <p className={confirmClass}>
           <RotateCcw size={18} />
           「{resetting?.label}」的自定义节点将被默认链路覆盖，进行中的流程不受影响。
         </p>

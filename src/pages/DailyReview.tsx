@@ -9,7 +9,49 @@ import { api } from '../lib/api';
 import { useSession } from '../lib/session';
 import { formatDate, toDateInput, todayLabel } from '../lib/format';
 import type { ReviewAction, ReviewBoardGroup, ReviewBoardItem } from '../lib/types';
-import './stage2.css';
+import { Select } from '../components/ui/select';
+
+const toolbarClass = 'mb-4 flex flex-wrap items-center gap-[10px]';
+const fieldClass = 'flex flex-col gap-[4px]';
+const fieldLabelClass = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const selectTriggerClass = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
+const spacerClass = 'flex-1';
+const countsClass = 'ml-auto flex flex-wrap gap-[6px]';
+const countPillClass =
+  'rounded-[999px] bg-[var(--surface-muted)] px-[8px] py-[3px] text-[9.5px] text-[color:var(--ink-600)]';
+const countPillDangerClass = 'bg-[var(--danger-50)]! text-[color:var(--danger-700)]!';
+const countPillWarningClass = 'bg-[var(--warning-50)]! text-[color:var(--warning-700)]!';
+const tagClass = 'rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+const tagToneClass: Record<string, string> = {
+  danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
+  warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  info: 'bg-[var(--info-50)] text-[color:var(--info-700)]',
+  neutral: 'bg-[var(--surface-muted)] text-[color:var(--ink-600)]'
+};
+const noteClass =
+  'mt-2 rounded-r-[7px] border-l-2 border-[var(--line-strong)] bg-[var(--surface-soft)] px-[10px] py-[7px] text-[10.5px] leading-[1.6] text-[color:var(--ink-600)]';
+const itemClass =
+  'grid grid-cols-[26px_minmax(0,1fr)_auto] gap-[10px] border-b border-[var(--line-soft)] px-[18px] py-3 last:border-b-0 max-[761px]:grid-cols-[24px_minmax(0,1fr)]';
+const itemAnomalyClass = 'bg-[linear-gradient(90deg,var(--danger-50),transparent_68%)]';
+const itemActionsClass =
+  'flex max-w-[190px] flex-wrap items-start justify-end gap-[6px] max-[761px]:col-start-2 max-[761px]:max-w-none max-[761px]:justify-start';
+const itemTitleClass =
+  'flex flex-wrap items-center gap-[6px] text-[12px] font-semibold text-[color:var(--ink-900)]';
+const itemMetaClass =
+  'mt-1 flex flex-wrap gap-[10px] text-[10px] text-[color:var(--ink-500)]';
+const reviewHeadClass =
+  'flex items-center gap-[10px] border-b border-[var(--line-soft)] bg-[var(--surface-soft)] px-[18px] py-[14px]';
+const reviewToolsClass =
+  'flex items-center gap-2 border-b border-[var(--line-soft)] px-[18px] py-[10px]';
+const reviewToolsLabelClass =
+  'inline-flex cursor-pointer items-center gap-[5px] text-[10.5px] text-[color:var(--ink-500)]';
+const subBlockClass =
+  'border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
+const subRowClass =
+  'flex flex-wrap items-center gap-2 py-[5px] text-[11px] text-[color:var(--ink-700)]';
+const subTitleClass =
+  'mb-2 text-[10.5px] font-[650] tracking-[0.02em] text-[color:var(--ink-600)]';
+const subGrowClass = 'min-w-[160px] flex-1';
 
 const ANOMALY_ORDER = [
   'blocked',
@@ -23,10 +65,7 @@ const ANOMALY_ORDER = [
 ];
 
 function anomalyClass(tone: string) {
-  if (tone === 'danger') return 's2-tag s2-tag-danger';
-  if (tone === 'warning') return 's2-tag s2-tag-warning';
-  if (tone === 'info') return 's2-tag s2-tag-info';
-  return 's2-tag s2-tag-neutral';
+  return `${tagClass} ${tagToneClass[tone] || tagToneClass.neutral}`;
 }
 
 function resultLabel(result: string) {
@@ -111,8 +150,8 @@ export default function DailyReview() {
       (a, b) => ANOMALY_ORDER.indexOf(a.code) - ANOMALY_ORDER.indexOf(b.code)
     );
     return (
-      <div className={`s2-item ${item.isAnomaly ? 'is-anomaly' : ''}`} key={item.id}>
-        <div className="s2-item-check">
+      <div className={`${itemClass} ${item.isAnomaly ? itemAnomalyClass : ''}`} key={item.id}>
+        <div className="pt-[2px]">
           {pending && (
             <Checkbox
               checked={selected.includes(item.id)}
@@ -122,14 +161,14 @@ export default function DailyReview() {
             />
           )}
         </div>
-        <div className="s2-item-main">
-          <div className="s2-item-title">
+        <div className="min-w-0">
+          <div className={itemTitleClass}>
             <span>{item.taskTitle || '项目级工作'}</span>
-            <span className="is-muted">· {item.author}</span>
+            <span className="font-medium text-[color:var(--ink-500)]">· {item.author}</span>
             {item.report && <Badge tone="neutral">日报 #{item.report.id}</Badge>}
             {item.entryStatus === 'blocked' && <Badge tone="danger">阻塞</Badge>}
           </div>
-          <div className="s2-item-meta">
+          <div className={itemMetaClass}>
             <span>工时 {item.hours}h</span>
             <span>
               进度 {item.progressBefore}% → {item.progressAfter}%
@@ -139,12 +178,16 @@ export default function DailyReview() {
             </span>
             {item.taskBac ? <span>BAC {item.taskBac}h</span> : null}
           </div>
-          {item.note && <div className="s2-item-note">{item.note}</div>}
+          {item.note && (
+            <div className="mt-[6px] whitespace-pre-wrap text-[11px] leading-[1.65] text-[color:var(--ink-700)]">
+              {item.note}
+            </div>
+          )}
           {item.remainingIncreaseReason && (
-            <div className="s2-note">剩余上调原因：{item.remainingIncreaseReason}</div>
+            <div className={noteClass}>剩余上调原因：{item.remainingIncreaseReason}</div>
           )}
           {anomalies.length > 0 && (
-            <div className="s2-anomaly-tags">
+            <div className="mt-[6px] flex flex-wrap gap-[5px]">
               {anomalies.map((anomaly) => (
                 <span className={anomalyClass(anomaly.tone)} key={anomaly.code}>
                   {anomaly.label}
@@ -153,7 +196,7 @@ export default function DailyReview() {
             </div>
           )}
           {item.evidence && item.evidence.length > 0 && (
-            <div className="s2-item-meta">
+            <div className={itemMetaClass}>
               {item.evidence.map((evidence, index) => (
                 <a key={evidence.id ?? index} href={evidence.url} target="_blank" rel="noreferrer">
                   证据 {index + 1}
@@ -162,7 +205,7 @@ export default function DailyReview() {
             </div>
           )}
         </div>
-        <div className="s2-item-actions">
+        <div className={itemActionsClass}>
           {pending ? (
             reviewable ? (
               <>
@@ -195,7 +238,7 @@ export default function DailyReview() {
               </>
             ) : null
           ) : (
-            <span className="s2-item-result">
+            <span className="self-center whitespace-nowrap text-[10px] text-[color:var(--ink-500)]">
               {resultLabel(item.reviewResult)} · {item.reviewedBy || '—'}
             </span>
           )}
@@ -211,19 +254,21 @@ export default function DailyReview() {
     const reviewGroup =
       Boolean(actor) && (can('daily:viewAll') || group.items.some((item) => item.projectOwner === actor?.name));
     return (
-      <section className="panel s2-review-project" key={group.projectId}>
-        <div className="s2-review-head">
-          <span className="s2-code">{group.projectCode}</span>
-          <h3>{group.projectName}</h3>
-          <div className="s2-counts">
-            <span className={`s2-count-pill ${group.anomalyCount ? 'is-danger' : ''}`}>
+      <section className="panel mb-[14px] overflow-hidden" key={group.projectId}>
+        <div className={reviewHeadClass}>
+          <span className="tracking-[0.02em] text-[10.5px] text-[color:var(--ink-400)] [font-family:var(--font-display)]">
+            {group.projectCode}
+          </span>
+          <h3 className="text-[13px] font-[650] text-[color:var(--ink-900)]">{group.projectName}</h3>
+          <div className={countsClass}>
+            <span className={`${countPillClass} ${group.anomalyCount ? countPillDangerClass : ''}`}>
               异常 {group.anomalyCount}
             </span>
-            <span className={`s2-count-pill ${group.pendingCount ? 'is-warning' : ''}`}>
+            <span className={`${countPillClass} ${group.pendingCount ? countPillWarningClass : ''}`}>
               待审 {group.pendingCount}
             </span>
-            <span className="s2-count-pill">条目 {group.items.length}</span>
-            <span className="s2-count-pill">
+            <span className={countPillClass}>条目 {group.items.length}</span>
+            <span className={countPillClass}>
               日报 {group.reports.length} 份 / {group.reports.reduce((sum, report) => sum + Number(report.totalHours || 0), 0)}h
             </span>
           </div>
@@ -232,7 +277,7 @@ export default function DailyReview() {
         {group.items.filter((item) => item.isAnomaly).map(renderItem)}
 
         {pendingNormal.length > 0 && (
-          <div className="s2-review-tools">
+          <div className={reviewToolsClass}>
             <button
               className="btn btn-ghost btn-sm"
               onClick={() =>
@@ -242,7 +287,7 @@ export default function DailyReview() {
               {expandedGroup ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               {expandedGroup ? '收起正常条目' : `展开正常条目（${pendingNormal.length} 条待审）`}
             </button>
-            <span className="s2-spacer" />
+            <span className={spacerClass} />
             {reviewGroup && (
               <button
                 className="btn btn-secondary btn-sm"
@@ -259,10 +304,10 @@ export default function DailyReview() {
         {expandedGroup && (
           <>
             {normalItems(group).length > 0 && (
-              <div className="s2-review-tools">
+              <div className={reviewToolsClass}>
                 {reviewGroup && (
                   <>
-                    <label>
+                    <label className={reviewToolsLabelClass}>
                       <Checkbox
                         checked={groupSelected.length === pendingNormal.length && pendingNormal.length > 0}
                         onCheckedChange={() =>
@@ -275,7 +320,7 @@ export default function DailyReview() {
                       />
                       选中本组 {pendingNormal.length} 条
                     </label>
-                    <span className="s2-spacer" />
+                    <span className={spacerClass} />
                     <button
                       className="btn btn-primary btn-sm"
                       disabled={busy || groupSelected.length === 0}
@@ -292,28 +337,28 @@ export default function DailyReview() {
         )}
 
         {(group.nonProject.length > 0 || group.tempTasks.length > 0) && (
-          <div className="s2-sub-block">
+          <div className={subBlockClass}>
             {group.tempTasks.length > 0 && (
               <>
-                <h4>待审核临时任务（{group.tempTasks.length}）</h4>
+                <h4 className={subTitleClass}>待审核临时任务（{group.tempTasks.length}）</h4>
                 {group.tempTasks.map((task) => (
-                  <div className="s2-sub-row" key={task.id}>
-                    <span className="s2-tag s2-tag-info">临时任务</span>
-                    <span className="s2-grow">
+                  <div className={subRowClass} key={task.id}>
+                    <span className={`${tagClass} ${tagToneClass.info}`}>临时任务</span>
+                    <span className={subGrowClass}>
                       {task.title} · {task.assignee} · 估算 {task.estimateHours}h
                     </span>
-                    <span className="s2-tag s2-tag-neutral">等待 {task.waitingWorkdays ?? 0} 个工作日</span>
+                    <span className={`${tagClass} ${tagToneClass.neutral}`}>等待 {task.waitingWorkdays ?? 0} 个工作日</span>
                   </div>
                 ))}
               </>
             )}
             {group.nonProject.length > 0 && (
               <>
-                <h4>计划外工作（{group.nonProject.length}）</h4>
+                <h4 className={subTitleClass}>计划外工作（{group.nonProject.length}）</h4>
                 {group.nonProject.map((entry) => (
-                  <div className="s2-sub-row" key={entry.id}>
-                    <span className="s2-tag s2-tag-warning">计划外</span>
-                    <span className="s2-grow">
+                  <div className={subRowClass} key={entry.id}>
+                    <span className={`${tagClass} ${tagToneClass.warning}`}>计划外</span>
+                    <span className={subGrowClass}>
                       {entry.note} · {entry.hours}h
                     </span>
                   </div>
@@ -340,11 +385,10 @@ export default function DailyReview() {
         }
       />
 
-      <div className="s2-toolbar">
-        <label className="s2-field">
-          <span>审阅日期</span>
+      <div className={toolbarClass}>
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>审阅日期</span>
           <input
-            className="s2-input"
             type="date"
             value={date}
             onChange={(event) => {
@@ -353,32 +397,33 @@ export default function DailyReview() {
             }}
           />
         </label>
-        <label className="s2-field">
-          <span>项目</span>
-          <select
-            className="s2-select"
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>项目</span>
+          <Select
             value={projectId}
-            onChange={(event) => {
-              setProjectId(event.target.value);
+            options={[
+              { value: '', label: '全部项目' },
+              ...(projectData?.projects ?? []).map((project) => ({
+                value: String(project.id),
+                label: `${project.code} ${project.name}`
+              }))
+            ]}
+            onChange={(value) => {
+              setProjectId(value);
               setSelected([]);
             }}
-          >
-            <option value="">全部项目</option>
-            {(projectData?.projects ?? []).map((project) => (
-              <option value={project.id} key={project.id}>
-                {project.code} {project.name}
-              </option>
-            ))}
-          </select>
+            ariaLabel="按项目筛选"
+            triggerClassName={selectTriggerClass}
+          />
         </label>
-        <span className="s2-spacer" />
+        <span className={spacerClass} />
         {summary && (
-          <div className="s2-counts">
-            <span className="s2-count-pill">项目 {summary.projects}</span>
-            <span className="s2-count-pill">条目 {summary.items}</span>
-            <span className="s2-count-pill is-danger">异常 {summary.anomalies}</span>
-            <span className="s2-count-pill is-warning">待审 {summary.pending}</span>
-            <span className="s2-count-pill">已选 {selected.length}</span>
+          <div className={countsClass}>
+            <span className={countPillClass}>项目 {summary.projects}</span>
+            <span className={countPillClass}>条目 {summary.items}</span>
+            <span className={`${countPillClass} ${countPillDangerClass}`}>异常 {summary.anomalies}</span>
+            <span className={`${countPillClass} ${countPillWarningClass}`}>待审 {summary.pending}</span>
+            <span className={countPillClass}>已选 {selected.length}</span>
           </div>
         )}
         {canReviewAny && (
@@ -437,7 +482,7 @@ export default function DailyReview() {
         }
       >
         <textarea
-          className="s2-textarea"
+          className="min-h-[68px] resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]"
           value={comment}
           onChange={(event) => setComment(event.target.value)}
           placeholder={dialog?.action === 'request_change' ? '说明需要修改的内容（必填）' : '填写审阅意见'}

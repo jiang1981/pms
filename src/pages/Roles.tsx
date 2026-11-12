@@ -29,7 +29,69 @@ import {
   Modal,
   PageHeader
 } from '../components/ui';
-import './system.css';
+
+const panelHeadClass =
+  'panel-head flex items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-[18px] [&_svg]:text-[color:var(--ink-300)]';
+const panelTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[14.5px] font-bold text-[color:var(--ink-900)]';
+const panelSubClass = 'mb-0 mt-[5px] text-[11px] leading-[1.6] text-[color:var(--ink-500)]';
+
+const layoutClass =
+  'grid grid-cols-[296px_minmax(0,1fr)] items-start gap-[18px] max-[1181px]:grid-cols-1';
+const roleListClass = 'flex max-h-[640px] flex-col overflow-y-auto p-2';
+const roleEntryBaseClass =
+  'relative mt-[3px] grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[11px] border border-transparent bg-transparent px-3 pb-3 pt-[11px] text-left transition-[background,border-color] duration-[0.16s] hover:bg-[var(--hover-surface)]';
+const roleEntryActiveClass = 'border-[#cfdcd3] bg-[#f2f7f3] shadow-[inset_3px_0_0_#2f6b5f]';
+const roleEntryMainClass = 'flex min-w-0 flex-col gap-[3px]';
+const roleEntryTitleClass = 'text-[12.5px] font-[600] text-[color:var(--ink-900)]';
+const roleEntryMetaClass = 'text-[9.5px] tracking-[0.02em] text-[color:var(--ink-500)]';
+const roleScopeClass =
+  'col-span-full w-fit rounded-full bg-[#eef1ec] px-[7px] py-[2px] text-[8.5px] font-[600] tracking-[0.08em] text-[color:var(--ink-500)]';
+const roleScopeSystemClass = 'bg-[#e6efe9] text-[#2f6b5f]';
+const roleScopeCustomClass = 'bg-[#f6eedd] text-[#8a6a2c]';
+const roleDetailPanelClass = 'px-5 pb-[22px] pt-0';
+const roleDetailActionsClass = 'flex items-center gap-2';
+
+const permissionItemShapeClass =
+  'items-start gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[9px] text-left transition-[border-color,background,box-shadow] duration-[0.16s] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] disabled:cursor-default disabled:opacity-75';
+const permissionItemBaseClass = `grid grid-cols-[20px_minmax(0,1fr)] ${permissionItemShapeClass}`;
+const permissionItemOnClass = 'border-[#2f6b5f] bg-[#f1f7f3] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
+const permissionCheckClass =
+  'mt-px inline-flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface)] text-white';
+const permissionCheckOnClass = 'border-[#2f6b5f] bg-[#2f6b5f]';
+const permissionItemMainClass = 'flex min-w-0 flex-col gap-[2px]';
+const permissionItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
+const permissionItemHintClass = 'text-[9.5px] leading-[1.55] text-[color:var(--ink-500)]';
+const permissionCodeClass =
+  'col-start-2 justify-self-start rounded-[5px] bg-[#eef1ec] px-[6px] py-px text-[8.5px] text-[color:var(--ink-400)]';
+
+const permissionMatrixClass = 'flex flex-col gap-4';
+const permissionGroupHeadClass = 'flex items-center justify-between gap-3 px-[2px] pb-2';
+const permissionGroupHeadMainClass = 'flex items-baseline gap-[9px]';
+const permissionGroupTitleClass = 'text-[11.5px] font-bold tracking-[0.06em] text-[color:var(--ink-900)]';
+const permissionGroupHintClass = 'text-[10px] text-[color:var(--ink-400)]';
+const permissionItemsClass =
+  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+
+const dataScopeOptionsClass =
+  'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+const dataScopeCardClass = `grid grid-cols-[20px_minmax(0,1fr)_auto] ${permissionItemShapeClass}`;
+const dataScopeImpactClass = 'not-italic text-[9.5px] text-[#2f6b5f]';
+const dataScopeImpactOnClass = 'text-[#245a4f]';
+const dataScopeWarnClass = 'mx-[2px] mb-0 mt-2 text-[10px] text-[#8a6a2c]';
+
+const roleMembersClass =
+  'mt-5 rounded-xl border border-[var(--line)] bg-[#fbfcfa] px-4 py-[15px]';
+const roleMembersHeaderClass = 'flex items-center gap-2 text-[color:var(--ink-900)]';
+const roleMembersTitleClass = 'text-[11.5px] font-bold tracking-[0.05em]';
+const roleMembersCountClass = 'ml-auto text-[9.5px] text-[color:var(--ink-400)]';
+const roleMemberChipsClass = 'mt-3 flex flex-wrap gap-[7px]';
+const memberChipClass =
+  'inline-flex items-center gap-[5px] rounded-full border border-[var(--line)] bg-[var(--surface)] px-[10px] py-1 text-[10.5px] text-[color:var(--ink-800)]';
+const memberChipDisabledClass = 'border-dashed bg-[#f4f2f0] text-[color:var(--ink-400)]';
+const roleMemberEmptyClass = 'mb-0 mt-[10px] text-[10.5px] leading-[1.65] text-[color:var(--ink-500)]';
+const confirmClass =
+  'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
 
 interface RoleDraft {
   label: string;
@@ -180,7 +242,7 @@ export default function Roles() {
   };
 
   return (
-    <div className="page system-page roles-page">
+    <div className="page">
       <PageHeader
         eyebrow="系统设置"
         title="角色设置"
@@ -195,31 +257,35 @@ export default function Roles() {
         }
       />
 
-      <div className="system-layout">
-        <section className="panel role-list-panel">
-          <header className="panel-head">
+      <div className={layoutClass}>
+        <section className="panel overflow-hidden">
+          <header className={panelHeadClass}>
             <div>
-              <h2>角色</h2>
-              <p>{roles.length} 个角色 · {data?.users.length || 0} 个账号</p>
+              <h2 className={panelTitleClass}>角色</h2>
+              <p className={panelSubClass}>{roles.length} 个角色 · {data?.users.length || 0} 个账号</p>
             </div>
             <Layers size={17} />
           </header>
-          <div className="role-list">
+          <div className={roleListClass}>
             {roles.map((role) => {
               const memberCount = role.memberCount || 0;
               const disabledCount = memberCount - (role.activeCount || 0);
               return (
                 <button
                   key={role.id}
-                  className={`role-entry ${role.id === selectedId ? 'active' : ''}`}
+                  className={`${roleEntryBaseClass} ${role.id === selectedId ? roleEntryActiveClass : ''}`}
                   onClick={() => setSelectedId(role.id)}
                 >
-                  <span className={`role-scope scope-${role.scope}`}>
+                  <span
+                    className={`${roleScopeClass} ${
+                      role.scope === 'system' ? roleScopeSystemClass : roleScopeCustomClass
+                    }`}
+                  >
                     {role.scope === 'system' ? '内置' : '自定义'}
                   </span>
-                  <div className="role-entry-main">
-                    <strong>{role.label}</strong>
-                    <span>
+                  <div className={roleEntryMainClass}>
+                    <strong className={roleEntryTitleClass}>{role.label}</strong>
+                    <span className={roleEntryMetaClass}>
                       {memberCount} 人参与 · {visiblePermissionCount(role.permissions, permissionGroups)} 项权限 · {dataScopeLabel(role.dataScope)}
                     </span>
                   </div>
@@ -230,18 +296,18 @@ export default function Roles() {
           </div>
         </section>
 
-        <section className="panel role-detail-panel">
+        <section className={`panel ${roleDetailPanelClass}`}>
           {!selected || !draft ? (
             <EmptyState icon={ShieldCheck} title="选择左侧角色" description="选中角色后可查看并调整它的权限矩阵。" />
           ) : (
             <>
-              <header className="panel-head">
+              <header className={panelHeadClass}>
                 <div>
-                  <h2>{selected.label}</h2>
-                  <p>{selected.description || '暂无角色说明'}</p>
+                  <h2 className={panelTitleClass}>{selected.label}</h2>
+                  <p className={panelSubClass}>{selected.description || '暂无角色说明'}</p>
                   <Badge tone="info">{dataScopeLabel(draft.dataScope)}</Badge>
                 </div>
-                <div className="role-detail-actions">
+                <div className={roleDetailActionsClass}>
                   {selected.scope === 'custom' && editable ? (
                     <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(selected)}>
                       <Trash2 size={15} />
@@ -272,7 +338,7 @@ export default function Roles() {
                 </div>
               </header>
 
-              <div className="role-meta form-grid">
+              <div className="form-grid mt-[18px]">
                 <FormField label="角色名称" required span={2}>
                   <input
                     className="input"
@@ -292,53 +358,58 @@ export default function Roles() {
                 </FormField>
               </div>
 
-              <div className="data-scope-block">
-                <div className="permission-group-head">
-                  <div>
-                    <strong>数据范围</strong>
-                    <span>角色能看到的项目与下属数据，不改变角色能做什么</span>
+              <div className="mt-[18px]">
+                <div className={permissionGroupHeadClass}>
+                  <div className={permissionGroupHeadMainClass}>
+                    <strong className={permissionGroupTitleClass}>数据范围</strong>
+                    <span className={permissionGroupHintClass}>角色能看到的项目与下属数据，不改变角色能做什么</span>
                   </div>
                   <Badge tone="info">{dataScopeLabel(draft.dataScope)}</Badge>
                 </div>
-                <div className="data-scope-options">
-                  {DATA_SCOPE_OPTIONS.map((option) => (
-                    <button
-                      key={option.key}
-                      type="button"
-                      className={`permission-item data-scope-card ${draft.dataScope === option.key ? 'on' : ''}`}
-                      disabled={!editable}
-                      onClick={() => setDraft({ ...draft, dataScope: option.key })}
-                    >
-                      <span className="permission-check">
-                        {draft.dataScope === option.key ? <Check size={12} /> : null}
-                      </span>
-                      <div>
-                        <strong>{option.label}</strong>
-                        <span>{option.description}</span>
-                        <em>{option.impact}</em>
-                      </div>
-                      <code>{option.key}</code>
-                    </button>
-                  ))}
+                <div className={dataScopeOptionsClass}>
+                  {DATA_SCOPE_OPTIONS.map((option) => {
+                    const isActive = draft.dataScope === option.key;
+                    return (
+                      <button
+                        key={option.key}
+                        type="button"
+                        className={`${dataScopeCardClass} ${isActive ? permissionItemOnClass : ''}`}
+                        disabled={!editable}
+                        onClick={() => setDraft({ ...draft, dataScope: option.key })}
+                      >
+                        <span className={`${permissionCheckClass} ${isActive ? permissionCheckOnClass : ''}`}>
+                          {isActive ? <Check size={12} /> : null}
+                        </span>
+                        <div className={permissionItemMainClass}>
+                          <strong className={permissionItemTitleClass}>{option.label}</strong>
+                          <span className={permissionItemHintClass}>{option.description}</span>
+                          <em className={`${dataScopeImpactClass} ${isActive ? dataScopeImpactOnClass : ''}`}>
+                            {option.impact}
+                          </em>
+                        </div>
+                        <code className={permissionCodeClass}>{option.key}</code>
+                      </button>
+                    );
+                  })}
                 </div>
                 {selected.scope === 'system' ? (
-                  <p className="data-scope-warn">
+                  <p className={dataScopeWarnClass}>
                     内置角色的数据范围可以调整，但会立即影响该角色下所有成员的可见范围，保存前会再次确认。
                   </p>
                 ) : null}
               </div>
 
-              <div className="permission-matrix">
+              <div className={permissionMatrixClass}>
                 {permissionGroups.map((group) => {
                   const keys = group.permissions.map((permission) => permission.key);
                   const checked = keys.filter((key) => draft.permissions.includes(key)).length;
                   const allChecked = checked === keys.length;
                   return (
-                    <div className="permission-group" key={group.key}>
-                      <div className="permission-group-head">
-                        <div>
-                          <strong>{group.label}</strong>
-                          <span>{group.hint}</span>
+                    <div key={group.key}>
+                      <div className={permissionGroupHeadClass}>
+                        <div className={permissionGroupHeadMainClass}>
+                          <strong className={permissionGroupTitleClass}>{group.label}</strong>
+                          <span className={permissionGroupHintClass}>{group.hint}</span>
                         </div>
                         {editable ? (
                           <button
@@ -349,24 +420,24 @@ export default function Roles() {
                           </button>
                         ) : null}
                       </div>
-                      <div className="permission-items">
+                      <div className={permissionItemsClass}>
                         {group.permissions.map((permission) => {
                           const isActive = draft.permissions.includes(permission.key);
                           return (
                             <button
                               key={permission.key}
-                              className={`permission-item ${isActive ? 'on' : ''}`}
+                              className={`${permissionItemBaseClass} ${isActive ? permissionItemOnClass : ''}`}
                               disabled={!editable}
                               onClick={() => toggle(permission.key)}
                             >
-                              <span className="permission-check">
+                              <span className={`${permissionCheckClass} ${isActive ? permissionCheckOnClass : ''}`}>
                                 {isActive ? <Check size={12} /> : null}
                               </span>
-                              <div>
-                                <strong>{permission.label}</strong>
-                                <span>{permission.hint}</span>
+                              <div className={permissionItemMainClass}>
+                                <strong className={permissionItemTitleClass}>{permission.label}</strong>
+                                <span className={permissionItemHintClass}>{permission.hint}</span>
                               </div>
-                              <code>{permission.key}</code>
+                              <code className={permissionCodeClass}>{permission.key}</code>
                             </button>
                           );
                         })}
@@ -376,25 +447,27 @@ export default function Roles() {
                 })}
               </div>
 
-              <div className="role-members">
-                <header>
+              <div className={roleMembersClass}>
+                <header className={roleMembersHeaderClass}>
                   <Users size={16} />
-                  <strong>成员</strong>
-                  <span>{selected.members?.length || 0} 人使用该角色</span>
+                  <strong className={roleMembersTitleClass}>成员</strong>
+                  <span className={roleMembersCountClass}>{selected.members?.length || 0} 人使用该角色</span>
                 </header>
                 {selected.members?.length ? (
-                  <div className="role-member-chips">
+                  <div className={roleMemberChipsClass}>
                     {selected.members.map((member) => (
                       <span
                         key={member.name}
-                        className={`member-chip ${member.status !== 'active' ? 'disabled' : ''}`}
+                        className={`${memberChipClass} ${
+                          member.status !== 'active' ? memberChipDisabledClass : ''
+                        }`}
                       >
                         {member.name}
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <p className="role-member-empty">
+                  <p className={roleMemberEmptyClass}>
                     还没有成员使用该角色，可在「用户管理」中分配；勾选「角色与权限设置」前建议先分配成员。
                   </p>
                 )}
@@ -470,7 +543,7 @@ export default function Roles() {
           </>
         }
       >
-        <p className="system-confirm">
+        <p className={confirmClass}>
           <KeyRound size={18} />
           删除「{deleting?.label}」后不可恢复，角色下的成员需要先在用户管理中重新分配。
         </p>

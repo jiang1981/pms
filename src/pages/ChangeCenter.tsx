@@ -8,9 +8,43 @@ import { api } from '../lib/api';
 import { useSession } from '../lib/session';
 import { formatDate, formatDateTime, todayLabel } from '../lib/format';
 import type { BaselineChange, TempTask } from '../lib/types';
-import './stage2.css';
+import { Select } from '../components/ui/select';
 
 type Tab = 'temp' | 'baseline';
+
+const toolbarClass = 'mb-4 flex flex-wrap items-center gap-[10px]';
+const tabsClass =
+  'inline-flex rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-[3px]';
+const tabButtonClass =
+  'h-[30px] rounded-[7px] border-0 bg-transparent px-[13px] text-[11px] font-semibold text-[color:var(--ink-500)]';
+const tabButtonActiveClass =
+  'bg-[var(--surface)]! text-[color:var(--accent-700)]! shadow-[var(--shadow-sm)]';
+const fieldClass = 'flex flex-col gap-[4px]';
+const fieldLabelClass = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const selectTriggerClass = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
+const spacerClass = 'flex-1';
+const hintClass = 'text-[10px] leading-[1.6] text-[color:var(--ink-400)]';
+const tagClass = 'rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+const tagToneClass: Record<string, string> = {
+  danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
+  warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
+  info: 'bg-[var(--info-50)] text-[color:var(--info-700)]',
+  neutral: 'bg-[var(--surface-muted)] text-[color:var(--ink-600)]'
+};
+const rowCardClass = 'border-b border-[var(--line-soft)] px-[18px] py-[14px] last:border-b-0';
+const rowTopClass = 'flex flex-wrap items-center gap-2';
+const rowTopStrongClass = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
+const rowBodyClass =
+  'mt-2 grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-[14px] gap-y-[8px] rounded-[9px] bg-[var(--surface-soft)] px-[11px] py-[9px]';
+const rowBodyLabelClass = 'block text-[9px] text-[color:var(--ink-400)]';
+const rowBodyValueClass = 'mt-px block text-[11.5px] font-semibold text-[color:var(--ink-800)]';
+const rowReasonClass = 'mt-2 text-[11px] leading-[1.65] text-[color:var(--ink-700)]';
+const rowActionsClass = 'mt-[10px] flex flex-wrap gap-[6px]';
+const noteClass =
+  'mt-2 rounded-r-[7px] border-l-2 border-[var(--line-strong)] bg-[var(--surface-soft)] px-[10px] py-[7px] text-[10.5px] leading-[1.6] text-[color:var(--ink-600)]';
+const inlineFormClass =
+  'grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[10px] pt-1';
+const textareaClass = 'min-h-[68px] resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
 
 const TEMP_STATUS: Record<string, { label: string; tone: 'warning' | 'success' | 'danger' }> = {
   pending: { label: '待审核', tone: 'warning' },
@@ -121,26 +155,38 @@ export default function ChangeCenter() {
         }
       />
 
-      <div className="s2-toolbar">
-        <div className="s2-tabs">
-          <button className={tab === 'temp' ? 'active' : ''} onClick={() => setTab('temp')}>
+      <div className={toolbarClass}>
+        <div className={tabsClass}>
+          <button
+            className={`${tabButtonClass} ${tab === 'temp' ? tabButtonActiveClass : ''}`}
+            onClick={() => setTab('temp')}
+          >
             临时任务
           </button>
-          <button className={tab === 'baseline' ? 'active' : ''} onClick={() => setTab('baseline')}>
+          <button
+            className={`${tabButtonClass} ${tab === 'baseline' ? tabButtonActiveClass : ''}`}
+            onClick={() => setTab('baseline')}
+          >
             基线变更
           </button>
         </div>
-        <label className="s2-field">
-          <span>状态</span>
-          <select className="s2-select" value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="pending">待处理</option>
-            <option value="approved">已通过</option>
-            <option value="rejected">已驳回</option>
-            <option value="all">全部</option>
-          </select>
+        <label className={fieldClass}>
+          <span className={fieldLabelClass}>状态</span>
+          <Select
+            value={status}
+            options={[
+              { value: 'pending', label: '待处理' },
+              { value: 'approved', label: '已通过' },
+              { value: 'rejected', label: '已驳回' },
+              { value: 'all', label: '全部' }
+            ]}
+            onChange={(value) => setStatus(value)}
+            ariaLabel="按状态筛选"
+            triggerClassName={selectTriggerClass}
+          />
         </label>
-        <span className="s2-spacer" />
-        <span className="s2-hint">
+        <span className={spacerClass} />
+        <span className={hintClass}>
           临时任务通过后自动生成任务并追加项目基线；驳回则归入计划外工作。
         </span>
         <button className="btn btn-ghost btn-sm" onClick={active.reload}>
@@ -237,7 +283,7 @@ export default function ChangeCenter() {
         }
       >
         <textarea
-          className="s2-textarea"
+          className={textareaClass}
           value={note}
           onChange={(event) => setNote(event.target.value)}
           placeholder="填写审核意见（可选）"
@@ -262,36 +308,36 @@ export default function ChangeCenter() {
           </>
         }
       >
-        <div className="s2-inline-form">
-          <label className="s2-field">
-            <span>项目</span>
-            <select
-              className="s2-select"
+        <div className={inlineFormClass}>
+          <label className={fieldClass}>
+            <span className={fieldLabelClass}>项目</span>
+            <Select
               value={form.projectId}
-              onChange={(event) => setForm((prev) => ({ ...prev, projectId: event.target.value }))}
-            >
-              <option value="">选择项目</option>
-              {(projectData?.projects ?? []).map((project) => (
-                <option value={project.id} key={project.id}>
-                  {project.code} {project.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '选择项目' },
+                ...(projectData?.projects ?? []).map((project) => ({
+                  value: String(project.id),
+                  label: `${project.code} ${project.name}`
+                }))
+              ]}
+              onChange={(value) => setForm((prev) => ({ ...prev, projectId: value }))}
+              ariaLabel="选择项目"
+              triggerClassName={selectTriggerClass}
+            />
           </label>
-          <label className="s2-field">
-            <span>变更后 BAC（工时）</span>
+          <label className={fieldClass}>
+            <span className={fieldLabelClass}>变更后 BAC（工时）</span>
             <input
-              className="s2-input"
               type="number"
               min={0}
               value={form.bacAfter}
               onChange={(event) => setForm((prev) => ({ ...prev, bacAfter: event.target.value }))}
             />
           </label>
-          <label className="s2-field s2-span-2">
-            <span>变更原因</span>
+          <label className={`${fieldClass} col-span-2`}>
+            <span className={fieldLabelClass}>变更原因</span>
             <textarea
-              className="s2-textarea"
+              className={textareaClass}
               value={form.reason}
               onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))}
               placeholder="说明范围变化、需求变更或估算调整的依据"
@@ -316,54 +362,54 @@ function TempTaskRow({
   const pending = row.status === 'pending';
   const { can } = useSession();
   return (
-    <div className="s2-row-card">
-      <div className="s2-row-top">
+    <div className={rowCardClass}>
+      <div className={rowTopClass}>
         <Badge tone={meta.tone} dot>
           {meta.label}
         </Badge>
-        <strong>{row.title}</strong>
-        <span className="s2-tag s2-tag-neutral">{row.projectCode}</span>
+        <strong className={rowTopStrongClass}>{row.title}</strong>
+        <span className={`${tagClass} ${tagToneClass.neutral}`}>{row.projectCode}</span>
         {row.status === 'pending' && (
-          <span className="s2-tag s2-tag-warning">等待 {row.waitingWorkdays ?? 0} 个工作日</span>
+          <span className={`${tagClass} ${tagToneClass.warning}`}>等待 {row.waitingWorkdays ?? 0} 个工作日</span>
         )}
       </div>
-      <div className="s2-row-body">
+      <div className={rowBodyClass}>
         <div>
-          <span>申请人 / 责任人</span>
-          <strong>{row.assignee || '—'}</strong>
+          <span className={rowBodyLabelClass}>申请人 / 责任人</span>
+          <strong className={rowBodyValueClass}>{row.assignee || '—'}</strong>
         </div>
         <div>
-          <span>估算工时</span>
-          <strong>{row.estimateHours}h</strong>
+          <span className={rowBodyLabelClass}>估算工时</span>
+          <strong className={rowBodyValueClass}>{row.estimateHours}h</strong>
         </div>
         <div>
-          <span>计划日期</span>
-          <strong>{row.planDate ? formatDate(row.planDate) : '—'}</strong>
+          <span className={rowBodyLabelClass}>计划日期</span>
+          <strong className={rowBodyValueClass}>{row.planDate ? formatDate(row.planDate) : '—'}</strong>
         </div>
         <div>
-          <span>来源日报</span>
-          <strong>{row.reportDate ? formatDate(row.reportDate) : '手工提交'}</strong>
+          <span className={rowBodyLabelClass}>来源日报</span>
+          <strong className={rowBodyValueClass}>{row.reportDate ? formatDate(row.reportDate) : '手工提交'}</strong>
         </div>
         <div>
-          <span>申请时间</span>
-          <strong>{formatDateTime(row.appliedAt)}</strong>
+          <span className={rowBodyLabelClass}>申请时间</span>
+          <strong className={rowBodyValueClass}>{formatDateTime(row.appliedAt)}</strong>
         </div>
         <div>
-          <span>审核人</span>
-          <strong>{row.reviewer || '—'}</strong>
+          <span className={rowBodyLabelClass}>审核人</span>
+          <strong className={rowBodyValueClass}>{row.reviewer || '—'}</strong>
         </div>
       </div>
-      {row.reason && <div className="s2-row-reason">申请原因：{row.reason}</div>}
-      {row.reviewNote && <div className="s2-note">审核意见：{row.reviewNote}</div>}
+      {row.reason && <div className={rowReasonClass}>申请原因：{row.reason}</div>}
+      {row.reviewNote && <div className={noteClass}>审核意见：{row.reviewNote}</div>}
       {row.status !== 'pending' && (
-        <div className="s2-note">
+        <div className={noteClass}>
           {row.status === 'approved'
             ? `已生成任务 #${row.taskId ?? '—'}，估算工时已追加到项目基线。`
             : '已驳回，工时归入计划外工作。'}
         </div>
       )}
       {pending && can('project:change:decide') && (
-        <div className="s2-row-actions">
+        <div className={rowActionsClass}>
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onDecide('approved')}>
             <Check size={13} />
             通过并追加基线
@@ -392,60 +438,60 @@ function BaselineChangeRow({
   const { can } = useSession();
   const delta = Number(row.bacAfter) - Number(row.bacBefore);
   return (
-    <div className="s2-row-card">
-      <div className="s2-row-top">
+    <div className={rowCardClass}>
+      <div className={rowTopClass}>
         <Badge tone={meta.tone} dot>
           {meta.label}
         </Badge>
-        <strong>{row.taskTitle || `${row.projectName} 项目基线`}</strong>
-        <span className="s2-tag s2-tag-neutral">{row.projectCode}</span>
-        <span className="s2-tag s2-tag-info">{row.source === 'temp_task' ? '临时任务追加' : row.source === 'daily_report' ? '日报剩余上调' : '手工申请'}</span>
+        <strong className={rowTopStrongClass}>{row.taskTitle || `${row.projectName} 项目基线`}</strong>
+        <span className={`${tagClass} ${tagToneClass.neutral}`}>{row.projectCode}</span>
+        <span className={`${tagClass} ${tagToneClass.info}`}>{row.source === 'temp_task' ? '临时任务追加' : row.source === 'daily_report' ? '日报剩余上调' : '手工申请'}</span>
         {row.status === 'pending' && (
-          <span className="s2-tag s2-tag-warning">等待 {row.waitingWorkdays ?? 0} 个工作日</span>
+          <span className={`${tagClass} ${tagToneClass.warning}`}>等待 {row.waitingWorkdays ?? 0} 个工作日</span>
         )}
       </div>
-      <div className="s2-row-body">
+      <div className={rowBodyClass}>
         <div>
-          <span>BAC 变化</span>
-          <strong>
+          <span className={rowBodyLabelClass}>BAC 变化</span>
+          <strong className={rowBodyValueClass}>
             {row.bacBefore}h <ArrowRight size={11} /> {row.bacAfter}h（{delta > 0 ? '+' : ''}
             {Math.round(delta * 100) / 100}h）
           </strong>
         </div>
         <div>
-          <span>剩余工时</span>
-          <strong>
+          <span className={rowBodyLabelClass}>剩余工时</span>
+          <strong className={rowBodyValueClass}>
             {row.remainingBefore ?? '—'}h → {row.remainingAfter ?? '—'}h
           </strong>
         </div>
         <div>
-          <span>基线完工</span>
-          <strong>
+          <span className={rowBodyLabelClass}>基线完工</span>
+          <strong className={rowBodyValueClass}>
             {row.finishBefore ? formatDate(row.finishBefore) : '—'} → {row.finishAfter ? formatDate(row.finishAfter) : '—'}
           </strong>
         </div>
         <div>
-          <span>申请人</span>
-          <strong>{row.applicant}</strong>
+          <span className={rowBodyLabelClass}>申请人</span>
+          <strong className={rowBodyValueClass}>{row.applicant}</strong>
         </div>
         <div>
-          <span>申请时间</span>
-          <strong>{formatDateTime(row.appliedAt)}</strong>
+          <span className={rowBodyLabelClass}>申请时间</span>
+          <strong className={rowBodyValueClass}>{formatDateTime(row.appliedAt)}</strong>
         </div>
         <div>
-          <span>审批人</span>
-          <strong>{row.approver || '—'}</strong>
+          <span className={rowBodyLabelClass}>审批人</span>
+          <strong className={rowBodyValueClass}>{row.approver || '—'}</strong>
         </div>
       </div>
-      <div className="s2-row-reason">
+      <div className={rowReasonClass}>
         <FileDiff size={12} /> 变更原因：{row.reason}
       </div>
-      {row.reviewNote && <div className="s2-note">审批意见：{row.reviewNote}</div>}
+      {row.reviewNote && <div className={noteClass}>审批意见：{row.reviewNote}</div>}
       {row.status === 'rejected' && (
-        <div className="s2-note">已驳回，BAC 保持 {row.bacBefore}h，偏差继续体现在 EAC / CPI。</div>
+        <div className={noteClass}>已驳回，BAC 保持 {row.bacBefore}h，偏差继续体现在 EAC / CPI。</div>
       )}
       {pending && can('project:change:decide') && (
-        <div className="s2-row-actions">
+        <div className={rowActionsClass}>
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onDecide('approved')}>
             <Check size={13} />
             通过并更新 BAC

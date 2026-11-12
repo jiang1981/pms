@@ -25,7 +25,93 @@ import {
   Modal,
   PageHeader
 } from '../components/ui';
-import './system.css';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+
+const panelHeadClass =
+  'panel-head flex items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-[18px] [&_svg]:text-[color:var(--ink-300)]';
+const panelTitleClass =
+  'm-0 [font-family:var(--font-display)] text-[14.5px] font-bold text-[color:var(--ink-900)]';
+const panelSubClass = 'mb-0 mt-[5px] text-[11px] leading-[1.6] text-[color:var(--ink-500)]';
+
+const statsClass = 'mb-4 grid grid-cols-[repeat(auto-fit,minmax(178px,1fr))] gap-3';
+const statClass =
+  'flex flex-col gap-[3px] rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)] p-[14px_16px] shadow-[var(--shadow-card)]';
+const statLabelClass = 'text-[9.5px] font-[600] tracking-[0.08em] text-[color:var(--ink-400)]';
+const statValueClass = '[font-family:var(--font-display)] text-[22px] text-[color:var(--ink-900)]';
+const statNoteClass = 'not-italic text-[9.5px] text-[color:var(--ink-500)]';
+
+const toolbarClass =
+  'panel mb-[14px] flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-[10px] shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:px-[10px]';
+const toolbarSegmentedClass =
+  'segmented flex-wrap! bg-transparent! p-0! max-[1181px]:flex-nowrap! max-[1181px]:overflow-x-auto max-[1181px]:pb-[2px] max-[1181px]:[scrollbar-width:none] max-[1181px]:[&::-webkit-scrollbar]:hidden';
+const toolbarRightClass = 'ml-auto flex items-center gap-3 max-[1181px]:ml-0 max-[1181px]:w-full';
+const searchWrapClass =
+  'input-icon-wrap min-w-[170px] flex-[0_1_245px] max-[1181px]:w-auto max-[1181px]:min-w-0 max-[1181px]:flex-auto';
+const searchInputClass =
+  'input h-[34px]! border-transparent! bg-[var(--surface-soft)]! text-[11px]! focus:border-[var(--accent-500)]! focus:bg-[var(--surface)]!';
+const toolbarHintClass =
+  'inline-flex items-center gap-[6px] text-[10px] text-[color:var(--ink-500)]';
+
+const tableHeadExtrasClass =
+  'bg-[#f7f9f7] px-4 py-[10px] text-[9px] tracking-[0.1em] text-[color:var(--ink-400)]';
+const tableCellExtrasClass = 'border-[var(--line)] px-4 py-[11px] align-middle';
+const actionsCellClass =
+  'whitespace-nowrap text-right [&_.btn]:ml-[6px] [&_.btn]:align-middle [&_.icon-button]:ml-[6px] [&_.icon-button]:align-middle';
+const disabledRowClass =
+  '[&_td]:bg-[#faf9f7] [&_td]:text-[color:var(--ink-400)]';
+const cellMutedClass = 'text-[10.5px] text-[color:var(--ink-400)]';
+const userCellClass = 'flex items-center gap-[10px]';
+const userCellMainClass = 'flex flex-col gap-[2px]';
+const userCellTitleClass =
+  'flex items-center gap-[7px] text-[12px] font-[600] text-[color:var(--ink-900)]';
+const userCellMetaClass = 'text-[9.5px] text-[color:var(--ink-400)]';
+const selfTagClass =
+  'not-italic rounded-full bg-[#e6efe9] px-[6px] py-px text-[8.5px] font-[600] text-[#2f6b5f]';
+const extraTagClass =
+  'ml-[6px] inline-block rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] px-[6px] py-[2px] align-middle text-[9px] not-italic tracking-[0.04em] text-[color:var(--accent-700)]';
+
+const tableFooterClass =
+  'flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
+const auditFooterClass =
+  'flex items-center justify-end gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
+const auditListClass = 'm-0 list-none px-0 pb-2 pt-[6px]';
+const auditItemClass =
+  'grid grid-cols-[92px_minmax(0,1fr)_auto] items-baseline gap-[14px] border-b border-dashed border-[var(--line)] px-5 py-[11px] last:border-b-0 max-[601px]:grid-cols-[minmax(0,1fr)] max-[601px]:items-start max-[601px]:gap-1 max-[601px]:px-[17px]';
+const auditActionClass =
+  'block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[9.5px] font-[600] tracking-[0.06em] text-[#2f6b5f]';
+const auditItemMainClass = 'min-w-0 [overflow-wrap:anywhere]';
+const auditItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
+const auditItemDetailClass = 'mb-0 mt-[3px] text-[10px] leading-[1.6] text-[color:var(--ink-500)]';
+const auditTimeClass =
+  'justify-self-end whitespace-nowrap text-[9.5px] text-[color:var(--ink-300)] max-[601px]:justify-self-start';
+
+const extraContextClass =
+  'mb-3 flex items-center gap-[10px] rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[10px]';
+const extraContextTitleClass = 'block text-[11.5px] text-[color:var(--ink-900)]';
+const extraContextTextClass = 'text-[9.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const extraSummaryClass = 'mr-auto text-[9.5px] tracking-[0.04em] text-[color:var(--ink-500)]';
+const permissionMatrixClass = 'flex flex-col gap-4';
+const permissionGroupHeadClass = 'flex items-center justify-between gap-3 px-[2px] pb-2';
+const permissionGroupHeadMainClass = 'flex items-baseline gap-[9px]';
+const permissionGroupTitleClass = 'text-[11.5px] font-bold tracking-[0.06em] text-[color:var(--ink-900)]';
+const permissionGroupHintClass = 'text-[10px] text-[color:var(--ink-400)]';
+const permissionItemsClass =
+  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+const permissionItemBaseClass =
+  'grid grid-cols-[20px_minmax(0,1fr)] items-start gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[9px] text-left transition-[border-color,background,box-shadow] duration-[0.16s] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] disabled:cursor-default disabled:opacity-75';
+const permissionItemOnClass = 'border-[#2f6b5f] bg-[#f1f7f3] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
+const permissionItemInheritedClass =
+  'border-dashed bg-[var(--surface-muted)] [&_code]:text-[color:var(--accent-700)]';
+const permissionCheckClass =
+  'mt-px inline-flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface)] text-white';
+const permissionCheckOnClass = 'border-[#2f6b5f] bg-[#2f6b5f]';
+const permissionItemMainClass = 'flex min-w-0 flex-col gap-[2px]';
+const permissionItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
+const permissionItemHintClass = 'text-[9.5px] leading-[1.55] text-[color:var(--ink-500)]';
+const permissionCodeClass =
+  'col-start-2 justify-self-start rounded-[5px] bg-[#eef1ec] px-[6px] py-px text-[8.5px] text-[color:var(--ink-400)]';
+const confirmClass =
+  'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   create_role: '新建角色',
@@ -196,7 +282,7 @@ export default function Users() {
   const rosterNames = MEMBERS.map((member) => member.name);
 
   return (
-    <div className="page system-page users-page">
+    <div className="page">
       <PageHeader
         eyebrow="系统设置"
         title="用户管理"
@@ -217,33 +303,39 @@ export default function Users() {
         }
       />
 
-      <div className="user-stats">
-        <div className="user-stat">
-          <span>账号总数</span>
-          <strong>{users.length}</strong>
-          <em>花名册 {rosterNames.length} 人</em>
+      <div className={statsClass}>
+        <div className={statClass}>
+          <span className={statLabelClass}>账号总数</span>
+          <strong className={statValueClass}>{users.length}</strong>
+          <em className={statNoteClass}>花名册 {rosterNames.length} 人</em>
         </div>
-        <div className="user-stat">
-          <span>启用中</span>
-          <strong>{users.filter((user) => user.status === 'active').length}</strong>
-          <em>可登录并执行操作</em>
+        <div className={statClass}>
+          <span className={statLabelClass}>启用中</span>
+          <strong className={statValueClass}>
+            {users.filter((user) => user.status === 'active').length}
+          </strong>
+          <em className={statNoteClass}>可登录并执行操作</em>
         </div>
-        <div className="user-stat">
-          <span>已停用</span>
-          <strong>{users.filter((user) => user.status !== 'active').length}</strong>
-          <em>权限已清空，留痕保留</em>
+        <div className={statClass}>
+          <span className={statLabelClass}>已停用</span>
+          <strong className={statValueClass}>
+            {users.filter((user) => user.status !== 'active').length}
+          </strong>
+          <em className={statNoteClass}>权限已清空，留痕保留</em>
         </div>
-        <div className="user-stat">
-          <span>未分配账号</span>
-          <strong>{rosterNames.filter((name) => !users.some((user) => user.name === name)).length}</strong>
-          <em>按开发工程师兜底</em>
+        <div className={statClass}>
+          <span className={statLabelClass}>未分配账号</span>
+          <strong className={statValueClass}>
+            {rosterNames.filter((name) => !users.some((user) => user.name === name)).length}
+          </strong>
+          <em className={statNoteClass}>按开发工程师兜底</em>
         </div>
       </div>
 
-      <div className="panel user-toolbar">
-        <div className="segmented">
+      <div className={toolbarClass}>
+        <div className={toolbarSegmentedClass}>
           <button
-            className={roleFilter === 'all' ? 'active' : ''}
+            className={roleFilter === 'all' ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''}
             onClick={() => setRoleFilter('all')}
           >
             全部角色
@@ -252,7 +344,9 @@ export default function Users() {
           {roles.map((role) => (
             <button
               key={role.id}
-              className={roleFilter === String(role.id) ? 'active' : ''}
+              className={
+                roleFilter === String(role.id) ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''
+              }
               onClick={() => setRoleFilter(String(role.id))}
             >
               {role.label}
@@ -260,65 +354,68 @@ export default function Users() {
             </button>
           ))}
         </div>
-        <div className="user-toolbar-right">
-          <div className="input-icon-wrap user-search">
+        <div className={toolbarRightClass}>
+          <div className={searchWrapClass}>
             <Search size={15} />
             <input
-              className="input"
+              className={searchInputClass}
               placeholder="搜索姓名、工号、邮箱或角色"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               aria-label="搜索账号"
             />
           </div>
-          <span className="toolbar-hint">
+          <span className={toolbarHintClass}>
             <ShieldCheck size={14} />
             当前身份：{actor?.name || '…'} · {actor?.roleLabel || '…'}
           </span>
         </div>
       </div>
 
-      <section className="panel user-table-panel">
-        <header className="panel-head">
+      <section className="panel overflow-hidden">
+        <header className={panelHeadClass}>
           <div>
-            <h2>成员账号</h2>
-            <p>{filtered.length} 条记录</p>
+            <h2 className={panelTitleClass}>成员账号</h2>
+            <p className={panelSubClass}>{filtered.length} 条记录</p>
           </div>
         </header>
         {filtered.length === 0 ? (
           <EmptyState icon={Plus} title="没有匹配的账号" description="调整搜索条件，或新建一个账号。" compact />
         ) : (
-          <div className="table-wrap">
-            <table className="system-table">
-              <thead>
-                <tr>
-                  <th>成员</th>
-                  <th>系统角色</th>
-                  <th>状态</th>
-                  <th>最近活跃</th>
-                  <th className="col-actions">操作</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="overflow-x-auto">
+            <Table className="text-[11.5px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className={tableHeadExtrasClass}>成员</TableHead>
+                  <TableHead className={tableHeadExtrasClass}>系统角色</TableHead>
+                  <TableHead className={tableHeadExtrasClass}>状态</TableHead>
+                  <TableHead className={tableHeadExtrasClass}>最近活跃</TableHead>
+                  <TableHead className={`${tableHeadExtrasClass} text-right`}>操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {paging.items.map((user) => (
-                  <tr key={user.id} className={user.status !== 'active' ? 'row-disabled' : ''}>
-                    <td>
-                      <div className="user-cell">
+                  <TableRow
+                    key={user.id}
+                    className={user.status !== 'active' ? disabledRowClass : 'hover:bg-[var(--hover-surface)]'}
+                  >
+                    <TableCell className={tableCellExtrasClass}>
+                      <div className={userCellClass}>
                         <Avatar name={user.name} size={30} />
-                        <div>
-                          <strong>
+                        <div className={userCellMainClass}>
+                          <strong className={userCellTitleClass}>
                             {user.name}
-                            {user.name === actor?.name ? <em className="self-tag">当前身份</em> : null}
+                            {user.name === actor?.name ? <em className={selfTagClass}>当前身份</em> : null}
                             {user.inRoster ? null : <Badge tone="neutral">非花名册</Badge>}
                           </strong>
-                          <span>{user.employeeId || '—'} · {user.email || '未填邮箱'}</span>
+                          <span className={userCellMetaClass}>{user.employeeId || '—'} · {user.email || '未填邮箱'}</span>
                         </div>
                       </div>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell className={tableCellExtrasClass}>
                       <Select
-                        className="select-inline"
-                        triggerClassName="h-[32px] text-[11px]"
+                        className="w-full min-w-[148px]"
+                        triggerClassName="h-[32px]! text-[11px]!"
                         value={String(user.roleId)}
                         disabled={!editable || saving || user.name === actor?.name}
                         options={roles.map((role) => ({ value: String(role.id), label: role.label }))}
@@ -326,20 +423,20 @@ export default function Users() {
                         ariaLabel={`修改 ${user.name} 的系统角色`}
                       />
                       {user.extraPermissions?.length ? (
-                        <em className="extra-tag" title={`附加权限：${user.extraPermissions.length} 项`}>
+                        <em className={extraTagClass} title={`附加权限：${user.extraPermissions.length} 项`}>
                           +{user.extraPermissions.length} 附加
                         </em>
                       ) : null}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell className={tableCellExtrasClass}>
                       <Badge tone={user.status === 'active' ? 'success' : 'neutral'}>
                         {user.status === 'active' ? '启用' : '停用'}
                       </Badge>
-                    </td>
-                    <td className="cell-muted">
+                    </TableCell>
+                    <TableCell className={`${tableCellExtrasClass} ${cellMutedClass}`}>
                       {user.lastActiveAt ? timeAgo(user.lastActiveAt) : '从未访问'}
-                    </td>
-                    <td className="col-actions">
+                    </TableCell>
+                    <TableCell className={`${tableCellExtrasClass} ${actionsCellClass}`}>
                       {editable && user.name !== actor?.name ? (
                         <>
                           <button
@@ -376,54 +473,56 @@ export default function Users() {
                           </button>
                         </>
                       ) : (
-                        <span className="cell-muted">—</span>
+                        <span className={cellMutedClass}>—</span>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
-        <div className="user-table-footer">
+        <div className={tableFooterClass}>
           <span>角色变更立即影响该成员的权限与工作台</span>
           <Pager state={paging} unit="个账号" sizes={[8, 16, 32]} flush />
         </div>
       </section>
 
-      <section className="panel audit-panel">
-        <header className="panel-head">
+      <section className="panel mt-[18px] overflow-hidden">
+        <header className={panelHeadClass}>
           <div>
-            <h2>配置留痕</h2>
-            <p>权限与账号的每次调整都会记录在这里</p>
+            <h2 className={panelTitleClass}>配置留痕</h2>
+            <p className={panelSubClass}>权限与账号的每次调整都会记录在这里</p>
           </div>
           <History size={17} />
         </header>
         {data?.audit?.length ? (
           <>
-            <ul className="audit-list">
+            <ul className={auditListClass}>
               {auditPaging.items.map((entry) => {
                 const actionLabel = AUDIT_ACTION_LABELS[entry.action];
                 return (
-                  <li key={entry.id}>
+                  <li key={entry.id} className={auditItemClass}>
                     <span
-                      className="audit-action"
+                      className={auditActionClass}
                       title={actionLabel ? `${actionLabel}（${entry.action}）` : entry.action}
                     >
                       {actionLabel || entry.action}
                     </span>
-                    <div>
-                      <strong>
+                    <div className={auditItemMainClass}>
+                      <strong className={auditItemTitleClass}>
                         {entry.actor} · {entry.target}
                       </strong>
-                      <p>{entry.detail}</p>
+                      <p className={auditItemDetailClass}>{entry.detail}</p>
                     </div>
-                    <time title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</time>
+                    <time className={auditTimeClass} title={formatDateTime(entry.createdAt)}>
+                      {timeAgo(entry.createdAt)}
+                    </time>
                   </li>
                 );
               })}
             </ul>
-            <div className="user-table-footer audit-footer">
+            <div className={auditFooterClass}>
               <Pager state={auditPaging} unit="条留痕" sizes={[10, 20, 50]} flush />
             </div>
           </>
@@ -509,7 +608,7 @@ export default function Users() {
         width={720}
         footer={
           <>
-            <span className="extra-summary">
+            <span className={extraSummaryClass}>
               角色 {extraRoleCount} 项 + 附加 {extraDraftCount} 项 = {extraEffectiveCount} 项生效
             </span>
             <button className="btn btn-ghost" onClick={() => setExtraTarget(null)}>
@@ -521,32 +620,34 @@ export default function Users() {
           </>
         }
       >
-        <div className="extra-context">
+        <div className={extraContextClass}>
           <Avatar name={extraTarget?.name || ''} size={34} />
           <div>
-            <strong>{extraTarget?.name}</strong>
-            <span>
+            <strong className={extraContextTitleClass}>{extraTarget?.name}</strong>
+            <span className={extraContextTextClass}>
               系统角色「{extraTarget?.roleLabel}」决定基础权限，附加权限只开通该成员额外需要的能力。
             </span>
           </div>
         </div>
-        <div className="permission-matrix">
+        <div className={permissionMatrixClass}>
           {extraPermissionGroups.map((group) => (
-            <div className="permission-group" key={group.key}>
-              <div className="permission-group-head">
-                <div>
-                  <strong>{group.label}</strong>
-                  <span>{group.hint}</span>
+            <div key={group.key}>
+              <div className={permissionGroupHeadClass}>
+                <div className={permissionGroupHeadMainClass}>
+                  <strong className={permissionGroupTitleClass}>{group.label}</strong>
+                  <span className={permissionGroupHintClass}>{group.hint}</span>
                 </div>
               </div>
-              <div className="permission-items">
+              <div className={permissionItemsClass}>
                 {group.permissions.map((permission) => {
                   const inherited = extraRolePermissions.includes(permission.key);
                   const on = inherited || extraDraft.includes(permission.key);
                   return (
                     <button
                       key={permission.key}
-                      className={`permission-item ${on ? 'on' : ''} ${inherited ? 'inherited' : ''}`}
+                      className={`${permissionItemBaseClass} ${on ? permissionItemOnClass : ''} ${
+                        inherited ? permissionItemInheritedClass : ''
+                      }`}
                       disabled={inherited || saving}
                       onClick={() =>
                         setExtraDraft((prev) =>
@@ -556,12 +657,16 @@ export default function Users() {
                         )
                       }
                     >
-                      <span className="permission-check">{on ? <Check size={12} /> : null}</span>
-                      <div>
-                        <strong>{permission.label}</strong>
-                        <span>{inherited ? '角色已包含，无需附加' : permission.hint}</span>
+                      <span className={`${permissionCheckClass} ${on ? permissionCheckOnClass : ''}`}>
+                        {on ? <Check size={12} /> : null}
+                      </span>
+                      <div className={permissionItemMainClass}>
+                        <strong className={permissionItemTitleClass}>{permission.label}</strong>
+                        <span className={permissionItemHintClass}>
+                          {inherited ? '角色已包含，无需附加' : permission.hint}
+                        </span>
                       </div>
-                      <code>{inherited ? '角色' : permission.key}</code>
+                      <code className={permissionCodeClass}>{inherited ? '角色' : permission.key}</code>
                     </button>
                   );
                 })}
@@ -587,7 +692,7 @@ export default function Users() {
           </>
         }
       >
-        <p className="system-confirm">
+        <p className={confirmClass}>
           <Trash2 size={18} />
           删除「{deleting?.name}」的账号后，该成员会退回「未分配账号」状态；花名册成员建议改为停用。
         </p>
