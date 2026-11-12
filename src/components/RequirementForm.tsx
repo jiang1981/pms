@@ -685,7 +685,7 @@ function ChangeLayout({
   return (
     <div className="req-change-layout">
       <section className="req-change-reason-block">
-        <span className="field-label required">变更原因</span>
+        <span className="field-label text-[var(--danger-600)]! after:content-['_*']">变更原因</span>
         <textarea
           className="textarea"
           rows={2}

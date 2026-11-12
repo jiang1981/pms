@@ -27,7 +27,6 @@ import { FormField, Modal, PrioritySelect } from './ui';
 import DateRangePicker from './DateRangePicker';
 import { Select } from './ui/select';
 import { useToast } from './Toast';
-import './change.css';
 
 interface Props {
   open: boolean;
@@ -390,35 +389,39 @@ export default function ProjectChangeModal({
           </div>
         )}
 
-        <div className="change-lock-banner">
+        <div className="grid gap-1 mb-3.5 px-[13px] py-[11px] border border-solid border-[var(--warning-100)] rounded-[10px] bg-[var(--warning-50)] text-[10px] leading-[1.65] text-[var(--warning-700)]">
           <GitCompareArrows size={15} />
           <div>
-            <strong>变更不影响进行中的点检</strong>
-            <p>任务进度点检仍可正常记录，这里只调整项目周期、项目状态与任务分解。审批通过后系统自动生效。</p>
+            <strong className="flex items-center gap-1.5 text-[11.5px] font-[650]">变更不影响进行中的点检</strong>
+            <p className="text-[var(--ink-600)]">任务进度点检仍可正常记录，这里只调整项目周期、项目状态与任务分解。审批通过后系统自动生效。</p>
           </div>
         </div>
 
         {(pendingRequirementChanges ?? []).length > 0 && (
-          <div className="change-source">
-            <div className="change-source-head">
+          <div className="grid gap-2 mb-3.5 px-[13px] py-[11px] border border-solid border-[var(--accent-200)] rounded-[10px] bg-[var(--accent-50)]">
+            <div className="flex items-center gap-[7px] text-[9.5px] text-[var(--accent-700)]">
               <GitCompareArrows size={14} />
-              <strong>关联需求变更</strong>
-              <span>选中后需求侧会记录「由哪次项目变更跟进」；不选则作为普通项目变更</span>
+              <strong className="text-[11px] font-[650] text-[var(--ink-900)]">关联需求变更</strong>
+              <span className="ml-auto text-[9px] text-[var(--ink-400)]">选中后需求侧会记录「由哪次项目变更跟进」；不选则作为普通项目变更</span>
             </div>
-            <div className="change-source-list">
+            <div className="grid gap-[7px]">
               {(pendingRequirementChanges ?? []).map((item) => (
                 <button
                   type="button"
                   key={item.id}
-                  className={`change-source-item ${linkedChangeId === item.id ? 'is-on' : ''}`}
+                  className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[9px] gap-y-[3px] px-[11px] py-[9px] border border-solid border-[var(--line)] rounded-[9px] bg-[var(--surface)] text-left cursor-pointer transition-[border-color,box-shadow] duration-[160ms] hover:border-[var(--accent-200)] ${
+                    linkedChangeId === item.id
+                      ? 'border-[var(--accent-500)]! shadow-[inset_0_0_0_1px_var(--accent-200)]'
+                      : ''
+                  }`}
                   onClick={() => setLinkedChangeId(linkedChangeId === item.id ? 0 : item.id)}
                 >
-                  <span className="change-code">{item.code}</span>
-                  <strong>
+                  <span className="text-[12px] font-bold tracking-[0.02em] text-[var(--ink-900)] [font-family:var(--font-mono,ui-monospace,monospace)]">{item.code}</span>
+                  <strong className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] font-semibold text-[var(--ink-900)]">
                     {item.requirementCode} {item.requirementTitle}
                   </strong>
-                  <p>{item.summary}</p>
-                  {linkedChangeId === item.id && <Check size={13} />}
+                  <p className="col-start-2 text-[9.5px] leading-[1.6] text-[var(--ink-500)]">{item.summary}</p>
+                  {linkedChangeId === item.id && <Check size={13} className="text-[var(--accent-600)]" />}
                 </button>
               ))}
             </div>
@@ -447,10 +450,10 @@ export default function ProjectChangeModal({
           </FormField>
         </div>
 
-        <div className="change-item-editor">
-          <div className="change-item-head">
+        <div className="grid gap-[10px] mt-3.5 p-[13px] border border-solid border-[var(--line)] rounded-[var(--radius-card)] bg-[var(--surface-soft)]">
+          <div className="flex flex-wrap items-center gap-[10px]">
             <span className="field-label">变更内容</span>
-            <div className="segmented">
+            <div className="segmented ml-auto max-[761px]:ml-0!">
               {CHANGE_ITEM_TYPES.map((type) => (
                 <button
                   key={type}
@@ -492,7 +495,7 @@ export default function ProjectChangeModal({
                   ariaLabel="变更后状态"
                 />
               </FormField>
-              <p className="change-current-value">
+              <p className="col-span-full border-y-0 border-l-2 border-r-0 border-solid border-[var(--info-100)] rounded-r-[7px] bg-[var(--info-50)] px-[10px] py-[7px] text-[9.5px] leading-[1.65] text-[var(--ink-600)]">
                 {project.status === 'aborted' && selectedStatus === 'planning'
                   ? '重启项目：审批通过后项目回到「规划中」，任务与项目周期保留，可重新发起启动确认。'
                   : selectedStatus === 'aborted' || selectedStatus === 'completed'
@@ -518,7 +521,7 @@ export default function ProjectChangeModal({
                   placeholder="输入姓名或角色搜索新的项目负责人…"
                 />
               </FormField>
-              <p className="change-current-value">
+              <p className="col-span-full border-y-0 border-l-2 border-r-0 border-solid border-[var(--info-100)] rounded-r-[7px] bg-[var(--info-50)] px-[10px] py-[7px] text-[9.5px] leading-[1.65] text-[var(--ink-600)]">
                 当前负责人「{project.owner}」；审批期间保持不变，全部节点通过后才切换为
                 {ownerValue ? `「${ownerValue}」` : '新的负责人'}。变更理由使用上方「变更原因」字段。
               </p>
@@ -634,7 +637,7 @@ export default function ProjectChangeModal({
                       ariaLabel="调整任务计划时间"
                     />
                   </div>
-                  <p className="change-current-value">
+                  <p className="col-span-full border-y-0 border-l-2 border-r-0 border-solid border-[var(--info-100)] rounded-r-[7px] bg-[var(--info-50)] px-[10px] py-[7px] text-[9.5px] leading-[1.65] text-[var(--ink-600)]">
                     当前：{assigneeNames(selectedUpdateTask).join('、') || '未分配'} ·{' '}
                     {selectedUpdateTask.priority} ·{' '}
                     {selectedUpdateTask.estimateDays} 人日 · {dateValue(selectedUpdateTask.startDate)} ~{' '}
@@ -660,7 +663,7 @@ export default function ProjectChangeModal({
                 />
               </FormField>
               {selectedDeleteTask && (
-                <p className="change-current-value">
+                <p className="col-span-full border-y-0 border-l-2 border-r-0 border-solid border-[var(--info-100)] rounded-r-[7px] bg-[var(--info-50)] px-[10px] py-[7px] text-[9.5px] leading-[1.65] text-[var(--ink-600)]">
                   删除后该任务的点检记录一并移除：
                   {selectedDeleteTask.children?.length
                     ? `「${selectedDeleteTask.title}」还有 ${selectedDeleteTask.children.length} 个子任务，请在同一变更中先删除子任务。`
@@ -670,19 +673,22 @@ export default function ProjectChangeModal({
             </div>
           )}
 
-          <button type="button" className="btn btn-soft btn-sm change-add-btn" onClick={addItem}>
+          <button type="button" className="btn btn-soft btn-sm justify-self-start" onClick={addItem}>
             <Plus size={13} /> 添加这条变更
           </button>
 
           {items.length > 0 && (
-            <div className="change-item-list">
+            <div className="grid gap-[5px]">
               {items.map((item, index) => (
-                <div className="change-item-row" key={`${item.type}-${index}`}>
-                  <span className="change-item-type">{CHANGE_ITEM_TYPE_META[item.type].label}</span>
-                  <span className="change-item-summary">{item.summary}</span>
+                <div
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[9px] px-[10px] py-2 border border-solid border-[var(--line)] rounded-[9px] bg-[var(--surface)] max-[761px]:grid-cols-[auto_minmax(0,1fr)]"
+                  key={`${item.type}-${index}`}
+                >
+                  <span className="px-2 py-[2px] border border-solid border-[var(--accent-200)] rounded-[6px] bg-[var(--accent-50)] text-[8.5px] font-[650] whitespace-nowrap text-[var(--accent-800)]">{CHANGE_ITEM_TYPE_META[item.type].label}</span>
+                  <span className="text-[10px] leading-[1.6] text-[var(--ink-700)]">{item.summary}</span>
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button max-[761px]:col-start-2 max-[761px]:justify-self-end"
                     title="移除这条变更"
                     onClick={() => setItems((prev) => prev.filter((_, position) => position !== index))}
                   >
@@ -694,12 +700,12 @@ export default function ProjectChangeModal({
           )}
         </div>
 
-        <div className="change-summary">
-          <span className="change-summary-label">变更清单</span>
-          <strong>
+        <div className="grid gap-1 mt-3 px-3 py-[11px] border border-dashed border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-soft)]">
+          <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更清单</span>
+          <strong className="text-[11px] font-[650] leading-[1.6] text-[var(--ink-900)]">
             {items.length ? `${items.length} 条改动` : '还没有添加变更内容'}
           </strong>
-          <p>
+          <p className="text-[9.5px] leading-[1.65] text-[var(--ink-500)]">
             提交时再确认审批节点与通知人，随后进入 {roles.map((role) => role.label).join(' → ')} 顺序审批；
             全部通过后由系统自动写入项目负责人、项目周期、项目状态与任务分解。
           </p>

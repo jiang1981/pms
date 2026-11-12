@@ -3044,9 +3044,12 @@ export default function ProjectDetail() {
             ) : activeChange ? (
               <>
                 <div className="flow-change-line flex flex-wrap items-center gap-x-2 gap-y-[5px] mt-3">
-                  <span className="change-code">{activeChange.code}</span>
+                  <span className="text-[12px] font-bold tracking-[0.02em] text-[var(--ink-900)] [font-family:var(--font-mono,ui-monospace,monospace)]">{activeChange.code}</span>
                   {activeChangeTypes.map((type) => (
-                    <span className="change-item-type" key={type}>
+                    <span
+                      className="px-2 py-[2px] border border-solid border-[var(--accent-200)] rounded-[6px] bg-[var(--accent-50)] text-[8.5px] font-[650] whitespace-nowrap text-[var(--accent-800)]"
+                      key={type}
+                    >
                       {type}
                     </span>
                   ))}
@@ -3971,7 +3974,7 @@ export default function ProjectDetail() {
         }
       >
         <label className="form-field">
-          <span className="field-label required">拒绝原因</span>
+          <span className="field-label text-[var(--danger-600)]! after:content-['_*']">拒绝原因</span>
           <textarea
             className="textarea"
             rows={4}

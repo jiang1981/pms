@@ -8,7 +8,6 @@ import type { ChangeNode, ProjectChange } from '../lib/types';
 import { Avatar, Modal, Spinner } from './ui';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
-import './change.css';
 
 interface Props {
   open: boolean;
@@ -105,31 +104,34 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
           </div>
         )}
 
-        <div className="change-decision-context">
-          <div>
-            <span>变更原因</span>
-            <p>{change.reason}</p>
+        <div className="grid gap-2 mb-3.5 px-[13px] py-3 border border-solid border-[var(--line)] rounded-[10px] bg-[var(--surface-soft)]">
+          <div className="grid gap-1">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更原因</span>
+            <p className="mt-[3px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{change.reason}</p>
           </div>
           {change.impact && (
-            <div>
-              <span>影响评估</span>
-              <p>{change.impact}</p>
+            <div className="grid gap-1">
+              <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">影响评估</span>
+              <p className="mt-[3px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{change.impact}</p>
             </div>
           )}
-          <div className="change-decision-items">
-            <span>变更内容 {change.items.length} 条</span>
+          <div className="grid gap-1 pt-2 border-x-0 border-b-0 border-t border-dashed border-[var(--line)]">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更内容 {change.items.length} 条</span>
             {change.items.map((item) => (
-              <p key={item.id}>
-                <em>{item.typeLabel}</em>
+              <p
+                className="grid grid-cols-[auto_minmax(0,1fr)] gap-[7px] mt-[3px] text-[9.5px] leading-[1.65] text-[var(--ink-600)] max-[761px]:grid-cols-1"
+                key={item.id}
+              >
+                <em className="not-italic font-[650] text-[var(--accent-700)]">{item.typeLabel}</em>
                 {item.summary}
               </p>
             ))}
           </div>
-          <p className="change-decision-duty">{node.roleDuty}</p>
+          <p className="mt-[3px] border-y-0 border-l-2 border-r-0 border-solid border-[var(--warning-100)] rounded-r-[7px] bg-[var(--warning-50)] px-[10px] py-[7px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{node.roleDuty}</p>
         </div>
 
-        <div className="change-decision-body">
-          <div className="segmented change-decision-toggle">
+        <div className="grid gap-3 mb-3.5">
+          <div className="segmented justify-self-start">
             <button
               type="button"
               className={decision === 'approve' ? 'active' : ''}
@@ -158,7 +160,11 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
           </div>
 
           <label className="form-field change-decision-note">
-            <span className={`field-label ${decision === 'reject' ? 'required' : ''}`}>
+            <span
+              className={`field-label ${
+                decision === 'reject' ? "text-[var(--danger-600)]! after:content-['_*']" : ''
+              }`}
+            >
               {decision === 'approve' ? '审批意见' : '驳回原因'}
             </span>
             <textarea
@@ -174,7 +180,7 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
             />
           </label>
 
-          <div className="change-decision-foot">
+          <div className="flex items-center gap-2 px-[11px] py-[9px] border border-solid border-[var(--line)] rounded-[9px] bg-[var(--surface-soft)] text-[9.5px] leading-[1.6] text-[var(--ink-500)]">
             <Avatar name={reviewer} size={24} />
             <span>
               以「{node.roleLabel}」节点身份提交；

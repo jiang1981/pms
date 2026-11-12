@@ -18,7 +18,6 @@ import { formatShortDateTime } from '../lib/format';
 import type { ChangeItem, ChangeNode, ProjectChange } from '../lib/types';
 import { Avatar, Badge, EmptyState } from './ui';
 import './change-timeline.css';
-import './change.css';
 
 interface Props {
   changes: ProjectChange[];
@@ -101,8 +100,8 @@ function projectItemRows(item: ChangeItem): { context: string; rows: DiffRow[] }
 
 export function ChangeNodeList({ change }: { change: ProjectChange }) {
   return (
-    <div className="proj-change-nodes">
-      <p className="proj-change-nodes-title">
+    <div className="mt-[2px] pt-2 border-x-0 border-b-0 border-t border-dashed border-[var(--line)]">
+      <p className="mb-[2px] mt-0 text-[8.5px] font-semibold tracking-[0.04em] text-[var(--ink-400)]">
         审批链路 · {change.decidedCount}/{change.nodeCount} 节点已完成
       </p>
       <ol className="req-node-list">
@@ -240,7 +239,7 @@ export default function ProjectChangeTimeline({ changes, canCreate, onDecide, on
 
               {change.requirementChange && (
                 <Link
-                  className="change-tl-source"
+                  className="inline-flex w-fit max-w-full items-center gap-1 rounded-[7px] border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] px-[9px] py-1 text-[9px] leading-[1.5] text-[var(--accent-700)]! no-underline hover:border-[var(--accent-500)] hover:text-[var(--accent-800)]!"
                   to={`/requirements/${change.requirementChange.requirementId}`}
                   title="查看来源需求与变更记录"
                 >
@@ -250,14 +249,16 @@ export default function ProjectChangeTimeline({ changes, canCreate, onDecide, on
                 </Link>
               )}
 
-              <div className="proj-change-items">
+              <div className="grid gap-[7px]">
                 {change.items.map((item) => {
                   const { context, rows } = projectItemRows(item);
                   return (
-                    <div className="proj-change-item" key={item.id}>
-                      <div className="proj-change-item-head">
-                        <span className="change-item-type">{item.typeLabel}</span>
-                        {context && <span className="proj-change-item-title">{context}</span>}
+                    <div className="grid min-w-0 gap-1.5" key={item.id}>
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="px-2 py-[2px] border border-solid border-[var(--accent-200)] rounded-[6px] bg-[var(--accent-50)] text-[8.5px] font-[650] whitespace-nowrap text-[var(--accent-800)]">{item.typeLabel}</span>
+                        {context && (
+                          <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[9.5px] font-semibold text-[var(--ink-700)]">{context}</span>
+                        )}
                       </div>
                       <ul className="change-diff is-compact">
                         {rows.map((row, index) => (
