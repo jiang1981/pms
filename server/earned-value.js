@@ -18,7 +18,7 @@ export function addDays(value, days) {
   return formatDate(new Date(parseDate(value).getTime() + days * DAY));
 }
 
-/** 工作日口径统一走工作日历（节假日/调休覆盖）；无覆盖时等同周一至周五 */
+/** 工作日口径：周一至周五，不再支持节假日/调休覆盖 */
 export function isWorkday(value) {
   return isCalendarWorkday(value);
 }

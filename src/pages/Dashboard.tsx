@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -13,7 +14,9 @@ import {
   Inbox,
   ListTodo,
   Plus,
+  RotateCcw,
   Timer,
+  X,
   Zap
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -27,13 +30,23 @@ import {
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { Alert, Issue, MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
+import type {
+  Alert,
+  BaselineChange,
+  Issue,
+  MyTaskBrief,
+  OverviewData,
+  Requirement,
+  RequirementFlowStep,
+  TempTask
+} from '../lib/types';
 import { useToast } from '../components/Toast';
 import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import type { RequirementInput } from '../lib/api';
 import { Tabs } from '../components/Tabs';
+import { Select } from '../components/ui/select';
 import {
   Avatar,
   AvatarGroup,
@@ -99,6 +112,27 @@ const ALERT_META = 'mt-[5px] text-[10px] text-[color:var(--ink-400)]';
 const ALERT_ACTIONS = 'mt-2 flex flex-wrap gap-[6px]';
 const ALERT_NOTE =
   'min-h-[68px] w-full resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
+
+/** 工作台审批组：临时任务与基线变更沿用原变更中心的展示与弹窗口径 */
+type ChangeDecision = 'approved' | 'rejected';
+type ChangeDialogState =
+  | { kind: 'temp'; row: TempTask; result: ChangeDecision }
+  | { kind: 'baseline'; row: BaselineChange; result: ChangeDecision };
+
+const CHANGE_ROW = 'border-b border-[var(--line)] px-5 py-3 last:border-b-0 max-[761px]:px-[15px]';
+const CHANGE_TOP = 'flex flex-wrap items-center gap-2';
+const CHANGE_TITLE = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
+const CHANGE_META = 'mt-[5px] flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-[color:var(--ink-500)]';
+const CHANGE_IMPACT =
+  'mt-[5px] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-[color:var(--ink-700)]';
+const CHANGE_ACTIONS = 'mt-2 flex flex-wrap gap-[6px]';
+const CHANGE_NOTE =
+  'min-h-[68px] w-full resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
+const CHANGE_FIELD = 'flex flex-col gap-[4px]';
+const CHANGE_FIELD_LABEL = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const CHANGE_SELECT = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
+const CHANGE_FORM = 'grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[10px] pt-1';
+
 
 function StatCard({
   icon: Icon,
@@ -456,6 +490,13 @@ export default function Dashboard() {
   const [alertHandling, setAlertHandling] = useState<{ alert: Alert; action: AlertHandleAction } | null>(null);
   const [alertNote, setAlertNote] = useState('');
   const [alertBusy, setAlertBusy] = useState(false);
+  const [tempTaskList, setTempTaskList] = useState<TempTask[]>([]);
+  const [baselineList, setBaselineList] = useState<BaselineChange[]>([]);
+  const [changeDialog, setChangeDialog] = useState<ChangeDialogState | null>(null);
+  const [changeNote, setChangeNote] = useState('');
+  const [changeBusy, setChangeBusy] = useState(false);
+  const [baselineCreateOpen, setBaselineCreateOpen] = useState(false);
+  const [baselineForm, setBaselineForm] = useState({ projectId: '', reason: '', bacAfter: '' });
   const { toast } = useToast();
 
   // 工作台待办需要完整 Issue 列表，overview 只下发高亮前 4 条
@@ -484,6 +525,25 @@ export default function Dashboard() {
       })
       .catch(() => {
         if (alive) setAlertList([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [identity]);
+
+  // 审批组：临时任务与基线变更只取待处理，权限与项目可见性由接口过滤
+  useEffect(() => {
+    let alive = true;
+    Promise.all([api.getTempTasks({ status: 'pending' }), api.getBaselineChanges({ status: 'pending' })])
+      .then(([tempRes, baselineRes]) => {
+        if (!alive) return;
+        setTempTaskList(tempRes.tempTasks);
+        setBaselineList(baselineRes.changes);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setTempTaskList([]);
+        setBaselineList([]);
       });
     return () => {
       alive = false;
@@ -531,6 +591,83 @@ export default function Dashboard() {
       toast((err as Error).message, 'error');
     } finally {
       setAlertBusy(false);
+    }
+  };
+
+  // 审批组口径：临时任务与基线变更都需要变更审批权限；自己发起的基线变更不进入待我审批
+  const canDecideChange = can('project:change:decide');
+  const actionableTempTasks = canDecideChange
+    ? tempTaskList.filter((row) => row.status === 'pending')
+    : [];
+  const actionableBaselineChanges = canDecideChange
+    ? baselineList.filter(
+        (row) => row.status === 'pending' && row.applicant !== (sessionActor?.name || '')
+      )
+    : [];
+  const pendingChangeCount = actionableTempTasks.length + actionableBaselineChanges.length;
+
+  const submitChangeDecision = async () => {
+    if (!changeDialog) return;
+    const note = changeNote.trim();
+    if (changeDialog.result === 'rejected' && !note) {
+      toast('驳回需要填写原因', 'error');
+      return;
+    }
+    setChangeBusy(true);
+    try {
+      if (changeDialog.kind === 'temp') {
+        await api.decideTempTask(changeDialog.row.id, { result: changeDialog.result, note });
+        toast(
+          changeDialog.result === 'approved'
+            ? '临时任务已通过，进入 WBS 并追加基线'
+            : '临时任务已驳回，归入计划外工作'
+        );
+        setTempTaskList((prev) => prev.filter((row) => row.id !== changeDialog.row.id));
+      } else {
+        await api.decideBaselineChange(changeDialog.row.id, { result: changeDialog.result, note });
+        toast(
+          changeDialog.result === 'approved'
+            ? '基线变更已通过，BAC 已更新'
+            : '基线变更已驳回，偏差继续体现在 EAC / CPI'
+        );
+        setBaselineList((prev) => prev.filter((row) => row.id !== changeDialog.row.id));
+      }
+      setChangeDialog(null);
+      setChangeNote('');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setChangeBusy(false);
+    }
+  };
+
+  const submitBaselineCreate = async () => {
+    const projectId = Number(baselineForm.projectId);
+    const bacAfter = Number(baselineForm.bacAfter);
+    if (!projectId) {
+      toast('请选择项目', 'error');
+      return;
+    }
+    if (!baselineForm.reason.trim()) {
+      toast('请填写变更原因', 'error');
+      return;
+    }
+    if (!Number.isFinite(bacAfter) || bacAfter < 0) {
+      toast('请填写变更后 BAC', 'error');
+      return;
+    }
+    setChangeBusy(true);
+    try {
+      await api.createBaselineChange({ projectId, reason: baselineForm.reason.trim(), bacAfter });
+      toast('基线变更申请已提交，等待审批');
+      setBaselineCreateOpen(false);
+      setBaselineForm({ projectId: '', reason: '', bacAfter: '' });
+      const res = await api.getBaselineChanges({ status: 'pending' });
+      setBaselineList(res.changes);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setChangeBusy(false);
     }
   };
 
@@ -653,7 +790,8 @@ export default function Dashboard() {
   const submittedVersions = mine?.myVersions ?? [];
   const overdueCount = overdueIssues.length + overdueTasks.length;
   const approvalCount = approvals?.mine ?? 0;
-  const pendingTodoCount = overdueCount + approvalCount + assignedIssues.length + verifyIssues.length;
+  const pendingTodoCount =
+    overdueCount + approvalCount + pendingChangeCount + assignedIssues.length + verifyIssues.length;
 
   const sections: Record<string, () => React.ReactNode> = {
     requirement: () => (
@@ -1031,8 +1169,21 @@ export default function Dashboard() {
         <WorkbenchGroup
           index={2}
           title="待我审批"
-          count={approvalCount}
+          count={approvalCount + pendingChangeCount}
           emptyHint="没有等待你审批的申请。"
+          action={
+            can('project:change') ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm h-7! px-2! text-[11px]!"
+                onClick={() => setBaselineCreateOpen(true)}
+                disabled={changeBusy}
+              >
+                <Plus size={12} />
+                发起基线变更
+              </button>
+            ) : undefined
+          }
         >
           {approvalRows.map((item) => (
             <button key={item.id} type="button" className={WB_ROW} onClick={() => navigate(item.link)}>
@@ -1046,6 +1197,119 @@ export default function Dashboard() {
               <ChevronRight size={15} className={WB_CHEVRON} />
             </button>
           ))}
+          {actionableTempTasks.map((row) => (
+            <div className={CHANGE_ROW} key={`temp-task-${row.id}`}>
+              <div className={CHANGE_TOP}>
+                <span className={WB_KIND}>临时任务</span>
+                <strong className={CHANGE_TITLE}>{row.title}</strong>
+                <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.info}`}>
+                  {row.projectCode} {row.projectName}
+                </span>
+                <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                  提交于 {formatDateTime(row.appliedAt)}
+                </span>
+              </div>
+              <div className={CHANGE_META}>
+                <span>发起人 {row.assignee || '—'}</span>
+                <span>估算 {row.estimateHours}h</span>
+                <span>计划 {row.planDate ? formatDate(row.planDate) : '—'}</span>
+                {row.waitingWorkdays ? <span>已等待 {row.waitingWorkdays} 个工作日</span> : null}
+              </div>
+              {row.reason ? <p className={ALERT_DETAIL}>申请原因：{row.reason}</p> : null}
+              <div className={CHANGE_ACTIONS}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={changeBusy}
+                  onClick={() => {
+                    setChangeNote('');
+                    setChangeDialog({ kind: 'temp', row, result: 'approved' });
+                  }}
+                >
+                  <Check size={13} />
+                  通过并追加基线
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={changeBusy}
+                  onClick={() => {
+                    setChangeNote('');
+                    setChangeDialog({ kind: 'temp', row, result: 'rejected' });
+                  }}
+                >
+                  <X size={13} />
+                  驳回
+                </button>
+              </div>
+            </div>
+          ))}
+          {actionableBaselineChanges.map((row) => {
+            const delta = Number(row.bacAfter) - Number(row.bacBefore);
+            return (
+              <div className={CHANGE_ROW} key={`baseline-${row.id}`}>
+                <div className={CHANGE_TOP}>
+                  <span className={WB_KIND}>基线变更</span>
+                  <strong className={CHANGE_TITLE}>{row.taskTitle || `${row.projectName} 项目基线`}</strong>
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.info}`}>{row.projectCode}</span>
+                  <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.neutral}`}>
+                    {row.source === 'temp_task'
+                      ? '临时任务追加'
+                      : row.source === 'daily_report'
+                        ? '日报剩余上调'
+                        : '手工申请'}
+                  </span>
+                  <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                    提交于 {formatDateTime(row.appliedAt)}
+                  </span>
+                </div>
+                <div className={CHANGE_IMPACT}>
+                  <span>
+                    BAC {row.bacBefore}h → {row.bacAfter}h（{delta > 0 ? '+' : ''}
+                    {Math.round(delta * 100) / 100}h）
+                  </span>
+                  <span>
+                    剩余 {row.remainingBefore ?? '—'}h → {row.remainingAfter ?? '—'}h
+                  </span>
+                  <span>
+                    完工 {row.finishBefore ? formatDate(row.finishBefore) : '—'} →{' '}
+                    {row.finishAfter ? formatDate(row.finishAfter) : '—'}
+                  </span>
+                </div>
+                <div className={CHANGE_META}>
+                  <span>发起人 {row.applicant}</span>
+                  {row.waitingWorkdays ? <span>已等待 {row.waitingWorkdays} 个工作日</span> : null}
+                </div>
+                <p className={ALERT_DETAIL}>变更原因：{row.reason}</p>
+                <div className={CHANGE_ACTIONS}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={changeBusy}
+                    onClick={() => {
+                      setChangeNote('');
+                      setChangeDialog({ kind: 'baseline', row, result: 'approved' });
+                    }}
+                  >
+                    <Check size={13} />
+                    通过并更新 BAC
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={changeBusy}
+                    onClick={() => {
+                      setChangeNote('');
+                      setChangeDialog({ kind: 'baseline', row, result: 'rejected' });
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    驳回
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </WorkbenchGroup>
 
         <WorkbenchGroup
@@ -1303,6 +1567,102 @@ export default function Dashboard() {
           onChange={(event) => setAlertNote(event.target.value)}
           placeholder="填写处理记录或理由"
         />
+      </Modal>
+
+      <Modal
+        open={Boolean(changeDialog)}
+        onClose={() => setChangeDialog(null)}
+        title={
+          changeDialog
+            ? `${changeDialog.result === 'approved' ? '通过' : '驳回'}${
+                changeDialog.kind === 'temp' ? '临时任务' : '基线变更'
+              }`
+            : ''
+        }
+        subtitle={
+          changeDialog?.kind === 'temp'
+            ? '通过后任务进入 WBS，估算工时追加到项目基线；驳回后归入计划外工作。'
+            : '通过后 BAC 立即更新；驳回则保持原基线，偏差继续体现在 EAC / CPI。'
+        }
+        width={520}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setChangeDialog(null)} disabled={changeBusy}>
+              取消
+            </button>
+            <button
+              className={`btn ${changeDialog?.result === 'approved' ? 'btn-primary' : 'btn-danger'}`}
+              onClick={submitChangeDecision}
+              disabled={changeBusy}
+            >
+              {changeBusy && <Spinner size={14} />}
+              确认{changeDialog?.result === 'approved' ? '通过' : '驳回'}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className={CHANGE_NOTE}
+          value={changeNote}
+          onChange={(event) => setChangeNote(event.target.value)}
+          placeholder={changeDialog?.result === 'rejected' ? '填写驳回原因（必填）' : '填写审批意见（可选）'}
+        />
+      </Modal>
+
+      <Modal
+        open={baselineCreateOpen}
+        onClose={() => setBaselineCreateOpen(false)}
+        title="发起基线变更"
+        subtitle="项目级 BAC 调整，提交后由具备「变更审批」权限的人员审批。"
+        width={560}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setBaselineCreateOpen(false)} disabled={changeBusy}>
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={submitBaselineCreate} disabled={changeBusy}>
+              {changeBusy && <Spinner size={14} />}
+              提交申请
+            </button>
+          </>
+        }
+      >
+        <div className={CHANGE_FORM}>
+          <label className={CHANGE_FIELD}>
+            <span className={CHANGE_FIELD_LABEL}>项目</span>
+            <Select
+              value={baselineForm.projectId}
+              options={[
+                { value: '', label: '选择项目' },
+                ...(data.projects ?? []).map((project) => ({
+                  value: String(project.id),
+                  label: `${project.code} ${project.name}`
+                }))
+              ]}
+              onChange={(value) => setBaselineForm((prev) => ({ ...prev, projectId: value }))}
+              ariaLabel="选择项目"
+              triggerClassName={CHANGE_SELECT}
+            />
+          </label>
+          <label className={CHANGE_FIELD}>
+            <span className={CHANGE_FIELD_LABEL}>变更后 BAC（工时）</span>
+            <input
+              type="number"
+              min={0}
+              value={baselineForm.bacAfter}
+              onChange={(event) => setBaselineForm((prev) => ({ ...prev, bacAfter: event.target.value }))}
+            />
+          </label>
+          <label className={`${CHANGE_FIELD} col-span-2`}>
+            <span className={CHANGE_FIELD_LABEL}>变更原因</span>
+            <textarea
+              className={CHANGE_NOTE}
+              value={baselineForm.reason}
+              onChange={(event) => setBaselineForm((prev) => ({ ...prev, reason: event.target.value }))}
+              placeholder="说明范围变化、需求变更或估算调整的依据"
+            />
+          </label>
+        </div>
       </Modal>
 
       <RequirementForm

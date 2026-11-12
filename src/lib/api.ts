@@ -72,8 +72,6 @@ import type {
   EffortMixData,
   DataQualityData,
   ChangesRisksData,
-  WorkCalendarData,
-  WorkCalendarLeave,
   ReportTodosData,
   RetrospectiveData,
   NotifyChannelStatus
@@ -729,13 +727,6 @@ export const api = {
   handleAlert: (id: number, input: { action: 'handled' | 'accepted' | 'false_positive'; note?: string }) =>
     request<{ id: number; status: string }>(`/api/alerts/${id}/handle`, json('POST', input)),
 
-  getAcceptances: (params: { status?: string; projectId?: number | string } = {}) => {
-    const query = new URLSearchParams();
-    if (params.status) query.set('status', params.status);
-    if (params.projectId) query.set('projectId', String(params.projectId));
-    const suffix = query.toString() ? `?${query.toString()}` : '';
-    return request<{ acceptances: TaskAcceptance[] }>(`/api/acceptances${suffix}`);
-  },
   decideAcceptance: (id: number, input: { result: 'approved' | 'returned'; reason?: string }) =>
     request<{ acceptance: TaskAcceptance; task: Task; autoCompleted: unknown }>(
       `/api/acceptances/${id}/decision`,
@@ -910,7 +901,7 @@ export const api = {
   deleteDepartment: (id: number) => request<TeamData>(`/api/team/departments/${id}`, json('DELETE')),
   getTeamCockpit: () => request<TeamCockpitData>('/api/team/cockpit'),
 
-  /* ---------- 阶段三：健康度 / 管理视图 / 工作日历 / 日报待办 ---------- */
+  /* ---------- 阶段三：健康度 / 管理视图 / 日报待办 ---------- */
   getHealthOverview: (date?: string) =>
     request<HealthOverview>(`/api/health/overview${date ? `?date=${date}` : ''}`),
   getProjectHealth: (projectId: number | string, date?: string) =>
@@ -943,21 +934,6 @@ export const api = {
   getDataQuality: (date?: string) =>
     request<DataQualityData>(`/api/management/data-quality${date ? `?date=${date}` : ''}`),
   getChangesRisks: () => request<ChangesRisksData>('/api/management/changes-risks'),
-  getWorkCalendar: (from: string, to: string) =>
-    request<WorkCalendarData>(`/api/calendar?from=${from}&to=${to}`),
-  setCalendarDay: (input: { date: string; type: 'holiday' | 'workday'; note?: string }) =>
-    request<{ day: unknown }>('/api/calendar/day', json('PUT', input)),
-  removeCalendarDay: (date: string) =>
-    request<{ date: string; removed: boolean }>(`/api/calendar/day/${date}`, json('DELETE')),
-  createLeave: (input: {
-    userName: string;
-    startDate: string;
-    endDate: string;
-    availableHours: number;
-    reason?: string;
-  }) => request<{ leave: WorkCalendarLeave }>('/api/calendar/leaves', json('POST', input)),
-  deleteLeave: (id: number) =>
-    request<{ id: number; removed: boolean }>(`/api/calendar/leaves/${id}`, json('DELETE')),
   getReportTodos: (date?: string) =>
     request<ReportTodosData>(`/api/reports/todos${date ? `?date=${date}` : ''}`),
 

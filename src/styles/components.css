@@ -93,57 +93,6 @@
   font-weight: 500;
 }
 
-/* ---------- Evidence：交付证据链接栈 ----------
-   阶段二验收详情与阶段四复盘共用此组。
-   容器 .evidence-stack 纵向堆叠；子项 .evidence-link 为单条证据卡片（可 a 可 div）；
-   语义色变体用 .evidence-link.tone-{danger|warning|info|neutral}。 */
-.evidence-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.evidence-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-soft);
-  color: var(--accent-700);
-  font-size: 10.5px;
-  text-decoration: none;
-  word-break: break-all;
-  overflow: hidden;
-}
-
-.evidence-link .evidence-url {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.evidence-link.tone-danger {
-  border-color: var(--danger-100);
-  background: var(--danger-50);
-  color: var(--danger-700);
-  font-weight: 600;
-  line-height: 1.6;
-}
-
-.evidence-link.tone-warning {
-  border-color: var(--warning-100);
-  background: var(--warning-50);
-  color: var(--warning-700);
-}
-
-.evidence-link.tone-info {
-  border-color: var(--info-100);
-  background: var(--info-50);
-  color: var(--info-700);
-}
-
 /* ---------- Chip：胶囊标签 ----------
    阶段四规则 chip 与其他模块的胶囊形态共用。
    .chip-row 负责 flex-wrap 布局；.chip 为单颗；

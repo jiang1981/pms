@@ -135,15 +135,6 @@ import { classifyRows } from './evidence.js';
 import { buildRetrospective } from './retrospective.js';
 import { repairDuplicateReportApplications } from './repair.js';
 import {
-  capacityRange,
-  createLeave,
-  deleteLeave,
-  listCalendarDays,
-  listLeaves,
-  removeCalendarDay,
-  upsertCalendarDay
-} from './calendar.js';
-import {
   changesAndRisks,
   dataQuality,
   effortMix,
@@ -823,86 +814,6 @@ app.get(
   route((req, res) => {
     assertTeamReader(req);
     res.json(changesAndRisks());
-  })
-);
-
-/** 阶段三：工作日历（节假日/调休 + 请假 + 每日可用工时） */
-app.get(
-  '/api/calendar',
-  route((req, res) => {
-    assertTeamReader(req);
-    const from = dayParam(req.query.from);
-    const to = dayParam(req.query.to || shiftDay(from, 41));
-    res.json({
-      from,
-      to,
-      days: listCalendarDays(from, to),
-      leaves: listLeaves({ from, to })
-    });
-  })
-);
-
-app.put(
-  '/api/calendar/day',
-  route((req, res) => {
-    assertTeamReader(req);
-    const body = req.body || {};
-    try {
-      const day = upsertCalendarDay({
-        date: dayParam(body.date),
-        type: body.type === 'workday' ? 'workday' : 'holiday',
-        note: text(body.note),
-        operator: req.actorName
-      });
-      audit(req.actor, 'calendar-day', day.date, `${day.overrideType} ${day.note}`.trim());
-      res.json({ day });
-    } catch (error) {
-      throw httpError(400, error.message);
-    }
-  })
-);
-
-app.delete(
-  '/api/calendar/day/:date',
-  route((req, res) => {
-    assertTeamReader(req);
-    const result = removeCalendarDay(req.params.date, req.actorName);
-    audit(req.actor, 'calendar-day-remove', result.date, '恢复默认周末规则');
-    res.json(result);
-  })
-);
-
-app.post(
-  '/api/calendar/leaves',
-  route((req, res) => {
-    assertTeamReader(req);
-    try {
-      const leave = createLeave({ ...req.body, operator: req.actorName });
-      audit(req.actor, 'calendar-leave', `leave:${leave.id}`, `${leave.userName} ${leave.startDate}~${leave.endDate}`);
-      res.status(201).json({ leave });
-    } catch (error) {
-      throw httpError(400, error.message);
-    }
-  })
-);
-
-app.delete(
-  '/api/calendar/leaves/:id',
-  route((req, res) => {
-    assertTeamReader(req);
-    const result = deleteLeave(req.params.id);
-    audit(req.actor, 'calendar-leave-remove', `leave:${result.id}`, '删除请假');
-    res.json(result);
-  })
-);
-
-app.get(
-  '/api/calendar/capacity',
-  route((req, res) => {
-    assertTeamReader(req);
-    const from = dayParam(req.query.from);
-    const to = dayParam(req.query.to || shiftDay(from, 6));
-    res.json({ from, to, members: capacityRange(from, to) });
   })
 );
 

@@ -2077,16 +2077,7 @@ export interface BaselineChange {
   waitingWorkdays?: number;
 }
 
-export interface TempTaskRequestInput {
-  projectId: number;
-  title: string;
-  reason: string;
-  estimateHours: number;
-  assignee: string;
-  planDate: string;
-}
-
-/* ---------- 阶段三：健康度、管理视图、工作日历、日报待办 ---------- */
+/* ---------- 阶段三：健康度、管理视图、日报待办 ---------- */
 
 export type HealthLevel = 'green' | 'yellow' | 'red';
 
@@ -2356,32 +2347,6 @@ export interface ChangesRisksData {
   tempTasks: { id: number; projectId: number; projectCode: string; title: string; createdAt: string; link: string }[];
   alerts: { id: number; projectId: number | null; projectCode: string | null; level: string; title: string; detail: string; ruleCode: string; lastAt: string; link: string }[];
   issues: { id: number; projectId: number | null; projectCode: string | null; title: string; severity: string; status: string; owner: string; dueDate: string | null; link: string }[];
-}
-
-export interface WorkCalendarDay {
-  date: string;
-  isWorkday: boolean;
-  overrideType: '' | 'holiday' | 'workday';
-  note: string;
-  leaves: { id: number; userName: string; availableHours: number; reason: string }[];
-}
-
-export interface WorkCalendarLeave {
-  id: number;
-  userName: string;
-  startDate: string;
-  endDate: string;
-  availableHours: number;
-  reason: string;
-  createdBy: string;
-  createdAt: string;
-}
-
-export interface WorkCalendarData {
-  from: string;
-  to: string;
-  days: WorkCalendarDay[];
-  leaves: WorkCalendarLeave[];
 }
 
 export interface ReportTodo {

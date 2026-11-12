@@ -220,7 +220,7 @@ export function resourceLoad({ from, to, names = null } = {}) {
       cell.tasks = cell.tasks
         .map((item) => ({ ...item, hours: round(item.hours, 1) }))
         .sort((a, b) => b.hours - a.hours);
-      cell.availableHours = weekCapacity(name, cell.weekStart);
+      cell.availableHours = weekCapacity(cell.weekStart);
       cell.ratio = cell.availableHours > 0 ? round(cell.plannedHours / cell.availableHours, 2) : cell.plannedHours > 0 ? 9.99 : 0;
       const idle = number(configValue('loadIdleRatio', 0.7));
       const high = number(configValue('loadHighRatio', 1));

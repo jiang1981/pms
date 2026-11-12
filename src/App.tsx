@@ -22,11 +22,8 @@ import Flows from './pages/Flows';
 import TeamCockpit from './pages/TeamCockpit';
 import TeamMembers from './pages/TeamMembers';
 import DailyReview from './pages/DailyReview';
-import AcceptanceReview from './pages/AcceptanceReview';
-import ChangeCenter from './pages/ChangeCenter';
 import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
-import WorkCalendar from './pages/WorkCalendar';
 import ProjectRetrospective from './pages/ProjectRetrospective';
 import { useSession } from './lib/session';
 import { EmptyState } from './components/ui';
@@ -93,22 +90,10 @@ export default function App() {
             </RequirePermission>
           }
         />
-        <Route
-          path="acceptances"
-          element={
-            <RequirePermission permission="project:task">
-              <AcceptanceReview />
-            </RequirePermission>
-          }
-        />
-        <Route
-          path="changes"
-          element={
-            <RequirePermission permission={['project:change', 'project:change:decide']}>
-              <ChangeCenter />
-            </RequirePermission>
-          }
-        />
+        {/* 验收审核已下线，验收处理统一回到项目详情的待验收列表 */}
+        <Route path="acceptances" element={<Navigate to="/" replace />} />
+        {/* 变更中心已并入工作台待办分组，旧链接统一回到工作台 */}
+        <Route path="changes" element={<Navigate to="/" replace />} />
         {/* 预警中心已并入工作台待办分组，旧链接统一回到工作台 */}
         <Route path="alerts" element={<Navigate to="/" replace />} />
         <Route path="issues" element={<Issues />} />
@@ -140,14 +125,8 @@ export default function App() {
             </RequirePermission>
           }
         />
-        <Route
-          path="team/calendar"
-          element={
-            <RequirePermission permission="team:view">
-              <WorkCalendar />
-            </RequirePermission>
-          }
-        />
+        {/* 工作日历已下线，工作日统一按周一至周五，旧链接回到工作台 */}
+        <Route path="team/calendar" element={<Navigate to="/" replace />} />
         <Route
           path="team/members"
           element={

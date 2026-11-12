@@ -4,15 +4,12 @@ import {
   ArrowUpRight,
   Bell,
   BookOpenText,
-  CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
   CircleAlert,
   ClipboardCheck,
   Cpu,
-  FileCheck2,
-  FileDiff,
   FolderKanban,
   Gauge,
   GitBranch,
@@ -148,25 +145,13 @@ const primaryNav: NavEntry[] = [
   {
     to: '/requirements',
     label: '需求',
-    icon: Inbox,
-    children: [
-      {
-        to: '/changes',
-        label: '变更中心',
-        icon: FileDiff,
-        permissions: ['project:change', 'project:change:decide']
-      }
-    ]
+    icon: Inbox
   },
   {
     to: '/daily-reports',
     label: '日报',
     icon: BookOpenText,
-    end: true,
-    children: [
-      { to: '/reviews', label: '日报审阅', icon: ClipboardCheck, permissions: ['daily:viewAll', 'project:task'] },
-      { to: '/acceptances', label: '验收审核', icon: FileCheck2, permissions: ['project:task'] }
-    ]
+    end: true
   },
   { to: '/issues', label: 'Issue', icon: CircleAlert },
   { to: '/software', label: '上位机', icon: Cpu },
@@ -176,12 +161,17 @@ const primaryNav: NavEntry[] = [
 const teamNavigation: NavEntry[] = [
   { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permissions: ['team:view'] },
   { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permissions: ['team:view'] },
-  { to: '/team/calendar', label: '工作日历', icon: CalendarDays, permissions: ['team:view'] },
   {
     to: '/team/members',
     label: '团队成员',
     icon: UsersRound,
     permissions: ['team:members', 'system:team']
+  },
+  {
+    to: '/reviews',
+    label: '日报审阅',
+    icon: ClipboardCheck,
+    permissions: ['daily:viewAll', 'project:task']
   }
 ];
 

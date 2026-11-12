@@ -804,27 +804,6 @@ db.exec(`
     updatedAt TEXT NOT NULL
   );
 
-  /** 阶段三：工作日历覆盖，type=holiday 休息 / workday 上班（调休） */
-  CREATE TABLE IF NOT EXISTS workCalendarDays (
-    date TEXT PRIMARY KEY,
-    type TEXT NOT NULL DEFAULT 'holiday',
-    note TEXT NOT NULL DEFAULT '',
-    updatedBy TEXT NOT NULL DEFAULT '',
-    updatedAt TEXT NOT NULL
-  );
-
-  /** 阶段三：成员请假，availableHours 为当天可用工时（0 为全天请假） */
-  CREATE TABLE IF NOT EXISTS memberLeaves (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    userName TEXT NOT NULL,
-    startDate TEXT NOT NULL,
-    endDate TEXT NOT NULL,
-    availableHours REAL NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL DEFAULT '',
-    createdBy TEXT NOT NULL DEFAULT '',
-    createdAt TEXT NOT NULL
-  );
-
   CREATE INDEX IF NOT EXISTS idx_task_assignees_task ON taskAssignees(taskId, userName);
   CREATE INDEX IF NOT EXISTS idx_task_checklist_task ON taskChecklistItems(taskId, sortOrder);
   CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON taskDependencies(taskId);
@@ -839,9 +818,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_baseline_changes_status ON baselineChanges(status, projectId);
   CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, projectId, level);
   CREATE INDEX IF NOT EXISTS idx_health_history_project ON projectHealthHistories(projectId, date);
-  CREATE INDEX IF NOT EXISTS idx_calendar_date ON workCalendarDays(date);
-  CREATE INDEX IF NOT EXISTS idx_member_leaves_range ON memberLeaves(userName, startDate, endDate);
 `);
+
+// 工作日历已下线：历史覆盖/请假数据已备份到 data/backups/，库内不再保留
+db.exec('DROP TABLE IF EXISTS workCalendarDays; DROP TABLE IF EXISTS memberLeaves;');
 
 const SOFTWARE_VERSION_COLUMNS = {
   status: "TEXT NOT NULL DEFAULT 'released'",
