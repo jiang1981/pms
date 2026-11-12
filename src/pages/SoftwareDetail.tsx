@@ -34,7 +34,6 @@ import {
 } from '../components/ui';
 import { useToast } from '../components/Toast';
 import type { SoftwareVersion } from '../lib/types';
-import './software.css';
 
 export default function SoftwareDetail() {
   const { id } = useParams();
@@ -125,7 +124,7 @@ export default function SoftwareDetail() {
     licenseState.tone === 'danger'
       ? 'text-danger'
       : licenseState.tone === 'warning'
-        ? 'text-warning'
+        ? 'text-[color:var(--warning-700)]'
         : '';
 
   const handleDelete = async () => {
@@ -159,7 +158,7 @@ export default function SoftwareDetail() {
   };
 
   return (
-    <div className="page software-detail-page">
+    <div className="page">
       <Link to="/software" className="back-link">
         <ArrowLeft size={14} /> 返回工控软件台账
       </Link>
@@ -259,16 +258,18 @@ export default function SoftwareDetail() {
                 <i>/</i>
                 当前版本
               </span>
-              <div className="software-hero">
-                <div>
-                  <strong className="software-hero-version">v{software.currentVersion}</strong>
-                  <span className="software-hero-sub">
+              <div className="flex items-center justify-between gap-[20px] rounded-[13px] border border-[var(--accent-100)] bg-[radial-gradient(340px_150px_at_100%_0%,rgba(60,138,113,0.12),transparent_70%),linear-gradient(180deg,var(--accent-50),#f9fbf9)] px-[22px] py-[20px] max-[561px]:p-[17px]">
+                <div className="flex min-w-0 flex-col gap-[4px]">
+                  <strong className="text-[34px] [font-family:var(--font-display)] [font-weight:650] leading-[1.1] tracking-[-0.045em] text-[color:var(--ink-950)] max-[561px]:text-[28px]">
+                    v{software.currentVersion}
+                  </strong>
+                  <span className="text-[10px] text-[color:var(--ink-500)]">
                     {software.versionCount} 个版本记录
                     {latestVersion ? ` · 最近发布于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
                     {inReview.length ? ` · ${inReview.length} 个在评审` : ''}
                   </span>
                 </div>
-                <span className="software-hero-mark">
+                <span className="inline-flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-[18px] border border-[var(--accent-100)] bg-[var(--surface)] text-[color:var(--accent-700)] shadow-[0_8px_18px_rgba(29,90,70,0.08)] max-[561px]:h-[50px] max-[561px]:w-[50px] max-[561px]:rounded-[14px]">
                   <Cpu size={30} />
                 </span>
               </div>
@@ -280,29 +281,29 @@ export default function SoftwareDetail() {
                 <i>/</i>
                 台账信息
               </span>
-              <div className="software-facts">
-                <div>
-                  <span>供应商</span>
-                  <strong>{software.vendor || '未填写'}</strong>
+              <div className="grid grid-cols-4 gap-[10px] max-[781px]:grid-cols-2 max-[561px]:grid-cols-1">
+                <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
+                  <span className="text-[9px] text-[color:var(--ink-400)]">供应商</span>
+                  <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.vendor || '未填写'}</strong>
                 </div>
-                <div>
-                  <span>软件类别</span>
-                  <strong>{software.category}</strong>
+                <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
+                  <span className="text-[9px] text-[color:var(--ink-400)]">软件类别</span>
+                  <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.category}</strong>
                 </div>
-                <div>
-                  <span>授权方式</span>
-                  <strong>{software.licenseType}</strong>
+                <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
+                  <span className="text-[9px] text-[color:var(--ink-400)]">授权方式</span>
+                  <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.licenseType}</strong>
                 </div>
-                <div>
-                  <span>授权到期日</span>
+                <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
+                  <span className="text-[9px] text-[color:var(--ink-400)]">授权到期日</span>
                   <strong
-                    className={
+                    className={`truncate text-[11px] font-semibold ${
                       !isRetired && (software.licenseExpired || software.licenseExpiring)
                         ? software.licenseExpired
                           ? 'text-danger'
-                          : 'text-warning'
-                        : ''
-                    }
+                          : 'text-[color:var(--warning-700)]'
+                        : 'text-[color:var(--ink-800)]'
+                    }`}
                   >
                     {software.licenseExpiry ? formatDate(software.licenseExpiry, true) : '长期有效'}
                   </strong>
@@ -373,7 +374,7 @@ export default function SoftwareDetail() {
                   }
                 />
               ) : (
-                <div className="software-version-list">
+                <div className="pt-[12px]">
                 {versions.map((version, index) => {
                   const isCurrent =
                     version.status === 'released' && version.version === software.currentVersion;
@@ -382,45 +383,66 @@ export default function SoftwareDetail() {
                     version.status === 'reviewing' ||
                     version.status === 'approved';
                   const history = version.reviews ?? [];
+                  const isLast = index === versions.length - 1;
+                  const reviewCard =
+                    version.status === 'pending' ||
+                    version.status === 'reviewing' ||
+                    version.status === 'approved' ||
+                    version.status === 'rejected';
+                  const contentClass = reviewCard
+                    ? `min-w-0 flex-1 rounded-[10px] border px-[14px] py-[12px] ${
+                        version.status === 'approved'
+                          ? 'border-[var(--info-100)] bg-[var(--info-50)]'
+                          : version.status === 'rejected'
+                            ? 'border-[var(--danger-100)] bg-[var(--danger-50)]'
+                            : 'border-[var(--warning-100)] bg-[var(--warning-50)]'
+                      }`
+                    : `min-w-0 flex-1 ${isLast ? 'pb-[2px]' : 'pb-[20px]'}`;
                   return (
-                    <div className={`software-version-item is-${version.status}`} key={version.id}>
-                      <div className="software-version-rail">
+                    <div className="flex gap-[12px]" key={version.id}>
+                      <div className="flex w-[22px] shrink-0 flex-col items-center">
                         <span
-                          className={`software-version-dot ${isCurrent ? 'is-current' : ''} ${
-                            inFlow ? 'is-review' : ''
+                          className={`inline-flex h-[20px] w-[20px] items-center justify-center rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[color:var(--ink-400)] ${
+                            isCurrent
+                              ? '!border-[var(--accent-600)] !bg-[var(--accent-700)] !text-white shadow-[0_0_0_4px_var(--accent-50)]'
+                              : ''
+                          } ${
+                            inFlow
+                              ? '!border-[var(--warning-100)] !bg-[var(--warning-50)] !text-[color:var(--warning-700)]'
+                              : ''
                           }`}
                         >
                           {isCurrent && <Check size={11} />}
                         </span>
-                        {index < versions.length - 1 && <span className="software-version-line" />}
+                        {index < versions.length - 1 && <span className="my-[5px] min-h-[18px] w-px flex-1 bg-[var(--line)]" />}
                       </div>
-                      <div className="software-version-content">
-                        <div className="software-version-head">
-                          <div className="software-version-title">
-                            <strong>v{version.version}</strong>
-                            {isCurrent && <span className="software-current-tag">当前版本</span>}
+                      <div className={contentClass}>
+                        <div className="flex items-center justify-between gap-[14px] max-[561px]:flex-col max-[561px]:items-start max-[561px]:gap-[3px]">
+                          <div className="flex min-w-0 items-center gap-[8px]">
+                            <strong className="text-[14px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-900)]">v{version.version}</strong>
+                            {isCurrent && <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--accent-700)]">当前版本</span>}
                             <SoftwareVersionStatusBadge status={version.status} />
                           </div>
-                          <span className="software-version-date">
+                          <span className="shrink-0 text-[9px] text-[color:var(--ink-400)]">
                             {inFlow
                               ? `计划 ${formatDate(version.releaseDate, true)}`
                               : formatDate(version.releaseDate, true)}
                           </span>
                         </div>
-                        <p>{version.notes || '未填写版本说明'}</p>
+                        <p className="mt-[5px] whitespace-pre-line text-[10.5px] leading-[1.7] text-[color:var(--ink-500)]">{version.notes || '未填写版本说明'}</p>
 
                         {(version.risk || version.rollback) && (
-                          <div className="software-version-detail">
+                          <div className="mt-[10px] grid gap-[8px]">
                             {version.risk && (
-                              <div>
-                                <span>风险与影响</span>
-                                <p>{version.risk}</p>
+                              <div className="rounded-[8px] border border-[var(--line)] bg-[rgba(255,255,255,0.72)] px-[10px] py-[8px]">
+                                <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">风险与影响</span>
+                                <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-600)]">{version.risk}</p>
                               </div>
                             )}
                             {version.rollback && (
-                              <div>
-                                <span>回滚方案</span>
-                                <p>{version.rollback}</p>
+                              <div className="rounded-[8px] border border-[var(--line)] bg-[rgba(255,255,255,0.72)] px-[10px] py-[8px]">
+                                <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">回滚方案</span>
+                                <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-600)]">{version.rollback}</p>
                               </div>
                             )}
                           </div>
@@ -436,27 +458,35 @@ export default function SoftwareDetail() {
                           />
                         ) : (
                           version.reviewNote && (
-                            <div className={`software-review-note is-${version.status}`}>
-                              <span>{version.reviewer || '评审人'} · 评审意见</span>
-                              <p>{version.reviewNote}</p>
+                            <div
+                              className={`mt-[10px] rounded-r-[6px] border-l-2 bg-[rgba(255,255,255,0.72)] py-[8px] pl-[12px] pr-[10px] ${
+                                version.status === 'rejected'
+                                  ? 'border-l-[var(--danger-500)]'
+                                  : version.status === 'approved'
+                                    ? 'border-l-[var(--info-500)]'
+                                    : 'border-l-[var(--warning-500)]'
+                              }`}
+                            >
+                              <span className="text-[8.5px] font-semibold text-[color:var(--ink-400)]">{version.reviewer || '评审人'} · 评审意见</span>
+                              <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-700)]">{version.reviewNote}</p>
                             </div>
                           )
                         )}
 
                         {history.length > 1 && (
-                          <p className="software-version-history">
+                          <p className="mt-[7px] text-[9px] text-[color:var(--ink-400)]">
                             该版本共有 {history.length} 次评审流程，当前展示最近一次记录。
                           </p>
                         )}
 
-                        <div className="software-version-foot">
-                          <span className="software-version-operator">
+                        <div className="mt-[10px] flex flex-wrap items-center justify-between gap-[12px]">
+                          <span className="inline-flex items-center gap-[6px] text-[9px] text-[color:var(--ink-400)]">
                             <Avatar name={version.operator} size={20} />
                             {version.operator} {version.status === 'released' ? '发布' : '提交'}
                           </span>
-                          <div className="software-version-actions">
+                          <div className="flex flex-wrap items-center gap-[8px]">
                             {version.status === 'reviewing' && version.review?.activeNode && (
-                              <span className="software-version-flow-hint">
+                              <span className="inline-flex items-center gap-[4px] rounded-full border border-[var(--warning-100)] bg-[var(--warning-50)] px-[8px] py-[3px] text-[9px] font-semibold text-[color:var(--warning-700)]">
                                 当前节点 · {version.review.activeNode.roleLabel}
                               </span>
                             )}

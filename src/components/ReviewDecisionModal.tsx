@@ -186,49 +186,61 @@ export default function ReviewDecisionModal({
           </div>
         )}
 
-        <div className="review-decision-context">
-          <div>
-            <span>流程发起人</span>
-            <strong>
+        <div className="mb-[14px] grid grid-cols-3 gap-[8px] max-[761px]:grid-cols-1">
+          <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">流程发起人</span>
+            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">
               <Avatar name={review.initiator} size={20} />
               {review.initiator}
             </strong>
           </div>
-          <div>
-            <span>本节点评审人</span>
-            <strong>{node.reviewers.join(' / ')}</strong>
+          <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">本节点评审人</span>
+            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">{node.reviewers.join(' / ')}</strong>
           </div>
-          <div>
-            <span>已通过节点</span>
-            <strong>
+          <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">已通过节点</span>
+            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">
               {review.decidedCount - (node.decision === 'pending' ? 0 : 1)}/{review.nodeCount - 1}
             </strong>
           </div>
         </div>
 
-        <div className="review-decision-checklist">
-          <span className="review-decision-label">需确认的内容</span>
+        <div className="mb-[14px] grid gap-[5px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-[12px]">
+          <span className="text-[9.5px] [font-weight:650] text-[color:var(--ink-500)]">需确认的内容</span>
           {node.roleChecklist.map((item) => {
             const checked = confirmed.includes(item);
             return (
               <button
                 type="button"
                 key={item}
-                className={`review-check-item ${checked ? 'is-on' : ''}`}
+                className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[9px] py-[7px] text-left text-[10px] leading-[1.6] text-[color:var(--ink-600)] transition-[border-color,background,color] duration-[140ms] ease-[ease] hover:border-[var(--accent-200)] ${
+                  checked
+                    ? '!border-[var(--accent-500)] !bg-[var(--accent-50)] !text-[color:var(--accent-900)]'
+                    : ''
+                }`}
                 onClick={() =>
                   setConfirmed((prev) =>
                     prev.includes(item) ? prev.filter((entry) => entry !== item) : [...prev, item]
                   )
                 }
               >
-                <span className="review-check-mark">{checked && <Check size={11} />}</span>
+                <span
+                  className={`mt-[1px] inline-flex h-[16px] w-[16px] items-center justify-center rounded-[4px] border border-[var(--line-strong)] bg-[var(--surface)] text-[color:var(--accent-700)] ${
+                    checked
+                      ? '!border-[var(--accent-500)] !bg-[var(--accent-500)] !text-white'
+                      : ''
+                  }`}
+                >
+                  {checked && <Check size={11} />}
+                </span>
                 {item}
               </button>
             );
           })}
         </div>
 
-        <div className="segmented review-decision">
+        <div className="segmented mb-[14px]">
           <button
             type="button"
             className={decision === 'approve' ? 'active' : ''}
@@ -270,20 +282,20 @@ export default function ReviewDecisionModal({
 
           {(node.evidence.attachmentRequired || trialFields.length > 0) &&
             decision === 'approve' && (
-              <div className="review-decision-evidence">
+              <div className="col-span-full grid gap-[10px] rounded-[10px] border border-[var(--warning-100)] bg-[var(--warning-50)] p-[12px]">
                 {node.evidence.attachmentRequired && (
-                  <div className="review-evidence-block">
-                    <span className="review-decision-label required">
+                  <div className="grid gap-[7px]">
+                    <span className="text-[9.5px] [font-weight:650] text-[color:var(--danger-600)] after:content-['_*']">
                       {node.evidence.attachmentRequired}
                     </span>
                     {attachment ? (
-                      <div className="review-attachment-row">
+                      <div className="flex items-center gap-[8px] rounded-[8px] border border-[var(--accent-200)] bg-[var(--surface)] px-[10px] py-[8px] text-[color:var(--accent-700)]">
                         <FileUp size={14} />
-                        <strong>{attachment.name}</strong>
-                        <em>{(attachment.size / 1024).toFixed(0)} KB</em>
+                        <strong className="min-w-0 truncate text-[10.5px] font-semibold text-[color:var(--ink-900)]">{attachment.name}</strong>
+                        <em className="ml-auto text-[9px] not-italic text-[color:var(--ink-400)]">{(attachment.size / 1024).toFixed(0)} KB</em>
                         <button
                           type="button"
-                          className="icon-button review-attachment-remove"
+                          className="icon-button"
                           aria-label="移除附件"
                           onClick={() => {
                             setAttachment(null);
@@ -296,23 +308,23 @@ export default function ReviewDecisionModal({
                     ) : (
                       <input
                         ref={fileRef}
-                        className="input review-file-input"
+                        className="input !bg-[var(--surface)] !px-[8px] !py-[6px] !text-[10px] [&::file-selector-button]:mr-[9px] [&::file-selector-button]:h-[24px] [&::file-selector-button]:cursor-pointer [&::file-selector-button]:rounded-[6px] [&::file-selector-button]:border [&::file-selector-button]:border-[var(--line-strong)] [&::file-selector-button]:bg-[var(--surface-soft)] [&::file-selector-button]:px-[10px] [&::file-selector-button]:text-[10px] [&::file-selector-button]:font-semibold [&::file-selector-button]:text-[color:var(--ink-700)] hover:[&::file-selector-button]:border-[var(--accent-500)] hover:[&::file-selector-button]:text-[color:var(--accent-800)]"
                         type="file"
                         onChange={(event) => handleFile(event.target.files?.[0])}
                       />
                     )}
-                    <p className="review-evidence-hint">
+                    <p className="text-[8.5px] text-[color:var(--ink-400)]">
                       支持 pdf / doc / xls / png / zip 等格式，单个文件不超过 10MB。
                     </p>
                   </div>
                 )}
 
                 {trialFields.length > 0 && (
-                  <div className="review-evidence-block">
-                    <span className={`review-decision-label ${node.evidence.trial === 'required' ? 'required' : ''}`}>
+                  <div className="grid gap-[7px]">
+                    <span className={`text-[9.5px] [font-weight:650] ${node.evidence.trial === 'required' ? "text-[color:var(--danger-600)] after:content-['_*']" : 'text-[color:var(--ink-500)]'}`}>
                       试流结论
                     </span>
-                    <div className="review-trial-grid">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[10px] rounded-[9px] border border-[var(--line)] bg-[var(--surface)] p-[10px]">
                       {trialFields.map((field) => (
                         <label className="form-field" key={field.key}>
                           <span className="field-label">

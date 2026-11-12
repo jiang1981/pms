@@ -29,7 +29,6 @@ import {
   PageHeader,
   SoftwareStatusBadge
 } from '../components/ui';
-import './software.css';
 
 type FilterTab = 'all' | SoftwareStatus;
 
@@ -172,7 +171,7 @@ export default function Software() {
   const counts = data?.counts;
 
   return (
-    <div className="page software-page">
+    <div className="page">
       <PageHeader
         eyebrow="工业资产"
         title="工控软件管理"
@@ -185,59 +184,63 @@ export default function Software() {
         }
       />
 
-      <div className="metric-row">
-        <div className="metric is-static">
-          <span className="metric-icon icon-neutral">
+      <div className="metric-row max-[981px]:!grid-cols-2 max-[561px]:!gap-[8px]">
+        <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
+          <span className="metric-icon icon-neutral max-[561px]:!h-[29px] max-[561px]:!w-[29px]">
             <Cpu size={16} />
           </span>
           <div>
-            <span>软件资产</span>
-            <strong>{counts?.all ?? 0}</strong>
+            <span className="max-[561px]:!text-[9px]">软件资产</span>
+            <strong className="max-[561px]:!text-[19px]">{counts?.all ?? 0}</strong>
           </div>
-          <em>{counts?.published ?? 0} 套已发布</em>
+          <em className="max-[561px]:!hidden">{counts?.published ?? 0} 套已发布</em>
         </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-warning">
+        <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
+          <span className="metric-icon icon-warning max-[561px]:!h-[29px] max-[561px]:!w-[29px]">
             <Clock3 size={16} />
           </span>
           <div>
-            <span>待发布</span>
-            <strong>{counts?.pending ?? 0}</strong>
+            <span className="max-[561px]:!text-[9px]">待发布</span>
+            <strong className="max-[561px]:!text-[19px]">{counts?.pending ?? 0}</strong>
           </div>
-          <em>{counts?.trial ?? 0} 套试运行中</em>
+          <em className="max-[561px]:!hidden">{counts?.trial ?? 0} 套试运行中</em>
         </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-info">
+        <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
+          <span className="metric-icon icon-info max-[561px]:!h-[29px] max-[561px]:!w-[29px]">
             <GitBranch size={16} />
           </span>
           <div>
-            <span>版本待评审</span>
-            <strong>{counts?.reviewPending ?? 0}</strong>
+            <span className="max-[561px]:!text-[9px]">版本待评审</span>
+            <strong className="max-[561px]:!text-[19px]">{counts?.reviewPending ?? 0}</strong>
           </div>
-          <em>
+          <em className="max-[561px]:!hidden">
             {counts?.reviewApproved
               ? `${counts.reviewApproved} 个评审通过待发布`
               : '评审通过后才能发布现场'}
           </em>
         </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-danger">
+        <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
+          <span className="metric-icon icon-danger max-[561px]:!h-[29px] max-[561px]:!w-[29px]">
             <ShieldAlert size={16} />
           </span>
           <div>
-            <span>授权临期</span>
-            <strong>{counts?.licenseAlerts ?? 0}</strong>
+            <span className="max-[561px]:!text-[9px]">授权临期</span>
+            <strong className="max-[561px]:!text-[19px]">{counts?.licenseAlerts ?? 0}</strong>
           </div>
-          <em>{counts?.expired ? `${counts.expired} 个已过期` : '45 天内到期'}</em>
+          <em className="max-[561px]:!hidden">
+            {counts?.expired ? `${counts.expired} 个已过期` : '45 天内到期'}
+          </em>
         </div>
       </div>
 
-      <div className="software-toolbar panel">
-        <div className="segmented">
+      <div className="panel mb-[14px] flex items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-[10px]">
+        <div className="segmented flex-wrap !bg-transparent !p-0 [scrollbar-width:none] max-[1181px]:flex-nowrap max-[1181px]:overflow-x-auto max-[1181px]:pb-[2px] [&::-webkit-scrollbar]:hidden">
           {tabs.map((tab) => (
             <button
               key={tab.key}
-              className={activeTab === tab.key ? 'active' : ''}
+              className={`!px-[10px] ${
+                activeTab === tab.key ? 'active !bg-[var(--surface-muted)] !shadow-none' : ''
+              }`}
               onClick={() => setActiveTab(tab.key)}
             >
               {tab.label}
@@ -245,9 +248,9 @@ export default function Software() {
             </button>
           ))}
         </div>
-        <div className="software-toolbar-right">
+        <div className="flex shrink-0 items-center gap-[8px] max-[1181px]:w-full max-[561px]:flex-col max-[561px]:items-stretch">
           <Select
-            className="software-category-filter"
+            className="w-[118px] shrink-0 max-[561px]:w-full"
             triggerClassName="h-[34px] pl-[11px] border-transparent bg-[var(--surface-soft)] text-[11px] hover:border-transparent focus:bg-[var(--surface)] data-[state=open]:bg-[var(--surface)]"
             value={category}
             options={[
@@ -259,7 +262,7 @@ export default function Software() {
           />
           {/* 项目条件与关键词都以标签内嵌在搜索框内，条件之间取交集；类别下拉保留原位 */}
           <SearchChips
-            className="software-search"
+            className=""
             tokens={searchTokens}
             value={search}
             onChange={setSearch}
@@ -302,25 +305,26 @@ export default function Software() {
           />
         </div>
       ) : (
-        <div className="panel software-table-panel">
-          <div className="software-table-head">
+        <div className="panel overflow-hidden">
+          <div className="grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] items-center gap-[18px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:hidden">
             <span>软件</span>
             <span>当前版本</span>
             <span>授权状态</span>
-            <span>部署位置</span>
-            <span>负责人</span>
+            <span className="max-[1241px]:hidden">部署位置</span>
+            <span className="max-[1061px]:hidden">负责人</span>
             <span>发布状态</span>
             <span />
           </div>
-          <div className="software-list">
+          <div>
             {paging.items.map((software) => {
               const tone = licenseTone(software);
+              const retired = software.status === 'retired';
               return (
                 <div
                   key={software.id}
-                  className={`software-row row-bar-${SOFTWARE_STATUS_META[software.status].tone} ${
-                    software.status === 'retired' ? 'is-retired' : ''
-                  }`}
+                  className={`group grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] cursor-pointer items-center gap-[18px] border-b border-[var(--line)] px-[22px] py-[17px] outline-none shadow-[inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] transition-[background,box-shadow] duration-[160ms] ease-[ease] last:border-b-0 hover:bg-[var(--hover-surface)] hover:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] row-bar-${SOFTWARE_STATUS_META[software.status].tone} ${
+                    retired ? 'bg-[#fbfbf9]' : ''
+                  } max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[781px]:gap-[10px] max-[781px]:px-[16px] max-[781px]:py-[15px] max-[461px]:grid-cols-[minmax(0,1fr)_14px]`}
                   onClick={() => navigate(`/software/${software.id}`)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') navigate(`/software/${software.id}`);
@@ -328,58 +332,91 @@ export default function Software() {
                   role="link"
                   tabIndex={0}
                 >
-                  <div className="software-main-cell">
-                    <div className="software-tags">
+                  <div className="min-w-0">
+                    <div className="mb-[6px] flex flex-wrap items-center gap-[6px]">
                       <span className="requirement-code">{software.code}</span>
                       <span className="tag">{software.category}</span>
                       {software.reviewCount > 0 && (
-                        <span className="software-alert-tag is-review">
+                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--accent-700)]">
                           {software.reviewCount} 个版本在评审
                         </span>
                       )}
                       {tone === 'danger' && (
-                        <span className="software-alert-tag is-danger">授权已过期</span>
+                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--danger-700)]">
+                          授权已过期
+                        </span>
                       )}
                       {tone === 'warning' && (
-                        <span className="software-alert-tag is-warning">授权临期</span>
+                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--warning-700)]">
+                          授权临期
+                        </span>
                       )}
                     </div>
-                    <h3>{software.name}</h3>
-                    <p>
+                    <h3
+                      className={`truncate text-[13px] font-semibold tracking-[-0.005em] ${
+                        retired ? 'text-[color:var(--ink-500)]' : 'text-[color:var(--ink-900)]'
+                      }`}
+                    >
+                      {software.name}
+                    </h3>
+                    <p className="mt-[4px] truncate text-[10.5px] leading-[1.55] text-[color:var(--ink-400)]">
                       {software.vendor || '供应商未填写'}
                       {software.description ? ` · ${software.description}` : ''}
                     </p>
                   </div>
-                  <div className="software-version-cell">
-                    <strong>v{software.currentVersion}</strong>
-                    <em>{software.versionCount} 条版本记录</em>
+                  <div className="flex flex-col gap-[2px] max-[781px]:hidden">
+                    <strong className="text-[13px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-800)]">
+                      v{software.currentVersion}
+                    </strong>
+                    <em className="text-[9px] not-italic text-[color:var(--ink-400)]">
+                      {software.versionCount} 条版本记录
+                    </em>
                   </div>
-                  <div className={`software-license-cell is-${tone}`}>
-                    <span>{software.licenseType}</span>
-                    <em>{licenseLabel(software)}</em>
+                  <div className="flex min-w-0 flex-col gap-[2px] max-[781px]:hidden">
+                    <span className="text-[10px] text-[color:var(--ink-600)]">
+                      {software.licenseType}
+                    </span>
+                    <em
+                      className={`truncate text-[9px] not-italic ${
+                        tone === 'danger'
+                          ? 'font-semibold text-[color:var(--danger-600)]'
+                          : tone === 'warning'
+                            ? 'font-semibold text-[color:var(--warning-700)]'
+                            : 'text-[color:var(--ink-400)]'
+                      }`}
+                    >
+                      {licenseLabel(software)}
+                    </em>
                   </div>
-                  <div className="software-location-cell">
-                    <span>
+                  <div className="min-w-0 max-[1241px]:hidden">
+                    <span className="inline-flex max-w-full items-center gap-[4px] overflow-hidden text-ellipsis whitespace-nowrap text-[10px] text-[color:var(--ink-500)] [&_svg]:shrink-0 [&_svg]:text-[color:var(--ink-300)]">
                       <MapPin size={11} />
                       {software.location || '未设置'}
                     </span>
                   </div>
-                  <div className="software-owner-cell">
+                  <div className="flex min-w-0 items-center gap-[7px] max-[1061px]:hidden">
                     <Avatar name={software.owner} size={26} />
-                    <div>
-                      <strong>{software.owner}</strong>
-                      <span>{SOFTWARE_STATUS_META[software.status].label}</span>
+                    <div className="flex min-w-0 flex-col gap-[1px]">
+                      <strong className="text-[10.5px] font-medium text-[color:var(--ink-700)]">
+                        {software.owner}
+                      </strong>
+                      <span className="text-[9px] text-[color:var(--ink-400)]">
+                        {SOFTWARE_STATUS_META[software.status].label}
+                      </span>
                     </div>
                   </div>
-                  <div className="software-status-cell">
+                  <div className="flex max-[781px]:self-start max-[781px]:pt-[2px] max-[461px]:col-start-1 max-[461px]:!pt-0">
                     <SoftwareStatusBadge status={software.status} />
                   </div>
-                  <ChevronRight size={16} className="software-chevron" />
+                  <ChevronRight
+                    size={16}
+                    className="text-[color:var(--ink-300)] transition-[transform,color] duration-[160ms] ease-[ease] group-hover:translate-x-[2px] group-hover:text-[color:var(--accent-600)] max-[461px]:col-start-2 max-[461px]:row-start-1"
+                  />
                 </div>
               );
             })}
           </div>
-          <div className="software-table-footer">
+          <div className="flex items-center justify-between gap-[16px] bg-[var(--surface-soft)] px-[22px] py-[12px] text-[9.5px] text-[color:var(--ink-400)] max-[781px]:flex-col max-[781px]:items-start max-[781px]:gap-[4px] max-[781px]:px-[16px] max-[781px]:py-[11px] max-[761px]:flex-wrap">
             <span>新版本先提交评审，评审通过后再发布到现场</span>
             <Pager state={paging} unit="套软件" sizes={[6, 12, 24]} flush />
           </div>

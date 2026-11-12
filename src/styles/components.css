@@ -714,11 +714,7 @@
 /* 分页条已迁到 src/components/Pager.tsx，页码按钮 / 省略号 / 脚注覆盖规则随组件一并删除 */
 
 @media (max-width: 760px) {
-  .issue-table-footer,
-  .software-table-footer,
-  .report-list-footer,
-  .user-table-footer,
-  .projects-list-foot {
+  .user-table-footer {
     flex-wrap: wrap;
   }
 }

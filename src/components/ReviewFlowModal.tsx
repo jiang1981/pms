@@ -155,36 +155,38 @@ export default function ReviewFlowModal({
         )}
 
         {version && (
-          <div className="review-flow-brief">
+          <div className="mb-[14px] grid gap-[8px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
             <div>
-              <span>变更内容</span>
-              <p>{version.notes || '未填写变更内容'}</p>
+              <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">变更内容</span>
+              <p className="mt-[3px] text-[10.5px] leading-[1.65] text-[color:var(--ink-700)]">{version.notes || '未填写变更内容'}</p>
             </div>
-            <div className="review-flow-brief-meta">
-              <span>发起人 {CURRENT_USER.name}（{roleOf(CURRENT_USER.name)}）</span>
-              <span>申请人 {version.operator}</span>
-              <span>计划发布 {version.releaseDate}</span>
+            <div className="flex flex-wrap gap-[4px_14px] pt-[8px] [border-top:1px_dashed_var(--line)]">
+              <span className="text-[9px] font-medium tracking-[0] text-[color:var(--ink-500)]">发起人 {CURRENT_USER.name}（{roleOf(CURRENT_USER.name)}）</span>
+              <span className="text-[9px] font-medium tracking-[0] text-[color:var(--ink-500)]">申请人 {version.operator}</span>
+              <span className="text-[9px] font-medium tracking-[0] text-[color:var(--ink-500)]">计划发布 {version.releaseDate}</span>
             </div>
           </div>
         )}
 
-        <div className="review-flow-roles">
+        <div className="grid gap-[8px]">
           {config.roles.map((role) => {
             const state = roles[role.key] ?? { reviewers: [], skip: false, skipReason: '' };
             return (
               <div
                 key={role.key}
-                className={`review-flow-role ${state.skip ? 'is-skip' : ''}`}
+                className={`grid gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[12px] py-[11px] transition-[border-color,background,opacity] duration-[160ms] ease-[ease] hover:border-[var(--line-strong)] ${
+                  state.skip ? '!border-dashed !bg-[var(--surface-muted)] opacity-[0.85]' : ''
+                }`}
               >
-                <div className="review-flow-role-head">
-                  <span className="review-flow-seq">{role.sequence}</span>
-                  <div className="review-flow-role-title">
-                    <strong>{role.label}</strong>
-                    <p>{role.focus} · 需确认：{role.checklist.join('；')}</p>
+                <div className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-[9px] max-[761px]:grid-cols-[20px_minmax(0,1fr)]">
+                  <span className={`inline-flex h-[20px] w-[20px] items-center justify-center rounded-full bg-[var(--accent-50)] text-[9.5px] font-bold text-[color:var(--accent-700)] ${state.skip ? '!bg-[var(--surface-soft)] !text-[color:var(--ink-400)]' : ''}`}>{role.sequence}</span>
+                  <div>
+                    <strong className="block text-[11.5px] [font-weight:650] text-[color:var(--ink-900)]">{role.label}</strong>
+                    <p className="mt-[2px] text-[9px] leading-[1.6] text-[color:var(--ink-400)]">{role.focus} · 需确认：{role.checklist.join('；')}</p>
                   </div>
-                  <div className="review-flow-role-tools">
+                  <div className="flex flex-wrap items-center justify-end gap-[7px] max-[761px]:col-span-full max-[761px]:justify-start">
                     {reviewEvidenceText(role.evidence) && (
-                      <span className="review-flow-required">
+                      <span className="rounded-[5px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-[7px] py-[2px] text-right text-[8.5px] font-semibold text-[color:var(--warning-700)]">
                         {reviewEvidenceText(role.evidence)}
                       </span>
                     )}
@@ -201,7 +203,7 @@ export default function ReviewFlowModal({
 
                 {state.skip ? (
                   <input
-                    className="input review-flow-skip-reason"
+                    className="input !text-[10.5px]"
                     value={state.skipReason}
                     onChange={(event) =>
                       setRoles((prev) => ({
@@ -212,9 +214,9 @@ export default function ReviewFlowModal({
                     placeholder={`填写跳过「${role.label}」的原因，将记入评审留痕`}
                   />
                 ) : (
-                  <div className="review-flow-people">
+                  <div className="flex flex-wrap gap-[6px]">
                     {!role.candidates.length ? (
-                      <span className="review-flow-no-candidate">该角色还没有可选评审人</span>
+                      <span className="text-[9.5px] italic text-[color:var(--ink-400)]">该角色还没有可选评审人</span>
                     ) : (
                       <MemberPicker
                         members={role.candidates.map((c) => ({ name: c.name, role: c.role }))}
@@ -238,13 +240,13 @@ export default function ReviewFlowModal({
           })}
         </div>
 
-        <div className="review-flow-notify">
-          <div className="review-flow-notify-head">
+        <div className="mt-[12px] grid gap-[9px] rounded-[10px] border border-[var(--info-100)] bg-[var(--info-50)] p-[12px]">
+          <div className="flex items-center gap-[7px] text-[color:var(--info-700)]">
             <Users size={14} />
-            <strong>下发通知人</strong>
-            <span>顺序评审全部通过后，向这些人推送评审结论</span>
+            <strong className="text-[11.5px] [font-weight:650]">下发通知人</strong>
+            <span className="ml-auto text-[9px] text-[color:var(--info-600)]">顺序评审全部通过后，向这些人推送评审结论</span>
           </div>
-          <div className="review-flow-people">
+          <div className="flex flex-wrap gap-[6px]">
             <MemberPicker
               members={config.notifiers.map((p) => ({ name: p.name, role: p.role || roleOf(p.name) }))}
               value={notifiers}
@@ -255,18 +257,18 @@ export default function ReviewFlowModal({
           </div>
         </div>
 
-        <div className="review-flow-summary">
+        <div className="mt-[12px] grid gap-[4px] rounded-[10px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] px-[12px] py-[11px]">
           {activeRoles.length ? (
             <>
-              <span className="review-flow-summary-label">评审顺序</span>
-              <strong>{activeRoles.map((role) => role.label).join(' → ')}</strong>
-              <p>
+              <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">评审顺序</span>
+              <strong className="text-[11px] leading-[1.6] [font-weight:650] text-[color:var(--ink-900)]">{activeRoles.map((role) => role.label).join(' → ')}</strong>
+              <p className="text-[9.5px] leading-[1.65] text-[color:var(--ink-500)]">
                 共 {activeRoles.length} 个节点，同一节点多选评审人时任一人提交结论即可；
                 任意节点驳回都会结束流程并通知发起人。
               </p>
             </>
           ) : (
-            <strong>请至少保留一个评审角色节点</strong>
+            <strong className="text-[11px] leading-[1.6] [font-weight:650] text-[color:var(--ink-900)]">请至少保留一个评审角色节点</strong>
           )}
         </div>
       </form>

@@ -113,15 +113,15 @@ export default function VersionPublishModal({
         )}
 
         {version?.review && (
-          <div className="version-publish-flow">
-            <span>评审留痕</span>
-            <strong>
+          <div className="mb-[14px] grid gap-[4px] rounded-[10px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[12px] py-[11px]">
+            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--accent-700)]">评审留痕</span>
+            <strong className="text-[10.5px] leading-[1.65] text-[color:var(--ink-900)]">
               {version.review.nodes
                 .filter((node) => !node.skipped)
                 .map((node) => node.roleLabel)
                 .join(' → ')}
             </strong>
-            <p>
+            <p className="flex flex-wrap items-center gap-[5px] text-[9.5px] leading-[1.6] text-[color:var(--ink-500)]">
               发起人 {version.review.initiator} · 下发通知人 {version.review.notifiers.join('、')}
             </p>
           </div>
