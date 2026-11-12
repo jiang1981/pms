@@ -158,7 +158,7 @@ export default function App() {
         <Route
           path="team/members"
           element={
-            <RequirePermission permission="team:members">
+            <RequirePermission permission={['team:members', 'system:team']}>
               <TeamMembers />
             </RequirePermission>
           }
@@ -179,14 +179,7 @@ export default function App() {
             </RequirePermission>
           }
         />
-        <Route
-          path="system/teams"
-          element={
-            <RequirePermission permission="system:team">
-              <TeamMembers />
-            </RequirePermission>
-          }
-        />
+        <Route path="system/teams" element={<Navigate to="/team/members" replace />} />
         <Route
           path="system/flows"
           element={

@@ -5,7 +5,6 @@ import {
   Bell,
   BellRing,
   BookOpenText,
-  Building2,
   CalendarDays,
   Check,
   ChevronDown,
@@ -23,7 +22,6 @@ import {
   LayoutDashboard,
   Menu,
   Settings,
-  Sparkles,
   Users,
   UsersRound,
   X
@@ -184,24 +182,28 @@ const primaryNav: NavEntry[] = [
   { to: '/notifications', label: '消息', icon: Bell }
 ];
 
-const teamNavigation = [
-  { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permission: 'team:view' },
-  { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permission: 'team:view' },
-  { to: '/team/calendar', label: '工作日历', icon: CalendarDays, permission: 'team:view' },
-  { to: '/team/members', label: '团队成员', icon: UsersRound, permission: 'team:members' }
+const teamNavigation: NavEntry[] = [
+  { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permissions: ['team:view'] },
+  { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permissions: ['team:view'] },
+  { to: '/team/calendar', label: '工作日历', icon: CalendarDays, permissions: ['team:view'] },
+  {
+    to: '/team/members',
+    label: '团队成员',
+    icon: UsersRound,
+    permissions: ['team:members', 'system:team']
+  }
 ];
 
 const teamGroup: NavGroup = {
   key: 'team',
   label: '团队',
   icon: UsersRound,
-  items: teamNavigation as NavEntry[]
+  items: teamNavigation
 };
 
 const systemNavigation = [
   { to: '/system/roles', label: '角色设置', icon: Settings, permission: 'system:role' },
   { to: '/system/users', label: '用户管理', icon: Users, permission: 'system:user' },
-  { to: '/system/teams', label: '团队管理', icon: Building2, permission: 'system:team' },
   { to: '/system/flows', label: '审批流设置', icon: GitBranch, permission: 'system:flow' }
 ];
 
@@ -546,7 +548,6 @@ function IdentitySwitcher() {
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
   const { can, identity } = useSession();
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
@@ -564,7 +565,10 @@ export default function Layout() {
     [can, identity]
   );
   const teamItems = useMemo(
-    () => teamNavigation.filter((item) => can(item.permission)) as NavEntry[],
+    () =>
+      teamNavigation.filter(
+        (item) => !item.permissions || item.permissions.some((permission) => can(permission))
+      ),
     [can, identity]
   );
   const systemItems = useMemo(
@@ -706,17 +710,6 @@ export default function Layout() {
           {renderGroup(teamGroupFiltered)}
           {renderGroup(systemGroupFiltered)}
         </nav>
-
-        <div className="sidebar-insight">
-          <span className="insight-icon">
-            <Sparkles size={15} />
-          </span>
-          <strong>让交付有迹可循</strong>
-          <p>从需求评审、任务拆解到日报沉淀，一个工作台完成。</p>
-          <button onClick={() => navigate('/projects')}>
-            查看项目进展 <ArrowUpRight size={13} />
-          </button>
-        </div>
 
         <div className="sidebar-footer">
           <IdentitySwitcher />
