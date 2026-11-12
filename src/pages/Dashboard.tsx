@@ -784,7 +784,11 @@ export default function Dashboard() {
             <>
               <h3 className="text-[13.5px] font-[650] leading-[1.45] tracking-[-0.01em] text-[var(--ink-900)]">
                 {formatDate(currentDayReport.reportDate, true)} · {currentDayReport.author}的日报
-                {currentDayReport.late && <span className="report-late-badge">迟报</span>}
+                {currentDayReport.late && (
+                  <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] font-[650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+                    迟报
+                  </span>
+                )}
               </h3>
               <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.7] text-[var(--ink-500)]">
                 {currentDayReport.summary}

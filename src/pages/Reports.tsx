@@ -34,6 +34,13 @@ type GroupMode = 'date' | 'project' | 'owner' | 'status';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
+const METRIC_ICON_TONE: Record<string, string> = {
+  neutral: 'text-[color:var(--ink-500)] bg-[var(--surface-muted)]',
+  success: 'text-[color:var(--accent-600)] bg-[var(--accent-50)]',
+  warning: 'text-[color:var(--warning-700)] bg-[var(--warning-50)]',
+  info: 'text-[color:var(--info-600)] bg-[var(--info-50)]'
+};
+
 function weekdayOf(date: string) {
   return WEEKDAYS[new Date(`${date}T00:00:00`).getDay()] ?? '';
 }
@@ -154,81 +161,104 @@ export default function Reports() {
         }
       />
 
-      <div className="report-metric-row">
-        <div className="report-metric">
-          <span className="report-metric-icon metric-success">
+      <div className="mb-[18px] grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--accent-600)] bg-[var(--accent-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
             <CheckCircle2 size={17} />
           </span>
-          <div>
-            <span>今日已提交</span>
-            <strong>{coverage?.submitted ?? 0}</strong>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">今日已提交</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {coverage?.submitted ?? 0}
+            </strong>
           </div>
-          <em>应报 {coverage?.expected ?? 0} 人</em>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            应报 {coverage?.expected ?? 0} 人
+          </em>
         </div>
-        <div className="report-metric">
-          <span className="report-metric-icon metric-neutral">
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--ink-500)] bg-[var(--surface-muted)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
             <FileText size={17} />
           </span>
-          <div>
-            <span>草稿</span>
-            <strong>{counts?.draft ?? 0}</strong>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">草稿</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {counts?.draft ?? 0}
+            </strong>
           </div>
-          <em>待提交</em>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            待提交
+          </em>
         </div>
-        <div className="report-metric">
-          <span className="report-metric-icon metric-warning">
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--warning-700)] bg-[var(--warning-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
             <Clock3 size={17} />
           </span>
-          <div>
-            <span>{coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}</span>
-            <strong>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">
+              {coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}
+            </span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
               {coverage?.date === new Date().toISOString().slice(0, 10)
                 ? coverage?.pending ?? 0
                 : coverage?.missing ?? 0}
             </strong>
           </div>
-          <em>{coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}</em>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            {coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}
+          </em>
         </div>
-        <div className="report-metric">
-          <span className="report-metric-icon metric-info">
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--info-600)] bg-[var(--info-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
             <AlertTriangle size={17} />
           </span>
-          <div>
-            <span>迟报</span>
-            <strong>{coverage?.late ?? 0}</strong>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">迟报</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {coverage?.late ?? 0}
+            </strong>
           </div>
-          <em>当日 24:00 后提交</em>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            当日 24:00 后提交
+          </em>
         </div>
       </div>
 
       {todos.length > 0 && (
-        <section className={`report-todos ${todosOpen ? 'is-open' : ''}`}>
+        <section className={`m-[14px_0_0] overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${todosOpen ? 'is-open' : ''}`}>
           <button
             type="button"
-            className="report-todos-head"
+            className="flex w-full cursor-pointer items-center gap-[14px] border-0 bg-transparent p-[12px_16px] text-left max-[761px]:flex-wrap max-[761px]:gap-[6px_10px]"
             aria-expanded={todosOpen}
             onClick={() => setTodosOpen((open) => !open)}
           >
-            <span className="report-todos-title">
+            <span className="inline-flex flex-none items-center gap-[8px] text-[13px] text-[color:var(--ink-800)]">
               <ListChecks size={15} />
-              <strong>待办处理</strong>
+              <strong className="text-[13.5px]">待办处理</strong>
             </span>
-            <span className="report-todos-summary">
+            <span className="flex min-w-0 flex-1 flex-wrap gap-[6px_14px] text-[11.5px] text-[color:var(--ink-500)] max-[761px]:order-3 max-[761px]:w-full">
               {todos.map((todo) => (
                 <span key={todo.key}>
-                  {todo.label} <strong>{todo.count}</strong>
+                  {todo.label} <strong className="text-[12.5px] text-[color:var(--danger-600)]">{todo.count}</strong>
                 </span>
               ))}
             </span>
-            <ChevronDown size={15} className="report-todos-caret" />
+            <ChevronDown
+              size={15}
+              className={`flex-none text-[color:var(--ink-400)] transition-transform duration-[var(--hover-dur)] max-[761px]:ml-auto ${todosOpen ? 'rotate-180' : ''}`}
+            />
           </button>
           {todosOpen && (
-            <div className="report-todos-grid">
+            <div className="grid grid-cols-4 border-t border-[var(--line-soft)] max-[901px]:grid-cols-2 max-[761px]:grid-cols-1">
               {todos.map((todo) => (
-                <Link className="report-todo" to={todo.link} key={todo.key}>
-                  <span>{todo.label}</span>
-                  <strong>{todo.count}</strong>
-                  <ArrowRight size={13} />
+                <Link
+                  className="flex items-center gap-[8px] border-r border-[var(--line-soft)] px-[16px] py-[12px] text-[11.5px] text-[color:var(--ink-600)] no-underline transition-colors duration-[var(--hover-dur)] hover:bg-[var(--surface-hover)] last:border-r-0 max-[901px]:even:border-r-0 max-[901px]:[&:nth-child(n+3)]:border-t max-[761px]:border-r-0 max-[761px]:border-t max-[761px]:first:border-t-0"
+                  to={todo.link}
+                  key={todo.key}
+                >
+                  <span className="min-w-0 flex-1">{todo.label}</span>
+                  <strong className="text-[16px] leading-[1] text-[color:var(--ink-900)]">{todo.count}</strong>
+                  <ArrowRight size={13} className="text-[color:var(--ink-300)]" />
                 </Link>
               ))}
             </div>
@@ -236,14 +266,16 @@ export default function Reports() {
         </section>
       )}
 
-      <section className="report-current">
-        <span className="report-current-accent" />
-        <div className="report-current-main">
-          <span className="report-current-kicker">
+      <section
+        className="relative mb-[22px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[30px] overflow-hidden rounded-[18px] p-[26px_28px] text-[#edf4ef] shadow-[0_18px_42px_rgba(19,45,34,0.18)] [&_.badge]:!border-[rgba(255,255,255,0.15)] [&_.badge]:!bg-[rgba(255,255,255,0.09)] [&_.badge]:!text-[#f0e7d6] before:pointer-events-none before:absolute before:inset-0 before:bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] before:[background-size:34px_34px] before:[mask-image:radial-gradient(500px_240px_at_100%_0%,#000,transparent_75%)] bg-[radial-gradient(600px_260px_at_92%_-30%,rgba(194,160,100,0.26),transparent_65%),radial-gradient(500px_260px_at_5%_130%,rgba(93,161,136,0.28),transparent_70%),linear-gradient(118deg,#152f25,#1a3c2e_58%,#1f4a38)] max-[901px]:grid-cols-1 max-[901px]:gap-[18px] max-[761px]:p-[22px_20px]"
+      >
+        <span className="absolute bottom-[26px] left-0 top-[26px] w-[3px] rounded-r-[4px] bg-[linear-gradient(180deg,var(--gold-500),transparent_85%)] opacity-80" />
+        <div className="relative z-[1] min-w-0">
+          <span className="mb-[10px] inline-flex items-center gap-[6px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--gold-500)]">
             <CalendarDays size={12} /> {dateTitle(new Date().toISOString().slice(0, 10))}
           </span>
-          <div className="report-current-title-line">
-            <h2>
+          <div className="flex flex-wrap items-center gap-[10px]">
+            <h2 className="text-[22px] font-semibold leading-[1.3] tracking-[-0.03em] text-[#f4f8f5] [font-family:var(--font-display)]">
               {current
                 ? current.status === 'submitted'
                   ? '今天的日报已提交'
@@ -251,22 +283,26 @@ export default function Reports() {
                 : '今天还没有日报'}
             </h2>
             {current && <ReportStatusBadge status={current.status} />}
-            {current?.late && <span className="report-late-badge">迟报</span>}
+            {current?.late && (
+              <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+                迟报
+              </span>
+            )}
           </div>
-          <p className="report-current-summary">
+          <p className="mt-[9px] line-clamp-2 max-w-[720px] text-[11.5px] leading-[1.75] text-[rgba(231,241,235,0.72)]">
             {current
               ? current.summary || '已创建草稿，补充任务进展后提交即可同步项目进度。'
               : '写一份日报，把今天的任务进展、完成情况、阻塞风险和次日计划记录到项目上。'}
           </p>
-          <div className="report-current-meta">
-            <span>
+          <div className="mt-[13px] flex flex-wrap items-center gap-[15px] text-[10.5px] text-[rgba(226,239,231,0.6)] [&_.avatar]:shadow-none">
+            <span className="inline-flex items-center gap-[5px]">
               <Avatar name={current?.author || '陈晨'} size={20} />
               {current?.author || '我'}
             </span>
-            <span>
+            <span className="inline-flex items-center gap-[5px]">
               <CalendarDays size={12} /> {formatDate(current?.reportDate || new Date().toISOString().slice(0, 10), true)}
             </span>
-            <span>
+            <span className="inline-flex items-center gap-[5px]">
               <Clock3 size={12} />
               {current?.submittedAt
                 ? `${formatDateTime(current.submittedAt)} 提交`
@@ -274,29 +310,37 @@ export default function Reports() {
             </span>
           </div>
         </div>
-        <div className="report-current-side">
+        <div className="relative z-[1] flex flex-col items-end gap-[14px] max-[901px]:flex-row max-[901px]:items-center max-[901px]:justify-between max-[761px]:flex-col max-[761px]:items-stretch">
           {current && (
-            <div className="report-current-stats">
-              <div>
-                <strong>{current.projectIds.length}</strong>
-                <span>项目</span>
+            <div className="flex gap-[24px] rounded-[12px] border border-[rgba(255,255,255,0.11)] bg-[rgba(255,255,255,0.055)] p-[13px_18px] backdrop-blur-[3px] max-[761px]:justify-between max-[481px]:gap-[12px] max-[481px]:p-[11px_13px]">
+              <div className="flex flex-col gap-[1px] text-center">
+                <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
+                  {current.projectIds.length}
+                </strong>
+                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">项目</span>
               </div>
-              <div>
-                <strong>{current.itemCount}</strong>
-                <span>任务进展</span>
+              <div className="flex flex-col gap-[1px] text-center">
+                <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
+                  {current.itemCount}
+                </strong>
+                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">任务进展</span>
               </div>
-              <div>
-                <strong>{current.completedCount}</strong>
-                <span>完成项</span>
+              <div className="flex flex-col gap-[1px] text-center">
+                <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
+                  {current.completedCount}
+                </strong>
+                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">完成项</span>
               </div>
-              <div>
-                <strong>{current.averageProgress || 0}%</strong>
-                <span>平均进度</span>
+              <div className="flex flex-col gap-[1px] text-center">
+                <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
+                  {current.averageProgress || 0}%
+                </strong>
+                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">平均进度</span>
               </div>
             </div>
           )}
           <button
-            className="btn btn-dark"
+            className="btn btn-dark !border-[#f0e7d6] !bg-[#f0e7d6] !text-[#1b3529] [font-weight:650] hover:!border-[#fff7e8] hover:!bg-[#fff7e8]"
             onClick={() =>
               current
                 ? openReport(current)
@@ -310,26 +354,31 @@ export default function Reports() {
       </section>
 
       {coverage && coverage.missingNames.length > 0 && (
-        <div className="report-coverage-note">
-          <span>
+        <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[10.5px] text-[color:var(--ink-500)] max-[901px]:items-start">
+          <span className="inline-flex items-center gap-[5px] font-semibold text-[color:var(--ink-700)]">
             <Users size={13} />
             {coverage.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '本日缺报'}
           </span>
-          <div>
+          <div className="flex flex-wrap gap-[6px]">
             {coverage.missingNames.map((name) => (
-              <span className="report-coverage-chip" key={name}>
+              <span
+                className="inline-flex items-center gap-[4px] rounded-[999px] border border-[var(--line)] bg-[var(--surface)] pb-[2px] pl-[3px] pr-[8px] pt-[2px] text-[9.5px]"
+                key={name}
+              >
                 <Avatar name={name} size={18} /> {name}
               </span>
             ))}
           </div>
           {coverage.lateNames.length > 0 && (
-            <em>迟报：{coverage.lateNames.join('、')}</em>
+            <em className="ml-auto text-[9.5px] not-italic text-[color:var(--danger-600,#b64b32)] max-[901px]:ml-0">
+              迟报：{coverage.lateNames.join('、')}
+            </em>
           )}
         </div>
       )}
 
-      <div className="reports-toolbar panel">
-        <div className="segmented">
+      <div className="panel mb-[20px] flex flex-wrap items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:gap-[9px] max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[9px]">
+        <div className="segmented flex-wrap !bg-transparent !p-0">
           {(
             [
               ['all', `全部 ${counts?.all ?? 0}`],
@@ -339,7 +388,7 @@ export default function Reports() {
           ).map(([value, label]) => (
             <button
               key={value}
-              className={tab === value ? 'active' : ''}
+              className={tab === value ? 'active !bg-[var(--surface-muted)] !shadow-none' : ''}
               onClick={() => setTab(value)}
             >
               {label}
@@ -347,7 +396,7 @@ export default function Reports() {
           ))}
         </div>
         <Select
-          className="reports-group-select"
+          className="w-[132px] flex-none"
           triggerClassName="h-[31px] pl-[10px] pr-[26px] text-[11.5px]"
           value={groupMode}
           ariaLabel="分组方式"
@@ -359,7 +408,7 @@ export default function Reports() {
           ]}
           onChange={(value) => setGroupMode(value as GroupMode)}
         />
-        <div className="search-field report-search">
+        <div className="search-field ml-auto max-[1181px]:ml-0 max-[761px]:ml-0">
           <Search size={14} />
           <input
             value={searchInput}
@@ -407,25 +456,30 @@ export default function Reports() {
           />
         </div>
       ) : (
-        <div className="panel report-group-panel">
+        <div className="panel !p-0">
           {groups.map((group) => (
-            <section className="report-group" key={group.key}>
-              <header className="report-group-title">
+            <section
+              className="px-[14px] pb-[15px] pt-[13px] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-[var(--line)]"
+              key={group.key}
+            >
+              <header className="mb-[10px] flex items-center gap-[8px]">
                 {groupMode === 'owner' ? (
                   <Avatar name={group.label} size={24} />
                 ) : groupMode === 'status' ? (
-                  <span className={`report-group-dot tone-${group.key === 'submitted' ? 'completed' : 'planning'}`} />
+                  <span
+                    className={`block h-[8px] w-[8px] rounded-full ${group.key === 'submitted' ? 'bg-[var(--accent-500)]' : 'bg-[var(--ink-300)]'}`}
+                  />
                 ) : null}
-                <h3>{group.label}</h3>
-                <span className="report-group-count">
+                <h3 className="m-0 text-[13px] [font-weight:650] text-[color:var(--ink-900)]">{group.label}</h3>
+                <span className="ml-auto whitespace-nowrap text-[10px] text-[color:var(--ink-400)]">
                   {group.sub ? `${group.sub} · ` : ''}
                   {group.reports.length} 份
                 </span>
               </header>
-              <div className="report-group-list">
+              <div className="grid gap-[1px] overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)]">
                 {group.reports.map((report) => (
                   <div
-                    className="report-group-row"
+                    className="grid cursor-pointer grid-cols-[92px_minmax(0,1fr)_112px] gap-[12px] bg-[var(--surface)] px-[12px] py-[10px] hover:bg-[var(--surface-soft)] max-[901px]:grid-cols-[84px_minmax(0,1fr)]"
                     key={`${group.key}-${report.id}`}
                     role="button"
                     tabIndex={0}
@@ -434,37 +488,44 @@ export default function Reports() {
                       if (event.key === 'Enter') navigate(`/daily-reports/${report.id}`);
                     }}
                   >
-                    <div className="report-group-week">
-                      <strong>{shortDate(report.reportDate)}</strong>
-                      <span>{weekdayOf(report.reportDate)}</span>
-                      <span>{report.author}</span>
+                    <div className="grid content-start gap-[2px]">
+                      <strong className="text-[11.5px] text-[color:var(--ink-900)]">{shortDate(report.reportDate)}</strong>
+                      <span className="text-[10px] text-[color:var(--ink-400)]">{weekdayOf(report.reportDate)}</span>
+                      <span className="text-[10px] text-[color:var(--ink-400)]">{report.author}</span>
                     </div>
-                    <div className="report-group-main">
-                      <h4>
+                    <div className="min-w-0">
+                      <h4 className="m-0 text-[12.5px] font-semibold text-[color:var(--ink-800)]">
                         {report.summary || '未填写当日进展'}
                       </h4>
-                      <p>
+                      <p className="m-0 mt-[3px] line-clamp-1 text-[11px] leading-[1.5] text-[color:var(--ink-500)]">
                         {report.itemCount} 项任务进展 · 完成 {report.completedCount} 项 · 平均进度{' '}
                         {report.averageProgress || 0}%
                       </p>
-                      <div className="report-group-projects">
+                      <div className="mt-[7px] flex flex-wrap gap-[5px]">
                         {projectNames(report, projectMap).slice(0, 3).map((name) => (
-                          <span className="project-tag" key={name}>
+                          <span
+                            className="inline-flex items-center gap-[5px] rounded-[999px] border border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[9.5px] [font-weight:550] text-[color:var(--ink-600)] before:h-[5px] before:w-[5px] before:rounded-full before:bg-[var(--ink-300)] before:content-['']"
+                            key={name}
+                          >
                             {name}
                           </span>
                         ))}
                         {report.projectIds.length > 3 && (
-                          <span className="project-tag is-count">
+                          <span className="inline-flex items-center gap-[5px] rounded-[999px] border border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[9.5px] [font-weight:550] text-[color:var(--ink-400)] before:hidden">
                             +{report.projectIds.length - 3}
                           </span>
                         )}
                       </div>
                     </div>
-                    <div className="report-group-right">
-                      <span className="report-group-progress">{report.averageProgress || 0}%</span>
-                      <div className="report-row-actions">
+                    <div className="grid content-start justify-items-end gap-[6px] max-[901px]:col-span-full max-[901px]:grid-flow-col max-[901px]:items-center max-[901px]:justify-start max-[901px]:justify-items-start max-[901px]:gap-[10px]">
+                      <span className="text-[12px] [font-weight:650] text-[color:var(--accent-700)]">{report.averageProgress || 0}%</span>
+                      <div className="flex items-center justify-between gap-[8px]">
                         <ReportStatusBadge status={report.status} />
-                        {report.late && <span className="report-late-badge">迟报</span>}
+                        {report.late && (
+                          <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+                            迟报
+                          </span>
+                        )}
                         <button
                           className="btn btn-ghost btn-sm"
                           onClick={(event) => {
@@ -481,8 +542,8 @@ export default function Reports() {
               </div>
             </section>
           ))}
-          <div className="report-list-footer">
-            <span>
+          <div className="flex items-center justify-between gap-[16px] border-t border-[var(--line)] bg-[var(--surface-soft)] px-[20px] py-[13px] text-[10px] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[4px]">
+            <span className="inline-flex items-center gap-[5px]">
               <TrendingUp size={12} /> 提交日报会把任务进展写回项目，项目进度、健康度与燃尽图随之更新
             </span>
             <span>{reports.length} 份日报</span>
