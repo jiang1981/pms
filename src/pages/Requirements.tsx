@@ -36,10 +36,24 @@ import {
   PriorityBadge,
   RequirementStatusBadge
 } from '../components/ui';
+import { Checkbox } from '../components/ui/checkbox';
 import { useToast } from '../components/Toast';
-import './requirements.css';
 
 type FilterTab = 'all' | RequirementStatus;
+
+/* 需求列表列宽：1180 以下收窄，1120 隐藏提交时间，700 收成「需求 / 状态 / 箭头」，460 再压成两列 */
+const TABLE_HEAD =
+  'grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
+
+const TABLE_ROW =
+  'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-b border-solid border-[var(--line)] px-[22px] py-[17px] outline-none transition-[background,box-shadow] duration-[0.16s] [--row-bar:transparent] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[701px]:gap-2.5 max-[701px]:px-4 max-[461px]:grid-cols-[minmax(0,1fr)_14px]';
+
+/* 选中态：背景与内描边压过 hover 规则，状态竖条颜色仍由 row-bar-* 决定 */
+const TABLE_ROW_SELECTED =
+  'bg-[var(--accent-100)]! [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_var(--accent-200)]!';
+
+const FLAG_TAG =
+  'inline-flex h-[19px] items-center gap-[3px] rounded-[4px] px-1.5 text-[8.5px] font-medium';
 
 const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
@@ -195,7 +209,7 @@ export default function Requirements() {
   };
 
   return (
-    <div className="page requirements-page">
+    <div className="page">
       <PageHeader
         eyebrow="需求中心"
         title="需求管理"
@@ -260,12 +274,14 @@ export default function Requirements() {
         </button>
       </div>
 
-      <div className="requirements-toolbar panel">
-        <div className="segmented">
+      <div className="panel mb-4 flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
+        <div className="segmented min-w-0 flex-wrap bg-transparent! p-0! max-[1181px]:gap-y-1!">
           {tabs.map((tab) => (
             <button
               key={tab.key}
-              className={activeTab === tab.key ? 'active' : ''}
+              className={`px-2.5! ${
+                activeTab === tab.key ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''
+              }`}
               onClick={() => changeTab(tab.key)}
             >
               {tab.label}
@@ -275,7 +291,6 @@ export default function Requirements() {
         </div>
         {/* 关键词以标签内嵌在搜索框内，条件之间取交集；状态分类保留在原位 */}
         <SearchChips
-          className="req-search"
           tokens={searchTokens}
           value={search}
           onChange={changeSearch}
@@ -286,24 +301,24 @@ export default function Requirements() {
       </div>
 
       {mergeable.length > 1 ? (
-        <p className="req-merge-hint">
+        <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[10px] text-[var(--ink-500)] [&>svg]:flex-none [&>svg]:text-[var(--accent-600)]">
           <GitMerge size={13} />
           同一批「待立项」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定；只有在某条需求的审批链上给出过结论的人才能勾选它。
         </p>
       ) : null}
 
       {selected.length > 0 && (
-        <div className="req-merge-bar panel">
-          <div className="req-merge-summary">
-            <strong>
+        <div className="panel mb-3.5 flex items-center justify-between gap-4 rounded-[12px]! border-[var(--accent-200)]! bg-[var(--accent-50)]! px-3.5 py-[11px] shadow-[var(--shadow-sm)]!">
+          <div className="flex min-w-0 items-center gap-3">
+            <strong className="inline-flex flex-none items-center gap-[5px] text-[11.5px] font-semibold text-[var(--accent-800)]">
               <GitMerge size={14} />
               已选 {selected.length} 条需求
             </strong>
-            <span className="req-merge-chips">
+            <span className="flex min-w-0 flex-wrap gap-1.5">
               {selectedList.map((requirement, index) => (
                 <button
                   key={requirement.id}
-                  className="req-merge-chip"
+                  className="inline-flex h-[22px] cursor-pointer items-center gap-1 rounded-[5px] border border-solid border-[var(--accent-200)] bg-[var(--surface)] px-[7px] py-0 text-[9.5px] font-semibold text-[var(--accent-800)] hover:border-[var(--danger-500)] hover:text-[var(--danger-600)]"
                   onClick={() => toggleSelect(requirement.id)}
                   title="取消选择"
                 >
@@ -314,7 +329,7 @@ export default function Requirements() {
               ))}
             </span>
           </div>
-          <div className="req-merge-actions">
+          <div className="flex flex-none items-center gap-2">
             <button className="btn btn-ghost btn-sm" onClick={() => setSelected([])}>
               清空选择
             </button>
@@ -360,8 +375,8 @@ export default function Requirements() {
           />
         </div>
       ) : (
-        <div className="panel requirement-table-panel">
-          <div className="requirement-table-head">
+        <div className="panel overflow-hidden">
+          <div className={TABLE_HEAD}>
             <span>需求</span>
             <span>提出人 / 来源</span>
             <span>状态</span>
@@ -372,9 +387,9 @@ export default function Requirements() {
             {paging.items.map((requirement) => (
               <div
                 key={requirement.id}
-                className={`requirement-row row-bar-${
+                className={`${TABLE_ROW} row-bar-${
                   REQUIREMENT_STATUS_META[requirement.displayStatus ?? requirement.status].tone
-                } ${selected.includes(requirement.id) ? 'is-selected' : ''}`}
+                } ${selected.includes(requirement.id) ? TABLE_ROW_SELECTED : ''}`}
                 onClick={() => navigate(`/requirements/${requirement.id}`)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') navigate(`/requirements/${requirement.id}`);
@@ -382,62 +397,73 @@ export default function Requirements() {
                 role="link"
                 tabIndex={0}
               >
-                <div className="requirement-main-cell">
+                <div className="min-w-0">
                   {requirement.canConvert && (
-                    <label className="req-merge-check" onClick={(event) => event.stopPropagation()}>
-                      <input
-                        type="checkbox"
+                    <label className="mb-1.5 inline-flex cursor-pointer items-center gap-[5px] text-[9.5px] font-semibold text-[var(--ink-500)]" onClick={(event) => event.stopPropagation()}>
+                      <Checkbox
+                        className="m-0"
                         checked={selected.includes(requirement.id)}
-                        onChange={() => toggleSelect(requirement.id)}
+                        onCheckedChange={() => toggleSelect(requirement.id)}
                         aria-label={`选择 ${requirement.code} 合并立项`}
                       />
                       <span>合并立项</span>
                     </label>
                   )}
-                  <div className="requirement-tags">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     <span className="requirement-code">{requirement.code}</span>
                     <PriorityBadge priority={requirement.priority} />
-                    <span className="tag">{requirement.category}</span>
+                    <span className="tag max-[461px]:hidden!">{requirement.category}</span>
                     {requirement.status === 'approved' && (
-                      <span className="req-ready-tag">
+                      <span className={`${FLAG_TAG} bg-[var(--accent-50)] text-[var(--accent-700)]`}>
                         <FolderKanban size={10} /> 可立项
                       </span>
                     )}
                     {requirement.expectedDate && (
-                      <span className="req-expected-tag">
+                      <span
+                        className={`${FLAG_TAG} border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] text-[var(--accent-800)]`}
+                      >
                         <Clock3 size={10} /> 期望 {formatDate(requirement.expectedDate)}
                       </span>
                     )}
                     {(requirement.docStored || requirement.docUrl) && (
-                      <span className="req-doc-tag">
+                      <span
+                        className={`${FLAG_TAG} border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-600)]`}
+                      >
                         <FileText size={10} /> 需求文档
                       </span>
                     )}
                   </div>
-                  <h3>{requirement.title}</h3>
-                  <p>{requirement.description}</p>
+                  <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)]">
+                    {requirement.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-1 text-[10.5px] leading-[1.55] text-[var(--ink-400)]">
+                    {requirement.description}
+                  </p>
                 </div>
-                <div className="requirement-proposer">
+                <div className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
                   <Avatar name={requirement.proposer} size={27} />
-                  <div>
-                    <strong>{requirement.proposer}</strong>
-                    <span>{requirement.source}</span>
+                  <div className="flex min-w-0 flex-col gap-px">
+                    <strong className="text-[10.5px] font-medium text-[var(--ink-700)]">{requirement.proposer}</strong>
+                    <span className="text-[9px] text-[var(--ink-400)]">{requirement.source}</span>
                   </div>
                 </div>
-                <div>
+                <div className="max-[701px]:self-start max-[701px]:pt-0.5 max-[461px]:col-start-1 max-[461px]:pt-0">
                   <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
                 </div>
-                <div className="requirement-date">
+                <div className="flex flex-col gap-px text-[10px] text-[var(--ink-600)] max-[1121px]:hidden">
                   <span>{formatDate(requirement.createdAt.slice(0, 10))}</span>
-                  <em>{timeAgo(requirement.createdAt)}</em>
+                  <em className="text-[9px] not-italic text-[var(--ink-400)]">{timeAgo(requirement.createdAt)}</em>
                 </div>
-                <ChevronRight size={16} className="requirement-chevron" />
+                <ChevronRight
+                  size={16}
+                  className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] max-[461px]:col-start-2 max-[461px]:row-start-1"
+                />
               </div>
             ))}
           </div>
-          <div className="requirement-table-footer">
+          <div className="flex items-center justify-between gap-4 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>先评审，再立项，确保每一份投入都有依据</span>
-            <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} />
+            <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} flush />
           </div>
         </div>
       )}

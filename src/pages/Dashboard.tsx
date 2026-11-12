@@ -45,7 +45,6 @@ import {
   ProgressBar,
   ReportStatusBadge
 } from '../components/ui';
-import './dashboard.css';
 
 const METRIC_TONE: Record<string, string> = {
   accent: 'success',
@@ -53,6 +52,22 @@ const METRIC_TONE: Record<string, string> = {
   gold: 'warning',
   red: 'warning'
 };
+
+/* 列表行通用规格：分割线由 .panel-list-row 的伪元素内缩绘制，悬停复用 .hover-row */
+const LIST_HOVER = 'panel-list-row hover-row [--row-bar:var(--accent-500)]';
+/* 面板 footer：去掉共享 .panel-footer 的整宽上边线，改为 22px 内缩的 1px 线 */
+const PANEL_FOOTER =
+  "panel-footer relative border-t-0! before:absolute before:top-0 before:left-[22px] before:right-[22px] before:h-px before:bg-[var(--line)] before:content-[''] max-[761px]:px-[17px]! max-[761px]:before:left-[17px] max-[761px]:before:right-[17px]";
+/* 待办行：底部 1px 分割线，其余三边归零 */
+const WB_ROW =
+  'flex w-full items-center gap-2.5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-transparent px-5 py-[11px] text-left cursor-pointer last:border-b-0 hover:bg-[var(--surface-soft)] max-[761px]:px-[15px] max-[761px]:py-2.5';
+const WB_MAIN = 'flex min-w-0 flex-1 flex-col gap-0.5';
+const WB_MAIN_STRONG = 'truncate text-[13px] font-medium text-[var(--ink-900)] max-[761px]:whitespace-normal';
+const WB_MAIN_SPAN = 'truncate text-xs text-[var(--ink-400)] max-[761px]:whitespace-normal';
+const WB_FLAG = 'flex-none not-italic text-xs text-[var(--ink-400)] max-[761px]:text-[11px]';
+const WB_KIND =
+  'flex-none whitespace-nowrap rounded-md border border-solid border-[var(--line)] px-[7px] py-px text-[11px] font-medium text-[var(--ink-500)]';
+const WB_CHEVRON = 'flex-none text-[var(--ink-300)]';
 
 function StatCard({
   icon: Icon,
@@ -72,8 +87,8 @@ function StatCard({
   onClick?: () => void;
 }) {
   return (
-    <button className="metric" onClick={onClick}>
-      <span className={`metric-icon icon-${METRIC_TONE[tone] ?? 'success'}`}>
+    <button className="metric items-start!" onClick={onClick}>
+      <span className={`metric-icon mt-0.5 icon-${METRIC_TONE[tone] ?? 'success'}`}>
         <Icon size={16} />
       </span>
       <div>
@@ -114,21 +129,36 @@ function WorkbenchGroup({
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = open ?? count > 0;
   return (
-    <section className={`panel workbench-group ${expanded ? 'is-open' : ''}`} id={id}>
+    <section className="panel overflow-hidden p-0" id={id}>
       <button
         type="button"
-        className="wb-group-head"
+        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-5 py-3.5 text-left hover:bg-[var(--surface-soft)] max-[761px]:px-[15px] max-[761px]:py-3"
         aria-expanded={expanded}
         onClick={() => setOpen(!expanded)}
       >
-        <span className="wb-group-index">{index}</span>
-        <span className="wb-group-title">{title}</span>
-        <span className={`wb-group-count ${count > 0 ? 'has-count' : ''}`}>{count}</span>
-        <ChevronDown size={15} className="wb-group-caret" />
+        <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[11px] font-semibold text-[var(--ink-500)]">
+          {index}
+        </span>
+        <span className="text-sm font-semibold text-[var(--ink-900)]">{title}</span>
+        <span
+          className={`ml-auto min-w-[22px] rounded-full px-[7px] py-px text-center text-xs font-semibold ${
+            count > 0
+              ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
+              : 'bg-[var(--surface-soft)] text-[var(--ink-400)]'
+          }`}
+        >
+          {count}
+        </span>
+        <ChevronDown
+          size={15}
+          className={`flex-none text-[var(--ink-400)] transition-transform duration-[var(--hover-dur)] ${
+            expanded ? 'rotate-180' : ''
+          }`}
+        />
       </button>
       {expanded ? (
-        <div className="wb-group-body">
-          {count > 0 ? children : <p className="wb-empty">{emptyHint}</p>}
+        <div className="border-t border-solid border-[var(--line)]">
+          {count > 0 ? children : <p className="m-0 px-5 py-4 text-xs text-[var(--ink-400)]">{emptyHint}</p>}
         </div>
       ) : null}
     </section>
@@ -145,37 +175,37 @@ function WorkbenchIssueRow({
   onOpen: () => void;
 }) {
   return (
-    <button type="button" className="wb-row" onClick={onOpen}>
+    <button type="button" className={WB_ROW} onClick={onOpen}>
       <PriorityBadge priority={issue.severity} />
-      <div className="wb-row-main">
-        <strong>{issue.title}</strong>
-        <span>
+      <div className={WB_MAIN}>
+        <strong className={WB_MAIN_STRONG}>{issue.title}</strong>
+        <span className={WB_MAIN_SPAN}>
           {issue.code} · {issue.projectName || '未关联项目'} · {issue.owner} · {issue.statusMeta.label}
         </span>
       </div>
-      <em className={`wb-flag ${flag === '已逾期' ? 'is-danger' : ''}`}>
+      <em className={`${WB_FLAG} ${flag === '已逾期' ? 'text-[var(--danger-600)]' : ''}`}>
         {flag ?? (issue.daysLeft !== null ? `剩 ${issue.daysLeft} 天` : '')}
       </em>
-      <ChevronRight size={15} className="wb-row-chevron" />
+      <ChevronRight size={15} className={WB_CHEVRON} />
     </button>
   );
 }
 
 function WorkbenchTaskRow({ task, onOpen }: { task: MyTaskBrief; onOpen: () => void }) {
   return (
-    <button type="button" className="wb-row" onClick={onOpen}>
+    <button type="button" className={WB_ROW} onClick={onOpen}>
       <PriorityBadge priority={task.priority} />
-      <div className="wb-row-main">
-        <strong>{task.title}</strong>
-        <span>
+      <div className={WB_MAIN}>
+        <strong className={WB_MAIN_STRONG}>{task.title}</strong>
+        <span className={WB_MAIN_SPAN}>
           {task.projectName || '未关联项目'} · {TASK_STATUS_META[task.status]?.label ?? '待开始'} · 进度{' '}
           {task.progress}%
         </span>
       </div>
-      <em className="wb-flag is-danger">
+      <em className={`${WB_FLAG} text-[var(--danger-600)]`}>
         {task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '已逾期'}
       </em>
-      <ChevronRight size={15} className="wb-row-chevron" />
+      <ChevronRight size={15} className={WB_CHEVRON} />
     </button>
   );
 }
@@ -237,7 +267,7 @@ function MyTasksPanel({
   };
 
   return (
-    <section className="panel mytasks-panel">
+    <section className="panel">
       <PanelHead
         title="我的任务"
         description="只列出未完成的叶子任务，按截止日期排序"
@@ -251,12 +281,16 @@ function MyTasksPanel({
         onChange={switchTab}
       />
       {current.items.length > 0 ? (
-        <div className="mytask-list panel-list" role="tabpanel">
+        <div className="panel-list flex flex-col pt-[5px]" role="tabpanel">
           {current.items.map((task) => (
-            <button key={task.id} className="mytask-row panel-list-row" onClick={() => onOpen(task)}>
-              <div className="mytask-top">
+            <button
+              key={task.id}
+              className={`${LIST_HOVER} flex w-full cursor-pointer flex-col gap-2 border-0 bg-transparent px-[22px] py-3.5 text-left max-[761px]:px-[17px] max-[761px]:py-[13px]`}
+              onClick={() => onOpen(task)}
+            >
+              <div className="flex min-w-0 items-center gap-2 [&>.priority-tag]:flex-none [&>.badge]:flex-none max-[481px]:flex-wrap max-[481px]:gap-y-1 max-[481px]:[&>*:not(strong)]:order-2 max-[481px]:[&>strong]:order-1 max-[481px]:[&>strong]:basis-full">
                 <PriorityBadge priority={task.priority} />
-                <strong className="truncate" title={task.title}>
+                <strong className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--ink-900)]" title={task.title}>
                   {task.title}
                 </strong>
                 {task.isOverdue ? <Badge tone="danger">逾期</Badge> : null}
@@ -265,9 +299,11 @@ function MyTasksPanel({
                   {TASK_STATUS_META[task.status]?.label ?? '待开始'}
                 </Badge>
               </div>
-              <div className="mytask-meta">
-                <span className="truncate">{task.projectName || '未关联项目'}</span>
-                <span>{task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}</span>
+              <div className="flex min-w-0 items-center gap-2.5 text-[9.5px] text-[var(--ink-400)]">
+                <span className="min-w-0 flex-1 truncate">{task.projectName || '未关联项目'}</span>
+                <span className="flex-none whitespace-nowrap">
+                  {task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}
+                </span>
               </div>
               <ProgressBar value={task.progress} tone={task.blocked ? 'danger' : 'info'} height={5} />
             </button>
@@ -277,7 +313,9 @@ function MyTasksPanel({
         <EmptyState compact icon={CheckCircle2} title={empty.title} description={empty.description} />
       )}
       {overdue > 0 ? (
-        <div className="panel-footer mytask-foot">
+        <div
+          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9.5px] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
+        >
           <span className="text-danger">已逾期 {overdue} 条</span>
           <span>逾期任务单独计数，不计入本周 / 本月</span>
         </div>
@@ -511,7 +549,7 @@ export default function Dashboard() {
 
   const sections: Record<string, () => React.ReactNode> = {
     requirement: () => (
-      <section className="panel review-panel" key="requirement">
+      <section className="panel" key="requirement">
         <PanelHead
           title="需求评审队列"
           description={
@@ -524,22 +562,28 @@ export default function Dashboard() {
         {reviewQueue.length === 0 ? (
           <EmptyState compact icon={CheckCircle2} title="评审池已清空，团队节奏良好" />
         ) : (
-          <div className="review-list panel-list">
+          <div className="panel-list flex flex-col">
             {reviewQueue.map((requirement) => (
-              <Link key={requirement.id} to={`/requirements/${requirement.id}`} className="review-row panel-list-row">
-                <div className="review-main">
-                  <div className="review-meta">
+              <Link
+                key={requirement.id}
+                to={`/requirements/${requirement.id}`}
+                className={`${LIST_HOVER} flex items-center gap-5 px-[22px] py-[15px] no-underline max-[761px]:px-[17px] max-[761px]:py-[13px]`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="mb-[5px] flex flex-wrap items-center gap-[7px] text-[9.5px] text-[var(--ink-400)]">
                     <PriorityBadge priority={requirement.priority} />
                     <span>{requirement.code}</span>
-                    <span className="meta-dot" />
+                    <span className="h-0.5 w-0.5 rounded-full bg-[var(--ink-300)]" />
                     <span>{requirement.source}</span>
-                    <span className="meta-dot" />
+                    <span className="h-0.5 w-0.5 rounded-full bg-[var(--ink-300)]" />
                     <span>{timeAgo(requirement.createdAt)}</span>
                   </div>
-                  <h3>{requirement.title}</h3>
-                  <p>{requirement.description}</p>
+                  <h3 className="mb-1 text-[13px] font-semibold text-[var(--ink-900)]">{requirement.title}</h3>
+                  <p className="max-w-[560px] overflow-hidden text-[10.5px] leading-[1.55] text-[var(--ink-400)] truncate">
+                    {requirement.description}
+                  </p>
                 </div>
-                <div className="review-side">
+                <div className="flex flex-none items-center gap-2 text-[10.5px] text-[var(--ink-500)] max-[761px]:hidden">
                   <Avatar name={requirement.proposer} size={26} />
                   <span>{requirement.proposer}</span>
                   <span className="link-button">
@@ -554,7 +598,7 @@ export default function Dashboard() {
     ),
 
     project: () => (
-      <section className="panel project-pulse" key="project">
+      <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1" key="project">
         <PanelHead
           title="项目进展"
           description={
@@ -564,7 +608,7 @@ export default function Dashboard() {
           }
           link={{ to: '/projects', label: '全部项目' }}
         />
-        <div className="project-pulse-list panel-list">
+        <div className="panel-list flex flex-col">
           {projects.length === 0 ? (
             <EmptyState
               compact
@@ -575,18 +619,20 @@ export default function Dashboard() {
             projects.map((project) => (
               <button
                 key={project.id}
-                className="project-pulse-row panel-list-row"
+                className={`${LIST_HOVER} group grid w-full grid-cols-[minmax(0,1fr)_160px_18px] items-center gap-[22px] border-0 bg-transparent px-[22px] py-[15px] text-left max-[1461px]:grid-cols-[minmax(0,1fr)] max-[1461px]:gap-3 max-[761px]:px-[17px]`}
                 onClick={() => navigate(`/projects/${project.id}`)}
               >
-                <div className="project-pulse-info">
-                  <div className="project-pulse-title-line">
-                    <span className="project-code">{project.code}</span>
+                <div>
+                  <div className="mb-[5px] flex flex-wrap items-center gap-1.5">
+                    <span className="max-w-full flex-none overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-display)] text-[9.5px] font-semibold tracking-[0.035em] text-[var(--ink-400)]">
+                      {project.code}
+                    </span>
                     <PriorityBadge priority={project.priority} />
                     {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
                     {project.myRole ? <Badge tone="neutral">{project.myRole}</Badge> : null}
                   </div>
-                  <h3>{project.name}</h3>
-                  <div className="project-pulse-meta">
+                  <h3 className="mb-[7px] text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-900)]">{project.name}</h3>
+                  <div className="flex flex-wrap items-center gap-[11px] text-[10.5px] text-[var(--ink-500)]">
                     <span className="owner-chip">
                       <Avatar name={project.owner} size={21} />
                       {project.owner}
@@ -599,10 +645,12 @@ export default function Dashboard() {
                     )}
                   </div>
                 </div>
-                <div className="project-pulse-progress">
-                  <div className="project-pulse-number">
-                    <strong>{project.progress}%</strong>
-                    <span>
+                <div className="min-w-0">
+                  <div className="mb-[7px] flex items-baseline justify-between gap-2">
+                    <strong className="font-[family-name:var(--font-display)] text-[14px] font-[650] text-[var(--ink-900)]">
+                      {project.progress}%
+                    </strong>
+                    <span className="text-[9.5px] text-[var(--ink-400)]">
                       {project.taskStats.total
                         ? `${project.taskStats.total - project.taskStats.done} 项剩余`
                         : '待拆解任务'}
@@ -619,7 +667,7 @@ export default function Dashboard() {
                     }
                     height={6}
                   />
-                  <div className="project-pulse-due">
+                  <div className="mt-[7px] flex items-center gap-1 text-[9.5px] text-[var(--ink-400)]">
                     <Timer size={11} />
                     {project.daysLeft === null
                       ? '未设置截止'
@@ -628,21 +676,28 @@ export default function Dashboard() {
                         : `剩余 ${project.daysLeft} 天`}
                   </div>
                 </div>
-                <ChevronRight size={16} className="project-row-chevron" />
+                <ChevronRight
+                  size={16}
+                  className="text-[var(--ink-300)] transition-[transform,color] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] max-[1461px]:hidden"
+                />
               </button>
             ))
           )}
         </div>
         {dueSoon.length > 0 && (
-          <div className="panel-footer project-pulse-footer">
-            <span className="upcoming-label">
+          <div className={`${PANEL_FOOTER} flex flex-wrap items-center gap-x-[18px] gap-y-2.5`}>
+            <span className="inline-flex flex-none items-center gap-[5px] text-[10px] font-semibold text-[var(--ink-500)]">
               <CalendarClock size={13} /> 临期任务
             </span>
-            <div className="upcoming-list">
+            <div className="flex min-w-0 items-center gap-2.5 overflow-hidden max-[761px]:w-full max-[761px]:flex-col max-[761px]:items-stretch">
               {dueSoon.slice(0, 3).map((task) => (
-                <button key={task.id} onClick={() => navigate(`/projects/${task.projectId}`)}>
-                  <span>{task.title}</span>
-                  <em>{formatDate(task.dueDate)}</em>
+                <button
+                  key={task.id}
+                  onClick={() => navigate(`/projects/${task.projectId}`)}
+                  className="flex min-w-0 max-w-[250px] items-center gap-[7px] rounded-md border border-solid border-[var(--line)] bg-[var(--surface)] px-2 py-[5px] text-[9.5px] text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-700)] max-[761px]:max-w-none"
+                >
+                  <span className="truncate">{task.title}</span>
+                  <em className="flex-none not-italic text-[var(--ink-400)]">{formatDate(task.dueDate)}</em>
                 </button>
               ))}
             </div>
@@ -662,7 +717,7 @@ export default function Dashboard() {
       ) : null,
 
     risk: () => (
-      <section className="panel issue-watch" key="risk">
+      <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1" key="risk">
         <PanelHead
           title="风险与问题"
           description="未关闭的 Issue 按严重程度排列"
@@ -671,22 +726,34 @@ export default function Dashboard() {
         {data.issues.length === 0 ? (
           <EmptyState compact icon={CheckCircle2} title="没有未关闭的 Issue，交付节奏平稳" />
         ) : (
-          <div className="issue-watch-list panel-list">
+          <div className="panel-list flex flex-col pb-[6px]">
             {data.issues.map((issue) => (
-              <button key={issue.id} className="issue-watch-row panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
+              <button
+                key={issue.id}
+                className={`${LIST_HOVER} flex w-full items-start gap-[9px] border-0 bg-transparent px-[22px] py-3 text-left max-[761px]:px-[17px] max-[761px]:py-[13px]`}
+                onClick={() => navigate(`/issues/${issue.id}`)}
+              >
                 <PriorityBadge priority={issue.severity} />
-                <div className="issue-watch-main">
-                  <strong>{issue.title}</strong>
-                  <span>
+                <div className="min-w-0 flex-1">
+                  <strong className="block truncate text-xs font-semibold text-[var(--ink-800)]">{issue.title}</strong>
+                  <span className="mt-[3px] block text-[9.5px] text-[var(--ink-400)]">
                     {issue.projectName || '未关联项目'} · {issue.owner} · {issue.statusMeta.label}
                   </span>
                 </div>
-                {issue.isOverdue ? <em className="text-danger issue-watch-flag">已逾期</em> : <em>{formatDate(issue.dueDate)}</em>}
+                {issue.isOverdue ? (
+                  <em className="mt-0.5 flex-none text-[9px] font-semibold not-italic text-[var(--danger-600)]">已逾期</em>
+                ) : (
+                  <em className="mt-0.5 flex-none text-[9px] not-italic text-[var(--ink-400)]">
+                    {formatDate(issue.dueDate)}
+                  </em>
+                )}
               </button>
             ))}
           </div>
         )}
-        <div className="panel-footer issue-watch-foot">
+        <div
+          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9.5px] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
+        >
           <span>
             {stats.criticalIssues > 0 ? `${stats.criticalIssues} 个 P0 需要立刻处理` : '暂无 P0 紧急问题'}
           </span>
@@ -696,7 +763,7 @@ export default function Dashboard() {
     ),
 
     report: () => (
-      <section className="panel weekly-report" key="report">
+      <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1" key="report">
         <div className="panel-header">
           <div>
             <h2 className="panel-title">今日日报</h2>
@@ -712,29 +779,37 @@ export default function Dashboard() {
             <Badge tone="neutral">未创建</Badge>
           )}
         </div>
-        <div className="weekly-body">
+        <div className="px-[22px] pb-5 max-[761px]:px-[17px]">
           {currentDayReport ? (
             <>
-              <h3>
+              <h3 className="text-[13.5px] font-[650] leading-[1.45] tracking-[-0.01em] text-[var(--ink-900)]">
                 {formatDate(currentDayReport.reportDate, true)} · {currentDayReport.author}的日报
                 {currentDayReport.late && <span className="report-late-badge">迟报</span>}
               </h3>
-              <p className="weekly-summary">{currentDayReport.summary}</p>
-              <div className="weekly-metrics">
-                <div>
-                  <strong>{currentDayReport.itemCount}</strong>
-                  <span>任务进展</span>
+              <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.7] text-[var(--ink-500)]">
+                {currentDayReport.summary}
+              </p>
+              <div className="my-[15px] grid grid-cols-3 border-y border-solid border-[var(--line)] py-3 [&>div+div]:border-l [&>div+div]:border-[var(--line)] [&>div+div]:pl-3.5 max-[481px]:[&>div+div]:pl-[9px]">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
+                    {currentDayReport.itemCount}
+                  </strong>
+                  <span className="text-[9.5px] text-[var(--ink-400)]">任务进展</span>
                 </div>
-                <div>
-                  <strong>{currentDayReport.completedCount}</strong>
-                  <span>完成项</span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
+                    {currentDayReport.completedCount}
+                  </strong>
+                  <span className="text-[9.5px] text-[var(--ink-400)]">完成项</span>
                 </div>
-                <div>
-                  <strong>{currentDayReport.averageProgress || 0}%</strong>
-                  <span>平均进度</span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
+                    {currentDayReport.averageProgress || 0}%
+                  </strong>
+                  <span className="text-[9.5px] text-[var(--ink-400)]">平均进度</span>
                 </div>
               </div>
-              <div className="weekly-actions">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   className="btn btn-primary btn-sm"
                   onClick={() =>
@@ -755,13 +830,15 @@ export default function Dashboard() {
             </>
           ) : (
             <>
-              <h3>{canWriteReport ? '今天的项目进展，还差一份日报' : '今天还没有新的日报'}</h3>
-              <p className="weekly-summary">
+              <h3 className="text-[13.5px] font-[650] leading-[1.45] tracking-[-0.01em] text-[var(--ink-900)]">
+                {canWriteReport ? '今天的项目进展，还差一份日报' : '今天还没有新的日报'}
+              </h3>
+              <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.7] text-[var(--ink-500)]">
                 {canWriteReport
                   ? '自动带入今日任务进展、完成情况与风险，提交后直接写回项目进度。'
                   : '日报由项目负责人与任务负责人撰写，可以在日报中心查看团队今天的工作进展。'}
               </p>
-              <div className="weekly-actions">
+              <div className="flex flex-wrap items-center gap-3">
                 {canWriteReport ? (
                   <button className="btn btn-primary btn-sm" onClick={() => navigate('/daily-reports/new')}>
                     写今日日报 <ArrowRight size={13} />
@@ -785,26 +862,28 @@ export default function Dashboard() {
   const statsCards = buildStatCards(data, navigate);
 
   return (
-    <div className="page dashboard-page">
+    <div className="page">
       {header(
         pendingTodoCount > 0
           ? `以「${actor?.roleLabel || '成员'}」身份进入，${pendingTodoCount} 项待办按「需要我做什么」排在这里。`
           : `以「${actor?.roleLabel || '成员'}」身份进入，待办已清空。`
       )}
 
-      <div className="metric-row">{statsCards}</div>
+      <div className="metric-row mb-5!">{statsCards}</div>
 
-      <div className="workbench-list" aria-label="我的待办">
+      <div className="mb-5 flex flex-col gap-2.5 max-[761px]:gap-2" aria-label="我的待办">
         {pendingTodoCount === 0 && (
-          <div className="panel workbench-empty">
-            <CheckCircle2 size={18} />
-            <div>
-              <strong>待办已清空</strong>
-              <p>已超时、待审批、分派给你和待验证的条目都已处理完。</p>
+          <div className="panel flex items-center gap-3 px-5 py-4 max-[761px]:flex-wrap max-[761px]:px-[15px] max-[761px]:py-3.5">
+            <CheckCircle2 size={18} className="flex-none text-[var(--accent-600)]" />
+            <div className="min-w-0">
+              <strong className="block text-sm text-[var(--ink-900)]">待办已清空</strong>
+              <p className="m-0 mt-0.5 text-xs text-[var(--ink-500)]">
+                已超时、待审批、分派给你和待验证的条目都已处理完。
+              </p>
             </div>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary btn-sm ml-auto flex-none max-[761px]:ml-0"
               onClick={() =>
                 document.getElementById('wb-submitted')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
@@ -844,15 +923,15 @@ export default function Dashboard() {
           emptyHint="没有等待你审批的申请。"
         >
           {approvalRows.map((item) => (
-            <button key={item.id} type="button" className="wb-row" onClick={() => navigate(item.link)}>
-              <span className="wb-kind">{APPROVAL_KIND_LABEL[item.kind] || '审批'}</span>
-              <div className="wb-row-main">
-                <strong>{item.title}</strong>
-                <span>
+            <button key={item.id} type="button" className={WB_ROW} onClick={() => navigate(item.link)}>
+              <span className={WB_KIND}>{APPROVAL_KIND_LABEL[item.kind] || '审批'}</span>
+              <div className={WB_MAIN}>
+                <strong className={WB_MAIN_STRONG}>{item.title}</strong>
+                <span className={WB_MAIN_SPAN}>
                   {item.code} · {item.applicant} · 当前节点 {item.roleLabel} · 已等待 {item.waitingDays} 天
                 </span>
               </div>
-              <ChevronRight size={15} className="wb-row-chevron" />
+              <ChevronRight size={15} className={WB_CHEVRON} />
             </button>
           ))}
         </WorkbenchGroup>
@@ -901,19 +980,19 @@ export default function Dashboard() {
               <button
                 key={`submitted-req-${item.id}`}
                 type="button"
-                className="wb-row"
+                className={WB_ROW}
                 onClick={() => navigate(item.link)}
               >
-                <span className="wb-kind">需求</span>
-                <div className="wb-row-main">
-                  <strong>{item.title}</strong>
-                  <span>
+                <span className={WB_KIND}>需求</span>
+                <div className={WB_MAIN}>
+                  <strong className={WB_MAIN_STRONG}>{item.title}</strong>
+                  <span className={WB_MAIN_SPAN}>
                     {item.code} · {item.projectName || '未立项'}
                     {item.currentNodeLabel ? ` · 当前在 ${item.currentNodeLabel}` : ''}
                   </span>
                 </div>
                 <Badge tone={meta?.tone || 'neutral'}>{item.statusLabel || meta?.label}</Badge>
-                <ChevronRight size={15} className="wb-row-chevron" />
+                <ChevronRight size={15} className={WB_CHEVRON} />
               </button>
             );
           })}
@@ -923,80 +1002,89 @@ export default function Dashboard() {
               <button
                 key={`submitted-version-${item.id}`}
                 type="button"
-                className="wb-row"
+                className={WB_ROW}
                 onClick={() => navigate(item.link)}
               >
-                <span className="wb-kind">版本</span>
-                <div className="wb-row-main">
-                  <strong>
+                <span className={WB_KIND}>版本</span>
+                <div className={WB_MAIN}>
+                  <strong className={WB_MAIN_STRONG}>
                     {item.softwareName} · {item.version}
                   </strong>
-                  <span>
+                  <span className={WB_MAIN_SPAN}>
                     计划 {formatDate(item.releaseDate)}
                     {item.currentNodeLabel ? ` · 停在「${item.currentNodeLabel}」节点` : ''}
                   </span>
                 </div>
                 <Badge tone={meta?.tone || 'neutral'}>{meta?.label || item.status}</Badge>
-                <ChevronRight size={15} className="wb-row-chevron" />
+                <ChevronRight size={15} className={WB_CHEVRON} />
               </button>
             );
           })}
         </WorkbenchGroup>
       </div>
 
-      <div className="dashboard-main-grid">
-        <div className="dashboard-column">
+      <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(330px,0.9fr)] items-start gap-5 max-[1261px]:grid-cols-[minmax(0,1.45fr)_minmax(310px,0.9fr)] max-[1081px]:grid-cols-[minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-5">
           {leftKeys.map((key) => sections[key]())}
           {!rightKeys.length && (
-            <section className="panel activity-panel">
+            <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">最近点检</h2>
                   <p>团队的每一次推进，都值得被记录</p>
                 </div>
-                <span className="activity-total">{stats.weeklyCheckins} 条 / 本周</span>
+                <span className="text-[9.5px] text-[var(--ink-400)]">{stats.weeklyCheckins} 条 / 本周</span>
               </div>
               <CheckinList recentCheckins={recentCheckins} maxTrend={maxTrend} data={data} navigate={navigate} />
             </section>
           )}
         </div>
 
-        <div className="dashboard-column dashboard-side">
+        <div className="flex min-w-0 flex-col gap-5 max-[1081px]:grid max-[1081px]:grid-cols-2 max-[1081px]:items-start max-[761px]:grid-cols-1">
           {rightKeys.map((key) => sections[key]())}
           {rightKeys.length > 0 && (
-            <section className="panel activity-panel">
+            <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">最近点检</h2>
                   <p>团队的每一次推进，都值得被记录</p>
                 </div>
-                <span className="activity-total">{stats.weeklyCheckins} 条 / 本周</span>
+                <span className="text-[9.5px] text-[var(--ink-400)]">{stats.weeklyCheckins} 条 / 本周</span>
               </div>
               <CheckinList recentCheckins={recentCheckins} maxTrend={maxTrend} data={data} navigate={navigate} />
             </section>
           )}
 
-          <section className="panel team-pulse">
-            <div className="panel-header team-pulse-head">
+          <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
+            <div className="panel-header">
               <div>
                 <h2 className="panel-title">团队负载</h2>
                 <p>进行中任务</p>
               </div>
             </div>
-            <div className="team-load-list panel-list">
+            <div className="panel-list flex flex-col gap-[9px] px-[22px] max-[761px]:px-[17px]">
               {data.teamLoad.map((member) => (
-                <div className="team-load-row" key={member.name}>
+                <div
+                  className="flex items-center gap-[7px] [&:not(:last-child)]:border-b [&:not(:last-child)]:border-solid [&:not(:last-child)]:border-[var(--line)]"
+                  key={member.name}
+                >
                   <Avatar name={member.name} size={25} />
-                  <span className="team-load-name">{member.name}</span>
-                  <span className="team-load-role">{roleOf(member.name)}</span>
-                  <span className="team-load-count">
+                  <span className="text-[10.5px] font-medium text-[var(--ink-700)]">{member.name}</span>
+                  <span className="text-[9px] text-[var(--ink-400)]">{roleOf(member.name)}</span>
+                  <span className="ml-auto font-[family-name:var(--font-display)] text-[11px] font-semibold text-[var(--ink-700)]">
                     {member.openTasks}
-                    {member.blockedTasks > 0 && <em>{member.blockedTasks} 阻塞</em>}
+                    {member.blockedTasks > 0 && (
+                      <em className="ml-[5px] font-[family-name:var(--font-sans)] text-[8px] font-medium not-italic text-[var(--danger-600)]">
+                        {member.blockedTasks} 阻塞
+                      </em>
+                    )}
                   </span>
                 </div>
               ))}
             </div>
-            <div className="panel-footer team-pulse-foot">
+            <div
+              className={`${PANEL_FOOTER} flex items-center justify-between text-[9.5px] text-[var(--ink-400)] max-[761px]:mx-[17px]`}
+            >
               <AvatarGroup names={data.teamLoad.map((member) => member.name)} limit={4} />
               <span>{roleOf(actor?.name)}视角</span>
             </div>
@@ -1039,7 +1127,7 @@ function CheckinList({
 }) {
   return (
     <>
-      <div className="activity-list panel-list">
+      <div className="panel-list flex flex-col">
         {recentCheckins.length === 0 ? (
           <EmptyState compact icon={CheckCircle2} title="还没有进度点检记录" />
         ) : (
@@ -1048,23 +1136,27 @@ function CheckinList({
             return (
               <button
                 key={checkin.id}
-                className="activity-row panel-list-row"
+                className={`${LIST_HOVER} flex w-full items-start gap-2.5 border-0 bg-transparent px-[22px] py-3 text-left max-[761px]:px-[17px] max-[761px]:py-[13px]`}
                 onClick={() => navigate(`/projects/${checkin.projectId}`)}
               >
                 <Avatar name={checkin.author} size={29} />
-                <div className="activity-content">
-                  <div className="activity-topline">
-                    <strong>{checkin.author}</strong>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1 text-[9.5px] text-[var(--ink-400)]">
+                    <strong className="text-[10.5px] font-semibold text-[var(--ink-700)]">{checkin.author}</strong>
                     <span>更新了任务</span>
-                    <em>+{delta}%</em>
+                    <em className="ml-auto font-[family-name:var(--font-display)] text-[10px] font-semibold not-italic text-[var(--accent-600)]">
+                      +{delta}%
+                    </em>
                   </div>
-                  <p className="activity-task">{checkin.taskTitle}</p>
-                  <p className="activity-note">{checkin.note}</p>
-                  <div className="activity-meta">
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--ink-800)]">{checkin.taskTitle}</p>
+                  <p className="mt-0.5 line-clamp-1 text-[9.5px] leading-[1.55] text-[var(--ink-400)]">
+                    {checkin.note}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9px] text-[var(--ink-400)] [&>span+span]:before:mr-1.5 [&>span+span]:before:text-[var(--ink-300)] [&>span+span]:before:content-['·']">
                     <span>{checkin.projectName}</span>
                     <span>{timeAgo(checkin.createdAt)}</span>
                     {checkin.blocker && (
-                      <Badge tone="danger">
+                      <Badge tone="danger" className="h-[18px] px-[5px] text-[8.5px]">
                         <CircleAlert size={10} /> 有阻塞
                       </Badge>
                     )}
@@ -1075,19 +1167,25 @@ function CheckinList({
           })
         )}
       </div>
-      <div className="panel-inset activity-trend">
-        <div className="trend-head">
+      <div className="panel-inset mx-[22px] mt-3 mb-[18px] px-[13px] pt-3 pb-[9px] max-[761px]:mx-[17px] max-[761px]:mt-2.5 max-[761px]:mb-4">
+        <div className="flex items-center justify-between text-[9px] text-[var(--ink-500)] [&>span:last-child]:text-[var(--ink-400)]">
           <span>近 7 天点检节奏</span>
           <span>{data.trend.reduce((sum, day) => sum + day.count, 0)} 次</span>
         </div>
-        <div className="trend-bars">
+        <div className="mt-2 flex h-[46px] items-end gap-[7px]">
           {data.trend.map((day) => (
-            <div className="trend-bar-wrap" key={day.date} title={`${day.date} · ${day.count} 次点检`}>
+            <div
+              className="group flex h-full flex-1 flex-col items-center justify-end gap-[3px]"
+              key={day.date}
+              title={`${day.date} · ${day.count} 次点检`}
+            >
               <span
-                className="trend-bar"
+                className="w-full max-w-4 rounded-[3px_3px_2px_2px] bg-[linear-gradient(180deg,var(--accent-500),var(--accent-100))] transition-[height] duration-[0.4s] group-hover:bg-[var(--accent-600)]"
                 style={{ height: `${Math.max(3, (day.count / maxTrend) * 100)}%` }}
               />
-              <em>{new Date(`${day.date}T00:00:00`).getDate()}</em>
+              <em className="text-[8px] not-italic text-[var(--ink-400)]">
+                {new Date(`${day.date}T00:00:00`).getDate()}
+              </em>
             </div>
           ))}
         </div>

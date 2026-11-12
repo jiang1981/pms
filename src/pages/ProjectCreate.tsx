@@ -16,7 +16,7 @@ import {
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { MEMBERS, PRIORITIES, REQUIREMENT_STATUS_META, roleOf } from '../lib/constants';
+import { MEMBERS, PRIORITIES, PRIORITY_META, REQUIREMENT_STATUS_META, roleOf } from '../lib/constants';
 import { addDays, formatDate, toDateInput } from '../lib/format';
 import type { Priority, Requirement } from '../lib/types';
 import { useSession } from '../lib/session';
@@ -28,18 +28,27 @@ import {
   Modal,
   PageHeader,
   PriorityBadge,
-  PrioritySelect,
   ProgressBar,
   Spinner,
   TaskOwnersChip,
   TaskStatusBadge
 } from '../components/ui';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Select } from '../components/ui/select';
+import type { SelectOption } from '../components/ui/select';
 import { MemberPicker } from '../components/MemberPicker';
 import DateRangePicker from '../components/DateRangePicker';
-import './projects.css';
 
 const DEFAULT_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 优先级下拉选项：取值、文案与色点沿用 PRIORITY_META，与旧 PrioritySelect 完全一致 */
+const PRIORITY_OPTIONS: SelectOption<Priority>[] = PRIORITIES.map((priority) => ({
+  value: priority,
+  label: PRIORITY_META[priority].label,
+  dotTone: PRIORITY_META[priority].tone
+}));
 
 /** 第二步的任务草稿：auto* 标记表示该字段仍跟随第一步的默认值；parentKey 为 null 表示一级任务 */
 interface DraftTask {
@@ -167,12 +176,12 @@ function DraftTaskModal({
       width={600}
       footer={
         <>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             取消
-          </button>
-          <button className="btn btn-primary" type="submit" form="draft-task-form">
+          </Button>
+          <Button type="submit" form="draft-task-form">
             保存任务
-          </button>
+          </Button>
         </>
       }
     >
@@ -184,8 +193,8 @@ function DraftTaskModal({
         )}
         <div className="form-grid">
           <FormField label="任务名称" required span={2}>
-            <input
-              className={`input ${errors.title ? 'input-error' : ''}`}
+            <Input
+              className={errors.title ? 'border-[var(--danger-500)]!' : undefined}
               value={form.title}
               onChange={(event) => updateField('title', event.target.value)}
               placeholder="例如：方案设计"
@@ -205,14 +214,15 @@ function DraftTaskModal({
             {errors.assignee && <span className="field-error">{errors.assignee}</span>}
           </FormField>
           <FormField label="优先级">
-            <PrioritySelect
-              value={form.priority}
+            <Select
+              value={form.priority as Priority}
+              options={PRIORITY_OPTIONS}
               onChange={(value) => updateField('priority', value)}
             />
           </FormField>
           <FormField label="预估工时（人天）">
-            <input
-              className={`input ${errors.estimateDays ? 'input-error' : ''}`}
+            <Input
+              className={errors.estimateDays ? 'border-[var(--danger-500)]!' : undefined}
               type="number"
               min="0.5"
               step="0.5"
@@ -677,7 +687,9 @@ export default function ProjectCreate() {
     return (
       <div
         key={task.key}
-        className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'} ${hasError ? 'is-draft-error' : ''}`}
+        className={`task-row ${isChild ? 'task-child-row' : 'task-root-row'} ${
+          hasError ? 'shadow-[inset_0_0_0_1px_var(--danger-500)]' : ''
+        }`}
       >
         <div className="task-info-cell">
           {isChild && <span className="task-tree-branch" aria-hidden="true" />}
@@ -755,7 +767,7 @@ export default function ProjectCreate() {
 
   if (linkedIds.length && loadingRequirement) {
     return (
-      <div className="page projects-page">
+      <div className="page">
         <LoadingBlock label="正在读取需求信息" />
       </div>
     );
@@ -763,7 +775,7 @@ export default function ProjectCreate() {
 
   if (!canSubmit) {
     return (
-      <div className="page projects-page">
+      <div className="page">
         <EmptyState
           icon={ShieldOff}
           title="当前角色没有立项权限"
@@ -773,9 +785,9 @@ export default function ProjectCreate() {
               : '「创建项目」需要 project:create 权限，请联系系统管理员在角色设置中开放。'
           }
           action={
-            <button className="btn btn-secondary" onClick={() => navigate('/projects')}>
+            <Button variant="secondary" onClick={() => navigate('/projects')}>
               返回项目管理
-            </button>
+            </Button>
           }
         />
       </div>
@@ -783,7 +795,7 @@ export default function ProjectCreate() {
   }
 
   return (
-    <div className="page projects-page project-create-page">
+    <div className="page">
       <Link to={mainRequirement ? `/requirements/${mainRequirement.id}` : '/projects'} className="back-link">
         <ArrowLeft size={14} />
         {mainRequirement ? '返回需求详情' : '返回项目管理'}
@@ -802,85 +814,118 @@ export default function ProjectCreate() {
         actions={
           step === 1 ? (
             <>
-              <button className="btn btn-ghost" type="button" onClick={() => navigate(-1)} disabled={submitting}>
+              <Button variant="ghost" onClick={() => navigate(-1)} disabled={submitting}>
                 取消
-              </button>
-              <button className="btn btn-primary" type="button" onClick={goNext} disabled={submitting}>
+              </Button>
+              <Button onClick={goNext} disabled={submitting}>
                 <ArrowRight size={14} />
                 下一步：任务分解
-              </button>
+              </Button>
             </>
           ) : (
             <>
-              <button className="btn btn-secondary" type="button" onClick={() => setStep(1)} disabled={submitting}>
+              <Button variant="secondary" onClick={() => setStep(1)} disabled={submitting}>
                 <ArrowLeft size={14} />
                 上一步
-              </button>
-              <button className="btn btn-primary" type="button" onClick={handleCreate} disabled={submitting}>
+              </Button>
+              <Button onClick={handleCreate} disabled={submitting}>
                 {submitting ? <Spinner /> : <ArrowRight size={14} />}
                 {isMerge ? '合并创建项目' : '创建项目'}
-              </button>
+              </Button>
             </>
           )
         }
       />
 
-      <nav className="wizard-steps" aria-label="创建项目步骤">
+      <nav
+        className="mb-4 flex min-w-0 items-stretch gap-2.5 max-[761px]:flex-col max-[761px]:gap-2"
+        aria-label="创建项目步骤"
+      >
         <button
           type="button"
-          className={`wizard-step ${step === 1 ? 'is-current' : 'is-done'}`}
+          className={`flex min-w-0 flex-[1_1_0] cursor-pointer items-center gap-2.5 rounded-[11px] border border-solid px-[13px] py-[11px] text-left transition-[border-color,background,box-shadow] duration-[0.18s] disabled:cursor-default disabled:opacity-75 ${
+            step === 1
+              ? 'border-[var(--accent-500)] bg-[var(--accent-50)] text-[var(--ink-600)] shadow-[var(--shadow-sm)]'
+              : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink-700)]'
+          }`}
           onClick={() => {
             if (step === 2) setStep(1);
           }}
           aria-current={step === 1 ? 'step' : undefined}
         >
-          <span className="wizard-step-index">{step === 2 ? <Check size={12} /> : '1'}</span>
-          <span className="wizard-step-copy">
-            <strong>1 项目信息</strong>
-            <em>名称、负责人与交付周期</em>
+          <span
+            className={`inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[11px] font-bold ${
+              step === 2
+                ? 'border border-solid border-[var(--accent-500)] bg-[var(--accent-50)] text-[var(--accent-600)]'
+                : 'border border-solid border-[var(--accent-500)] bg-[var(--accent-700)] text-white shadow-[0_0_0_4px_var(--accent-50)]'
+            }`}
+          >
+            {step === 2 ? <Check size={12} /> : '1'}
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <strong className="whitespace-nowrap text-[11.5px] font-[650] text-inherit">1 项目信息</strong>
+            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] not-italic text-[var(--ink-400)]">
+              名称、负责人与交付周期
+            </em>
           </span>
         </button>
-        <span className="wizard-step-line" aria-hidden="true" />
+        <span className="h-px flex-[0_0_18px] self-center bg-[var(--line-strong)] max-[761px]:hidden" aria-hidden="true" />
         <button
           type="button"
-          className={`wizard-step ${step === 2 ? 'is-current' : ''}`}
+          className={`flex min-w-0 flex-[1_1_0] cursor-pointer items-center gap-2.5 rounded-[11px] border border-solid px-[13px] py-[11px] text-left transition-[border-color,background,box-shadow] duration-[0.18s] disabled:cursor-default disabled:opacity-75 ${
+            step === 2
+              ? 'border-[var(--accent-500)] bg-[var(--accent-50)] text-[var(--ink-600)] shadow-[var(--shadow-sm)]'
+              : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink-600)]'
+          }`}
           disabled={step === 1}
           aria-current={step === 2 ? 'step' : undefined}
         >
-          <span className="wizard-step-index">2</span>
-          <span className="wizard-step-copy">
-            <strong>2 任务分解</strong>
-            <em>任务层级、责任人与计划时间</em>
+          <span
+            className={`inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[11px] font-bold ${
+              step === 2
+                ? 'border border-solid border-[var(--accent-500)] bg-[var(--accent-700)] text-white shadow-[0_0_0_4px_var(--accent-50)]'
+                : 'bg-[var(--surface-soft)] text-[var(--ink-600)]'
+            }`}
+          >
+            2
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <strong className="whitespace-nowrap text-[11.5px] font-[650] text-inherit">2 任务分解</strong>
+            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] not-italic text-[var(--ink-400)]">
+              任务层级、责任人与计划时间
+            </em>
           </span>
         </button>
       </nav>
 
-      <div className="project-create-layout">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4">
         <form
           id="project-create-form"
-          className={`project-create-form ${step === 1 ? 'panel' : 'is-plain'}`}
+          className={step === 1 ? 'panel px-[22px] pb-[22px] pt-5' : 'p-0'}
           onSubmit={handleFormSubmit}
         >
           {step === 1 && requirements.length > 0 && (
-            <div className="linked-requirement">
+            <div className="linked-requirement items-start!">
               <span className="linked-requirement-icon">
                 {isMerge ? <GitMerge size={16} /> : <FileInput size={16} />}
               </span>
-              <div className="linked-requirement-body">
+              <div className="min-w-0 flex-auto">
                 <span>{isMerge ? `已关联 ${requirements.length} 条需求 · 合并立项` : '已关联需求'}</span>
-                <ul>
+                <ul className="m-0 mt-1.5 flex list-none flex-col gap-[5px]">
                   {requirements.map((item, index) => (
-                    <li key={item.id}>
-                      <strong>{item.code}</strong>
-                      <p>{item.title}</p>
-                      <em>
+                    <li className="flex min-w-0 items-center gap-2" key={item.id}>
+                      <strong className="flex-none text-[10.5px] text-[var(--accent-700)]">{item.code}</strong>
+                      <p className="m-0 min-w-0 flex-auto overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-[var(--ink-800)]">
+                        {item.title}
+                      </p>
+                      <em className="flex-none whitespace-nowrap text-[9.5px] font-semibold not-italic text-[var(--accent-700)]">
                         {index === 0 ? '主需求' : REQUIREMENT_STATUS_META[item.status]?.label ?? '评审通过'}
                         {item.expectedDate ? ` · 期望 ${formatDate(item.expectedDate)}` : ''}
                       </em>
                       {isMerge && (
                         <button
                           type="button"
-                          className="linked-requirement-remove"
+                          className="inline-flex h-[18px] w-[18px] flex-none cursor-pointer items-center justify-center rounded-[5px] border border-solid border-[var(--line)] bg-[var(--surface)] text-[var(--ink-500)] hover:border-[var(--danger-500)] hover:text-[var(--danger-600)]"
                           onClick={() => removeRequirement(item.id)}
                           aria-label={`不纳入 ${item.code}`}
                         >
@@ -903,8 +948,8 @@ export default function ProjectCreate() {
           {step === 1 ? (
             <div className="form-grid">
               <FormField label="项目名称" required span={2}>
-                <input
-                  className={`input ${errors.name ? 'input-error' : ''}`}
+                <Input
+                  className={errors.name ? 'border-[var(--danger-500)]!' : undefined}
                   value={form.name}
                   onChange={(event) => update('name', event.target.value)}
                   placeholder="例如：客户 360° 视图升级"
@@ -950,8 +995,9 @@ export default function ProjectCreate() {
                 {errors.owner && <span className="field-error">{errors.owner}</span>}
               </FormField>
               <FormField label="优先级">
-                <PrioritySelect
-                  value={form.priority}
+                <Select
+                  value={form.priority as Priority}
+                  options={PRIORITY_OPTIONS}
                   onChange={(value) => update('priority', value)}
                 />
               </FormField>
@@ -977,26 +1023,30 @@ export default function ProjectCreate() {
             </div>
           ) : (
             <>
-              <div className="wizard-summary">
-                <div>
-                  <span>项目名称</span>
-                  <strong>{form.name.trim() || '未填写'}</strong>
+              <div className="mb-[18px] grid grid-cols-2 gap-x-4 gap-y-3 rounded-[11px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[15px] py-[13px] max-[761px]:grid-cols-1">
+                <div className="flex min-w-0 flex-col gap-[3px]">
+                  <span className="text-[10px] text-[var(--ink-400)]">项目名称</span>
+                  <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
+                    {form.name.trim() || '未填写'}
+                  </strong>
                 </div>
-                <div>
-                  <span>项目负责人</span>
-                  <strong>{form.owner || '未选择'}</strong>
+                <div className="flex min-w-0 flex-col gap-[3px]">
+                  <span className="text-[10px] text-[var(--ink-400)]">项目负责人</span>
+                  <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
+                    {form.owner || '未选择'}
+                  </strong>
                 </div>
-                <div>
-                  <span>计划周期</span>
-                  <strong>
+                <div className="flex min-w-0 flex-col gap-[3px]">
+                  <span className="text-[10px] text-[var(--ink-400)]">计划周期</span>
+                  <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {isValidDate(form.startDate) && isValidDate(form.endDate)
                       ? `${formatDate(form.startDate)} – ${formatDate(form.endDate)}（${days} 天）`
                       : '待填写'}
                   </strong>
                 </div>
-                <div>
-                  <span>优先级 / 关联需求</span>
-                  <strong>
+                <div className="flex min-w-0 flex-col gap-[3px]">
+                  <span className="text-[10px] text-[var(--ink-400)]">优先级 / 关联需求</span>
+                  <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {form.priority}
                     {requirements.length ? ` · ${requirements.length} 条需求` : ' · 未关联需求'}
                   </strong>
@@ -1010,9 +1060,9 @@ export default function ProjectCreate() {
                       <h2 className="panel-title">任务分解</h2>
                       <p>按项目周期生成一级任务，可继续拆解子任务；当前为草稿态，点击「创建项目」后一次性落库</p>
                     </div>
-                    <button className="btn btn-primary btn-sm" type="button" onClick={addTask}>
+                    <Button size="sm" onClick={addTask}>
                       <Plus size={14} /> 新增一级任务
-                    </button>
+                    </Button>
                   </div>
 
                   <div className="task-tree-head">

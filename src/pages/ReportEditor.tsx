@@ -31,6 +31,8 @@ import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useApi } from '../hooks/useApi';
 import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProjectStatusBadge } from '../components/ui';
+import { Checkbox } from '../components/ui/checkbox';
+import { Select } from '../components/ui/select';
 import { useToast } from '../components/Toast';
 import './reports.css';
 
@@ -918,20 +920,21 @@ export default function ReportEditor() {
                                       )}
                                       <label className="field">
                                         <span>条目状态</span>
-                                        <select
-                                          className="select"
+                                        <Select
                                           value={inline.entryStatus}
-                                          onChange={(event) => {
-                                            const value = event.target.value as DailyEntryStatus;
-                                            if (value !== 'in_progress') setMoreOpen(true);
+                                          options={[
+                                            { value: 'in_progress', label: '进行中' },
+                                            { value: 'blocked', label: '阻塞' },
+                                            { value: 'apply_complete', label: '申请完成' }
+                                          ]}
+                                          onChange={(value) => {
+                                            const next = value as DailyEntryStatus;
+                                            if (next !== 'in_progress') setMoreOpen(true);
                                             setInlineError('');
-                                            setInline((current) => ({ ...current, entryStatus: value }));
+                                            setInline((current) => ({ ...current, entryStatus: next }));
                                           }}
-                                        >
-                                          <option value="in_progress">进行中</option>
-                                          <option value="blocked">阻塞</option>
-                                          <option value="apply_complete">申请完成</option>
-                                        </select>
+                                          ariaLabel="条目状态"
+                                        />
                                       </label>
                                     </div>
 
@@ -975,14 +978,13 @@ export default function ReportEditor() {
                                                   key={item.id}
                                                   className={baseChecked ? 'is-checked' : ''}
                                                 >
-                                                  <input
-                                                    type="checkbox"
+                                                  <Checkbox
                                                     disabled={baseChecked}
                                                     checked={baseChecked || selected}
-                                                    onChange={(event) =>
+                                                    onCheckedChange={(value) =>
                                                       setInline((current) => ({
                                                         ...current,
-                                                        checkedItemIds: event.target.checked
+                                                        checkedItemIds: value === true
                                                           ? [...current.checkedItemIds, item.id]
                                                           : current.checkedItemIds.filter((id) => id !== item.id)
                                                       }))
@@ -1217,22 +1219,22 @@ export default function ReportEditor() {
                 <div className="form-grid">
                   <label className="field">
                     <span>所属项目</span>
-                    <select
-                      className="select"
-                      value={row.projectId}
-                      onChange={(event) =>
+                    <Select
+                      value={row.projectId === '' ? '__none__' : String(row.projectId)}
+                      options={[
+                        { value: '__none__', label: '选择项目' },
+                        ...projectIds.map((projectId) => ({
+                          value: String(projectId),
+                          label: projectMap.get(projectId)?.name || `项目 #${projectId}`
+                        }))
+                      ]}
+                      onChange={(value) =>
                         updateTempTask(row.key, {
-                          projectId: event.target.value ? Number(event.target.value) : ''
+                          projectId: value === '__none__' ? '' : Number(value)
                         })
                       }
-                    >
-                      <option value="">选择项目</option>
-                      {projectIds.map((projectId) => (
-                        <option value={projectId} key={projectId}>
-                          {projectMap.get(projectId)?.name || `项目 #${projectId}`}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel="所属项目"
+                    />
                   </label>
                   <label className="field">
                     <span>任务标题</span>

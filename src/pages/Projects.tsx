@@ -33,9 +33,29 @@ import {
   PriorityBadge,
   ProgressBar
 } from '../components/ui';
-import './projects.css';
 
 type ProjectTab = 'all' | 'in_progress' | 'planning' | 'on_hold' | 'aborted' | 'completed';
+
+/* 行首状态色条：默认 2px，悬停/聚焦加宽到 4px；中性灰与弱色在悬停时提亮 */
+const ROW_BAR: Record<string, string> = {
+  neutral:
+    '[--row-bar:var(--line-strong)] hover:[--row-bar:var(--ink-400)] focus-visible:[--row-bar:var(--ink-400)]',
+  info: '[--row-bar:var(--info-500)]',
+  success: '[--row-bar:var(--accent-500)]',
+  'success-weak':
+    '[--row-bar:var(--accent-200)] hover:[--row-bar:var(--accent-500)] focus-visible:[--row-bar:var(--accent-500)]',
+  warning: '[--row-bar:var(--warning-500)]',
+  danger: '[--row-bar:var(--danger-500)]'
+};
+
+const PROJECT_ROW =
+  'group relative grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-b border-solid border-[var(--line)] px-[22px] py-[17px] text-inherit no-underline outline-none transition-[background,box-shadow] duration-[0.16s] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_14px] max-[701px]:gap-2.5 max-[701px]:px-4';
+
+const TABLE_HEAD =
+  'grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[1181px]:[&>span:nth-child(4)]:hidden max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[901px]:[&>span:nth-child(3)]:hidden max-[701px]:hidden';
+
+const FLAG_CHIP =
+  'inline-flex h-[19px] items-center gap-[3px] rounded-[4px] border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] px-1.5 text-[8.5px] font-medium text-[var(--accent-700)]';
 
 const tabs: { key: ProjectTab; label: string }[] = [
   { key: 'all', label: '全部项目' },
@@ -119,81 +139,97 @@ function ProjectRow({ project }: { project: Project }) {
     !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0;
 
   return (
-    <Link to={`/projects/${project.id}`} className={`project-row bar-${barTone}`}>
-      <div className="project-main-cell">
-        <div className="project-tags">
+    <Link to={`/projects/${project.id}`} className={`${PROJECT_ROW} ${ROW_BAR[barTone] ?? ''}`}>
+      <div className="min-w-0">
+        <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 overflow-hidden [&>.priority-tag]:flex-none max-[1181px]:gap-x-[5px] max-[461px]:gap-x-1">
           <span className="project-code">{project.code}</span>
           <PriorityBadge priority={project.priority} />
           {project.myRole && (
-            <span className="project-mine-flag" title={`你与该项目：${project.myRole}`}>
-              <span className="project-flag-text">{project.myRole}</span>
+            <span className={`${FLAG_CHIP} flex-none`} title={`你与该项目：${project.myRole}`}>
+              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{project.myRole}</span>
             </span>
           )}
           {rowBadges.length > 0 && (
-            <span className="project-status-inline">
+            <span className="inline-flex flex-none items-center gap-1.5 [&_.badge-dot]:h-1 [&_.badge-dot]:w-1 max-[461px]:gap-1">
               {rowBadges.map((badge) => (
-                <Badge key={badge.label} tone={badge.tone} dot>
+                <Badge key={badge.label} tone={badge.tone} dot className="h-5 rounded-[5px] px-1.5 text-[9.5px] font-semibold">
                   {badge.label}
                 </Badge>
               ))}
             </span>
           )}
           {overdueInline && (
-            <span className="project-inline-overdue">
+            <span className="hidden items-center gap-[3px] whitespace-nowrap text-[9.5px] font-semibold text-[var(--danger-600)] max-[901px]:inline-flex">
               <Timer size={11} />
               {projectTimeLabel(project)}
             </span>
           )}
           {(project.mergedCount ?? 0) > 0 && (
-            <span className="project-merge-flag" title={`由 ${project.mergedCount! + 1} 条需求合并立项`}>
+            <span
+              className={`${FLAG_CHIP} min-w-0 flex-[0_1_auto] [&>svg]:flex-none`}
+              title={`由 ${project.mergedCount! + 1} 条需求合并立项`}
+            >
               <GitMerge size={11} />
-              <span className="project-flag-text">合并 {project.mergedCount! + 1} 条需求</span>
+              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                合并 {project.mergedCount! + 1} 条需求
+              </span>
             </span>
           )}
           {!isClosedStatus(project.status) && (project.dailyCoverage?.missing ?? 0) > 0 && (
             <span
-              className="project-daily-flag is-missing"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[rgba(190,88,60,0.1)] px-[7px] py-px text-[9.5px] font-semibold text-[var(--danger-600)]"
               title={`今日应报 ${project.dailyCoverage!.expected} 人，未提交：${project.dailyCoverage!.missingNames.join('、')}`}
             >
               <Users size={11} />
-              <span className="project-flag-text">今日缺报 {project.dailyCoverage!.missing}</span>
+              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                今日缺报 {project.dailyCoverage!.missing}
+              </span>
             </span>
           )}
           {!isClosedStatus(project.status) && (project.dailyCoverage?.late ?? 0) > 0 && (
-            <span className="project-daily-flag is-late" title="今日存在迟报日报">
+            <span
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[rgba(176,128,48,0.12)] px-[7px] py-px text-[9.5px] font-semibold text-[var(--gold-700)]"
+              title="今日存在迟报日报"
+            >
               <Timer size={11} />
-              <span className="project-flag-text">迟报 {project.dailyCoverage!.late}</span>
+              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                迟报 {project.dailyCoverage!.late}
+              </span>
             </span>
           )}
         </div>
-        <h3>{project.name}</h3>
-        <p>{project.description || '暂未填写项目概述'}</p>
+        <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)] group-focus-visible:text-[var(--accent-700)]">
+          {project.name}
+        </h3>
+        <p className="mt-1 line-clamp-1 text-[10.5px] leading-[1.55] text-[var(--ink-400)]">
+          {project.description || '暂未填写项目概述'}
+        </p>
       </div>
 
-      <div className="project-owner-cell">
+      <div className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
         <Avatar name={project.owner} size={27} />
-        <strong>{project.owner}</strong>
+        <strong className="truncate text-[10.5px] font-medium text-[var(--ink-700)]">{project.owner}</strong>
       </div>
 
-      <div className="project-progress-cell">
-        <div className="project-progress-label">
-          <span>
+      <div className="flex min-w-0 flex-col gap-[5px] max-[901px]:hidden">
+        <div className="flex items-baseline justify-between gap-1.5">
+          <span className="truncate text-[9.5px] text-[var(--ink-400)]">
             {project.expectedProgress ? `整体进度 · 计划 ${project.expectedProgress}%` : '整体进度'}
           </span>
-          <strong>{project.progress}%</strong>
+          <strong className="flex-none text-[10.5px] font-semibold text-[var(--ink-800)]">{project.progress}%</strong>
         </div>
         <ProgressBar value={project.progress} tone={progressTone} height={5} />
-        <div className="project-progress-caption">
-          <span>
+        <div className="flex items-center justify-between gap-2 text-[9px] text-[var(--ink-400)]">
+          <span className="inline-flex min-w-0 items-center gap-[3px] overflow-hidden text-ellipsis whitespace-nowrap">
             <CalendarDays size={11} />
             {formatDateRange(project.startDate, project.endDate)}
           </span>
           <span
-            className={
+            className={`inline-flex min-w-0 items-center gap-[3px] overflow-hidden text-ellipsis whitespace-nowrap ${
               !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0
                 ? 'text-danger'
                 : ''
-            }
+            }`}
           >
             <Timer size={11} />
             {projectTimeLabel(project)}
@@ -201,23 +237,26 @@ function ProjectRow({ project }: { project: Project }) {
         </div>
       </div>
 
-      <div className="project-task-cell">
-        <span>
+      <div className="flex flex-col gap-[3px] text-[9.5px] text-[var(--ink-500)] max-[1181px]:hidden">
+        <span className="inline-flex items-center gap-1">
           <ListChecks size={12} /> {taskStats.done}/{taskStats.total || 0} 任务
         </span>
         {taskStats.blocked > 0 && (
-          <span className="task-stat-alert">
+          <span className="inline-flex items-center gap-1 text-[var(--danger-600)]">
             <CircleAlert size={11} /> {taskStats.blocked} 阻塞
           </span>
         )}
         {taskStats.overdue > 0 && (
-          <span className="task-stat-alert">
+          <span className="inline-flex items-center gap-1 text-[var(--danger-600)]">
             <CircleAlert size={11} /> {taskStats.overdue} 逾期
           </span>
         )}
       </div>
 
-      <ChevronRight size={16} className="project-chevron" />
+      <ChevronRight
+        size={16}
+        className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] group-focus-visible:translate-x-0.5 group-focus-visible:text-[var(--accent-600)]"
+      />
     </Link>
   );
 }
@@ -297,7 +336,7 @@ export default function Projects() {
   };
 
   return (
-    <div className="page projects-page">
+    <div className="page">
       <PageHeader
         eyebrow="交付中心"
         title="项目管理"
@@ -364,12 +403,14 @@ export default function Projects() {
         </button>
       </div>
 
-      <div className="projects-toolbar panel">
-        <div className="segmented">
+      <div className="panel mb-5 flex flex-wrap items-center justify-between gap-[18px] rounded-xl! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
+        <div className="segmented min-w-0 flex-wrap !bg-transparent !p-0 max-[1181px]:gap-y-1">
           {tabs.map((tab) => (
             <button
               key={tab.key}
-              className={activeTab === tab.key ? 'active' : ''}
+              className={`flex-none ${
+                activeTab === tab.key ? 'active !bg-[var(--surface-muted)] !shadow-none' : ''
+              }`}
               onClick={() => setActiveTab(tab.key)}
             >
               {tab.label}
@@ -377,7 +418,7 @@ export default function Projects() {
             </button>
           ))}
         </div>
-        <div className="projects-toolbar-right">
+        <div className="ml-auto flex min-w-0 flex-none items-center gap-2.5 max-[1181px]:ml-0 max-[1181px]:w-full max-[1181px]:max-w-none max-[1181px]:flex-[0_1_auto]">
           <SearchChips
             className="project-search"
             tokens={searchTokens}
@@ -424,22 +465,22 @@ export default function Projects() {
           />
         </div>
       ) : (
-        <div className="panel project-table-panel">
-          <div className="project-table-head">
+        <div className="panel overflow-hidden">
+          <div className={TABLE_HEAD}>
             <span>项目</span>
             <span>负责人</span>
             <span>周期 / 进度</span>
             <span>任务</span>
             <span />
           </div>
-          <div className="project-list">
+          <div>
             {paging.items.map((project) => (
               <ProjectRow key={project.id} project={project} />
             ))}
           </div>
-          <div className="project-table-footer">
+          <div className="flex items-center justify-between gap-4 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>项目进度按叶子任务工时加权自动计算</span>
-            <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} />
+            <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} flush />
           </div>
         </div>
       )}

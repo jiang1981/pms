@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, ChevronDown, ChevronRight, ClipboardCheck, MessageSquare, RotateCcw } from 'lucide-react';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, Spinner } from '../components/ui';
+import { Checkbox } from '../components/ui/checkbox';
 import { useToast } from '../components/Toast';
 import { useApi } from '../hooks/useApi';
 import { api } from '../lib/api';
@@ -113,10 +114,9 @@ export default function DailyReview() {
       <div className={`s2-item ${item.isAnomaly ? 'is-anomaly' : ''}`} key={item.id}>
         <div className="s2-item-check">
           {pending && (
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(item.id)}
-              onChange={() => toggleSelect(item.id)}
+              onCheckedChange={() => toggleSelect(item.id)}
               aria-label={`选择 ${item.taskTitle || '条目'}`}
               disabled={!reviewable}
             />
@@ -263,10 +263,9 @@ export default function DailyReview() {
                 {reviewGroup && (
                   <>
                     <label>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={groupSelected.length === pendingNormal.length && pendingNormal.length > 0}
-                        onChange={() =>
+                        onCheckedChange={() =>
                           setSelected((prev) =>
                             groupSelected.length === pendingNormal.length
                               ? prev.filter((id) => !groupSelected.includes(id))

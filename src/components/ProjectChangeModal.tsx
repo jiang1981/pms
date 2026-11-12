@@ -25,7 +25,7 @@ import { MemberPicker } from './MemberPicker';
 import ProjectChangeFlowModal, { type ProjectChangeFlowInput } from './ProjectChangeFlowModal';
 import { FormField, Modal, PrioritySelect } from './ui';
 import DateRangePicker from './DateRangePicker';
-import { Select } from './Select';
+import { Select } from './ui/select';
 import { useToast } from './Toast';
 import './change.css';
 import './member-picker.css';

@@ -20,7 +20,7 @@ import { usePagination } from '../lib/usePagination';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import {
   Avatar,
   EmptyState,
@@ -248,6 +248,7 @@ export default function Issues() {
         <div className="issue-toolbar-right">
           <Select
             className="issue-type-filter"
+            triggerClassName="h-[34px] pl-[11px] border-transparent bg-[var(--surface-soft)] text-[11px] hover:border-transparent focus:bg-[var(--surface)] data-[state=open]:bg-[var(--surface)]"
             value={typeFilter}
             options={[
               { value: 'all', label: '全部类型' },
@@ -381,7 +382,7 @@ export default function Issues() {
           </div>
           <div className="issue-table-footer">
             <span>问题被看见，才有被解决的可能</span>
-            <Pager state={paging} unit="条 Issue" sizes={[6, 12, 24]} />
+            <Pager state={paging} unit="条 Issue" sizes={[6, 12, 24]} flush />
           </div>
         </div>
       )}

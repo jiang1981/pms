@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../components/Toast';
 import { Badge, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import './stage4.css';
 
 function pct(value: number | null | undefined) {
@@ -96,33 +97,33 @@ export default function ProjectRetrospective() {
             </header>
             {data.variance.topTasks.length ? (
               <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>任务</th>
-                      <th>负责人</th>
-                      <th>基线 BAC</th>
-                      <th>实际/预测</th>
-                      <th>偏差</th>
-                      <th>偏差率</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>任务</TableHead>
+                      <TableHead>负责人</TableHead>
+                      <TableHead>基线 BAC</TableHead>
+                      <TableHead>实际/预测</TableHead>
+                      <TableHead>偏差</TableHead>
+                      <TableHead>偏差率</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.variance.topTasks.map((row) => (
-                      <tr key={row.taskId}>
-                        <td>{row.title}</td>
-                        <td>{row.owner || '—'}</td>
-                        <td>{row.baselineBacHours}h</td>
-                        <td>{row.actualHours}h</td>
-                        <td className={row.deltaHours > 0 ? 'text-danger' : row.deltaHours < 0 ? 'text-success' : ''}>
+                      <TableRow key={row.taskId}>
+                        <TableCell>{row.title}</TableCell>
+                        <TableCell>{row.owner || '—'}</TableCell>
+                        <TableCell>{row.baselineBacHours}h</TableCell>
+                        <TableCell>{row.actualHours}h</TableCell>
+                        <TableCell className={row.deltaHours > 0 ? 'text-danger' : row.deltaHours < 0 ? 'text-success' : ''}>
                           {row.deltaHours > 0 ? '+' : ''}
                           {row.deltaHours}h
-                        </td>
-                        <td>{pct(row.deltaRatio)}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell>{pct(row.deltaRatio)}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ) : (
               <p className="muted stage4-pad">没有带基线的工作任务，无法计算任务级偏差。</p>
@@ -203,24 +204,24 @@ export default function ProjectRetrospective() {
                 <span style={{ width: `${Math.round(data.effort.mix.unplanned * 100)}%` }} className="is-unplanned" />
               </div>
               <div className="table-wrap">
-                <table className="table table-compact">
-                  <thead>
-                    <tr>
-                      <th>成员</th>
-                      <th>本项目工时</th>
-                      <th>条目</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table dense>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>成员</TableHead>
+                      <TableHead>本项目工时</TableHead>
+                      <TableHead>条目</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.effort.byMember.map((row) => (
-                      <tr key={row.userName}>
-                        <td>{row.userName}</td>
-                        <td>{row.hours}h</td>
-                        <td>{row.entries}</td>
-                      </tr>
+                      <TableRow key={row.userName}>
+                        <TableCell>{row.userName}</TableCell>
+                        <TableCell>{row.hours}h</TableCell>
+                        <TableCell>{row.entries}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </section>
           </div>

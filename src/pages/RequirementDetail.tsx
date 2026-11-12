@@ -79,7 +79,10 @@ function renderWithMentions(content: string, _mentioned: string[] = []) {
       parts.push(content.slice(lastIdx, m.index));
     }
     parts.push(
-      <span key={`m-${key++}`} className="mention">
+      <span
+        key={`m-${key++}`}
+        className="mx-[1px] inline-block rounded-[3px] bg-[color-mix(in_srgb,var(--accent-500)_14%,transparent)] px-[4px] text-[12px] font-medium text-[color:var(--accent-600,var(--accent-500))]"
+      >
         {m[0]}
       </span>
     );
@@ -90,18 +93,28 @@ function renderWithMentions(content: string, _mentioned: string[] = []) {
 }
 
 function CriteriaList({ value }: { value: string }) {
-  if (!value.trim()) return <p className="detail-empty">暂未填写验收标准</p>;
+  if (!value.trim()) {
+    return <p className="text-[11.5px] leading-[1.7] not-italic text-[color:var(--ink-500)]">暂未填写验收标准</p>;
+  }
   const lines = value
     .split('\n')
     .map((line) => line.replace(/^\d+[.、)]\s*/, '').trim())
     .filter(Boolean);
-  if (lines.length <= 1) return <p className="detail-text pre-line">{value}</p>;
+  if (lines.length <= 1) {
+    return (
+      <p className="whitespace-pre-line text-[12px] leading-[1.8] text-[color:var(--ink-700)] max-[761px]:leading-[1.7]">
+        {value}
+      </p>
+    );
+  }
   return (
-    <ol className="criteria-list">
+    <ol className="m-0 flex list-none flex-col gap-[9px] p-0">
       {lines.map((line, index) => (
-        <li key={`${line}-${index}`}>
-          <span>{index + 1}</span>
-          <p>{line}</p>
+        <li key={`${line}-${index}`} className="flex items-start gap-[10px]">
+          <span className="mt-[1px] inline-flex h-[20px] w-[20px] flex-none items-center justify-center rounded-[6px] bg-[var(--accent-50)] text-[9px] font-semibold text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+            {index + 1}
+          </span>
+          <p className="text-[12px] leading-[1.8] text-[color:var(--ink-700)] max-[761px]:leading-[1.7]">{line}</p>
         </li>
       ))}
     </ol>
@@ -222,17 +235,17 @@ function NoteCardWithReplies({
   };
 
   return (
-    <article className="req-note-item">
-      <header className="req-note-item-head">
-        <span className="req-note-author">
+    <article className="border-t border-[var(--line)] px-[2px] py-[14px] first:border-t-0 first:pt-[4px] last:pb-[2px] max-[561px]:py-[12px]">
+      <header className="mb-[7px] flex items-center gap-[8px] text-[11px] text-[color:var(--ink-500)]">
+        <span className="inline-flex items-center gap-[5px] text-[12px] font-semibold text-[color:var(--ink-800)]">
           <Avatar name={note.author} size={14} />
           {note.author}
         </span>
-        <time>{formatDateTime(note.createdAt)}</time>
+        <time className="text-[10.5px] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
         {note.replyCount > 0 && (
           <button
             type="button"
-            className="req-note-reply-toggle"
+            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[10.5px] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
             onClick={onToggle}
           >
             <MessageCircle size={11} />
@@ -240,7 +253,7 @@ function NoteCardWithReplies({
           </button>
         )}
       </header>
-      <p className="req-note-content">
+      <p className="whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-[color:var(--ink-800)]">
         {renderWithMentions(note.content, note.mentionedNames)}
       </p>
       {note.attachments.length > 0 && (
@@ -273,15 +286,15 @@ function NoteCardWithReplies({
 
       {/* 回复列表 + 输入（展开态） */}
       {open && replies.length > 0 && (
-        <div className="req-note-replies">
+        <div className="ml-[8px] mt-[12px] flex flex-col gap-[8px] border-l-2 border-[var(--accent-200)] pl-[14px] pt-[10px]">
           {replies.map((r) => (
-            <div key={r.id} className="req-note-reply">
-              <header className="req-note-reply-head">
+            <div key={r.id} className="rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[11px] py-[9px]">
+              <header className="mb-[4px] flex items-center gap-[6px] text-[10.5px]">
                 <Avatar name={r.author} size={11} />
-                <span className="req-note-reply-author">{r.author}</span>
-                <time>{formatDateTime(r.createdAt)}</time>
+                <span className="text-[11px] font-semibold text-[color:var(--ink-800)]">{r.author}</span>
+                <time className="ml-auto text-[10px] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
               </header>
-              <p className="req-note-reply-content">
+              <p className="whitespace-pre-wrap break-words text-[11.5px] leading-[1.5] text-[color:var(--ink-800)]">
                 {renderWithMentions(r.content, r.mentionedNames)}
               </p>
             </div>
@@ -291,16 +304,17 @@ function NoteCardWithReplies({
 
       {/* 回复输入框（展开态） */}
       {open && (
-        <div className="req-note-reply-input">
+        <div className="mt-[8px] flex flex-col gap-[4px]">
           <textarea
+            className="resize-y !rounded-[5px] px-[9px] py-[7px] !text-[11.5px] leading-[1.5] max-[561px]:px-[8px] max-[561px]:py-[6px]"
             value={draft}
             onChange={(e) => onDraft(e.target.value.slice(0, 500))}
             placeholder="回复这条备注，输入 @ 可提及成员..."
             rows={2}
             disabled={replyBusy}
           />
-          <div className="req-note-reply-foot">
-            <span className="req-note-count">{draft.length}/500</span>
+          <div className="flex items-center justify-between text-[10px] text-[color:var(--ink-400)]">
+            <span className="text-[10.5px] text-[color:var(--ink-400)]">{draft.length}/500</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -317,7 +331,7 @@ function NoteCardWithReplies({
       {(!open || note.replyCount === 0) && (
         <button
           type="button"
-          className="req-note-reply-entry"
+          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[10.5px] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
           onClick={onToggle}
         >
           <MessageCircle size={10} />
@@ -419,7 +433,7 @@ export default function RequirementDetail() {
         <Link to="/requirements" className="back-link">
           <ArrowLeft size={14} /> 返回需求池
         </Link>
-        <div className="panel">
+        <div className="panel !bg-[var(--panel-surface)]">
           <LoadingBlock label="正在加载需求详情…" />
         </div>
       </div>
@@ -951,7 +965,7 @@ export default function RequirementDetail() {
   };
 
   return (
-    <div className="page requirement-detail-page">
+    <div className="page">
       <Link to="/requirements" className="back-link">
         <ArrowLeft size={14} /> 返回需求池
       </Link>
@@ -993,7 +1007,7 @@ export default function RequirementDetail() {
             )}
           </div>
           {activeChange && (
-            <div className="req-detail-change-preview-hint">
+            <div className="mt-[10px] inline-flex items-center gap-[5px] rounded-full border border-[var(--warning-200)] bg-[var(--warning-50)] px-[10px] py-[4px] text-[10px] leading-[1.5] text-[color:var(--warning-700)] [&>svg]:shrink-0 [&>svg]:text-[color:var(--warning-500)]">
               <CircleDot size={11} />
               变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
             </div>
@@ -1039,7 +1053,9 @@ export default function RequirementDetail() {
             key: 'journey',
             label: '需求历程',
             count: journeySorted.length > 0 ? journeySorted.length : undefined,
-            badge: changes.some((c) => c.status === 'reviewing') ? <em className="tab-dot" /> : null
+            badge: changes.some((c) => c.status === 'reviewing') ? (
+              <em className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--warning-500)]" />
+            ) : null
           }
         ]}
         value={activeTab}
@@ -1051,7 +1067,7 @@ export default function RequirementDetail() {
           {/* ===== Tab 1: 需求概览 ===== */}
           {activeTab === 'overview' && (
             <>
-          <section className="panel requirement-paper">
+          <section className="panel requirement-paper !bg-[var(--panel-surface)]">
             <div className="panel-header detail-section-head detail-card-head req-content-head">
               <div className="detail-card-head-row">
                 <DetailKicker text="REQUIREMENT CONTENT" />
@@ -1066,7 +1082,13 @@ export default function RequirementDetail() {
                 <b>01</b>
                 <i>/</i>需求背景
               </span>
-              <p className={displayed.description ? 'detail-text' : 'detail-empty'}>
+              <p
+                className={
+                  displayed.description
+                    ? 'whitespace-pre-line text-[12px] leading-[1.8] text-[color:var(--ink-700)] max-[761px]:leading-[1.7]'
+                    : 'not-italic text-[11.5px] leading-[1.7] text-[color:var(--ink-500)]'
+                }
+              >
                 {displayed.description || '暂未填写需求背景'}
               </p>
             </div>
@@ -1076,7 +1098,13 @@ export default function RequirementDetail() {
                 <b>02</b>
                 <i>/</i>业务价值
               </span>
-              <p className={displayed.businessValue ? 'detail-text' : 'detail-empty'}>
+              <p
+                className={
+                  displayed.businessValue
+                    ? 'whitespace-pre-line text-[12px] leading-[1.8] text-[color:var(--ink-700)] max-[761px]:leading-[1.7]'
+                    : 'not-italic text-[11.5px] leading-[1.7] text-[color:var(--ink-500)]'
+                }
+              >
                 {displayed.businessValue || '暂未填写业务价值'}
               </p>
             </div>
@@ -1096,24 +1124,37 @@ export default function RequirementDetail() {
               </span>
               {displayed.docStored ? (
                 <a
-                  className="req-doc-link"
+                  className="inline-flex max-w-full items-center gap-[9px] rounded-[10px] border border-[var(--accent-200)] bg-[var(--surface-soft)] px-[14px] py-[11px] !text-[color:var(--accent-700)] text-[11.5px] no-underline transition-[border-color,background] hover:border-[var(--accent-500)] hover:bg-[var(--surface)]"
                   href={requirementDocUrl(displayed.docStored)}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <FileText size={14} />
-                  <strong>{displayed.docName}</strong>
-                  <em>{formatDocSize(displayed.docSize)}</em>
+                  <strong className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[color:var(--ink-900)]">
+                    {displayed.docName}
+                  </strong>
+                  <em className="not-italic text-[10px] text-[color:var(--ink-400)]">
+                    {formatDocSize(displayed.docSize)}
+                  </em>
                   <Download size={13} />
                 </a>
               ) : displayed.docUrl ? (
-                <a className="req-doc-link" href={displayed.docUrl} target="_blank" rel="noreferrer">
+                <a
+                  className="inline-flex max-w-full items-center gap-[9px] rounded-[10px] border border-[var(--accent-200)] bg-[var(--surface-soft)] px-[14px] py-[11px] !text-[color:var(--accent-700)] text-[11.5px] no-underline transition-[border-color,background] hover:border-[var(--accent-500)] hover:bg-[var(--surface)]"
+                  href={displayed.docUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   <ExternalLink size={14} />
-                  <strong>{docLinkLabel(displayed.docUrl)}</strong>
-                  <em>在线文档</em>
+                  <strong className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[color:var(--ink-900)]">
+                    {docLinkLabel(displayed.docUrl)}
+                  </strong>
+                  <em className="not-italic text-[10px] text-[color:var(--ink-400)]">在线文档</em>
                 </a>
               ) : (
-                <p className="detail-empty">未上传需求文档，可直接在描述中说明</p>
+                <p className="not-italic text-[11.5px] leading-[1.7] text-[color:var(--ink-500)]">
+                  未上传需求文档，可直接在描述中说明
+                </p>
               )}
             </div>
 
@@ -1176,7 +1217,9 @@ export default function RequirementDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${!isDraft ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${!isDraft ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('review')}>
                 <span className="process-dot">
                   {isDraft ? (
@@ -1216,7 +1259,9 @@ export default function RequirementDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${reviewSettled && !isWithdrawn ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${reviewSettled && !isWithdrawn ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('project')}>
                 <span className="process-dot">
                   {isConverted || isCompleted ? (
@@ -1240,7 +1285,9 @@ export default function RequirementDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${isCompleted ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${isCompleted ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('delivery')}>
                 <span className="process-dot">
                   {isCompleted ? <Check size={12} /> : isConverted ? <BadgeCheck size={13} /> : '4'}
@@ -1292,8 +1339,8 @@ export default function RequirementDetail() {
                   (liveNodes.length ? (
                     <>
                       {isChangeChain ? (
-                        <div className="req-review-content">
-                          <div className="req-review-content-head">
+                        <div className="mb-[12px] grid gap-[8px]">
+                          <div className="flex flex-wrap items-center gap-[7px] text-[color:var(--ink-500)]">
                             <GitCompareArrows size={13} />
                             <span className="requirement-code">{changeToShow!.code}</span>
                             <Badge tone={CHANGE_STATUS_META[changeToShow!.status].tone} dot>
@@ -1303,7 +1350,7 @@ export default function RequirementDetail() {
                               <Avatar name={changeToShow!.applicant} size={16} /> {changeToShow!.applicant} 发起
                             </span>
                           </div>
-                          <p className="req-review-content-tip">
+                          <p className="m-0 text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
                             {activeChange
                               ? `本次评审内容共 ${changeToShow!.diff.length} 项 · 按节点顺序审批，最后一个节点通过后新内容才写回需求`
                               : `本次评审内容共 ${changeToShow!.diff.length} 项 · ${changeToShow!.statusLabel}，以下为节点审批留痕`}
@@ -1313,8 +1360,8 @@ export default function RequirementDetail() {
                               {changeToShow!.diff.map((item) => (
                                 <li key={item.key}>
                                   <span>{item.label}</span>
-                                  <p className="is-from">{item.full ? item.full.from || '未设置' : item.from || '未设置'}</p>
-                                  <p className="is-to">{item.full ? item.full.to || '未设置' : item.to || '未设置'}</p>
+                                  <p className="is-from !block !overflow-visible !whitespace-pre-wrap text-[color:var(--ink-400)] [-webkit-line-clamp:unset] [overflow-wrap:anywhere]">{item.full ? item.full.from || '未设置' : item.from || '未设置'}</p>
+                                  <p className="is-to !block !overflow-visible !whitespace-pre-wrap text-[color:var(--ink-800)] [-webkit-line-clamp:unset] [overflow-wrap:anywhere]">{item.full ? item.full.to || '未设置' : item.to || '未设置'}</p>
                                 </li>
                               ))}
                             </ul>
@@ -1323,7 +1370,7 @@ export default function RequirementDetail() {
                           )}
                         </div>
                       ) : (
-                        <p className="req-process-review-note">
+                        <p className="mb-[11px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
                           按审批流定义的节点顺序提交结论，任意节点驳回即结束流程
                         </p>
                       )}
@@ -1343,7 +1390,11 @@ export default function RequirementDetail() {
                               : undefined
                         }
                       />
-                      {reviewTip && <p className="req-process-review-tip">{reviewTip}</p>}
+                      {reviewTip && (
+                        <p className="mt-[11px] border-t border-dashed border-[var(--line)] pt-[10px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
+                          {reviewTip}
+                        </p>
+                      )}
                     </>
                   ) : (
                     <p className="req-stage-idle">
@@ -1370,18 +1421,19 @@ export default function RequirementDetail() {
           </section>
 
           {/* ===== 需求备注：概览内的协作输入区；时间轴留痕见「需求历程」 ===== */}
-          <section className="panel req-notes is-in-overview">
-            <div className="req-notes-head detail-section-head">
+          <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px] !bg-[var(--panel-surface)]">
+            <div className="detail-section-head mb-[16px] flex items-start !gap-[8px]">
               <div>
                 <DetailKicker text="REVIEW NOTES" />
                 <h2>需求备注</h2>
               </div>
-              <span className="req-notes-count">{notes.length} 条</span>
+              <span className="mt-[3px] flex-none text-[10px] text-[color:var(--ink-400)]">{notes.length} 条</span>
             </div>
 
             {can('requirement:create') && (
-              <div className="req-note-input">
+              <div className="relative mb-[12px] border-b border-[var(--line-soft)] pb-[12px]">
                 <textarea
+                  className="resize-y !rounded-[6px] px-[10px] py-[8px] leading-[1.5]"
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value.slice(0, 500))}
                   onKeyDown={(e) => {
@@ -1430,12 +1482,12 @@ export default function RequirementDetail() {
                   disabled={noteBusy}
                 />
                 {mentionPopup && mentionCandidates.length > 0 && (
-                  <div className="req-mention-popup">
+                  <div className="absolute z-20 max-h-[200px] min-w-[140px] max-w-[200px] overflow-y-auto rounded-[6px] border border-[var(--line)] bg-[var(--surface)] p-[3px] shadow-[var(--shadow-card)]">
                     {mentionCandidates.map((c, idx) => (
                       <button
                         key={c.name}
                         type="button"
-                        className={`req-mention-item ${idx === mentionPopup.index ? 'is-active' : ''}`}
+                        className={`flex w-full cursor-pointer items-center gap-[6px] rounded-[4px] border-0 px-[8px] py-[5px] text-left text-[12px] text-[color:var(--ink-800)] ${idx === mentionPopup.index ? 'bg-[color-mix(in_srgb,var(--accent-500)_12%,var(--surface-soft))]' : 'bg-transparent hover:bg-[color-mix(in_srgb,var(--accent-500)_12%,var(--surface-soft))]'}`}
                         onMouseEnter={() => setMentionPopup({ ...mentionPopup, index: idx })}
                         onMouseDown={(e) => {
                           e.preventDefault();
@@ -1457,20 +1509,20 @@ export default function RequirementDetail() {
 
                 {/* 已选附件预览 */}
                 {noteAttachments.length > 0 && (
-                  <div className="req-note-atts">
+                  <div className="mt-[4px] flex flex-wrap gap-[6px] pb-[2px]">
                     {noteAttachments.map((a, i) => (
-                      <div key={i} className="req-note-att-preview">
+                      <div key={i} className="relative flex items-center gap-[4px] rounded-[4px] border border-[var(--line-soft)] bg-[var(--surface-soft)] py-[3px] pl-[3px] pr-[5px] text-[11px]">
                         {a.data.startsWith('data:image/') ? (
-                          <img src={a.data} alt={a.name} />
+                          <img src={a.data} alt={a.name} className="h-[28px] w-[28px] rounded-[3px] object-cover" />
                         ) : (
-                          <FileText size={18} />
+                          <FileText size={18} className="text-[color:var(--ink-400)]" />
                         )}
-                        <span className="req-note-att-name" title={a.name}>
+                        <span className="max-w-[70px] overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink-700)]" title={a.name}>
                           {a.name.length > 12 ? a.name.slice(0, 10) + '…' : a.name}
                         </span>
                         <button
                           type="button"
-                          className="req-note-att-rm"
+                          className="inline-flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border-0 bg-transparent text-[color:var(--ink-300)] hover:bg-[var(--danger-soft)] hover:text-[color:var(--danger)]"
                           onClick={() => setNoteAttachments((prev) => prev.filter((_, j) => j !== i))}
                           title="移除"
                         >
@@ -1481,9 +1533,9 @@ export default function RequirementDetail() {
                   </div>
                 )}
 
-                <div className="req-note-input-foot">
-                  <div className="req-note-input-foot-left">
-                    <label className="req-note-attach-btn" title="添加附件（最多 5 个，单个 10MB）">
+                <div className="mt-[6px] flex items-center justify-between gap-[6px] max-[561px]:flex-wrap">
+                  <div className="flex items-center">
+                    <label className="inline-flex cursor-pointer items-center gap-[3px] rounded-[4px] px-[7px] py-[3px] text-[11px] text-[color:var(--ink-500)] transition-[background-color,color] hover:bg-[var(--surface-soft)] hover:text-[color:var(--ink-700)]" title="添加附件（最多 5 个，单个 10MB）">
                       <ImagePlus size={13} />
                       <Plus size={11} />
                       <input
@@ -1498,7 +1550,7 @@ export default function RequirementDetail() {
                       />
                     </label>
                   </div>
-                  <span className={`req-note-count ${noteInput.length >= 450 ? 'is-near' : ''}`}>
+                  <span className={`select-none text-[10.5px] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
                     {noteInput.length}/500
                     {noteAttachments.length > 0 && ` · ${noteAttachments.length} 个附件`}
                   </span>
@@ -1515,11 +1567,11 @@ export default function RequirementDetail() {
             )}
 
             {!notes.length && (
-              <p className="req-notes-empty">还没有备注，上面添加一条试试～</p>
+              <p className="mx-0 mt-[6px] px-[2px] text-[11.5px] leading-[1.5] text-[color:var(--ink-400)]">还没有备注，上面添加一条试试～</p>
             )}
 
             {notes.length > 0 && (
-              <div className="req-notes-list">
+              <div className="flex flex-col">
             {notes.map((note) => (
               <NoteCardWithReplies
                 key={note.id}
@@ -1542,7 +1594,7 @@ export default function RequirementDetail() {
 
           {/* ===== Tab 2: 需求历程 ===== */}
           {activeTab === 'journey' && (
-            <section className="panel journey-panel">
+            <section className="panel journey-panel !bg-[var(--panel-surface)]">
               <div className="panel-header detail-section-head">
                 <div>
                   <DetailKicker text="REQUIREMENT JOURNEY" />

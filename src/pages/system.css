@@ -548,15 +548,10 @@
   font-weight: 600;
 }
 
-/* 行内角色下拉：自定义 Select 的触发器沿用原紧凑尺寸 */
+/* 行内角色下拉：紧凑尺寸由 Select 的 triggerClassName 传入 */
 .select-inline {
   width: 100%;
   min-width: 148px;
-}
-
-.select-inline .priority-trigger {
-  height: 32px;
-  font-size: 11px;
 }
 
 .audit-panel {
@@ -895,14 +890,8 @@
   cursor: pointer;
 }
 
-.switch input {
-  width: 15px;
-  height: 15px;
-  accent-color: #2f6b5f;
-  cursor: pointer;
-}
-
-.switch:has(input:disabled) {
+/* 勾选框已迁到 ui/checkbox（Radix button），尺寸与主色由组件自身保证 */
+.switch:has(button:disabled) {
   opacity: 0.6;
   cursor: default;
 }

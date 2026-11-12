@@ -16,9 +16,10 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import { MemberPicker } from '../components/MemberPicker';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import type { FlowStep, FlowView } from '../lib/types';
 import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
+import { Checkbox } from '../components/ui/checkbox';
 import './system.css';
 
 type DraftStep = FlowStep & { keyDraft: string };
@@ -392,23 +393,21 @@ export default function Flows() {
               <>
                 <div className="flow-switches">
                   <label className="switch">
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      className="h-[15px] w-[15px]"
                       checked={step.skippable}
                       disabled={!editable}
-                      onChange={(event) => update(index, { skippable: event.target.checked })}
+                      onCheckedChange={(value) => update(index, { skippable: value === true })}
                     />
                     <span>发起时允许跳过</span>
                   </label>
                   <label className="switch">
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      className="h-[15px] w-[15px]"
                       checked={step.evidence.trial === 'required'}
                       disabled={!editable}
-                      onChange={(event) =>
-                        update(index, {
-                          evidence: { ...step.evidence, trial: event.target.checked ? 'required' : 'none' }
-                        })
+                      onCheckedChange={(value) =>
+                        update(index, { evidence: { ...step.evidence, trial: value === true ? 'required' : 'none' } })
                       }
                     />
                     <span>通过需提交试流结论</span>

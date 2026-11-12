@@ -7,7 +7,8 @@ import type { Priority, Requirement } from '../lib/types';
 import type { RequirementInput } from '../lib/api';
 import { api } from '../lib/api';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
-import { Select } from './Select';
+import { Select } from './ui/select';
+import { Checkbox } from './ui/checkbox';
 import { SoftwarePicker } from './SoftwarePicker';
 import DatePicker from './DatePicker';
 import { useToast } from './Toast';
@@ -705,10 +706,9 @@ function ChangeLayout({
             return (
               <div key={field.key} className={`req-change-field-row ${on ? 'is-on' : ''}`}>
                 <label className="req-change-toggle">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={on}
-                    onChange={(e) => onToggle(field.key, e.target.checked)}
+                    onCheckedChange={(value) => onToggle(field.key, value === true)}
                   />
                   <span>改这个</span>
                   <strong>{field.label}</strong>

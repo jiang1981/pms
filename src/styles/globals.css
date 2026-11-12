@@ -1,0 +1,123 @@
+/**
+ * Tailwind v4 入口（无 tailwind.config，主题全部在本文件声明）
+ *
+ * 只引入 theme + utilities 两层，故意跳过 preflight：
+ * 项目存量手写 CSS 已经自带 reset 与元素默认样式，引入 preflight 会反向改到未迁移页面。
+ * 缺失 preflight 带来的「border-style 默认 none」由下方 [data-slot] 兼容层补齐，
+ * 只作用于 shadcn 组件根节点，不会外溢到页面。
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@source '../**/*.{ts,tsx}';
+
+/* ---------- shadcn 语义色：全部取自 base.css 现有设计令牌，不新增配色 ---------- */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* 圆角刻度对齐现有控件：9px 控件 / 7px 小控件 / 10px 大控件 / 16px 卡片 */
+  --radius-sm: 7px;
+  --radius-md: var(--radius);
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: var(--radius-card);
+}
+
+:root {
+  --radius: 9px;
+
+  --background: var(--bg);
+  --foreground: var(--ink-900);
+  --card: var(--surface);
+  --card-foreground: var(--ink-900);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink-900);
+
+  --primary: var(--accent-700);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-soft);
+  --secondary-foreground: var(--ink-700);
+  --muted: var(--surface-muted);
+  --muted-foreground: var(--ink-500);
+  --accent: var(--accent-50);
+  --accent-foreground: var(--accent-800);
+
+  --destructive: var(--danger-600);
+  --destructive-foreground: #ffffff;
+  --warning: var(--warning-600);
+  --warning-foreground: #ffffff;
+  --info: var(--info-600);
+  --info-foreground: #ffffff;
+  --success: var(--accent-600);
+  --success-foreground: #ffffff;
+
+  --border: var(--line);
+  --input: var(--field-line);
+  --ring: var(--accent-500);
+}
+
+/* 未引入 preflight 的补偿：只对 shadcn 组件（data-slot 根节点及其子树）恢复「border-width 0 + border-style solid」，
+   等价于 preflight 的 `*,::before,::after{border:0 solid}`，只是作用域收窄到组件内部，
+   避免没引入 preflight 时浏览器默认 border-width: medium 把子元素（如状态点、文本 span）画出黑框 */
+@layer base {
+  [data-slot],
+  [data-slot] *,
+  [data-slot]::before,
+  [data-slot]::after {
+    --tw-border-style: solid;
+    border-width: 0;
+    border-style: solid;
+  }
+}
+
+/* 弹窗进出场动画：随 Dialog 从 components.css 迁出，供 dialog.tsx 的 animate-[...] 引用 */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+/* Toast 进出场：随 toast.css 迁入，供 ui/toast.tsx 引用 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

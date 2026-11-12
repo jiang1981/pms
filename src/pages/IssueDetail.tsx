@@ -654,7 +654,9 @@ export default function IssueDetail() {
                   <span>{formatDateTime(issue.createdAt)}</span>
                 </div>
               </button>
-              <div className={`process-connector ${stepState('report') === 'done' ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${stepState('report') === 'done' ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('handle')}>
                 <span className="process-dot">
                   {stepState('handle') === 'done' ? <Check size={12} /> : <CircleDot size={13} />}
@@ -670,7 +672,9 @@ export default function IssueDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${stepState('handle') === 'done' ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${stepState('handle') === 'done' ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('resolved')}>
                 <span className="process-dot">
                   {isClosed ? (
@@ -692,7 +696,9 @@ export default function IssueDetail() {
                   </span>
                 </div>
               </button>
-              <div className={`process-connector ${stepState('resolved') === 'done' ? 'done' : ''}`} />
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${stepState('resolved') === 'done' ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('closed')}>
                 <span className="process-dot">{isClosed ? <Check size={12} /> : '4'}</span>
                 <div>

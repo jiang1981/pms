@@ -1,7 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, CircleDashed, Inbox, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CircleDashed, Inbox, Loader2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type {
   Health,
@@ -31,7 +29,19 @@ import {
   roleOf
 } from '../lib/constants';
 import { avatarInitial } from '../lib/format';
-import { Select } from './Select';
+import { Select } from './ui/select';
+import { Button } from './ui/button';
+import { Badge } from './ui/badge';
+import {
+  Dialog,
+  DialogBody,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from './ui/dialog';
 
 /** 空态图标语义档：与徽标同一套色彩语义，中性档保留灰阶 */
 export type EmptyTone = 'neutral' | 'accent' | 'warning' | 'danger';
@@ -159,24 +169,7 @@ export function TaskOwnersChip({
   );
 }
 
-export function Badge({
-  tone = 'neutral',
-  dot = false,
-  children,
-  className = ''
-}: {
-  tone?: Tone;
-  dot?: boolean;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <span className={`badge badge-${tone} ${className}`}>
-      {dot && <span className="badge-dot" />}
-      {children}
-    </span>
-  );
-}
+export { Badge } from './ui/badge';
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
   const meta = PRIORITY_META[priority] || PRIORITY_META.P3;
@@ -409,11 +402,9 @@ export function ProgressRing({
 }
 
 /**
- * 滚动锁用引用计数：内容弹窗 + 选人弹窗叠在一起时，两个弹窗会在同一次提交里一起卸载，
- * 逐个保存/恢复会让后卸载的那个把自己读到的 hidden 又写回 body，页面就再也滚不动了。
+ * 内容弹窗：交互层交给 Radix Dialog（Esc、遮罩点击、滚动锁、焦点捕获与还原都由原语负责），
+ * 视觉沿用旧 .modal-* 的尺寸与配色，对外签名保持不变，调用点无需改动。
  */
-let scrollLocks = 0;
-
 export function Modal({
   open,
   onClose,
@@ -431,63 +422,25 @@ export function Modal({
   footer?: ReactNode;
   width?: number;
 }) {
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  /** 打开时记住触发元素，关闭/卸载后把焦点还回去（包括点检这类关闭后整块卸载的弹窗） */
-  useEffect(() => {
-    if (!open) return;
-    const active = document.activeElement;
-    const target =
-      active instanceof HTMLElement && active !== document.body ? active : null;
-    return () => {
-      if (target && target.isConnected) target.focus();
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    scrollLocks += 1;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      scrollLocks -= 1;
-      if (scrollLocks === 0) document.body.style.overflow = '';
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRef.current();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open]);
-
-  if (!open) return null;
-  return createPortal(
-    <div className="modal-overlay" onMouseDown={onClose}>
-      <div
-        className="modal-panel"
-        style={{ maxWidth: width }}
-        role="dialog"
-        aria-modal="true"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="modal-header">
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent style={{ maxWidth: width }}>
+        <DialogHeader>
           <div>
-            <h2>{title}</h2>
-            {subtitle && <p>{subtitle}</p>}
+            <DialogTitle>{title}</DialogTitle>
+            {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
           </div>
-          <button className="icon-button modal-close" onClick={onClose} aria-label="关闭">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-footer">{footer}</div>}
-      </div>
-    </div>,
-    document.body
+          <DialogCloseButton className="-mt-[2px]" />
+        </DialogHeader>
+        <DialogBody>{children}</DialogBody>
+        {footer && <DialogFooter>{footer}</DialogFooter>}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -516,13 +469,13 @@ export function ConfirmDialog({
       width={440}
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onClose} disabled={loading}>
+          <Button variant="ghost" onClick={onClose} disabled={loading}>
             取消
-          </button>
-          <button className="btn btn-danger" onClick={onConfirm} disabled={loading}>
+          </Button>
+          <Button variant="danger" onClick={onConfirm} disabled={loading}>
             {loading ? <Loader2 size={15} className="spin" /> : null}
             {confirmText}
-          </button>
+          </Button>
         </>
       }
     >

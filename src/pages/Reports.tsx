@@ -26,7 +26,7 @@ import {
   PageHeader,
   ReportStatusBadge
 } from '../components/ui';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import './reports.css';
 
 type Tab = 'all' | 'draft' | 'submitted';
@@ -348,6 +348,7 @@ export default function Reports() {
         </div>
         <Select
           className="reports-group-select"
+          triggerClassName="h-[31px] pl-[10px] pr-[26px] text-[11.5px]"
           value={groupMode}
           ariaLabel="分组方式"
           options={[

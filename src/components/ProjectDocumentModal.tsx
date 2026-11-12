@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { PROJECT_DOC_KINDS } from '../lib/constants';
 import type { ProjectDocumentKind } from '../lib/types';
 import { FormField, Modal, Spinner } from './ui';
-import { Select } from './Select';
+import { Select } from './ui/select';
 import { useToast } from './Toast';
 import './requirement-flow.css';
 

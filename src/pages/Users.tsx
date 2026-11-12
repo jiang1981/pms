@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { Pager } from '../components/Pager';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import {
@@ -318,6 +318,7 @@ export default function Users() {
                     <td>
                       <Select
                         className="select-inline"
+                        triggerClassName="h-[32px] text-[11px]"
                         value={String(user.roleId)}
                         disabled={!editable || saving || user.name === actor?.name}
                         options={roles.map((role) => ({ value: String(role.id), label: role.label }))}
@@ -386,7 +387,7 @@ export default function Users() {
         )}
         <div className="user-table-footer">
           <span>角色变更立即影响该成员的权限与工作台</span>
-          <Pager state={paging} unit="个账号" sizes={[8, 16, 32]} />
+          <Pager state={paging} unit="个账号" sizes={[8, 16, 32]} flush />
         </div>
       </section>
 
@@ -423,7 +424,7 @@ export default function Users() {
               })}
             </ul>
             <div className="user-table-footer audit-footer">
-              <Pager state={auditPaging} unit="条留痕" sizes={[10, 20, 50]} />
+              <Pager state={auditPaging} unit="条留痕" sizes={[10, 20, 50]} flush />
             </div>
           </>
         ) : (

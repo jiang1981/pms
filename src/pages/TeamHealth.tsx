@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import type { HealthOverviewRow, ProjectHealth, ResourceLoadCell } from '../lib/types';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { HealthScoreCard } from '../components/HealthScoreCard';
 import './stage3.css';
 
@@ -239,20 +240,20 @@ export default function TeamHealth() {
               <span className="heat-key band-over">过载</span>
             </div>
             <div className="heat-table-wrap">
-              <table className="table heat-table">
-                <thead>
-                  <tr>
-                    <th>成员</th>
+              <Table className="heat-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>成员</TableHead>
                     {resourceData.weeks.map((week) => (
-                      <th key={week.weekStart}>{week.label}</th>
+                      <TableHead key={week.weekStart}>{week.label}</TableHead>
                     ))}
-                    <th>合计</th>
-                  </tr>
-                </thead>
-                <tbody>
+                    <TableHead>合计</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {resourceData.members.map((member) => (
-                    <tr key={member.userName}>
-                      <td>
+                    <TableRow key={member.userName}>
+                      <TableCell>
                         <button
                           type="button"
                           className="link-button"
@@ -260,9 +261,9 @@ export default function TeamHealth() {
                         >
                           {member.userName}
                         </button>
-                      </td>
+                      </TableCell>
                       {member.cells.map((cell) => (
-                        <td key={cell.weekStart}>
+                        <TableCell key={cell.weekStart}>
                           <HeatCell
                             cell={cell}
                             active={
@@ -276,20 +277,20 @@ export default function TeamHealth() {
                               )
                             }
                           />
-                        </td>
+                        </TableCell>
                       ))}
-                      <td>
+                      <TableCell>
                         <div className={`heat-total band-${member.totalRatio >= 1.2 ? 'over' : member.totalRatio >= 1 ? 'high' : member.totalRatio >= 0.7 ? 'normal' : 'idle'}`}>
                           {Math.round(member.totalRatio * 100)}%
                         </div>
                         <em className="muted">
                           {member.totalPlanned}/{member.totalAvailable}h
                         </em>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
             {selectedCell && (
               <div className="heat-detail">
@@ -301,26 +302,26 @@ export default function TeamHealth() {
                   </span>
                 </h4>
                 {selectedCell.cell.tasks.length ? (
-                  <table className="table table-compact">
-                    <thead>
-                      <tr>
-                        <th>项目</th>
-                        <th>任务</th>
-                        <th>本周计划</th>
-                        <th>截止</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table dense>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>项目</TableHead>
+                        <TableHead>任务</TableHead>
+                        <TableHead>本周计划</TableHead>
+                        <TableHead>截止</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {selectedCell.cell.tasks.map((task) => (
-                        <tr key={task.taskId}>
-                          <td>{task.projectCode}</td>
-                          <td>{task.title}</td>
-                          <td>{task.hours}h</td>
-                          <td>{task.dueDate || '未排期'}</td>
-                        </tr>
+                        <TableRow key={task.taskId}>
+                          <TableCell>{task.projectCode}</TableCell>
+                          <TableCell>{task.title}</TableCell>
+                          <TableCell>{task.hours}h</TableCell>
+                          <TableCell>{task.dueDate || '未排期'}</TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 ) : (
                   <EmptyState title="本周无计划工时" />
                 )}
@@ -386,28 +387,28 @@ export default function TeamHealth() {
                   <strong>合计 {effort.data.totals.totalHours}h</strong>
                 </div>
               </div>
-              <table className="table table-compact">
-                <thead>
-                  <tr>
-                    <th>成员</th>
-                    <th>项目</th>
-                    <th>非项目</th>
-                    <th>计划外</th>
-                    <th>合计</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="mb-[14px] [&_th]:px-[20px] [&_th]:py-[6px] [&_td]:px-[20px] [&_td]:py-[6px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>成员</TableHead>
+                    <TableHead>项目</TableHead>
+                    <TableHead>非项目</TableHead>
+                    <TableHead>计划外</TableHead>
+                    <TableHead>合计</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {effort.data.members.map((member) => (
-                    <tr key={member.userName}>
-                      <td>{member.userName}</td>
-                      <td>{member.projectHours}h</td>
-                      <td>{member.nonProjectHours}h</td>
-                      <td>{member.unplannedHours}h</td>
-                      <td>{member.totalHours}h</td>
-                    </tr>
+                    <TableRow key={member.userName}>
+                      <TableCell>{member.userName}</TableCell>
+                      <TableCell>{member.projectHours}h</TableCell>
+                      <TableCell>{member.nonProjectHours}h</TableCell>
+                      <TableCell>{member.unplannedHours}h</TableCell>
+                      <TableCell>{member.totalHours}h</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </>
           )}
         </section>
@@ -437,26 +438,26 @@ export default function TeamHealth() {
                   </em>
                 </div>
               </div>
-              <table className="table table-compact">
-                <thead>
-                  <tr>
-                    <th>成员</th>
-                    <th>提交</th>
-                    <th>缺报日期</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="mb-[14px] [&_th]:px-[20px] [&_th]:py-[6px] [&_td]:px-[20px] [&_td]:py-[6px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>成员</TableHead>
+                    <TableHead>提交</TableHead>
+                    <TableHead>缺报日期</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {overview.data.dataQuality.submission.members.map((member) => (
-                    <tr key={member.userName}>
-                      <td>{member.userName}</td>
-                      <td>
+                    <TableRow key={member.userName}>
+                      <TableCell>{member.userName}</TableCell>
+                      <TableCell>
                         {member.submittedDays}/{member.expectedDays}（{ratioText(member.rate)}）
-                      </td>
-                      <td className="muted">{member.missingDates.slice(0, 3).join('、') || '-'}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="muted">{member.missingDates.slice(0, 3).join('、') || '-'}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
               {!!overview.data.dataQuality.acceptance.items.length && (
                 <ul className="quality-overdue">
                   {overview.data.dataQuality.acceptance.items.map((item) => (

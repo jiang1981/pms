@@ -107,19 +107,7 @@
   flex: 0 0 auto;
 }
 
-/* 自定义下拉的触发器接管原 select 的紧凑外观 */
-.issue-toolbar .issue-type-filter .priority-trigger {
-  height: 34px;
-  padding-left: 11px;
-  border-color: transparent;
-  background-color: var(--surface-soft);
-  font-size: 11px;
-}
-
-.issue-toolbar .issue-type-filter .priority-trigger:focus,
-.issue-toolbar .issue-type-filter .priority-trigger[aria-expanded='true'] {
-  background-color: var(--surface);
-}
+/* 紧凑外观由 Select 的 triggerClassName 传入工具类，此处不再覆盖触发器 */
 
 .issue-table-panel {
   overflow: hidden;

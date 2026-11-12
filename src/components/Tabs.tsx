@@ -1,5 +1,6 @@
-import { useId, useRef } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { Tabs as TabsRoot, TabsList, TabsTrigger } from './ui/tabs';
 
 export interface TabItem<K extends string> {
   key: K;
@@ -19,6 +20,10 @@ interface TabsProps<K extends string> {
   ariaLabel?: string;
 }
 
+/**
+ * 页签：交互层换成 Radix Tabs（方向键 / Home / End / 循环切换与 roving tabindex 由原语负责），
+ * 对外签名与旧实现一致，调用点无需改动。
+ */
 export function Tabs<K extends string>({
   items,
   value,
@@ -26,48 +31,35 @@ export function Tabs<K extends string>({
   variant = 'page',
   ariaLabel
 }: TabsProps<K>) {
-  const id = useId();
-  const refs = useRef(new Map<K, HTMLButtonElement>());
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const offset = event.key === 'ArrowRight' ? 1 : -1;
-    const next = items[(index + offset + items.length) % items.length];
-    if (!next) return;
-    onChange(next.key);
-    refs.current.get(next.key)?.focus();
-  };
-
   return (
-    // 外层负责左右内缩与下间距，nav 的 border-bottom 才能随内容宽度一起内缩
-    <div className={`tabs-wrap tabs-wrap--${variant}`}>
-      <nav className="tabs" role="tablist" aria-label={ariaLabel}>
-        {items.map((item, index) => {
-          const active = item.key === value;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              id={`${id}-${item.key}`}
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              className={active ? 'active' : ''}
-              ref={(node) => {
-                if (node) refs.current.set(item.key, node);
-                else refs.current.delete(item.key);
-              }}
-              onClick={() => onChange(item.key)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-            >
+    <TabsRoot value={value} onValueChange={(next) => onChange(next as K)}>
+      <div
+        className={cn(
+          variant === 'panel'
+            ? 'px-[22px] max-[760px]:px-[17px]'
+            : 'mb-[18px] max-[480px]:mb-[15px]'
+        )}
+      >
+        <TabsList aria-label={ariaLabel}>
+          {items.map((item) => (
+            <TabsTrigger key={item.key} value={item.key}>
               {item.label}
-              {item.count !== undefined ? <span className="tab-count">{item.count}</span> : null}
+              {item.count !== undefined ? (
+                <span
+                  className={cn(
+                    'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] px-[4px]',
+                    'bg-[var(--surface-muted)] text-[9.5px] font-[weight:600] text-[color:var(--ink-400)]',
+                    'group-data-[state=active]:bg-[var(--accent-50)] group-data-[state=active]:text-[color:var(--accent-600)]'
+                  )}
+                >
+                  {item.count}
+                </span>
+              ) : null}
               {item.badge}
-            </button>
-          );
-        })}
-      </nav>
-    </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+    </TabsRoot>
   );
 }

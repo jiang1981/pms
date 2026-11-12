@@ -14,7 +14,7 @@ import { useSession } from '../lib/session';
 import { MemberPicker } from './MemberPicker';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
 import DatePicker from './DatePicker';
-import { Select } from './Select';
+import { Select } from './ui/select';
 import { useToast } from './Toast';
 
 interface Props {

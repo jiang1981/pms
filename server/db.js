@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import sqlite3Wasm from 'node-sqlite3-wasm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   offsetDate,
@@ -30,6 +31,7 @@ import {
 import { CURRENT_USER, assigneeColumns } from './domain.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
 // PMS_DATA_DIR 仅用于隔离测试（迁移与接口实测），缺省仍是仓库内 data 目录
 export const dataDir = process.env.PMS_DATA_DIR
   ? path.resolve(process.env.PMS_DATA_DIR)
@@ -37,9 +39,48 @@ export const dataDir = process.env.PMS_DATA_DIR
 fs.mkdirSync(dataDir, { recursive: true });
 export const uploadsDir = path.join(dataDir, 'uploads');
 
-export const db = new DatabaseSync(path.join(dataDir, 'pms.db'));
+const { Database: SqliteDatabase } = sqlite3Wasm;
 
-db.exec('PRAGMA journal_mode = WAL;');
+// 生产运行时为 Node 20，没有 node:sqlite，因此回退到 WebAssembly 版 SQLite；
+// 本地 Node 22+ 仍使用原生 node:sqlite。两者参数绑定方式不同，这里统一封装。
+const nodeSqlite = (() => {
+  try {
+    return require('node:sqlite');
+  } catch {
+    return null;
+  }
+})();
+const useNodeSqlite = Boolean(nodeSqlite?.DatabaseSync);
+const dbPath = path.join(dataDir, 'pms.db');
+const sqlite = useNodeSqlite
+  ? new nodeSqlite.DatabaseSync(dbPath)
+  : new SqliteDatabase(dbPath);
+
+const bindArgs = (args) =>
+  args.length === 0 ? undefined : args.length === 1 ? args[0] : args;
+const statementCache = new Map();
+const call = (statement, method, args) =>
+  useNodeSqlite ? statement[method](...args) : statement[method](bindArgs(args));
+
+export const db = {
+  exec(sql) {
+    sqlite.exec(sql);
+  },
+  prepare(sql) {
+    let statement = statementCache.get(sql);
+    if (!statement) {
+      statement = sqlite.prepare(sql);
+      statementCache.set(sql, statement);
+    }
+    return {
+      run: (...args) => call(statement, 'run', args),
+      get: (...args) => call(statement, 'get', args) ?? undefined,
+      all: (...args) => call(statement, 'all', args)
+    };
+  }
+};
+
+if (useNodeSqlite) db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 db.exec(`

@@ -292,12 +292,7 @@
   width: 132px;
 }
 
-/* 自定义下拉的触发器接管原 select 的紧凑外观 */
-.reports-toolbar .reports-group-select .priority-trigger {
-  height: 31px;
-  padding: 0 26px 0 10px;
-  font-size: 11.5px;
-}
+/* 紧凑外观由 Select 的 triggerClassName 传入工具类，此处不再覆盖触发器 */
 
 .reports-toolbar .segmented {
   flex-wrap: wrap;

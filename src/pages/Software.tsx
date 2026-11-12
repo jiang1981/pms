@@ -20,7 +20,7 @@ import { usePagination } from '../lib/usePagination';
 import SoftwareFormModal from '../components/SoftwareFormModal';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import {
   Avatar,
   EmptyState,
@@ -248,6 +248,7 @@ export default function Software() {
         <div className="software-toolbar-right">
           <Select
             className="software-category-filter"
+            triggerClassName="h-[34px] pl-[11px] border-transparent bg-[var(--surface-soft)] text-[11px] hover:border-transparent focus:bg-[var(--surface)] data-[state=open]:bg-[var(--surface)]"
             value={category}
             options={[
               { value: 'all', label: '全部类别' },
@@ -380,7 +381,7 @@ export default function Software() {
           </div>
           <div className="software-table-footer">
             <span>新版本先提交评审，评审通过后再发布到现场</span>
-            <Pager state={paging} unit="套软件" sizes={[6, 12, 24]} />
+            <Pager state={paging} unit="套软件" sizes={[6, 12, 24]} flush />
           </div>
         </div>
       )}

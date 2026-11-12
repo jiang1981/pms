@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { ProjectHealth } from '../lib/types';
 import { Badge, EmptyState } from './ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { useToast } from './Toast';
 
 const LEVEL_LABEL: Record<string, string> = { green: '绿', yellow: '黄', red: '红' };
@@ -134,24 +135,24 @@ export function HealthScoreCard({
             <div>
               <h4>五维拆解</h4>
               <div className="health-table-wrap">
-                <table className="table table-compact">
-                  <thead>
-                    <tr>
-                      <th>维度</th>
-                      <th>得分</th>
-                      <th>权重</th>
-                      <th>计算依据</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table dense>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>维度</TableHead>
+                      <TableHead>得分</TableHead>
+                      <TableHead>权重</TableHead>
+                      <TableHead>计算依据</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {health.dimensions.map((dim) => (
-                      <tr key={dim.key} className={dim.enabled ? '' : 'is-muted'}>
-                        <td>{dim.label}</td>
-                        <td>
+                      <TableRow key={dim.key} className={dim.enabled ? '' : 'is-muted'}>
+                        <TableCell>{dim.label}</TableCell>
+                        <TableCell>
                           <strong>{dim.enabled ? dim.score : '不参与'}</strong>
-                        </td>
-                        <td>{dim.effectiveWeight}%</td>
-                        <td>
+                        </TableCell>
+                        <TableCell>{dim.effectiveWeight}%</TableCell>
+                        <TableCell>
                           <div>{dim.valueLabel}</div>
                           <div className="muted">{dim.reason}</div>
                           {!!dim.drill.length && (
@@ -164,11 +165,11 @@ export function HealthScoreCard({
                               ))}
                             </div>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </div>
 

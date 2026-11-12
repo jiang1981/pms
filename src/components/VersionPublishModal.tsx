@@ -14,7 +14,7 @@ import { toDateInput } from '../lib/format';
 import { FormField, Modal, Spinner } from './ui';
 import DatePicker from './DatePicker';
 import { MemberPicker } from './MemberPicker';
-import { Select } from './Select';
+import { Select } from './ui/select';
 import { useToast } from './Toast';
 
 interface Props {

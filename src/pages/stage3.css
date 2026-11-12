@@ -449,38 +449,6 @@
   overflow-x: auto;
 }
 
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-}
-
-.table th {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink-500);
-  font-size: 9.5px;
-  font-weight: 600;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.table td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--ink-700);
-  vertical-align: top;
-}
-
-.table tr:last-child td {
-  border-bottom: none;
-}
-
-.table-compact th,
-.table-compact td {
-  padding: 6px 8px;
-}
-
 .health-drill {
   display: flex;
   flex-wrap: wrap;
@@ -966,16 +934,6 @@
   margin-left: auto;
   color: var(--ink-800);
   font-weight: 650;
-}
-
-.stage3-two-col .table {
-  margin-bottom: 14px;
-}
-
-.stage3-two-col .table th,
-.stage3-two-col .table td {
-  padding-left: 20px;
-  padding-right: 20px;
 }
 
 .quality-summary {

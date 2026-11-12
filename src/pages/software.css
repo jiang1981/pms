@@ -61,19 +61,7 @@
   flex: 0 0 auto;
 }
 
-/* 自定义下拉的触发器接管原 select 的紧凑外观 */
-.software-toolbar .software-category-filter .priority-trigger {
-  height: 34px;
-  padding-left: 11px;
-  border-color: transparent;
-  background-color: var(--surface-soft);
-  font-size: 11px;
-}
-
-.software-toolbar .software-category-filter .priority-trigger:focus,
-.software-toolbar .software-category-filter .priority-trigger[aria-expanded='true'] {
-  background-color: var(--surface);
-}
+/* 紧凑外观由 Select 的 triggerClassName 传入工具类，此处不再覆盖触发器 */
 
 /* 搜索框宽度与标签样式由 SearchChips 统一（235 / 有标签 340） */
 

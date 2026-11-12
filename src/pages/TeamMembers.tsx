@@ -16,7 +16,7 @@ import {
   Modal,
   PageHeader
 } from '../components/ui';
-import { Select } from '../components/Select';
+import { Select } from '../components/ui/select';
 import './team.css';
 
 function PositionCell({

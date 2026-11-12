@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useToast } from '../components/Toast';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '../components/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import './stage3.css';
 
 const WEEK_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -298,36 +299,36 @@ export default function WorkCalendar() {
           <span className="muted">资源负荷分母按每日可用工时扣减</span>
         </div>
         {leaves.length ? (
-          <table className="table table-compact">
-            <thead>
-              <tr>
-                <th>成员</th>
-                <th>区间</th>
-                <th>每日可用</th>
-                <th>事由</th>
-                <th>登记人</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
+          <Table dense>
+            <TableHeader>
+              <TableRow>
+                <TableHead>成员</TableHead>
+                <TableHead>区间</TableHead>
+                <TableHead>每日可用</TableHead>
+                <TableHead>事由</TableHead>
+                <TableHead>登记人</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {leaves.map((leave) => (
-                <tr key={leave.id}>
-                  <td>{leave.userName}</td>
-                  <td>
+                <TableRow key={leave.id}>
+                  <TableCell>{leave.userName}</TableCell>
+                  <TableCell>
                     {leave.startDate} ~ {leave.endDate}
-                  </td>
-                  <td>{leave.availableHours}h</td>
-                  <td>{leave.reason || '-'}</td>
-                  <td className="muted">{leave.createdBy}</td>
-                  <td>
+                  </TableCell>
+                  <TableCell>{leave.availableHours}h</TableCell>
+                  <TableCell>{leave.reason || '-'}</TableCell>
+                  <TableCell className="muted">{leave.createdBy}</TableCell>
+                  <TableCell>
                     <button type="button" className="btn btn-ghost btn-xs" onClick={() => removeLeave(leave.id)}>
                       删除
                     </button>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         ) : (
           <EmptyState title="当前区间没有请假记录" />
         )}

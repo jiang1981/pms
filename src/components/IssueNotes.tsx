@@ -6,7 +6,7 @@ import { formatDateTime } from '../lib/format';
 import type { IssueNote, IssueNoteReply } from '../lib/types';
 import { Avatar } from './ui';
 import DetailKicker from './DetailKicker';
-// 复用需求备注的共享样式类名（req-note-* / req-mention-*），不新增一套 CSS。
+// 已保存附件沿用需求详情的共享类名（req-note-atts-saved / req-note-att-saved），其余样式已工具类化。
 import '../pages/requirement-detail.css';
 
 type ToastFn = (message: string, type?: 'success' | 'error') => void;
@@ -20,7 +20,10 @@ function renderWithMentions(content: string) {
   while ((m = regex.exec(content)) !== null) {
     if (m.index > lastIdx) parts.push(content.slice(lastIdx, m.index));
     parts.push(
-      <span key={`m-${key++}`} className="mention">
+      <span
+        key={`m-${key++}`}
+        className="mx-[1px] inline-block rounded-[3px] bg-[color-mix(in_srgb,var(--accent-500)_14%,transparent)] px-[4px] text-[12px] font-medium text-[color:var(--accent-600,var(--accent-500))]"
+      >
         {m[0]}
       </span>
     );
@@ -67,17 +70,17 @@ function IssueNoteCard({
   };
 
   return (
-    <article className="req-note-item">
-      <header className="req-note-item-head">
-        <span className="req-note-author">
+    <article className="border-t border-[var(--line)] px-[2px] py-[14px] first:border-t-0 first:pt-[4px] last:pb-[2px] max-[561px]:py-[12px]">
+      <header className="mb-[7px] flex items-center gap-[8px] text-[11px] text-[color:var(--ink-500)]">
+        <span className="inline-flex items-center gap-[5px] text-[12px] font-semibold text-[color:var(--ink-800)]">
           <Avatar name={note.author} size={14} />
           {note.author}
         </span>
-        <time>{formatDateTime(note.createdAt)}</time>
+        <time className="text-[10.5px] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
         {note.replyCount > 0 && (
           <button
             type="button"
-            className="req-note-reply-toggle"
+            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[10.5px] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
             onClick={onToggle}
           >
             <MessageCircle size={11} />
@@ -85,7 +88,7 @@ function IssueNoteCard({
           </button>
         )}
       </header>
-      <p className="req-note-content">{renderWithMentions(note.content)}</p>
+      <p className="whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-[color:var(--ink-800)]">{renderWithMentions(note.content)}</p>
       {note.attachments.length > 0 && (
         <div className="req-note-atts-saved">
           {note.attachments.map((a) => (
@@ -115,31 +118,32 @@ function IssueNoteCard({
       )}
 
       {open && replies.length > 0 && (
-        <div className="req-note-replies">
+        <div className="ml-[8px] mt-[12px] flex flex-col gap-[8px] border-l-2 border-[var(--accent-200)] pl-[14px] pt-[10px]">
           {replies.map((r) => (
-            <div key={r.id} className="req-note-reply">
-              <header className="req-note-reply-head">
+            <div key={r.id} className="rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[11px] py-[9px]">
+              <header className="mb-[4px] flex items-center gap-[6px] text-[10.5px]">
                 <Avatar name={r.author} size={11} />
-                <span className="req-note-reply-author">{r.author}</span>
-                <time>{formatDateTime(r.createdAt)}</time>
+                <span className="text-[11px] font-semibold text-[color:var(--ink-800)]">{r.author}</span>
+                <time className="ml-auto text-[10px] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
               </header>
-              <p className="req-note-reply-content">{renderWithMentions(r.content)}</p>
+              <p className="whitespace-pre-wrap break-words text-[11.5px] leading-[1.5] text-[color:var(--ink-800)]">{renderWithMentions(r.content)}</p>
             </div>
           ))}
         </div>
       )}
 
       {open && (
-        <div className="req-note-reply-input">
+        <div className="mt-[8px] flex flex-col gap-[4px]">
           <textarea
+            className="resize-y !rounded-[5px] px-[9px] py-[7px] !text-[11.5px] leading-[1.5] max-[561px]:px-[8px] max-[561px]:py-[6px]"
             value={draft}
             onChange={(e) => onDraft(e.target.value.slice(0, 500))}
             placeholder="回复这条备注，输入 @ 可提及成员..."
             rows={2}
             disabled={replyBusy}
           />
-          <div className="req-note-reply-foot">
-            <span className="req-note-count">{draft.length}/500</span>
+          <div className="flex items-center justify-between text-[10px] text-[color:var(--ink-400)]">
+            <span className="text-[10.5px] text-[color:var(--ink-400)]">{draft.length}/500</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -154,7 +158,11 @@ function IssueNoteCard({
 
       {/* 展开时保留一个收起入口：有回复时头部已有「收起」，无回复时靠这里关闭 */}
       {(!open || note.replyCount === 0) && (
-        <button type="button" className="req-note-reply-entry" onClick={onToggle}>
+        <button
+          type="button"
+          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[10.5px] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
+          onClick={onToggle}
+        >
           <MessageCircle size={10} />
           {open ? '收起' : '回复'}
         </button>
@@ -268,17 +276,18 @@ export default function IssueNotes({
   };
 
   return (
-    <section className="panel req-notes is-in-overview">
-      <div className="req-notes-head detail-section-head">
+    <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px] !bg-[var(--panel-surface)]">
+      <div className="detail-section-head mb-[16px] flex items-start !gap-[8px]">
         <div>
           <DetailKicker text="ISSUE NOTES" />
           <h2>Issue 备注</h2>
         </div>
-        <span className="req-notes-count">{notes.length} 条</span>
+        <span className="mt-[3px] flex-none text-[10px] text-[color:var(--ink-400)]">{notes.length} 条</span>
       </div>
 
-      <div className="req-note-input">
+      <div className="relative mb-[12px] border-b border-[var(--line-soft)] pb-[12px]">
         <textarea
+          className="resize-y !rounded-[6px] px-[10px] py-[8px] leading-[1.5]"
           value={noteInput}
           onChange={(e) => setNoteInput(e.target.value.slice(0, 500))}
           onKeyDown={(e) => {
@@ -324,12 +333,12 @@ export default function IssueNotes({
           disabled={noteBusy}
         />
         {mentionPopup && mentionCandidates.length > 0 && (
-          <div className="req-mention-popup">
+          <div className="absolute z-20 max-h-[200px] min-w-[140px] max-w-[200px] overflow-y-auto rounded-[6px] border border-[var(--line)] bg-[var(--surface)] p-[3px] shadow-[var(--shadow-card)]">
             {mentionCandidates.map((c, idx) => (
               <button
                 key={c.name}
                 type="button"
-                className={`req-mention-item ${idx === mentionPopup.index ? 'is-active' : ''}`}
+                className={`flex w-full cursor-pointer items-center gap-[6px] rounded-[4px] border-0 px-[8px] py-[5px] text-left text-[12px] text-[color:var(--ink-800)] ${idx === mentionPopup.index ? 'bg-[color-mix(in_srgb,var(--accent-500)_12%,var(--surface-soft))]' : 'bg-transparent hover:bg-[color-mix(in_srgb,var(--accent-500)_12%,var(--surface-soft))]'}`}
                 onMouseEnter={() => setMentionPopup({ ...mentionPopup, index: idx })}
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -344,20 +353,20 @@ export default function IssueNotes({
         )}
 
         {noteAttachments.length > 0 && (
-          <div className="req-note-atts">
+          <div className="mt-[4px] flex flex-wrap gap-[6px] pb-[2px]">
             {noteAttachments.map((a, i) => (
-              <div key={i} className="req-note-att-preview">
+              <div key={i} className="relative flex items-center gap-[4px] rounded-[4px] border border-[var(--line-soft)] bg-[var(--surface-soft)] py-[3px] pl-[3px] pr-[5px] text-[11px]">
                 {a.data.startsWith('data:image/') ? (
-                  <img src={a.data} alt={a.name} />
+                  <img src={a.data} alt={a.name} className="h-[28px] w-[28px] rounded-[3px] object-cover" />
                 ) : (
-                  <FileText size={18} />
+                  <FileText size={18} className="text-[color:var(--ink-400)]" />
                 )}
-                <span className="req-note-att-name" title={a.name}>
+                <span className="max-w-[70px] overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink-700)]" title={a.name}>
                   {a.name.length > 12 ? a.name.slice(0, 10) + '…' : a.name}
                 </span>
                 <button
                   type="button"
-                  className="req-note-att-rm"
+                  className="inline-flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border-0 bg-transparent text-[color:var(--ink-300)] hover:bg-[var(--danger-soft)] hover:text-[color:var(--danger)]"
                   onClick={() => setNoteAttachments((prev) => prev.filter((_, j) => j !== i))}
                   title="移除"
                 >
@@ -368,9 +377,9 @@ export default function IssueNotes({
           </div>
         )}
 
-        <div className="req-note-input-foot">
-          <div className="req-note-input-foot-left">
-            <label className="req-note-attach-btn" title="添加附件（最多 5 个，单个 10MB）">
+        <div className="mt-[6px] flex items-center justify-between gap-[6px] max-[561px]:flex-wrap">
+          <div className="flex items-center">
+            <label className="inline-flex cursor-pointer items-center gap-[3px] rounded-[4px] px-[7px] py-[3px] text-[11px] text-[color:var(--ink-500)] transition-[background-color,color] hover:bg-[var(--surface-soft)] hover:text-[color:var(--ink-700)]" title="添加附件（最多 5 个，单个 10MB）">
               <ImagePlus size={13} />
               <Plus size={11} />
               <input
@@ -385,7 +394,7 @@ export default function IssueNotes({
               />
             </label>
           </div>
-          <span className={`req-note-count ${noteInput.length >= 450 ? 'is-near' : ''}`}>
+          <span className={`select-none text-[10.5px] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
             {noteInput.length}/500
             {noteAttachments.length > 0 && ` · ${noteAttachments.length} 个附件`}
           </span>
@@ -400,10 +409,12 @@ export default function IssueNotes({
         </div>
       </div>
 
-      {!notes.length && <p className="req-notes-empty">还没有备注，上面添加一条试试～</p>}
+      {!notes.length && (
+        <p className="mx-0 mt-[6px] px-[2px] text-[11.5px] leading-[1.5] text-[color:var(--ink-400)]">还没有备注，上面添加一条试试～</p>
+      )}
 
       {notes.length > 0 && (
-        <div className="req-notes-list">
+        <div className="flex flex-col">
           {notes.map((note) => (
             <IssueNoteCard
               key={note.id}

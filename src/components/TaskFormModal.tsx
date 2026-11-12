@@ -7,6 +7,8 @@ import { addDays, toDateInput } from '../lib/format';
 import type { MeasureMethod, Project, Task } from '../lib/types';
 import { AssigneePicker } from './AssigneePicker';
 import { FormField, Modal, PrioritySelect, Spinner } from './ui';
+import { Checkbox } from './ui/checkbox';
+import { Select } from './ui/select';
 import DateRangePicker from './DateRangePicker';
 import { useToast } from './Toast';
 import { useSession } from '../lib/session';
@@ -264,17 +266,15 @@ export default function TaskFormModal({
             />
           </FormField>
           <FormField label="计量方式">
-            <select
-              className="select"
+            <Select
               value={measureMethod}
-              onChange={(event) => setMeasureMethod(event.target.value as MeasureMethod)}
-            >
-              {MEASURE_METHOD_OPTIONS.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+              options={MEASURE_METHOD_OPTIONS.map((item) => ({
+                value: item.key,
+                label: item.label
+              }))}
+              onChange={(value) => setMeasureMethod(value as MeasureMethod)}
+              ariaLabel="计量方式"
+            />
             <div className="form-hint" style={{ color: 'var(--color-text-muted)', fontSize: 12, marginTop: 4 }}>
               {MEASURE_METHOD_OPTIONS.find((item) => item.key === measureMethod)?.hint}
             </div>
@@ -347,12 +347,11 @@ export default function TaskFormModal({
                   key={item.id}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={dependsOn.includes(item.id)}
-                    onChange={(event) =>
+                    onCheckedChange={(value) =>
                       setDependsOn((prev) =>
-                        event.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id)
+                        value === true ? [...prev, item.id] : prev.filter((id) => id !== item.id)
                       )
                     }
                   />
@@ -362,7 +361,7 @@ export default function TaskFormModal({
             </div>
           </FormField>
           <label className="form-field" style={{ gridColumn: 'span 2', display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input type="checkbox" checked={isCritical} onChange={(event) => setIsCritical(event.target.checked)} />
+            <Checkbox checked={isCritical} onCheckedChange={(value) => setIsCritical(value === true)} />
             <span style={{ fontSize: 13 }}>标记为关键路径任务</span>
           </label>
           {measureMethod === 'checklist' && (
@@ -399,13 +398,12 @@ export default function TaskFormModal({
                       }
                     />
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={item.isDod}
-                        onChange={(event) =>
+                        onCheckedChange={(value) =>
                           setChecklist((prev) =>
                             prev.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, isDod: event.target.checked } : row
+                              rowIndex === index ? { ...row, isDod: value === true } : row
                             )
                           )
                         }

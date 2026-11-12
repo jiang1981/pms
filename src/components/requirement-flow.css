@@ -1152,11 +1152,7 @@
   user-select: none;
 }
 
-.req-change-toggle input[type='checkbox'] {
-  width: 13px;
-  height: 13px;
-  accent-color: var(--accent-600);
-}
+/* 变更勾选框已迁到 ui/checkbox（Radix），13×13 + 主色由组件自身保证 */
 
 .req-change-toggle span {
   padding: 1px 6px;

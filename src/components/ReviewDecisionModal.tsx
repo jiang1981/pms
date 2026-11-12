@@ -12,7 +12,7 @@ import type {
   TrialField
 } from '../lib/types';
 import { Avatar, FormField, Modal, Spinner } from './ui';
-import { Select } from './Select';
+import { Select } from './ui/select';
 import { useToast } from './Toast';
 
 interface Props {
