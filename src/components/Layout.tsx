@@ -140,7 +140,10 @@ type NavEntry = {
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
 const standaloneNav: NavEntry[] = [
-  { to: '/', label: '工作台', icon: LayoutDashboard, end: true }
+  { to: '/', label: '工作台', icon: LayoutDashboard, end: true },
+  { to: '/software', label: '上位机', icon: Cpu },
+  { to: '/issues', label: 'Issue', icon: CircleAlert },
+  { to: '/notifications', label: '消息', icon: Bell }
 ];
 
 const workspaceGroups: NavGroup[] = [
@@ -166,21 +169,11 @@ const workspaceGroups: NavGroup[] = [
   },
   {
     key: 'change',
-    label: '变更与风险',
+    label: '变更与预警',
     icon: FileDiff,
     items: [
-      { to: '/issues', label: 'Issue 管理', icon: CircleAlert },
       { to: '/changes', label: '变更中心', icon: FileDiff, permissions: ['project:change', 'project:change:decide'] },
       { to: '/alerts', label: '预警中心', icon: BellRing, permissions: ['team:view', 'project:task', 'project:checkin'] }
-    ]
-  },
-  {
-    key: 'assets',
-    label: '资产与协作',
-    icon: Cpu,
-    items: [
-      { to: '/software', label: '工控软件', icon: Cpu },
-      { to: '/notifications', label: '通知中心', icon: Bell }
     ]
   }
 ];
@@ -210,7 +203,7 @@ const systemNavigation = [
 
 const systemGroup: NavGroup = {
   key: 'system',
-  label: '系统设置',
+  label: '系统管理',
   icon: Settings,
   items: systemNavigation as NavEntry[]
 };
@@ -657,6 +650,7 @@ export default function Layout() {
               label={item.label}
               icon={item.icon}
               end={item.end}
+              badge={item.to === '/notifications' ? unread : undefined}
             />
           ))}
 
@@ -711,7 +705,7 @@ export default function Layout() {
 
           {systemItems.length > 0 && (
             <>
-              <span className="nav-caption nav-caption-group">系统设置</span>
+              <span className="nav-caption nav-caption-group">系统管理</span>
               <NavGroupBox
                 group={systemGroupFiltered}
                 open={openedGroups.has('system')}

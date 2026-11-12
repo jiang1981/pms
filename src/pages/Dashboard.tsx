@@ -3,10 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
-  Bell,
-  BookOpenText,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   ClipboardCheck,
@@ -26,13 +25,12 @@ import {
 } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
-import type { MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
+import type { Issue, MyTaskBrief, OverviewData, Requirement, RequirementFlowStep } from '../lib/types';
 import { useToast } from '../components/Toast';
 import RequirementForm, { type RequirementFormSubmitInput } from '../components/RequirementForm';
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import type { RequirementInput } from '../lib/api';
-import { ApprovalLedger } from '../components/ManagementCockpit';
 import { Tabs } from '../components/Tabs';
 import {
   Avatar,
@@ -90,14 +88,96 @@ function StatCard({
   );
 }
 
-interface TodoItem {
-  key: string;
-  icon: typeof Inbox;
-  label: string;
-  detail: string;
-  action: string;
-  tone: 'urgent' | 'normal';
-  onClick: () => void;
+const APPROVAL_KIND_LABEL: Record<string, string> = {
+  requirement: '需求评审',
+  reqChange: '需求变更',
+  change: '项目变更',
+  software: '版本评审'
+};
+
+/** 工作台待办分组：无内容默认折叠，标题始终显示真实数量 */
+function WorkbenchGroup({
+  index,
+  id,
+  title,
+  count,
+  emptyHint,
+  children
+}: {
+  index: number;
+  id?: string;
+  title: string;
+  count: number;
+  emptyHint: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState<boolean | null>(null);
+  const expanded = open ?? count > 0;
+  return (
+    <section className={`panel workbench-group ${expanded ? 'is-open' : ''}`} id={id}>
+      <button
+        type="button"
+        className="wb-group-head"
+        aria-expanded={expanded}
+        onClick={() => setOpen(!expanded)}
+      >
+        <span className="wb-group-index">{index}</span>
+        <span className="wb-group-title">{title}</span>
+        <span className={`wb-group-count ${count > 0 ? 'has-count' : ''}`}>{count}</span>
+        <ChevronDown size={15} className="wb-group-caret" />
+      </button>
+      {expanded ? (
+        <div className="wb-group-body">
+          {count > 0 ? children : <p className="wb-empty">{emptyHint}</p>}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function WorkbenchIssueRow({
+  issue,
+  flag,
+  onOpen
+}: {
+  issue: Issue;
+  flag?: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" className="wb-row" onClick={onOpen}>
+      <PriorityBadge priority={issue.severity} />
+      <div className="wb-row-main">
+        <strong>{issue.title}</strong>
+        <span>
+          {issue.code} · {issue.projectName || '未关联项目'} · {issue.owner} · {issue.statusMeta.label}
+        </span>
+      </div>
+      <em className={`wb-flag ${flag === '已逾期' ? 'is-danger' : ''}`}>
+        {flag ?? (issue.daysLeft !== null ? `剩 ${issue.daysLeft} 天` : '')}
+      </em>
+      <ChevronRight size={15} className="wb-row-chevron" />
+    </button>
+  );
+}
+
+function WorkbenchTaskRow({ task, onOpen }: { task: MyTaskBrief; onOpen: () => void }) {
+  return (
+    <button type="button" className="wb-row" onClick={onOpen}>
+      <PriorityBadge priority={task.priority} />
+      <div className="wb-row-main">
+        <strong>{task.title}</strong>
+        <span>
+          {task.projectName || '未关联项目'} · {TASK_STATUS_META[task.status]?.label ?? '待开始'} · 进度{' '}
+          {task.progress}%
+        </span>
+      </div>
+      <em className="wb-flag is-danger">
+        {task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '已逾期'}
+      </em>
+      <ChevronRight size={15} className="wb-row-chevron" />
+    </button>
+  );
 }
 
 type TaskTabKey = 'week' | 'month' | 'all';
@@ -207,7 +287,7 @@ function MyTasksPanel({
 }
 
 /** 左栏放个人事务，右栏放项目 / 评审 / 日报，避免自动均分把新块挤到不相关的位置 */
-const LEFT_SECTIONS = ['myrequirements', 'mytasks', 'approval', 'myversions', 'verification'];
+const LEFT_SECTIONS = ['mytasks'];
 const RIGHT_SECTIONS = ['project', 'requirement', 'risk', 'report'];
 
 function buildStatCards(data: OverviewData, navigate: (path: string) => void): React.ReactNode[] {
@@ -256,66 +336,6 @@ function buildStatCards(data: OverviewData, navigate: (path: string) => void): R
   return cards;
 }
 
-function buildTodos(data: OverviewData, navigate: (path: string) => void): TodoItem[] {
-  const mine = data.mine;
-  if (!mine) return [];
-  const items: TodoItem[] = [];
-
-  // 需求评审、变更审批与版本评审不进待办条，统一由「审批台账」按待审/已完成展示
-
-  for (const task of mine.tasks.filter((item) => item.isOverdue || item.blocked)) {
-    items.push({
-      key: `task-${task.id}`,
-      icon: task.isOverdue ? Timer : CircleAlert,
-      label: task.isOverdue ? `任务逾期 · ${task.title}` : `任务阻塞 · ${task.title}`,
-      detail: `${task.projectName || '未关联项目'}｜${task.blocked ? task.blocked : ''}${
-        task.blocked ? ' · ' : ''
-      }进度 ${task.progress}%${task.dueDate ? ` · 应于 ${formatDate(task.dueDate)}` : ''}`,
-      action: '去点检',
-      tone: 'urgent',
-      onClick: () => navigate(`/projects/${task.projectId}`)
-    });
-  }
-
-  for (const issue of mine.issues.filter((item) => item.isOverdue)) {
-    items.push({
-      key: `issue-${issue.id}`,
-      icon: CircleAlert,
-      label: `Issue 逾期 · ${issue.title}`,
-      detail: `${issue.projectName || '未关联项目'} · ${issue.statusMeta.label}`,
-      action: '去处理',
-      tone: 'normal',
-      onClick: () => navigate(`/issues/${issue.id}`)
-    });
-  }
-
-  if (mine.dailyDue) {
-    items.push({
-      key: 'daily-due',
-      icon: BookOpenText,
-      label: '今天的日报还没提交',
-      detail: '写日报时自动带入今日任务进展，提交后同步项目进度',
-      action: '去写日报',
-      tone: 'normal',
-      onClick: () => navigate('/daily-reports/new')
-    });
-  }
-
-  if (mine.unreadNotifications > 0) {
-    items.push({
-      key: 'unread',
-      icon: Bell,
-      label: `${mine.unreadNotifications} 条未读通知`,
-      detail: '评审待办、结论与驳回提醒都在这里',
-      action: '查看通知',
-      tone: 'normal',
-      onClick: () => navigate('/notifications')
-    });
-  }
-
-  return items;
-}
-
 function PanelHead({
   title,
   description,
@@ -343,13 +363,30 @@ function PanelHead({
 
 export default function Dashboard() {
   const { data, loading, error, reload } = useApi(api.getOverview, []);
-  const { actor: sessionActor, can } = useSession();
+  const { actor: sessionActor, can, identity } = useSession();
   const navigate = useNavigate();
   const [requirementModalOpen, setRequirementModalOpen] = useState(false);
   const [steps, setSteps] = useState<RequirementFlowStep[]>([]);
   const [flowModalOpen, setFlowModalOpen] = useState(false);
   const [pendingContent, setPendingContent] = useState<(Partial<RequirementInput> & { clearDoc?: boolean }) | null>(null);
+  const [issueList, setIssueList] = useState<Issue[]>([]);
   const { toast } = useToast();
+
+  // 工作台待办需要完整 Issue 列表，overview 只下发高亮前 4 条
+  useEffect(() => {
+    let alive = true;
+    api
+      .getIssues()
+      .then((res) => {
+        if (alive) setIssueList(res.issues);
+      })
+      .catch(() => {
+        if (alive) setIssueList([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [identity]);
 
   // 打开评审链路弹窗时拉一次评审链配置
   useEffect(() => {
@@ -449,12 +486,30 @@ export default function Dashboard() {
     approvals
   } = data;
   const maxTrend = Math.max(1, ...data.trend.map((day) => day.count));
-  const todos = buildTodos(data, navigate);
   const canWriteReport = can('daily:write');
 
-  const sections: Record<string, () => React.ReactNode> = {
-    approval: () => (approvals ? <ApprovalLedger key="approval" approvals={approvals} /> : null),
+  // 工作台待办：只用已有接口能支撑的口径，缺数据源的分组不渲染
+  const myName = actor?.name || '';
+  const severityRank: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+  const activeIssues = issueList.filter(
+    (issue) => issue.status === 'open' || issue.status === 'in_progress'
+  );
+  const overdueIssues = activeIssues.filter((issue) => issue.owner === myName && issue.isOverdue);
+  const overdueTasks = (mine?.tasks ?? []).filter((task) => task.isOverdue);
+  const assignedIssues = activeIssues
+    .filter((issue) => issue.owner === myName && issue.status === 'open' && !issue.isOverdue)
+    .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9));
+  const verifyIssues = issueList.filter(
+    (issue) => issue.status === 'resolved' && issue.reporter === myName
+  );
+  const approvalRows = (approvals?.items ?? []).filter((item) => item.mine);
+  const submittedRequirements = mine?.myRequirements ?? [];
+  const submittedVersions = mine?.myVersions ?? [];
+  const overdueCount = overdueIssues.length + overdueTasks.length;
+  const approvalCount = approvals?.mine ?? 0;
+  const pendingTodoCount = overdueCount + approvalCount + assignedIssues.length + verifyIssues.length;
 
+  const sections: Record<string, () => React.ReactNode> = {
     requirement: () => (
       <section className="panel review-panel" key="requirement">
         <PanelHead
@@ -640,152 +695,6 @@ export default function Dashboard() {
       </section>
     ),
 
-    myrequirements: () => {
-      const items = mine?.myRequirements ?? [];
-      return (
-        <section className="panel submitted-panel" key="myrequirements">
-          <PanelHead
-            title="我提交的需求"
-            description="你提的每一条需求，谁在评、评到了第几个节点"
-            link={{ to: '/requirements', label: '需求列表' }}
-          />
-          {items.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Inbox}
-              title="还没有你提交的需求"
-              description="可以先从客户反馈或现场问题写一条。"
-            />
-          ) : (
-            <div className="submitted-list panel-list">
-              {items.map((item) => {
-                const meta = REQUIREMENT_STATUS_META[item.status];
-                const ratio = item.totalSteps ? (item.doneSteps / item.totalSteps) * 100 : 0;
-                return (
-                  <button key={item.id} className="submitted-row panel-list-row" onClick={() => navigate(item.link)}>
-                    <div className="submitted-top">
-                      <PriorityBadge priority={item.priority} />
-                      <span className="project-code">{item.code}</span>
-                      <Badge tone={meta?.tone || 'neutral'}>{item.statusLabel}</Badge>
-                      <span className="submitted-source">{item.source}</span>
-                    </div>
-                    <strong>{item.title}</strong>
-                    <div className="submitted-track-line">
-                      <ProgressBar value={Math.max(ratio, 4)} height={5} />
-                      <em>
-                        {item.totalSteps
-                          ? `${item.doneSteps}/${item.totalSteps} 个评审节点${item.currentNodeLabel ? ` · 当前在 ${item.currentNodeLabel}` : ''}`
-                          : '尚未发起评审'}
-                      </em>
-                    </div>
-                    <div className="submitted-foot">
-                      <span>{item.projectName ? `已立项 · ${item.projectName}` : `最近更新 ${timeAgo(item.updatedAt)}`}</span>
-                      <span className="link-button">
-                        查看进展 <ArrowUpRight size={12} />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      );
-    },
-
-    myversions: () => {
-      const items = mine?.myVersions ?? [];
-      return (
-        <section className="panel versions-panel" key="myversions">
-          <PanelHead
-            title="我登记的版本"
-            description="提交后停在哪个节点、还差谁的意见，一目了然"
-            link={{ to: '/software', label: '软件台账' }}
-          />
-          {items.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Cpu}
-              title="还没有登记工控软件版本"
-              description="台账里可以新增版本并发起评审。"
-            />
-          ) : (
-            <div className="versions-list panel-list">
-              {items.map((item) => {
-                const meta = SOFTWARE_VERSION_STATUS_META[item.status];
-                return (
-                  <button key={item.id} className="version-row panel-list-row" onClick={() => navigate(item.link)}>
-                    <div className="version-top">
-                      <strong>
-                        {item.softwareName} · {item.version}
-                      </strong>
-                      <Badge tone={meta?.tone || 'neutral'}>{meta?.label || item.status}</Badge>
-                    </div>
-                    <span className="version-meta">
-                      计划 {formatDate(item.releaseDate)}
-                      {item.currentNodeLabel ? ` · 停在「${item.currentNodeLabel}」节点` : ''}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      );
-    },
-
-    verification: () => {
-      const queue = mine?.verifyQueue ?? [];
-      const bugs = (mine?.issues ?? []).filter((issue) => issue.type === 'bug');
-      return (
-        <section className="panel verify-panel" key="verification">
-          <PanelHead
-            title="待回归与我的缺陷"
-            description="已解决的 Issue 需要你确认回归结果，缺陷按严重程度排队"
-            link={{ to: '/issues', label: 'Issue 管理' }}
-          />
-          {queue.length === 0 && bugs.length === 0 ? (
-            <EmptyState compact icon={CheckCircle2} title="没有等你回归的缺陷，测试压力可控" />
-          ) : (
-            <div className="verify-list panel-list">
-              {queue.map((issue) => (
-                <button key={`verify-${issue.id}`} className="verify-row is-ready panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
-                  <PriorityBadge priority={issue.severity} />
-                  <div>
-                    <strong>{issue.title}</strong>
-                    <span>
-                      {issue.projectName || '未关联项目'} · 已给出解决说明，等你回归
-                    </span>
-                  </div>
-                  <em>待回归</em>
-                </button>
-              ))}
-              {bugs.map((issue) => (
-                <button key={`bug-${issue.id}`} className="verify-row panel-list-row" onClick={() => navigate(`/issues/${issue.id}`)}>
-                  <PriorityBadge priority={issue.severity} />
-                  <div>
-                    <strong>{issue.title}</strong>
-                    <span>
-                      {issue.projectName || '未关联项目'} · {issue.statusMeta.label}
-                    </span>
-                  </div>
-                  <em>{issue.isOverdue ? '已逾期' : formatDate(issue.dueDate)}</em>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="panel-footer issue-watch-foot">
-            <span>
-              {myStats && myStats.bugs > 0
-                ? `${myStats.bugs} 个缺陷指派给你 · 全部未关闭 ${stats.activeIssues} 项`
-                : `暂无指派给你的缺陷 · 未关闭 ${stats.activeIssues} 项`}
-            </span>
-            <span>{stats.resolvedIssues} 项等你回归确认</span>
-          </div>
-        </section>
-      );
-    },
-
     report: () => (
       <section className="panel weekly-report" key="report">
         <div className="panel-header">
@@ -877,43 +786,163 @@ export default function Dashboard() {
 
   return (
     <div className="page dashboard-page">
-      {header(`以「${actor?.roleLabel || '成员'}」身份进入，这里汇总你名下的任务、评审与版本。`)}
+      {header(
+        pendingTodoCount > 0
+          ? `以「${actor?.roleLabel || '成员'}」身份进入，${pendingTodoCount} 项待办按「需要我做什么」排在这里。`
+          : `以「${actor?.roleLabel || '成员'}」身份进入，待办已清空。`
+      )}
 
       <div className="metric-row">{statsCards}</div>
 
-      <section className="panel todo-strip">
-        <div className="panel-header">
-          <div>
-            <h2 className="panel-title">待我处理</h2>
-            <p>{todos.length ? `${todos.length} 项等你推进` : '当前没有待办，节奏很好'}</p>
+      <div className="workbench-list" aria-label="我的待办">
+        {pendingTodoCount === 0 && (
+          <div className="panel workbench-empty">
+            <CheckCircle2 size={18} />
+            <div>
+              <strong>待办已清空</strong>
+              <p>已超时、待审批、分派给你和待验证的条目都已处理完。</p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                document.getElementById('wb-submitted')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            >
+              查看我提交的
+            </button>
           </div>
-        </div>
-        {todos.length ? (
-          <div className="todo-grid">
-            {todos.slice(0, 8).map((todo) => (
-              <button key={todo.key} className={`todo-card tone-${todo.tone}`} onClick={todo.onClick}>
-                <span className="todo-icon">
-                  <todo.icon size={15} />
-                </span>
-                <div>
-                  <strong>{todo.label}</strong>
-                  <p>{todo.detail}</p>
-                  <em>
-                    {todo.action} <ArrowRight size={11} />
-                  </em>
-                </div>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            compact
-            icon={ListTodo}
-            title="当前没有待办，节奏很好"
-            description="逾期任务、Issue、日报与未读通知都不在你名下时，这里会保持空白；审批结论见下方「审批台账」。"
-          />
         )}
-      </section>
+
+        <WorkbenchGroup
+          index={1}
+          title="已超时 / 即将超时"
+          count={overdueCount}
+          emptyHint="没有超时的任务或 Issue。"
+        >
+          {overdueIssues.map((issue) => (
+            <WorkbenchIssueRow
+              key={`overdue-${issue.id}`}
+              issue={issue}
+              flag="已逾期"
+              onOpen={() => navigate(`/issues/${issue.id}`)}
+            />
+          ))}
+          {overdueTasks.map((task) => (
+            <WorkbenchTaskRow
+              key={`overdue-task-${task.id}`}
+              task={task}
+              onOpen={() => navigate(`/projects/${task.projectId}`)}
+            />
+          ))}
+        </WorkbenchGroup>
+
+        <WorkbenchGroup
+          index={2}
+          title="待我审批"
+          count={approvalCount}
+          emptyHint="没有等待你审批的申请。"
+        >
+          {approvalRows.map((item) => (
+            <button key={item.id} type="button" className="wb-row" onClick={() => navigate(item.link)}>
+              <span className="wb-kind">{APPROVAL_KIND_LABEL[item.kind] || '审批'}</span>
+              <div className="wb-row-main">
+                <strong>{item.title}</strong>
+                <span>
+                  {item.code} · {item.applicant} · 当前节点 {item.roleLabel} · 已等待 {item.waitingDays} 天
+                </span>
+              </div>
+              <ChevronRight size={15} className="wb-row-chevron" />
+            </button>
+          ))}
+        </WorkbenchGroup>
+
+        <WorkbenchGroup
+          index={3}
+          title="分派给我"
+          count={assignedIssues.length}
+          emptyHint="没有新分派给你的 Issue。"
+        >
+          {assignedIssues.map((issue) => (
+            <WorkbenchIssueRow
+              key={`assigned-${issue.id}`}
+              issue={issue}
+              onOpen={() => navigate(`/issues/${issue.id}`)}
+            />
+          ))}
+        </WorkbenchGroup>
+
+        <WorkbenchGroup
+          index={4}
+          title="待我验证 / 确认"
+          count={verifyIssues.length}
+          emptyHint="没有等待你验证或确认的 Issue。"
+        >
+          {verifyIssues.map((issue) => (
+            <WorkbenchIssueRow
+              key={`verify-${issue.id}`}
+              issue={issue}
+              flag="待验证"
+              onOpen={() => navigate(`/issues/${issue.id}`)}
+            />
+          ))}
+        </WorkbenchGroup>
+
+        <WorkbenchGroup
+          index={6}
+          id="wb-submitted"
+          title="我提交的"
+          count={submittedRequirements.length + submittedVersions.length}
+          emptyHint="暂无你提交的需求或版本。"
+        >
+          {submittedRequirements.map((item) => {
+            const meta = REQUIREMENT_STATUS_META[item.status];
+            return (
+              <button
+                key={`submitted-req-${item.id}`}
+                type="button"
+                className="wb-row"
+                onClick={() => navigate(item.link)}
+              >
+                <span className="wb-kind">需求</span>
+                <div className="wb-row-main">
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.code} · {item.projectName || '未立项'}
+                    {item.currentNodeLabel ? ` · 当前在 ${item.currentNodeLabel}` : ''}
+                  </span>
+                </div>
+                <Badge tone={meta?.tone || 'neutral'}>{item.statusLabel || meta?.label}</Badge>
+                <ChevronRight size={15} className="wb-row-chevron" />
+              </button>
+            );
+          })}
+          {submittedVersions.map((item) => {
+            const meta = SOFTWARE_VERSION_STATUS_META[item.status];
+            return (
+              <button
+                key={`submitted-version-${item.id}`}
+                type="button"
+                className="wb-row"
+                onClick={() => navigate(item.link)}
+              >
+                <span className="wb-kind">版本</span>
+                <div className="wb-row-main">
+                  <strong>
+                    {item.softwareName} · {item.version}
+                  </strong>
+                  <span>
+                    计划 {formatDate(item.releaseDate)}
+                    {item.currentNodeLabel ? ` · 停在「${item.currentNodeLabel}」节点` : ''}
+                  </span>
+                </div>
+                <Badge tone={meta?.tone || 'neutral'}>{meta?.label || item.status}</Badge>
+                <ChevronRight size={15} className="wb-row-chevron" />
+              </button>
+            );
+          })}
+        </WorkbenchGroup>
+      </div>
 
       <div className="dashboard-main-grid">
         <div className="dashboard-column">
