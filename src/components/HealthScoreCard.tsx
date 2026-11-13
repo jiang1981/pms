@@ -49,9 +49,13 @@ const gridClass =
 const gridWideClass = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-[18px] max-[981px]:grid-cols-1';
 const tableWrapClass = 'overflow-x-auto';
 /* 五维表前三列给足固定宽度：中文列在 auto 布局里会被压到单字宽，导致「数据可信度」断成两行 */
-const dimColClass = 'w-[96px] whitespace-nowrap';
-const scoreColClass = 'w-[56px] whitespace-nowrap text-right tabular-nums';
-const weightColClass = 'w-[56px] whitespace-nowrap text-right tabular-nums';
+const dimColClass = 'w-[112px] whitespace-nowrap';
+/* 得分独立成列：固定宽 + 右对齐 + 等宽数字，列内右侧留白在 base.css 里与权重拉开 */
+const scoreColClass = 'w-[64px] whitespace-nowrap text-right tabular-nums';
+const scoreValueClass =
+  '[font-family:var(--font-display)] text-[12px] font-[650] tabular-nums text-[color:var(--ink-900)]';
+const weightColClass = 'w-[60px] whitespace-nowrap text-right tabular-nums';
+const weightValueClass = 'text-[10px] tabular-nums text-[color:var(--ink-500)]';
 const drillClass = 'mt-[5px] flex flex-wrap gap-[6px]';
 const drillLinkClass =
   'rounded-[5px] border border-[var(--line)] bg-[var(--surface-soft)] px-[6px] py-px text-[9.5px] text-[color:var(--accent-600)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]';
@@ -241,9 +245,11 @@ export function HealthScoreCard({
                     <TableRow key={dim.key}>
                       <TableCell className={dimColClass}>{dim.label}</TableCell>
                       <TableCell className={scoreColClass}>
-                        <strong>{dim.enabled ? dim.score : '不参与'}</strong>
+                        <strong className={scoreValueClass}>{dim.enabled ? dim.score : '不参与'}</strong>
                       </TableCell>
-                      <TableCell className={weightColClass}>{dim.effectiveWeight}%</TableCell>
+                      <TableCell className={weightColClass}>
+                        <span className={weightValueClass}>{dim.effectiveWeight}%</span>
+                      </TableCell>
                       <TableCell>
                         <div>{dim.valueLabel}</div>
                         <div className={mutedClass}>{dim.reason}</div>
