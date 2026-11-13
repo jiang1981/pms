@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
@@ -20,7 +20,6 @@ import Flows from './pages/Flows';
 import TeamCockpit from './pages/TeamCockpit';
 import TeamMembers from './pages/TeamMembers';
 import DailyReview from './pages/DailyReview';
-import ProjectCockpit from './pages/ProjectCockpit';
 import TeamHealth from './pages/TeamHealth';
 import ProjectRetrospective from './pages/ProjectRetrospective';
 import { useSession } from './lib/session';
@@ -66,6 +65,12 @@ function LegacyReportEditor() {
   return <Navigate to={`/daily-reports?${next.toString()}`} replace />;
 }
 
+/** 项目驾驶舱已并入项目详情首个页签「项目概览」，旧链接重定向到合并后的页签 */
+function LegacyProjectCockpit() {
+  const { id } = useParams();
+  return <Navigate to={`/projects/${id}`} replace />;
+}
+
 function RequirePermission({
   permission,
   children
@@ -106,7 +111,7 @@ export default function App() {
         <Route path="projects" element={<Projects />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
-        <Route path="projects/:id/cockpit" element={<ProjectCockpit />} />
+        <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
         <Route
           path="reviews"
           element={

@@ -116,11 +116,14 @@ function TrendBars({ points }: { points: ProjectHealth['trend'] }) {
 export function HealthScoreCard({
   health,
   onSaved,
-  defaultExpanded = false
+  defaultExpanded = false,
+  compact = false
 }: {
   health: ProjectHealth;
   onSaved?: (next: ProjectHealth) => void;
   defaultExpanded?: boolean;
+  /** 项目概览首屏用：收起五维条，维度拆解仍可在「展开解释」中查看 */
+  compact?: boolean;
 }) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -194,7 +197,7 @@ export function HealthScoreCard({
         )}
       </div>
 
-      {!health.lifecycle && (
+      {!health.lifecycle && !compact && (
         <div className={dimStripClass}>
           {health.dimensions.map((dim) => (
             <div

@@ -85,6 +85,13 @@ import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/
 import DetailKicker from '../components/DetailKicker';
 import EChart from '../components/EChart';
 import { Tabs } from '../components/Tabs';
+import { HealthScoreCard } from '../components/HealthScoreCard';
+import {
+  ProjectAlertRows,
+  ProjectEvmBlock,
+  ProjectTeamTodayPanel,
+  ProjectWorkBurndownBlock
+} from '../components/ProjectInsightPanels';
 import {
   Avatar,
   Badge,
@@ -1233,6 +1240,9 @@ export default function ProjectDetail() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data, loading, error, reload } = useApi(() => api.getProject(id!), [id]);
+  // 项目概览页签以驾驶舱为骨架：EVM、工时燃尽、预警与团队今日沿用驾驶舱接口
+  const cockpit = useApi(() => api.getProjectCockpit(id!), [id]);
+  const healthDetail = useApi(() => api.getProjectHealth(id!), [id]);
   const { data: softwareBook } = useApi(() => api.getSoftware(), []);
   const navigate = useNavigate();
   const { can, actor } = useSession();
@@ -2305,7 +2315,7 @@ export default function ProjectDetail() {
         <ArrowLeft size={14} /> 返回项目列表
       </Link>
 
-      <section className="detail-hero detail-title-card project-title-card mb-[18px]!">
+      <section className="detail-hero detail-title-card project-title-card mb-[12px]!">
         <div className="detail-hero-main">
           <span className={`title-watermark tone-${watermarkTone}`} aria-hidden="true">
             {watermarkLabel}
@@ -2317,8 +2327,8 @@ export default function ProjectDetail() {
             {/* 逾期已由下方「已逾期 N 天」表达，健康度不再重复出徽标 */}
             {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
           </div>
-          <h1 className="detail-hero-title mt-5! max-[761px]:mt-[17px]!">{project.name}</h1>
-          <div className="detail-hero-meta mt-[33px]! max-[761px]:mt-[26px]! max-[481px]:mt-[40px]!">
+          <h1 className="detail-hero-title mt-4! max-[761px]:mt-[17px]!">{project.name}</h1>
+          <div className="detail-hero-meta mt-[20px]! max-[761px]:mt-[20px]! max-[481px]:mt-[28px]!">
             <span className="owner-chip">
               <Avatar name={project.owner} size={23} />
               {project.owner} · 负责人
@@ -2346,10 +2356,14 @@ export default function ProjectDetail() {
         </div>
         <aside className="detail-hero-rail max-[761px]:mt-[5px]! max-[481px]:mt-[9px]!">
           <div className="detail-hero-actions">
-            <Link className="btn btn-secondary" to={`/projects/${project.id}/cockpit`}>
-              <Activity size={14} />
-              驾驶舱
+            <Link className="btn btn-ghost btn-sm" to={`/projects/${project.id}/retrospective`}>
+              <FileText size={13} />
+              结项复盘
             </Link>
+            <button className="btn btn-ghost btn-sm" onClick={reload}>
+              <RefreshCw size={13} />
+              刷新
+            </button>
             {headerActionButtons}
           </div>
         </aside>
@@ -2369,8 +2383,20 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      {healthDetail.data?.health ? (
+        <div className="project-health-card mb-[12px]">
+          <HealthScoreCard
+            health={healthDetail.data.health}
+            compact
+            onSaved={() => {
+              healthDetail.reload();
+              reload();
+            }}
+          />
+        </div>
+      ) : null}
       <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
-        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
+        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-5! pb-[14px]! min-h-[72px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
             <DetailKicker text="CURRENT STATUS" />
             <div className="detail-card-head-actions [&>.btn]:flex-none [&>.project-release-action]:flex-none">
@@ -2414,7 +2440,7 @@ export default function ProjectDetail() {
           </div>
         </div>
 
-        <div className="status-metrics relative grid grid-cols-2 items-center gap-[26px] px-[var(--overview-list-inset)] py-[18px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden max-[761px]:grid-cols-1 max-[761px]:gap-4 max-[761px]:py-[15px]">
+        <div className="status-metrics relative grid grid-cols-2 items-center gap-[22px] px-[var(--overview-list-inset)] py-[14px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden max-[761px]:grid-cols-1 max-[761px]:gap-4 max-[761px]:py-[15px]">
           <div className="status-metric-block">
             <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">整体进度</span>
             {!hasProgressData ? (
@@ -2606,6 +2632,10 @@ export default function ProjectDetail() {
             )}
           </div>
 
+          {cockpit.data ? (
+            <ProjectEvmBlock earned={cockpit.data.earned} series={cockpit.data.series} />
+          ) : null}
+
           <div className="status-metric-block status-execution col-span-full min-w-0">
             <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">执行统计</span>
             <div className="status-exec-grid grid grid-cols-5 gap-[10px] max-[1181px]:grid-cols-3 max-[761px]:grid-cols-1">
@@ -2644,59 +2674,25 @@ export default function ProjectDetail() {
             </p>
           </div>
 
-          <div className="status-metric-block is-burndown col-span-full min-w-0">
-            <div className="status-burndown-head flex items-center justify-between gap-3 mb-1.5">
-              <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">任务燃尽</span>
-              {burndown && burndownOption ? (
-                <span className="status-burndown-legend flex flex-none items-center gap-3 text-[var(--ink-600)] text-[10px] leading-none" aria-hidden="true">
-                  <span className="status-burndown-key is-ideal inline-flex items-center gap-[5px] [&>i]:w-2 [&>i]:h-2 [&>i]:rounded-[2px] [&>i]:bg-[var(--info-600)] [&>i]:opacity-80">
-                    <i />
-                    理想
-                  </span>
-                  {burndown.hasHistory ? (
-                    <span className="status-burndown-key is-actual inline-flex items-center gap-[5px] [&>i]:w-2 [&>i]:h-2 [&>i]:rounded-[2px] [&>i]:bg-[var(--accent-600)]">
-                      <i />
-                      实际
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-            </div>
-            {taskStats.total === 0 ? (
-              <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">暂无任务数据，无法生成燃尽图</p>
-            ) : !burndown || !burndownOption ? (
-              <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">任务缺少计划日期，暂无燃尽基线</p>
-            ) : (
-              <>
-                <div
-                  className="status-burndown-chart w-full h-[158px] min-w-0 max-[1025px]:h-[146px] max-[761px]:h-[138px]"
-                  role="img"
-                  aria-label={`任务燃尽：共 ${burndown.total} 项，计划 ${burndown.planStart} 至 ${burndown.planEnd} 由 ${burndown.total} 项降至 0；${
-                    burndown.hasHistory
-                      ? `实际线按 ${burndown.recordedDone} 条日报写回记录阶梯下降`
-                      : '暂无进度写回记录，仅显示理想线'
-                  }`}
-                >
-                  <EChart className="status-burndown-canvas w-full h-full" option={burndownOption} />
-                </div>
-                <p className="status-burndown-note mt-1.5 mx-0 mb-0 text-[var(--ink-400)] text-[10px] leading-[1.5]">
-                  {burndown.hasHistory
-                    ? `实际线按日报写回中首次达成 100% 的日期还原${
-                        burndown.doneWithoutRecord
-                          ? `；另有 ${burndown.doneWithoutRecord} 项已完成任务无完成留痕，未计入`
-                          : ''
-                      }。`
-                    : `暂无进度写回记录，仅显示理想线${
-                        burndown.doneWithoutRecord
-                          ? `；已有 ${burndown.doneWithoutRecord} 项任务完成但无完成留痕，无法还原时点`
-                          : ''
-                      }。`}
-                </p>
-              </>
-            )}
-          </div>
+          {cockpit.data ? (
+            <ProjectWorkBurndownBlock
+              earned={cockpit.data.earned}
+              series={cockpit.data.series}
+              metrics={cockpit.data.metrics}
+              statusStats={cockpit.data.statusStats}
+            />
+          ) : null}
 
         </div>
+
+        {(cockpit.data?.alerts ?? []).some((alert) => alert.status === 'open') && (
+          <div className="status-alerts relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-[var(--line)] max-[761px]:px-5 max-[561px]:px-4">
+            <span className="status-metric-label mb-[9px] block text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">
+              待处理与预警
+            </span>
+            <ProjectAlertRows alerts={cockpit.data!.alerts} />
+          </div>
+        )}
 
         {(data.pendingAcceptances || []).length > 0 && (
           <div className="status-acceptances relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden">
@@ -2735,82 +2731,6 @@ export default function ProjectDetail() {
           </div>
         )}
 
-        {showCurrentTasks && currentTasks.length ? (
-          <div className="status-current-tasks relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden [&_.overview-list-footer]:[--overview-list-inset:0] [&_.overview-list-footer]:mt-2 [&_.overview-list-footer]:px-0 [&_.overview-list-footer]:pt-[10px] [&_.overview-list-footer]:pb-0">
-            <div className="status-current-head flex items-baseline justify-between gap-2">
-              <span className="status-metric-label block mb-[7px] text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">当前任务</span>
-            </div>
-            <ul className="status-current-list flex flex-col gap-[2px] m-0 p-0 list-none [&>.status-current-item:last-child_.status-current-row]:after:hidden">
-              {visibleCurrentTaskRows.map(({ task, deadline }) => {
-                // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
-                const canCheckin = canCheckinTask(task);
-                const content = (
-                  <>
-                    <div className="status-current-main flex items-center flex-wrap gap-1.5 flex-auto min-w-0 max-[761px]:basis-full">
-                      <span className="status-current-wbs shrink-0 text-[var(--ink-400)] [font-family:var(--font-display)] text-[9px]">{task.wbs}</span>
-                      <strong className="status-current-title overflow-hidden min-w-0 text-[var(--ink-800)] text-[10.5px] font-semibold whitespace-nowrap truncate" title={task.title}>
-                        {task.title}
-                      </strong>
-                      <span className="status-current-owner shrink-0 [&_.owner-chip]:text-[10px]!">
-                        <TaskOwnersChip task={task} />
-                      </span>
-                      {deadline ? (
-                        <span className="status-current-flags inline-flex items-center flex-wrap gap-1 shrink-0">
-                          <TaskDeadlineBadge state={deadline} />
-                          {deadline === 'overdue' ? (
-                            <span className="status-current-due shrink-0 text-[var(--danger-600)] text-[9px]">
-                              {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="status-current-progress flex items-center gap-2 shrink-0 max-[761px]:flex-auto max-[761px]:min-w-0 max-[761px]:w-auto">
-                      <span className="status-current-percent min-w-[30px] text-[var(--ink-800)] [font-family:var(--font-display)] text-[10.5px] font-[650] [font-variant-numeric:tabular-nums] text-right">{task.progress}%</span>
-                      <span className="status-current-bar block w-16 max-[761px]:w-auto max-[761px]:flex-1">
-                        <ProgressBar
-                          value={task.progress}
-                          height={4}
-                          tone={task.blocked ? 'danger' : 'info'}
-                        />
-                      </span>
-                    </div>
-                  </>
-                );
-                return (
-                  <li key={task.id} className="status-current-item">
-                    <OverviewTaskRow
-                      task={task}
-                      canCheckin={canCheckin}
-                      onCheckin={openTaskDailyReport}
-                      onLocateTask={locateTaskInTree}
-                      className="status-current-row relative flex items-center gap-3 w-full min-h-[79px] px-[var(--list-row-inset)] py-[11px] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left cursor-default after:absolute after:right-[var(--list-row-inset)] after:bottom-[-1px] after:left-[var(--list-row-inset)] after:border-x-0 after:border-t after:border-b-0 after:border-dashed after:border-[color-mix(in_srgb,var(--line)_70%,transparent)] after:pointer-events-none after:content-[''] max-[761px]:flex-wrap max-[761px]:gap-1 max-[761px]:py-[10px]"
-                      interactive={false}
-                    >
-                      {content}
-                      {/* 行本身不可点：有权限给「写日报」，无权限给「查看任务」定位到任务树 */}
-                      <button
-                        type="button"
-                        className={`btn btn-sm status-current-action shrink-0 ${
-                          canCheckin ? 'btn-secondary' : 'btn-ghost'
-                        }`}
-                        aria-label={canCheckin ? `写日报：${task.title}` : `查看任务：${task.title}`}
-                        title={canCheckin ? `在日报中填报：${task.title}` : `查看任务：${task.title}`}
-                        onClick={() => (canCheckin ? openTaskDailyReport(task) : locateTaskInTree(task.id))}
-                      >
-                        {canCheckin ? '写日报' : '查看任务'}
-                      </button>
-                    </OverviewTaskRow>
-                  </li>
-                );
-              })}
-            </ul>
-            <CurrentTasksFooter
-              total={currentTasks.length}
-              onClick={() => openOverviewList('tasks', '.task-tree-panel')}
-            />
-          </div>
-        ) : null}
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
           showFlowDetails ? (
           <div className="flow-current px-[var(--overview-list-inset)] pt-[14px] pb-[18px] max-[761px]:py-[18px]">
@@ -2992,6 +2912,123 @@ export default function ProjectDetail() {
         )}
       </section>
 
+      <section className="project-overview-secondary mb-[18px] grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] items-start gap-[18px] max-[1081px]:grid-cols-1">
+        <div className="panel min-w-0 overflow-hidden px-[22px] py-[18px] max-[761px]:px-5 max-[561px]:px-4">
+          <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">任务燃尽</span>
+          {taskStats.total === 0 ? (
+            <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">暂无任务数据，无法生成燃尽图</p>
+          ) : !burndown || !burndownOption ? (
+            <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">任务缺少计划日期，暂无燃尽基线</p>
+          ) : (
+            <>
+              <div
+                className="status-burndown-chart w-full h-[158px] min-w-0 max-[1025px]:h-[146px] max-[761px]:h-[138px]"
+                role="img"
+                aria-label={`任务燃尽：共 ${burndown.total} 项，计划 ${burndown.planStart} 至 ${burndown.planEnd} 由 ${burndown.total} 项降至 0；${
+                  burndown.hasHistory
+                    ? `实际线按 ${burndown.recordedDone} 条日报写回记录阶梯下降`
+                    : '暂无进度写回记录，仅显示理想线'
+                }`}
+              >
+                <EChart className="status-burndown-canvas w-full h-full" option={burndownOption} />
+              </div>
+              <p className="status-burndown-note mt-1.5 mx-0 mb-0 text-[var(--ink-400)] text-[10px] leading-[1.5]">
+                {burndown.hasHistory
+                  ? `实际线按日报写回中首次达成 100% 的日期还原${
+                      burndown.doneWithoutRecord
+                        ? `；另有 ${burndown.doneWithoutRecord} 项已完成任务无完成留痕，未计入`
+                        : ''
+                    }。`
+                  : `暂无进度写回记录，仅显示理想线${
+                      burndown.doneWithoutRecord
+                        ? `；已有 ${burndown.doneWithoutRecord} 项任务完成但无完成留痕，无法还原时点`
+                        : ''
+                    }。`}
+              </p>
+            </>
+          )}
+        </div>
+
+        {showCurrentTasks && currentTasks.length ? (
+          <div className="panel min-w-0 overflow-hidden">
+            <div className="status-current-tasks relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] last:after:hidden [&_.overview-list-footer]:[--overview-list-inset:0] [&_.overview-list-footer]:mt-2 [&_.overview-list-footer]:px-0 [&_.overview-list-footer]:pt-[10px] [&_.overview-list-footer]:pb-0">
+              <div className="status-current-head flex items-baseline justify-between gap-2">
+                <span className="status-metric-label block mb-[7px] text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">当前任务</span>
+              </div>
+              <ul className="status-current-list flex flex-col gap-[2px] m-0 p-0 list-none [&>.status-current-item:last-child_.status-current-row]:after:hidden">
+                {visibleCurrentTaskRows.map(({ task, deadline }) => {
+                  // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
+                  const canCheckin = canCheckinTask(task);
+                  const content = (
+                    <>
+                      <div className="status-current-main flex items-center flex-wrap gap-1.5 flex-auto min-w-0 max-[761px]:basis-full">
+                        <span className="status-current-wbs shrink-0 text-[var(--ink-400)] [font-family:var(--font-display)] text-[9px]">{task.wbs}</span>
+                        <strong className="status-current-title overflow-hidden min-w-0 text-[var(--ink-800)] text-[10.5px] font-semibold whitespace-nowrap truncate" title={task.title}>
+                          {task.title}
+                        </strong>
+                        <span className="status-current-owner shrink-0 [&_.owner-chip]:text-[10px]!">
+                          <TaskOwnersChip task={task} />
+                        </span>
+                        {deadline ? (
+                          <span className="status-current-flags inline-flex items-center flex-wrap gap-1 shrink-0">
+                            <TaskDeadlineBadge state={deadline} />
+                            {deadline === 'overdue' ? (
+                              <span className="status-current-due shrink-0 text-[var(--danger-600)] text-[9px]">
+                                {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="status-current-progress flex items-center gap-2 shrink-0 max-[761px]:flex-auto max-[761px]:min-w-0 max-[761px]:w-auto">
+                        <span className="status-current-percent min-w-[30px] text-[var(--ink-800)] [font-family:var(--font-display)] text-[10.5px] font-[650] [font-variant-numeric:tabular-nums] text-right">{task.progress}%</span>
+                        <span className="status-current-bar block w-16 max-[761px]:w-auto max-[761px]:flex-1">
+                          <ProgressBar
+                            value={task.progress}
+                            height={4}
+                            tone={task.blocked ? 'danger' : 'info'}
+                          />
+                        </span>
+                      </div>
+                    </>
+                  );
+                  return (
+                    <li key={task.id} className="status-current-item">
+                      <OverviewTaskRow
+                        task={task}
+                        canCheckin={canCheckin}
+                        onCheckin={openTaskDailyReport}
+                        onLocateTask={locateTaskInTree}
+                        className="status-current-row relative flex items-center gap-3 w-full min-h-[79px] px-[var(--list-row-inset)] py-[11px] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left cursor-default after:absolute after:right-[var(--list-row-inset)] after:bottom-[-1px] after:left-[var(--list-row-inset)] after:border-x-0 after:border-t after:border-b-0 after:border-dashed after:border-[color-mix(in_srgb,var(--line)_70%,transparent)] after:pointer-events-none after:content-[''] max-[761px]:flex-wrap max-[761px]:gap-1 max-[761px]:py-[10px]"
+                        interactive={false}
+                      >
+                        {content}
+                        {/* 行本身不可点：有权限给「写日报」，无权限给「查看任务」定位到任务树 */}
+                        <button
+                          type="button"
+                          className={`btn btn-sm status-current-action shrink-0 ${
+                            canCheckin ? 'btn-secondary' : 'btn-ghost'
+                          }`}
+                          aria-label={canCheckin ? `写日报：${task.title}` : `查看任务：${task.title}`}
+                          title={canCheckin ? `在日报中填报：${task.title}` : `查看任务：${task.title}`}
+                          onClick={() => (canCheckin ? openTaskDailyReport(task) : locateTaskInTree(task.id))}
+                        >
+                          {canCheckin ? '写日报' : '查看任务'}
+                        </button>
+                      </OverviewTaskRow>
+                    </li>
+                  );
+                })}
+              </ul>
+              <CurrentTasksFooter
+                total={currentTasks.length}
+                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
+              />
+            </div>
+          </div>
+        ) : null}
+      </section>
+
       <section className="panel project-overview-card mb-[18px]">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
@@ -3121,6 +3158,10 @@ export default function ProjectDetail() {
                 />
               )}
             </section>
+
+            {cockpit.data ? (
+              <ProjectTeamTodayPanel teamToday={cockpit.data.teamToday} date={cockpit.data.date} />
+            ) : null}
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
               <section className="panel project-release-panel">
