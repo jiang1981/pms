@@ -2275,14 +2275,30 @@ export default function ProjectDetail() {
           <span className={`title-watermark tone-${watermarkTone}`} aria-hidden="true">
             {watermarkLabel}
           </span>
-          <div className="detail-hero-badges">
-            <span className="detail-code">{project.code}</span>
-            <ProjectStatusBadge status={project.status} label={flowLabel} tone={flowTone} />
-            <PriorityBadge priority={project.priority} />
-            {/* 逾期已由下方「已逾期 N 天」表达，健康度不再重复出徽标 */}
-            {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
+          {/* 徽标与操作同处顶行：操作不再单独占一列，避免右侧竖向堆叠把标头撑高 */}
+          <div className="detail-hero-head">
+            <div className="detail-hero-badges">
+              <span className="detail-code">{project.code}</span>
+              <ProjectStatusBadge status={project.status} label={flowLabel} tone={flowTone} />
+              <PriorityBadge priority={project.priority} />
+              {/* 逾期已由下方「已逾期 N 天」表达，健康度不再重复出徽标 */}
+              {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
+            </div>
+            <aside className="detail-hero-rail">
+              <div className="detail-hero-actions">
+                <Link className="btn btn-ghost btn-sm" to={`/projects/${project.id}/retrospective`}>
+                  <FileText size={13} />
+                  结项复盘
+                </Link>
+                <button className="btn btn-ghost btn-sm" onClick={reload}>
+                  <RefreshCw size={13} />
+                  刷新
+                </button>
+                {headerActionButtons}
+              </div>
+            </aside>
           </div>
-          <h1 className="detail-hero-title mt-4! max-[761px]:mt-[17px]!">{project.name}</h1>
+          <h1 className="detail-hero-title max-[761px]:mt-[17px]!">{project.name}</h1>
           <div className="detail-hero-meta mt-[20px]! max-[761px]:mt-[20px]! max-[481px]:mt-[28px]!">
             <span className="owner-chip">
               <Avatar name={project.owner} size={23} />
@@ -2325,7 +2341,7 @@ export default function ProjectDetail() {
                 )}
                 <button
                   type="button"
-                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--hero-line-strong)] rounded-[6px] bg-[rgba(255,255,255,0.06)] text-[9.5px] font-medium text-[color:var(--hero-cream)] transition-colors hover:border-[rgba(255,255,255,0.34)] hover:bg-[rgba(255,255,255,0.14)] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--hero-gold)] focus-visible:outline-offset-1"
+                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--hero-line-strong)] rounded-[6px] bg-[rgba(255,255,255,0.06)] text-[9.5px] font-medium text-[color:var(--hero-cream)] transition-colors hover:border-[rgba(255,255,255,0.34)] hover:bg-[rgba(255,255,255,0.14)] hover:text-white"
                   aria-expanded={briefOpen}
                   aria-controls={briefPanelId}
                   onClick={() => setBriefOpen((previous) => !previous)}
@@ -2368,19 +2384,6 @@ export default function ProjectDetail() {
             </>
           ) : null}
         </div>
-        <aside className="detail-hero-rail max-[761px]:mt-[5px]! max-[481px]:mt-[9px]!">
-          <div className="detail-hero-actions">
-            <Link className="btn btn-ghost btn-sm" to={`/projects/${project.id}/retrospective`}>
-              <FileText size={13} />
-              结项复盘
-            </Link>
-            <button className="btn btn-ghost btn-sm" onClick={reload}>
-              <RefreshCw size={13} />
-              刷新
-            </button>
-            {headerActionButtons}
-          </div>
-        </aside>
       </section>
 
       <Tabs
@@ -2399,7 +2402,7 @@ export default function ProjectDetail() {
         <>
       <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
         <div className="project-status-strip relative flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] px-[var(--overview-list-inset)] pt-[14px] pb-[12px] max-[761px]:px-5 max-[561px]:px-4">
-          <div className="min-w-0 flex-1">
+          <div className="project-status-strip-health min-w-0">
             {healthDetail.data?.health ? (
               <HealthScoreCard
                 health={healthDetail.data.health}

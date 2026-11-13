@@ -1255,17 +1255,25 @@ input[type='number']:focus {
 
 .project-title-card .btn-ghost {
   color: var(--hero-ink-soft);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .project-title-card .btn-ghost:hover:not(:disabled) {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
-/* 深底上的焦点环用金色，比 accent-500 更显眼 */
-.project-title-card .btn:focus-visible,
-.project-title-card button:focus-visible {
-  outline-color: var(--hero-gold);
+/* 深底上的焦点环用金色，宽度/线型一并写死，避免只改颜色时落到 1px auto */
+.project-title-card .btn:focus-visible {
+  outline: 2px solid var(--hero-gold);
+  outline-offset: 2px;
+}
+
+.project-title-card .detail-hero-brief button:focus-visible {
+  outline: 2px solid var(--hero-gold);
+  outline-offset: 1px;
 }
 
 @media (max-width: 1180px) {
@@ -1320,6 +1328,72 @@ input[type='number']:focus {
   .detail-hero-actions .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ---------- 项目详情标头排布 ----------
+   原布局把操作栏固定成 120px 右列、按钮竖排，三个按钮纵向堆叠把标头撑高，
+   且窄列里左对齐文字与右侧留白失衡。改为：徽标与操作同处顶行，操作横向排列，
+   标题/元信息/简介独占整行；≤760 顶行自然换行，≤480 仍按行内换行不再强制通栏。 */
+.project-title-card {
+  display: block;
+}
+
+.project-title-card .detail-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.project-title-card .detail-hero-rail {
+  width: auto;
+  align-items: flex-end;
+}
+
+.project-title-card .detail-hero-rail .detail-hero-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.project-title-card .detail-hero-rail .detail-hero-actions .btn {
+  width: auto;
+  height: 31px;
+  padding: 0 12px;
+}
+
+/* 状态条：健康度至少保留 500px 才放得下单行徽标组；
+   不足时右侧风险胶囊整体换到第二行，避免健康度被压成三行而右侧只占一行 */
+.project-status-strip-health {
+  flex: 1 1 500px;
+}
+
+@media (max-width: 760px) {
+  .project-title-card .detail-hero-head {
+    align-items: flex-start;
+  }
+
+  .project-title-card .detail-hero-rail {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .project-title-card .detail-hero-rail .detail-hero-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .project-title-card .detail-hero-rail .detail-hero-actions {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .project-title-card .detail-hero-rail .detail-hero-actions .btn {
+    width: auto;
   }
 }
 
