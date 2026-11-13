@@ -537,12 +537,6 @@ export interface AutoCompletedProject {
   project: Project;
 }
 
-export interface CheckinResult {
-  checkin: Checkin;
-  task: Task;
-  autoCompleted?: AutoCompletedProject | null;
-}
-
 export interface Checkin {
   id: number;
   taskId: number;
@@ -788,11 +782,6 @@ export interface OverviewStats {
 export interface TeamLoad extends Member {
   openTasks: number;
   blockedTasks: number;
-}
-
-export interface TrendDay {
-  date: string;
-  count: number;
 }
 
 export interface DailyReportEvidence {
@@ -1283,7 +1272,6 @@ export interface OverviewData {
   stats: OverviewStats;
   projects: Project[];
   reviewQueue: Requirement[];
-  recentCheckins: Checkin[];
   dueSoon: (Task & {
     projectName?: string;
     projectCode?: string;
@@ -1292,7 +1280,6 @@ export interface OverviewData {
   })[];
   teamLoad: TeamLoad[];
   issues: Issue[];
-  trend: TrendDay[];
   currentDayReport: DailyReport | null;
   generatedAt: string;
   actor?: Actor;

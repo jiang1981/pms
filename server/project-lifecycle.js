@@ -220,7 +220,7 @@ export function launchCheck(project, tasks) {
   );
   if (overdue.length) {
     warnings.push(
-      `${overdue.length} 个任务在启动时已经逾期：${overdue.map(labelTask).join('、')}，建议先调整任务日期或补做点检`
+      `${overdue.length} 个任务在启动时已经逾期：${overdue.map(labelTask).join('、')}，建议先调整任务日期或在日报中写回最新进度`
     );
   }
 
@@ -259,7 +259,7 @@ export function launchCheck(project, tasks) {
   }
 
   if (!leaves.length) {
-    warnings.push('项目还没有可点检的叶子任务，启动后进度将保持 0%');
+    warnings.push('项目还没有可执行的叶子任务，启动后进度将保持 0%');
   }
 
   return { ok: errors.length === 0, errors, warnings, today, taskCount: tasks.length };

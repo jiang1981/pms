@@ -3,7 +3,6 @@ import {
   Activity,
   BookOpen,
   Bug,
-  CalendarCheck,
   FileText,
   Gauge,
   GitBranch,
@@ -28,9 +27,6 @@ const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
   'TASK PROGRESS': Gauge,
   // 清单 / 任务类
   TASKS: ListChecks,
-  // 打卡 / 点检类
-  'RECENT CHECK-INS': CalendarCheck,
-  'CHECK-INS': CalendarCheck,
   // 时间线类
   'PROJECT JOURNEY': History,
   'REQUIREMENT JOURNEY': History,

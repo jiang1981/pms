@@ -392,8 +392,8 @@ export default function ProjectChangeModal({
         <div className="grid gap-1 mb-3.5 px-[13px] py-[11px] border border-solid border-[var(--warning-100)] rounded-[10px] bg-[var(--warning-50)] text-[10px] leading-[1.65] text-[var(--warning-700)]">
           <GitCompareArrows size={15} />
           <div>
-            <strong className="flex items-center gap-1.5 text-[11.5px] font-[650]">变更不影响进行中的点检</strong>
-            <p className="text-[var(--ink-600)]">任务进度点检仍可正常记录，这里只调整项目周期、项目状态与任务分解。审批通过后系统自动生效。</p>
+            <strong className="flex items-center gap-1.5 text-[11.5px] font-[650]">变更不影响日报写回进度</strong>
+            <p className="text-[var(--ink-600)]">任务进度仍通过日报正常写回，这里只调整项目周期、项目状态与任务分解。审批通过后系统自动生效。</p>
           </div>
         </div>
 
@@ -499,7 +499,7 @@ export default function ProjectChangeModal({
                 {project.status === 'aborted' && selectedStatus === 'planning'
                   ? '重启项目：审批通过后项目回到「规划中」，任务与项目周期保留，可重新发起启动确认。'
                   : selectedStatus === 'aborted' || selectedStatus === 'completed'
-                    ? `变更为「${PROJECT_STATUS_META[selectedStatus]?.label}」后项目进入终态，任务点检与其他变更都会关闭。`
+                    ? `变更为「${PROJECT_STATUS_META[selectedStatus]?.label}」后项目进入终态，日报写回与其他变更都会关闭。`
                     : `当前状态「${PROJECT_STATUS_META[project.status]?.label}」，审批通过后自动切换为「${
                         selectedStatus ? PROJECT_STATUS_META[selectedStatus]?.label : '—'
                       }」。`}
@@ -664,7 +664,7 @@ export default function ProjectChangeModal({
               </FormField>
               {selectedDeleteTask && (
                 <p className="col-span-full border-y-0 border-l-2 border-r-0 border-solid border-[var(--info-100)] rounded-r-[7px] bg-[var(--info-50)] px-[10px] py-[7px] text-[9.5px] leading-[1.65] text-[var(--ink-600)]">
-                  删除后该任务的点检记录一并移除：
+                  删除后该任务的进度留痕一并移除：
                   {selectedDeleteTask.children?.length
                     ? `「${selectedDeleteTask.title}」还有 ${selectedDeleteTask.children.length} 个子任务，请在同一变更中先删除子任务。`
                     : `责任人 ${assigneeNames(selectedDeleteTask).join('、') || '未分配'}，进度 ${selectedDeleteTask.progress}%。`}

@@ -366,7 +366,7 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
       <CockpitCard
         icon={Activity}
         title="日报覆盖与交付节奏"
-        description={`今日 ${reports.submitted}/${reports.writers} 人已提交，近 7 天 ${delivery.weekCheckins} 条点检`}
+        description={`今日 ${reports.submitted}/${reports.writers} 人已提交，近 7 天 ${delivery.weekCheckins} 条进度写回`}
         action={{ label: '日报中心', onClick: () => navigate('/daily-reports') }}
       >
         <div className="cockpit-subtitle">近 7 天日报提交</div>
@@ -386,13 +386,13 @@ export function ManagementCockpit({ data }: { data: ManagementOverview }) {
             { label: '本周完成任务', value: `${delivery.weekCompleted}` }
           ]}
         />
-        <div className="cockpit-subtitle">近 7 天点检</div>
+        <div className="cockpit-subtitle">近 7 天进度写回</div>
         <MiniBars
           items={delivery.days.map((day) => ({
             label: String(new Date(`${day.date}T00:00:00`).getDate()),
             value: day.checkins,
             secondary: day.completed,
-            title: `${day.date} · ${day.checkins} 条点检，完成 ${day.completed} 项`
+            title: `${day.date} · ${day.checkins} 条进度写回，完成 ${day.completed} 项`
           }))}
         />
         <p className="cockpit-note">

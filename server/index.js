@@ -887,7 +887,6 @@ app.get(
     const requirements = scopeRequirements(req, allRequirements);
     const projects = scopeProjects(req, projectRows());
     const canViewAllProjects = hasGlobalScope(req);
-    const visibleProjectIds = new Set(projects.map((project) => project.id));
     const tasks = allTasks();
     const allCheckins = db.prepare('SELECT * FROM checkins ORDER BY createdAt DESC').all();
 
@@ -985,17 +984,6 @@ app.get(
     const reviewQueue = requirements.filter((item) => item.status === 'reviewing').slice(0, 4);
     const reviewingRequirements = requirements.filter((item) => item.status === 'reviewing').length;
     const approvedRequirements = requirements.filter((item) => item.status === 'approved').length;
-
-    const trend = [];
-    for (let i = 6; i >= 0; i -= 1) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-      const key = toDateStr(date);
-      trend.push({
-        date: key,
-        count: allCheckins.filter((checkin) => toDateStr(new Date(checkin.createdAt)) === key).length
-      });
-    }
 
     const teamLoad = (canViewAllProjects ? MEMBERS : MEMBERS.filter((member) => member.name === req.actorName))
       .map((member) => {
@@ -1300,13 +1288,9 @@ app.get(
       },
       projects: viewedProjects.filter((project) => !isProjectClosed(project.status)).slice(0, 5),
       reviewQueue,
-      recentCheckins: recentCheckins(canViewAllProjects ? 200 : 60)
-        .filter((checkin) => canViewAllProjects || visibleProjectIds.has(checkin.projectId))
-        .slice(0, 6),
       dueSoon,
       issues: highlightedIssues,
       teamLoad,
-      trend,
       currentDayReport: (() => {
         const row = hasGlobalScope(req)
           ? db
@@ -5273,18 +5257,6 @@ app.delete(
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
     res.json({ ok: true });
-  })
-);
-
-app.post(
-  '/api/tasks/:id/checkins',
-  route((req, res) => {
-    // 阶段一起进度只由日报条目与验收产生，人工点检入口正式关闭。
-    res.status(409).json({
-      code: 'MANUAL_PROGRESS_DISABLED',
-      message: '人工点检已停用，请在日报中按工时与剩余工时填报进度',
-      hint: '打开「日报」新建今日日报，选择对应项目与任务后按计量方式填报'
-    });
   })
 );
 

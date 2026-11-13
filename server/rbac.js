@@ -13,12 +13,12 @@ export const PERMISSION_GROUPS = [
   {
     key: 'project',
     label: '项目管理',
-    hint: '项目周期、任务分解与进度点检',
+    hint: '项目周期与任务分解',
     permissions: [
       { key: 'project:create', label: '创建项目', hint: '新建项目并设定周期与负责人，也是把评审通过的需求立项为项目的权限' },
       { key: 'project:settings', label: '调整项目设置', hint: '修改阶段、负责人与未锁定时的交付周期' },
       { key: 'project:task', label: '维护任务分解', hint: '增删改任务与子任务' },
-      { key: 'project:checkin', label: '提交进度点检', hint: '更新任务进度与阻塞说明' },
+      { key: 'project:checkin', label: '填报任务进度', hint: '在日报中写回任务进度与阻塞说明' },
       { key: 'project:change', label: '发起项目变更', hint: '锁定后申请调整周期或任务分解' },
       { key: 'project:change:decide', label: '审批项目变更', hint: '在变更审批链节点上提交结论' },
       { key: 'project:viewAll', label: '查看全部项目', hint: '不受“自己负责的项目”可见范围限制' }
@@ -182,7 +182,7 @@ export const BUILTIN_ROLES = [
     key: 'developer',
     label: '开发工程师',
     dataScope: 'involved',
-    description: '参与需求技术评审，承接任务分解与进度点检，登记软件版本并在试流、设备安装节点提交结论。',
+    description: '参与需求技术评审，承接任务分解与日报进度写回，登记软件版本并在试流、设备安装节点提交结论。',
     permissions: [
       'requirement:create',
       'requirement:review',

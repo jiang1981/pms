@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
   ClipboardCheck,
   Cpu,
   Inbox,
@@ -440,7 +439,7 @@ function buildStatCards(data: OverviewData, navigate: (path: string) => void): R
       ? `${my.overdueTasks} 项已逾期 · ${my.blockedTasks} 项阻塞`
       : data.canViewAllProjects === false
         ? '你负责或参与的项目按期推进'
-        : `本周新增 ${stats.weeklyCheckins} 条进度点检`,
+        : `本周写回 ${stats.weeklyCheckins} 条进度`,
     my?.overdueTasks ? 'red' : 'accent', '/projects');
   push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, '项',
     `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
@@ -761,14 +760,13 @@ export default function Dashboard() {
     stats,
     projects,
     reviewQueue,
-    recentCheckins,
     dueSoon,
     currentDayReport,
     mine,
     myStats,
     approvals
   } = data;
-  const maxTrend = Math.max(1, ...data.trend.map((day) => day.count));
+
   const canWriteReport = can('daily:write');
 
   // 工作台待办：只用已有接口能支撑的口径，缺数据源的分组不渲染
@@ -1477,34 +1475,10 @@ export default function Dashboard() {
       <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(330px,0.9fr)] items-start gap-5 max-[1261px]:grid-cols-[minmax(0,1.45fr)_minmax(310px,0.9fr)] max-[1081px]:grid-cols-[minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           {leftKeys.map((key) => sections[key]())}
-          {!rightKeys.length && (
-            <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">最近点检</h2>
-                  <p>团队的每一次推进，都值得被记录</p>
-                </div>
-                <span className="text-[9.5px] text-[var(--ink-400)]">{stats.weeklyCheckins} 条 / 本周</span>
-              </div>
-              <CheckinList recentCheckins={recentCheckins} maxTrend={maxTrend} data={data} navigate={navigate} />
-            </section>
-          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-5 max-[1081px]:grid max-[1081px]:grid-cols-2 max-[1081px]:items-start max-[761px]:grid-cols-1">
           {rightKeys.map((key) => sections[key]())}
-          {rightKeys.length > 0 && (
-            <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">最近点检</h2>
-                  <p>团队的每一次推进，都值得被记录</p>
-                </div>
-                <span className="text-[9.5px] text-[var(--ink-400)]">{stats.weeklyCheckins} 条 / 本周</span>
-              </div>
-              <CheckinList recentCheckins={recentCheckins} maxTrend={maxTrend} data={data} navigate={navigate} />
-            </section>
-          )}
 
           <section className="panel max-[1081px]:col-span-2 max-[761px]:col-span-1">
             <div className="panel-header">
@@ -1687,82 +1661,3 @@ export default function Dashboard() {
   );
 }
 
-function CheckinList({
-  recentCheckins,
-  maxTrend,
-  data,
-  navigate
-}: {
-  recentCheckins: OverviewData['recentCheckins'];
-  maxTrend: number;
-  data: OverviewData;
-  navigate: (path: string) => void;
-}) {
-  return (
-    <>
-      <div className="panel-list flex flex-col">
-        {recentCheckins.length === 0 ? (
-          <EmptyState compact icon={CheckCircle2} title="还没有进度点检记录" />
-        ) : (
-          recentCheckins.map((checkin) => {
-            const delta = checkin.progress - checkin.previousProgress;
-            return (
-              <button
-                key={checkin.id}
-                className={`${LIST_HOVER} flex w-full items-start gap-2.5 border-0 bg-transparent px-[22px] py-3 text-left max-[761px]:px-[17px] max-[761px]:py-[13px]`}
-                onClick={() => navigate(`/projects/${checkin.projectId}`)}
-              >
-                <Avatar name={checkin.author} size={29} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1 text-[9.5px] text-[var(--ink-400)]">
-                    <strong className="text-[10.5px] font-semibold text-[var(--ink-700)]">{checkin.author}</strong>
-                    <span>更新了任务</span>
-                    <em className="ml-auto font-[family-name:var(--font-display)] text-[10px] font-semibold not-italic text-[var(--accent-600)]">
-                      +{delta}%
-                    </em>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--ink-800)]">{checkin.taskTitle}</p>
-                  <p className="mt-0.5 line-clamp-1 text-[9.5px] leading-[1.55] text-[var(--ink-400)]">
-                    {checkin.note}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9px] text-[var(--ink-400)] [&>span+span]:before:mr-1.5 [&>span+span]:before:text-[var(--ink-300)] [&>span+span]:before:content-['·']">
-                    <span>{checkin.projectName}</span>
-                    <span>{timeAgo(checkin.createdAt)}</span>
-                    {checkin.blocker && (
-                      <Badge tone="danger" className="h-[18px] px-[5px] text-[8.5px]">
-                        <CircleAlert size={10} /> 有阻塞
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-      <div className="panel-inset mx-[22px] mt-3 mb-[18px] px-[13px] pt-3 pb-[9px] max-[761px]:mx-[17px] max-[761px]:mt-2.5 max-[761px]:mb-4">
-        <div className="flex items-center justify-between text-[9px] text-[var(--ink-500)] [&>span:last-child]:text-[var(--ink-400)]">
-          <span>近 7 天点检节奏</span>
-          <span>{data.trend.reduce((sum, day) => sum + day.count, 0)} 次</span>
-        </div>
-        <div className="mt-2 flex h-[46px] items-end gap-[7px]">
-          {data.trend.map((day) => (
-            <div
-              className="group flex h-full flex-1 flex-col items-center justify-end gap-[3px]"
-              key={day.date}
-              title={`${day.date} · ${day.count} 次点检`}
-            >
-              <span
-                className="w-full max-w-4 rounded-[3px_3px_2px_2px] bg-[linear-gradient(180deg,var(--accent-500),var(--accent-100))] transition-[height] duration-[0.4s] group-hover:bg-[var(--accent-600)]"
-                style={{ height: `${Math.max(3, (day.count / maxTrend) * 100)}%` }}
-              />
-              <em className="text-[8px] not-italic text-[var(--ink-400)]">
-                {new Date(`${day.date}T00:00:00`).getDate()}
-              </em>
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
-  );
-}

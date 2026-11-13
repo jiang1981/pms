@@ -5,8 +5,6 @@ import type {
   AlertSummary,
   AppNotification,
   BaselineChange,
-  Checkin,
-  CheckinResult,
   ControlSoftware,
   FlowsData,
   FlowView,
@@ -185,12 +183,6 @@ export interface TaskInput {
   source?: 'plan' | 'ad_hoc';
   checklist?: TaskChecklistInput[];
   dependsOn?: number[];
-}
-
-export interface CheckinInput {
-  progress: number;
-  note: string;
-  blocker: string;
 }
 
 export interface DailyReportItemInput {
@@ -632,8 +624,6 @@ export const api = {
   updateTask: (id: number, input: TaskInput) =>
     request<{ task: Task }>(`/api/tasks/${id}`, json('PATCH', input)),
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
-  checkinTask: (id: number, input: CheckinInput) =>
-    request<CheckinResult>(`/api/tasks/${id}/checkins`, json('POST', input)),
   getProjectMetrics: (projectId: number | string) =>
     request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
   getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {

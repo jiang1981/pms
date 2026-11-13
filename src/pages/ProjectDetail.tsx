@@ -105,9 +105,9 @@ import {
 import { useToast } from '../components/Toast';
 import '../components/requirement-flow.css';
 
-type DetailTab = 'overview' | 'tasks' | 'checkins' | 'documents' | 'journey';
+type DetailTab = 'overview' | 'tasks' | 'documents' | 'journey';
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'checkins', 'documents', 'journey'];
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'documents', 'journey'];
 
 /** tab 一律以 ?tab= 为准；旧深链 ?tab=changes 已并入项目历程 */
 function tabFromParam(requested: string | null): DetailTab {
@@ -144,7 +144,7 @@ function CurrentTasksFooter({ total, onClick }: { total: number; onClick: () => 
 
 /**
  * 概览里的任务行：当前任务与关注事项共用同一套排版，交互由 interactive 开关决定。
- * - interactive（关注事项）：整行是按钮，有点检权限→打开点检弹窗，无权限→定位任务树；行尾 chevron。
+ * - interactive（关注事项）：整行是按钮，有写日报权限→打开日报弹窗，无权限→定位任务树；行尾 chevron。
  * - 非 interactive（当前任务）：行本身不可点，右侧独立动作按钮由调用方提供，无 chevron。
  */
 function OverviewTaskRow({
@@ -167,7 +167,7 @@ function OverviewTaskRow({
   if (!interactive) {
     return <div className={className}>{children}</div>;
   }
-  const label = canCheckin ? `点检任务：${task.title}` : `查看任务：${task.title}`;
+  const label = canCheckin ? `写日报：${task.title}` : `查看任务：${task.title}`;
   return (
     <button
       type="button"
@@ -336,7 +336,7 @@ interface BurndownModel {
   axisEnd: string;
   /** 理想线：计划起点 N 项 → 计划终点 0 项 */
   ideal: [string, number][];
-  /** 实际线：只按点检留痕的完成日期阶梯扣减，止于今天/项目收尾 */
+  /** 实际线：只按日报写回留痕的完成日期阶梯扣减，止于今天/项目收尾 */
   actual: [string, number][];
   recordedDone: number;
   doneWithoutRecord: number;
@@ -347,8 +347,8 @@ interface BurndownModel {
  * 任务燃尽口径（基于现有留痕能力，不外推）：
  * - 剩余量按叶子任务计数，与卡片内任务分布、进度同口径；
  * - 理想线：计划起点（最早任务开始日/项目开始日/创建日）线性降到计划终点（最晚任务截止日/项目结束日）；
- * - 实际线：只认点检记录中首次 progress=100 的创建日期，逐日阶梯扣减；
- *   直接改状态完成、没有点检留痕的任务无法定位完成时点，不编造日期，只在说明里标注数量。
+ * - 实际线：只认进度留痕中首次 progress=100 的创建日期，逐日阶梯扣减；
+ *   直接改状态完成、没有进度留痕的任务无法定位完成时点，不编造日期，只在说明里标注数量。
  * 无叶子任务或完全没有日期基线时返回 null，由调用方给空态。
  */
 function buildBurndown(
@@ -467,7 +467,7 @@ function buildBurndownOption(model: BurndownModel, tokens: ChartTokens): ECharts
     const date = new Date(value);
     return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
   };
-  // 两条线数据点稀疏（理想线只有起止、实际线只有点检日），坐标轴 tooltip 只会带出
+  // 两条线数据点稀疏（理想线只有起止、实际线只有写回日），坐标轴 tooltip 只会带出
   // 命中点所属的系列；这里按悬停日期直接从模型换算两条线，保证任何位置都能读两值
   const startTs = parseLocalDate(model.planStart).getTime();
   const endTs = parseLocalDate(model.planEnd).getTime();
@@ -859,15 +859,15 @@ const LIFECYCLE_NOTES: Partial<Record<ProjectStatus, { title: string; body: stri
   },
   on_hold: {
     title: '项目已暂停',
-    body: '暂停期间仍可记录任务点检；恢复为「进行中」可直接操作，其余状态变更与周期调整需发起项目变更。'
+    body: '暂停期间仍可写回日报；恢复为「进行中」可直接操作，其余状态变更与周期调整需发起项目变更。'
   },
   aborted: {
     title: '项目已中止',
-    body: '任务点检已关闭；如需恢复，可发起「重启项目」变更，审批通过后回到规划中，任务与周期保留。'
+    body: '日报写回与任务推进已关闭；如需恢复，可发起「重启项目」变更，审批通过后回到规划中，任务与周期保留。'
   },
   completed: {
     title: '项目已完成',
-    body: '任务点检与项目变更均已关闭；如需继续交付请另立新项目。'
+    body: '日报写回与项目变更均已关闭；如需继续交付请另立新项目。'
   }
 };
 
@@ -892,25 +892,6 @@ function taskGroupStates(task: Task) {
   if (leaves.some((leaf) => leaf.progress > 0 && leaf.progress < 100 && !leaf.isOverdue)) states.push('progress');
   if (leaves.some((leaf) => leaf.progress <= 0)) states.push('todo');
   return states.join(' ');
-}
-
-function createDateGroups(checkins: Checkin[]) {
-  const groups = new Map<string, Checkin[]>();
-  checkins.forEach((checkin) => {
-    const date = new Date(checkin.createdAt);
-    const key = toDateInput(date);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(checkin);
-  });
-  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-  return Array.from(groups.entries()).map(([key, items]) => {
-    const date = new Date(`${key}T00:00:00`);
-    return [
-      `${date.getMonth() + 1} 月 ${date.getDate()} 日`,
-      weekdays[date.getDay()],
-      items
-    ] as [string, string, Checkin[]];
-  });
 }
 
 function taskStateIcon(task: Task) {
@@ -1014,7 +995,7 @@ function TaskRow({
   isProjectOwner = false,
   canCheckinPermission = true,
   checkinAllowed = true,
-  checkinDisabledTitle = '项目尚未启动，暂不能点检任务',
+  checkinDisabledTitle = '项目尚未启动，暂不能填报进度',
   actorName,
   canDelete = false,
   onCheckin,
@@ -1359,7 +1340,7 @@ export default function ProjectDetail() {
     date.setHours(0, 0, 0, 0);
     return date;
   }, []);
-  /** 任务燃尽：数据来自任务叶子节点 + 点检留痕，无留痕时不画实际线 */
+  /** 任务燃尽：数据来自任务叶子节点 + 日报写回留痕，无留痕时不画实际线 */
   const burndown = useMemo(
     () => (project ? buildBurndown(leaves, data?.checkins ?? [], project, todayStart) : null),
     [project, leaves, data?.checkins, todayStart]
@@ -1627,8 +1608,8 @@ export default function ProjectDetail() {
   /** 扇区点击注册在图表初始化时，这里同步最新跳转函数 */
   jumpRef.current = jumpToTaskGroup;
   /**
-   * 概览三个列表（当前任务 / 关注事项 / 最近点检）共用：切到目标 tab 并滚到对应面板顶部。
-   * 两帧等待 tab 内容挂载；任务分解与点检记录都没有筛选与分页，被截断的记录可直接看到。
+   * 概览两个列表（当前任务 / 关注事项）共用：切到目标 tab 并滚到对应面板顶部。
+   * 两帧等待 tab 内容挂载；任务分解没有筛选与分页，被截断的任务可直接看到。
    */
   const openOverviewList = (tab: DetailTab, selector: string) => {
     setTab(tab);
@@ -1638,7 +1619,7 @@ export default function ProjectDetail() {
       })
     );
   };
-  /** 无点检权限时的统一落点：切到任务分解并高亮该任务行；定位不到时退回任务面板顶部 */
+  /** 无写日报权限时的统一落点：切到任务分解并高亮该任务行；定位不到时退回任务面板顶部 */
   const locateTaskInTree = (taskId: number) => {
     setTab('tasks');
     requestAnimationFrame(() =>
@@ -1652,22 +1633,6 @@ export default function ProjectDetail() {
         row.classList.add('task-row-located');
         row.focus({ preventScroll: true });
         window.setTimeout(() => row.classList.remove('task-row-located'), 1600);
-      })
-    );
-  };
-  /** 概览最近点检的落点：切到点检记录 tab，滚到该条记录并短暂高亮 */
-  const locateCheckinRecord = (checkinId: number) => {
-    setTab('checkins');
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const item = document.querySelector<HTMLElement>(`[data-checkin-id="${checkinId}"]`);
-        if (!item) {
-          document.querySelector('.checkin-timeline-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          return;
-        }
-        item.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        item.classList.add('timeline-item-located');
-        window.setTimeout(() => item.classList.remove('timeline-item-located'), 1600);
       })
     );
   };
@@ -1686,10 +1651,10 @@ export default function ProjectDetail() {
   /** 右侧只放 3 条，其余合并为「另 N 项」，避免页头被风险列表撑高 */
   const visibleRiskItems = riskItems.slice(0, 3);
   const riskOverflow = riskItems.length - visibleRiskItems.length;
-  /** 逾期/阻塞/临近截止跳到点检记录；Issue 回概览并滚动到 Issue 区块 */
+  /** 逾期/阻塞/临近截止跳到任务分解；Issue 回概览并滚动到 Issue 区块 */
   const jumpFromRisk = (key: string) => {
     if (key !== 'issue') {
-      setTab('checkins');
+      setTab('tasks');
       return;
     }
     const scrollToIssues = () =>
@@ -1709,14 +1674,14 @@ export default function ProjectDetail() {
   const targetNode = targetChange?.nodes.find((node) => node.id === decisionTarget?.nodeId) ?? null;
   const isPlanning = project.status === 'planning';
   const isClosed = project.status === 'completed' || project.status === 'aborted';
-  /** 项目启动前（规划中 / 启动确认中）不允许点检；进行中若启动确认未完成或变更审批中也暂不允许 */
+  /** 项目启动前（规划中 / 启动确认中）不允许填报进度；进行中若启动确认未完成或变更审批中也暂不允许 */
   const startup = data.startup;
   const startupActive = Boolean(startup?.active);
   const startupInvite = startup?.myInvite ?? null;
   const startupAutoConfirmed = Boolean(startupInvite?.comment?.includes('自动确认'));
   const needsStartupConfirm = Boolean(startupActive && startupInvite?.status === 'pending');
 
-  /** 任务负责人可点检并在自己的任务下拆子任务；一级任务与状态流转仍由项目负责人维护。 */
+  /** 任务负责人可写日报并在自己的任务下拆子任务；一级任务与状态流转仍由项目负责人维护。 */
   const isProjectManager =
     can('project:settings') && (actor?.dataScope === 'all' || project.owner === actor?.name);
   const isProjectOwner = Boolean(actor?.name) && (actor?.dataScope === 'all' || project.owner === actor?.name);
@@ -1811,23 +1776,21 @@ export default function ProjectDetail() {
       project.status === 'aborted' ||
       project.status === 'on_hold'
   );
-  /** 点检禁用原因：与后端 409 文案保持一致 */
+  /** 进度填报禁用原因：与后端写回校验文案保持一致 */
   const checkinBlockedReason =
     project.status === 'in_progress'
       ? startupConfirming
-        ? '启动确认未完成，暂不能点检任务'
+        ? '启动确认未完成，暂不能填报进度'
         : changeReviewing
-          ? '变更审批中，暂不能点检任务'
+          ? '变更审批中，暂不能填报进度'
           : ''
       : '';
   const checkinAllowed = !isPlanning && !isClosed && !checkinBlockedReason;
-  /** 点检入口统一判定：与后端 POST /api/tasks/:id/checkins 三层校验一致——角色权限、任务责任人/项目负责人、项目状态 */
+  /** 日报入口统一判定：与后端写回的三层校验一致——角色权限、任务责任人/项目负责人、项目状态 */
   const canCheckinTask = (task: Task) =>
     checkinAllowed &&
     can('project:checkin') &&
     (assigneeNames(task).includes(actor?.name ?? '') || isProjectOwner);
-  /** 跳转任务列的入口只在至少有一个可点检任务时出现，避免无权限时给出无效 CTA */
-  const hasCheckinTask = leaves.some(canCheckinTask);
   const canCreateChange = Boolean(
     isProjectOwner &&
       !isPlanning &&
@@ -2332,8 +2295,6 @@ export default function ProjectDetail() {
         ? '项目经理'
         : '项目成员';
 
-  const dateGroups = createDateGroups(data.checkins);
-
   /** 概览卡正文：仅展示非空字段，避免渲染空标题 */
   const briefDescription = (project.description ?? '').trim();
   const briefGoal = (project.goal ?? '').trim();
@@ -2399,7 +2360,6 @@ export default function ProjectDetail() {
         items={[
           { key: 'overview', label: '项目概览' },
           { key: 'tasks', label: '任务分解', count: taskStats.total },
-          { key: 'checkins', label: '点检记录', count: data.checkins.length },
           { key: 'documents', label: '项目文档', count: documents.length },
           { key: 'journey', label: '项目历程', count: journeySorted.length }
         ]}
@@ -2789,20 +2749,20 @@ export default function ProjectDetail() {
                   role="img"
                   aria-label={`任务燃尽：共 ${burndown.total} 项，计划 ${burndown.planStart} 至 ${burndown.planEnd} 由 ${burndown.total} 项降至 0；${
                     burndown.hasHistory
-                      ? `实际线按 ${burndown.recordedDone} 条点检完成记录阶梯下降`
-                      : '暂无点检完成记录，仅显示理想线'
+                      ? `实际线按 ${burndown.recordedDone} 条日报写回记录阶梯下降`
+                      : '暂无进度写回记录，仅显示理想线'
                   }`}
                 >
                   <EChart className="status-burndown-canvas w-full h-full" option={burndownOption} />
                 </div>
                 <p className="status-burndown-note mt-1.5 mx-0 mb-0 text-[var(--ink-400)] text-[10px] leading-[1.5]">
                   {burndown.hasHistory
-                    ? `实际线按点检中首次达成 100% 的日期还原${
+                    ? `实际线按日报写回中首次达成 100% 的日期还原${
                         burndown.doneWithoutRecord
                           ? `；另有 ${burndown.doneWithoutRecord} 项已完成任务无完成留痕，未计入`
                           : ''
                       }。`
-                    : `暂无点检完成记录，仅显示理想线${
+                    : `暂无进度写回记录，仅显示理想线${
                         burndown.doneWithoutRecord
                           ? `；已有 ${burndown.doneWithoutRecord} 项任务完成但无完成留痕，无法还原时点`
                           : ''
@@ -2858,7 +2818,7 @@ export default function ProjectDetail() {
             </div>
             <ul className="status-current-list flex flex-col gap-[2px] m-0 p-0 list-none [&>.status-current-item:last-child_.status-current-row]:after:hidden">
               {visibleCurrentTaskRows.map(({ task, deadline }) => {
-                // 与任务分解表格同一判定：有权限点检，无权限则跳到任务分解定位该行
+                // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
                 const canCheckin = canCheckinTask(task);
                 const content = (
                   <>
@@ -2904,7 +2864,7 @@ export default function ProjectDetail() {
                       interactive={false}
                     >
                       {content}
-                      {/* 行本身不可点：有权限给「点检」，无权限给「查看任务」定位到任务树 */}
+                      {/* 行本身不可点：有权限给「写日报」，无权限给「查看任务」定位到任务树 */}
                       <button
                         type="button"
                         className={`btn btn-sm status-current-action shrink-0 ${
@@ -3112,7 +3072,7 @@ export default function ProjectDetail() {
       )}
 
       {tab === 'overview' && (
-        <div className="project-overview-grid grid grid-cols-[minmax(0,1.72fr)_minmax(320px,1fr)] items-start gap-[18px] [grid-template-areas:'activity_attention'_'coverage_attention'_'resources_resources'] [&>.panel]:flex [&>.panel]:flex-col [&>.panel]:min-w-0 [&>.panel>.panel-header]:shrink-0 [&_.proj-issue-list]:flex [&_.proj-issue-list]:flex-auto [&_.proj-issue-list]:flex-col [&_.proj-issue-list]:gap-0 [&_.proj-issue-list]:px-[15px] [&_.proj-issue-list]:pt-[6px] [&_.proj-issue-list]:pb-[17px] [&_.recent-checkin-list]:flex [&_.recent-checkin-list]:flex-auto [&_.recent-checkin-list]:flex-col [&_.recent-checkin-list]:gap-0 [&_.recent-checkin-list]:px-[15px] [&_.recent-checkin-list]:pt-[6px] [&_.recent-checkin-list]:pb-[17px] [&_.project-release-list]:flex [&_.project-release-list]:flex-auto [&_.project-release-list]:flex-col [&_.project-release-list]:gap-0 [&_.project-release-list]:px-[15px] [&_.project-release-list]:pt-[6px] [&_.project-release-list]:pb-[17px] [&_.project-doc-list]:flex [&_.project-doc-list]:flex-auto [&_.project-doc-list]:flex-col [&_.project-doc-list]:gap-0 [&_.project-doc-list]:px-[15px] [&_.project-doc-list]:pt-[6px] [&_.project-doc-list]:pb-[17px] [&_.recent-checkin-row]:min-h-[88px] [&_.recent-checkin-row]:items-center [&_.recent-checkin-row]:gap-[9px] [&_.recent-checkin-row]:px-[9px] [&_.recent-checkin-row]:py-[11px] [&_.recent-checkin-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.recent-checkin-row]:rounded-lg [&_.risk-row]:min-h-[88px] [&_.risk-row]:items-center [&_.risk-row]:gap-[9px] [&_.risk-row]:px-[9px] [&_.risk-row]:py-[11px] [&_.risk-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.risk-row]:rounded-lg [&_.proj-issue-row]:min-h-[88px] [&_.proj-issue-row]:items-center [&_.proj-issue-row]:gap-[9px] [&_.proj-issue-row]:px-[9px] [&_.proj-issue-row]:py-[11px] [&_.proj-issue-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.proj-issue-row]:rounded-lg [&_.project-release-row]:min-h-[88px] [&_.project-release-row]:items-center [&_.project-release-row]:gap-[9px] [&_.project-release-row]:px-[9px] [&_.project-release-row]:py-[11px] [&_.project-release-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-release-row]:rounded-lg [&_.project-doc-row]:min-h-[88px] [&_.project-doc-row]:items-center [&_.project-doc-row]:gap-[9px] [&_.project-doc-row]:px-[9px] [&_.project-doc-row]:py-[11px] [&_.project-doc-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-doc-row]:rounded-lg max-[621px]:[&_.project-doc-row]:items-start max-[481px]:[&_.project-doc-row]:flex-wrap [&_.owner-chip]:text-[10px]! [&_.priority-tag]:h-[18px]! [&_.priority-tag]:px-[5px]! [&_.priority-tag]:rounded-[4px]! [&_.priority-tag]:text-[9px]! [&_.priority-tag]:font-semibold! [&_.issue-type-tag]:h-[18px]! [&_.issue-type-tag]:px-[5px]! [&_.issue-type-tag]:rounded-[4px]! [&_.issue-type-tag]:text-[9px]! [&_.issue-type-tag]:font-medium! [&_.project-release-row_.badge]:h-[18px]! [&_.project-release-row_.badge]:px-[5px]! [&_.project-release-row_.badge]:rounded-[4px]! [&_.project-release-row_.badge]:text-[9px]! [&_.project-release-row_.badge]:font-semibold! max-[1081px]:grid-cols-1 max-[1081px]:[grid-template-areas:'attention'_'activity'_'coverage'_'resources']">
+        <div className="project-overview-grid grid grid-cols-[minmax(0,1.72fr)_minmax(320px,1fr)] items-start gap-[18px] [grid-template-areas:'coverage_attention'_'resources_resources'] [&>.panel]:flex [&>.panel]:flex-col [&>.panel]:min-w-0 [&>.panel>.panel-header]:shrink-0 [&_.proj-issue-list]:flex [&_.proj-issue-list]:flex-auto [&_.proj-issue-list]:flex-col [&_.proj-issue-list]:gap-0 [&_.proj-issue-list]:px-[15px] [&_.proj-issue-list]:pt-[6px] [&_.proj-issue-list]:pb-[17px] [&_.project-release-list]:flex [&_.project-release-list]:flex-auto [&_.project-release-list]:flex-col [&_.project-release-list]:gap-0 [&_.project-release-list]:px-[15px] [&_.project-release-list]:pt-[6px] [&_.project-release-list]:pb-[17px] [&_.project-doc-list]:flex [&_.project-doc-list]:flex-auto [&_.project-doc-list]:flex-col [&_.project-doc-list]:gap-0 [&_.project-doc-list]:px-[15px] [&_.project-doc-list]:pt-[6px] [&_.project-doc-list]:pb-[17px] [&_.risk-row]:min-h-[88px] [&_.risk-row]:items-center [&_.risk-row]:gap-[9px] [&_.risk-row]:px-[9px] [&_.risk-row]:py-[11px] [&_.risk-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.risk-row]:rounded-lg [&_.proj-issue-row]:min-h-[88px] [&_.proj-issue-row]:items-center [&_.proj-issue-row]:gap-[9px] [&_.proj-issue-row]:px-[9px] [&_.proj-issue-row]:py-[11px] [&_.proj-issue-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.proj-issue-row]:rounded-lg [&_.project-release-row]:min-h-[88px] [&_.project-release-row]:items-center [&_.project-release-row]:gap-[9px] [&_.project-release-row]:px-[9px] [&_.project-release-row]:py-[11px] [&_.project-release-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-release-row]:rounded-lg [&_.project-doc-row]:min-h-[88px] [&_.project-doc-row]:items-center [&_.project-doc-row]:gap-[9px] [&_.project-doc-row]:px-[9px] [&_.project-doc-row]:py-[11px] [&_.project-doc-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-doc-row]:rounded-lg max-[621px]:[&_.project-doc-row]:items-start max-[481px]:[&_.project-doc-row]:flex-wrap [&_.owner-chip]:text-[10px]! [&_.priority-tag]:h-[18px]! [&_.priority-tag]:px-[5px]! [&_.priority-tag]:rounded-[4px]! [&_.priority-tag]:text-[9px]! [&_.priority-tag]:font-semibold! [&_.issue-type-tag]:h-[18px]! [&_.issue-type-tag]:px-[5px]! [&_.issue-type-tag]:rounded-[4px]! [&_.issue-type-tag]:text-[9px]! [&_.issue-type-tag]:font-medium! [&_.project-release-row_.badge]:h-[18px]! [&_.project-release-row_.badge]:px-[5px]! [&_.project-release-row_.badge]:rounded-[4px]! [&_.project-release-row_.badge]:text-[9px]! [&_.project-release-row_.badge]:font-semibold! max-[1081px]:grid-cols-1 max-[1081px]:[grid-template-areas:'attention'_'coverage'_'resources']">
             <div className="overview-resources grid [grid-area:resources] [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-[18px] min-w-0 [&>section]:mb-0 [&>.panel]:flex [&>.panel]:flex-col [&>.panel>.panel-header]:shrink-0 max-[1061px]:grid-cols-1 max-[761px]:grid-cols-1">
             <section className="panel project-docs-panel mb-4">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
@@ -3240,94 +3200,6 @@ export default function ProjectDetail() {
             )}
             </div>
 
-            <section className="panel recent-checkins-panel overview-activity [grid-area:activity] min-w-0">
-              <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-                <div className="detail-card-head-row">
-                  <DetailKicker text="RECENT CHECK-INS" />
-                  <div className="detail-card-head-actions [&>.btn]:flex-none [&>.project-release-action]:flex-none">
-                    {/* 入口图标与项目 Issue 卡统一为外链样式；点击仍切到点检记录页签 */}
-                    <button
-                      type="button"
-                      className="detail-card-head-link inline-flex shrink-0 items-center justify-center w-6 h-6 p-0 border-0 rounded-[6px] bg-transparent text-[var(--ink-400)] leading-none transition-colors hover:text-[var(--accent-600)] hover:bg-[var(--hover-surface)] focus-visible:text-[var(--accent-600)] focus-visible:bg-[var(--hover-surface)]"
-                      aria-label="在点检记录页签查看全部点检记录"
-                      title="在点检记录页签查看全部点检记录"
-                      onClick={() => openOverviewList('checkins', '.checkin-timeline-panel')}
-                    >
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                <div className="detail-card-head-copy min-w-0 mt-0.5">
-                  <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
-                    <h2 className="panel-title">最近点检</h2>
-                    {data.checkins.length > 0 && (
-                      <span className="detail-card-head-count">{data.checkins.length} 条记录</span>
-                    )}
-                  </div>
-                  <p>任务推进与风险变化的最新记录</p>
-                </div>
-              </div>
-              {data.checkins.length === 0 ? (
-                <EmptyState
-                  icon={ClipboardCheck}
-                  compact
-                  title="暂无点检记录"
-                  description={
-                    hasCheckinTask
-                      ? '进入任务分解，对执行中的任务记录第一次进展。'
-                      : '查看任务分解，了解任务分工、负责人与当前进度。'
-                  }
-                  action={
-                    hasCheckinTask ? (
-                      <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
-                        开始第一次点检
-                      </button>
-                    ) : (
-                      <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
-                        查看任务分解
-                      </button>
-                    )
-                  }
-                />
-              ) : (
-                <div className="recent-checkin-list">
-                  {data.checkins.slice(0, OVERVIEW_LIST_LIMIT).map((checkin) => (
-                    <button
-                      type="button"
-                      className="recent-checkin-row relative flex items-start gap-[9px] w-full px-[9px] py-[11px] pr-[calc(var(--list-row-inset)+25px)] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left no-underline cursor-pointer transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]"
-                      key={checkin.id}
-                      aria-label={`查看点检记录：${checkin.taskTitle}`}
-                      title={`查看点检记录：${checkin.taskTitle}`}
-                      onClick={() => locateCheckinRecord(checkin.id)}
-                    >
-                      <div className="recent-checkin-main min-w-0 flex-1 [&>strong]:block [&>strong]:overflow-hidden [&>strong]:text-[var(--ink-800)] [&>strong]:text-[11.5px] [&>strong]:font-semibold [&>strong]:leading-[1.4] [&>strong]:truncate [&>p]:flex [&>p]:items-center [&>p]:gap-[5px] [&>p]:min-w-0 [&>p]:mt-1 [&>p]:text-[var(--ink-500)] [&>p]:text-[10px] [&>p]:leading-[1.55]">
-                        <strong>{checkin.taskTitle}</strong>
-                        <p>
-                          <span className="recent-checkin-note overflow-hidden min-w-0 flex-auto truncate">{checkin.note}</span>
-                          {checkin.blocker ? (
-                            <span className="recent-checkin-blocker inline-flex items-center gap-1 flex-none basis-auto min-w-0 max-w-[45%] overflow-hidden text-[var(--danger-600)] text-[9.5px] truncate">
-                              <AlertTriangle size={11} /> {checkin.blocker}
-                            </span>
-                          ) : null}
-                        </p>
-                        <span className="recent-checkin-meta flex items-center gap-1 min-w-0 mt-1 text-[var(--ink-400)] text-[9.5px] [&>span]:shrink-0 [&>span]:whitespace-nowrap [&>.owner-chip]:shrink [&>.owner-chip]:grow-0 [&>.owner-chip]:basis-auto [&>.owner-chip]:min-w-0 [&>.owner-chip]:text-[10px]!">
-                          <TaskOwnersChip task={{ assignee: checkin.author }} />
-                          <span>· {timeAgo(checkin.createdAt)}</span>
-                          <em className="recent-checkin-delta inline-flex items-center ml-auto shrink-0 px-[5px] py-px rounded-[4px] bg-[var(--accent-50)] text-[var(--accent-700)] [font-family:var(--font-display)] text-[9px] not-italic font-semibold">
-                            +{checkin.progress - checkin.previousProgress}%
-                            {checkin.previousProgress ? (
-                              <span className="recent-checkin-delta-current ml-0.5 text-[var(--accent-600)] [font-family:var(--font-body)] text-[8.5px] font-medium whitespace-nowrap">（当前 {checkin.progress}%）</span>
-                            ) : null}
-                          </em>
-                        </span>
-                      </div>
-                      <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-
             <section className="panel daily-coverage-panel [grid-area:coverage] min-w-0">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
@@ -3434,7 +3306,7 @@ export default function ProjectDetail() {
               {attentionItems.length ? (
                 <div className="flex flex-auto flex-col gap-0 px-[15px] pt-[6px] pb-[17px]">
                   {visibleAttentionItems.map(({ task, reason }) => {
-                    // 与任务分解表格同一判定：有权限点检，无权限则跳到任务分解定位该行
+                    // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
                     const canCheckin = canCheckinTask(task);
                     return (
                       <OverviewTaskRow
@@ -3609,7 +3481,7 @@ export default function ProjectDetail() {
                       isProjectOwner={isProjectOwner}
                       canCheckinPermission={can('project:checkin')}
                       checkinAllowed={checkinAllowed}
-                      checkinDisabledTitle={checkinBlockedReason || '项目尚未启动，暂不能点检任务'}
+                      checkinDisabledTitle={checkinBlockedReason || '项目尚未启动，暂不能填报进度'}
                       actorName={actor?.name ?? ''}
                       onCheckin={openTaskDailyReport}
                       onEdit={(task) => setTaskModal({ open: true, task })}
@@ -3669,135 +3541,6 @@ export default function ProjectDetail() {
               }
             />
           )}
-        </section>
-      )}
-
-      {tab === 'checkins' && (
-        <section className="checkin-tab flex flex-col gap-[18px]">
-          <div className="checkin-summary-strip flex items-center gap-0 px-[18px] py-[13px] border border-[var(--line)] rounded-[13px] bg-[var(--surface)] shadow-[var(--shadow-sm)] [&>div]:flex [&>div]:items-center [&>div]:gap-[9px] [&>div]:min-w-0 [&>div]:px-[22px] [&>div]:py-0.5 [&>div]:border-r [&>div]:border-[var(--line)] [&>div:first-child]:pl-0 [&>div>div]:flex [&>div>div]:flex-col [&>div>div]:gap-px [&_span:not(.checkin-summary-icon)]:text-[var(--ink-400)] [&_span:not(.checkin-summary-icon)]:text-[9.5px] [&_strong]:text-[var(--ink-800)] [&_strong]:[font-family:var(--font-display)] [&_strong]:text-[14px] [&_strong]:font-[650] [&>button]:ml-auto [&>button]:shrink-0 max-[901px]:flex-wrap max-[901px]:gap-3 max-[901px]:[&>div]:flex-1 max-[901px]:[&>div]:min-w-[130px] max-[901px]:[&>div]:border-r-0 max-[901px]:[&>div]:p-0 max-[901px]:[&>button]:w-full max-[901px]:[&>button]:ml-0 max-[481px]:px-[14px] max-[481px]:py-3 max-[481px]:[&>div]:flex-[1_1_100%] max-[481px]:[&>div]:py-[3px] max-[481px]:[&>div]:border-b max-[481px]:[&>div]:border-[var(--line)] max-[481px]:[&>div]:min-w-[115px] max-[481px]:[&>div:last-of-type]:border-b-0">
-            <div>
-              <span className="checkin-summary-icon inline-flex items-center justify-center w-[31px] h-[31px] shrink-0 rounded-lg text-[var(--accent-600)] bg-[var(--accent-50)]">
-                <ClipboardCheck size={16} />
-              </span>
-              <div>
-                <span>累计点检</span>
-                <strong>{data.checkins.length} 条</strong>
-              </div>
-            </div>
-            <div>
-              <span className="checkin-summary-icon icon-info text-[var(--info-600)] bg-[var(--info-50)]">
-                <Activity size={16} />
-              </span>
-              <div>
-                <span>本周新增</span>
-                <strong>
-                  {data.checkins.filter((checkin) => {
-                    const date = new Date(checkin.createdAt);
-                    const now = new Date();
-                    const weekStart = new Date(now);
-                    weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-                    weekStart.setHours(0, 0, 0, 0);
-                    return date >= weekStart;
-                  }).length}{' '}
-                  条
-                </strong>
-              </div>
-            </div>
-            <div>
-              <span className="checkin-summary-icon icon-warning text-[var(--warning-700)] bg-[var(--warning-50)]">
-                <AlertTriangle size={16} />
-              </span>
-              <div>
-                <span>风险记录</span>
-                <strong>{data.checkins.filter((checkin) => checkin.blocker).length} 条</strong>
-              </div>
-            </div>
-            {hasCheckinTask ? (
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => setTab('tasks')}
-              >
-                <ClipboardCheck size={13} /> 去任务列表点检
-              </button>
-            ) : null}
-          </div>
-
-          <div className="panel checkin-timeline-panel">
-            <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-              <div className="detail-card-head-row">
-                <DetailKicker text="CHECK-INS" />
-              </div>
-              <div className="detail-card-head-copy min-w-0 mt-0.5">
-                <h2 className="panel-title">点检记录</h2>
-                <p>每条记录均保留原始进度、进展说明与阻塞情况</p>
-              </div>
-            </div>
-            {data.checkins.length === 0 ? (
-              <EmptyState
-                icon={ClipboardCheck}
-                title="暂无点检记录"
-                description="执行中的任务需要定期点检，让项目进度保持透明。"
-                action={
-                  hasCheckinTask ? (
-                    <button className="btn btn-primary btn-sm" onClick={() => setTab('tasks')}>
-                      开始第一次点检
-                    </button>
-                  ) : (
-                    <button className="btn btn-secondary btn-sm" onClick={() => setTab('tasks')}>
-                      查看任务分解
-                    </button>
-                  )
-                }
-              />
-            ) : (
-              <div className="checkin-groups px-[22px] pt-[5px] pb-[23px] max-[761px]:px-4 max-[761px]:pt-px max-[761px]:pb-[17px]">
-                {dateGroups.map(([label, weekday, items]) => (
-                  <div className="checkin-day-group mt-[18px]" key={label}>
-                    <div className="checkin-day-head flex items-baseline gap-[7px] pb-[10px] border-b border-[var(--line)] [&_strong]:text-[var(--ink-800)] [&_strong]:text-[11px] [&_strong]:font-semibold [&_span]:text-[var(--ink-400)] [&_span]:text-[9px] [&_em]:ml-auto [&_em]:text-[var(--ink-400)] [&_em]:text-[8.5px] [&_em]:not-italic">
-                      <strong>{label}</strong>
-                      <span>{weekday}</span>
-                      <em>{items.length} 条点检</em>
-                    </div>
-                    <div className="checkin-timeline pt-[13px]">
-                      {items.map((checkin) => (
-                        <div className="timeline-item flex gap-[10px] min-h-[78px] max-[481px]:gap-[7px] [&:last-child_.timeline-rail>span:not(.avatar)]:bg-transparent" key={checkin.id} data-checkin-id={checkin.id}>
-                          <div className="timeline-rail flex w-[30px] shrink-0 flex-col items-center [&>span:not(.avatar)]:w-px [&>span:not(.avatar)]:flex-1 [&>span:not(.avatar)]:mt-[5px] [&>span:not(.avatar)]:bg-[var(--line)]">
-                            <Avatar name={checkin.author} size={30} />
-                            <span />
-                          </div>
-                          <div className="timeline-card flex-1 min-w-0 mb-[11px] px-[13px] py-[11px] border border-[var(--line)] rounded-[10px] bg-[#fcfdfb] max-[481px]:px-[10px] max-[481px]:py-[9px]">
-                            <div className="timeline-head flex items-start justify-between gap-[15px] max-[761px]:flex-col max-[761px]:gap-1 [&>div]:flex [&>div]:items-center [&>div]:flex-wrap [&>div]:gap-1 [&>div]:text-[var(--ink-400)] [&>div]:text-[9px] [&_strong]:text-[var(--ink-700)] [&_strong]:text-[9.5px] [&_strong]:font-semibold">
-                              <div>
-                                <strong>{checkin.author}</strong>
-                                <span>更新了任务</span>
-                                <span className="timeline-task text-[var(--accent-700)] font-medium">{checkin.taskTitle}</span>
-                              </div>
-                              <span className="timeline-time shrink-0 text-[var(--ink-400)] text-[8.5px]">{formatShortDateTime(checkin.createdAt)}</span>
-                            </div>
-                            <div className="timeline-progress flex items-center gap-[5px] mt-[7px] text-[var(--ink-400)] text-[9px] [&_strong]:text-[var(--ink-800)] [&_strong]:[font-family:var(--font-display)] [&_strong]:text-[10px] [&_strong]:font-[650]">
-                              <span>{checkin.previousProgress}%</span>
-                              <ArrowRight size={12} />
-                              <strong>{checkin.progress}%</strong>
-                              <div className="timeline-progress-bar w-[95px] ml-1 max-[761px]:w-[70px]">
-                                <ProgressBar value={checkin.progress} height={4} />
-                              </div>
-                            </div>
-                            <p className="timeline-note mt-[7px] text-[var(--ink-600)] text-[10px] leading-[1.65]">{checkin.note}</p>
-                            {checkin.blocker && (
-                              <div className="timeline-blocker flex items-start gap-[5px] mt-[7px] px-2 py-[7px] rounded-[6px] bg-[var(--danger-50)] text-[var(--danger-700)] text-[9px] leading-[1.5] [&>svg]:shrink-0 [&>svg]:mt-px">
-                                <AlertTriangle size={12} />
-                                <span>{checkin.blocker}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </section>
       )}
 
