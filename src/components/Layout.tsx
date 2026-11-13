@@ -33,22 +33,23 @@ import { Avatar } from './ui';
 const THIN_SCROLL =
   '[scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-0 [&::-webkit-scrollbar-thumb]:bg-[rgba(255,255,255,0.16)] [&::-webkit-scrollbar-thumb]:[background-clip:content-box] [&::-webkit-scrollbar-thumb:hover]:bg-[rgba(255,255,255,0.28)]';
 
+/* 基础样式不再内置 hover 字色：激活项是浅底深字，任何 hover 亮色都会让它变成白底白字 */
 const NAV_ITEM_BASE =
-  'relative flex items-center gap-[11px] rounded-[10px] px-3 no-underline transition-[background,color,transform] duration-[180ms] hover:bg-[rgba(255,255,255,0.055)] hover:text-[#f3f7f4]!';
+  'relative flex items-center gap-[11px] rounded-[10px] px-3 no-underline transition-[background,color,transform] duration-[180ms]';
 
 /** 一级项 / 子项两套口径；子项激活标记左移 24px，挂在一级项下时贴左 0 */
 function navItemClass(active: boolean, sub: boolean, stacked: boolean) {
   if (sub) {
-    return `${NAV_ITEM_BASE} ml-1.5 min-h-[38px] rounded-l-none rounded-r-[8px] border-y-0 border-l border-r-0 border-solid border-[rgba(255,255,255,0.08)] text-[12.5px] [font-weight:450] hover:bg-[rgba(255,255,255,0.04)]! hover:text-[#eaf0ec]! [@media(max-height:820px)]:min-h-[30px] [@media(max-height:820px)]:text-[12px] ${
+    return `${NAV_ITEM_BASE} ml-1.5 min-h-[38px] rounded-l-none rounded-r-[8px] border-y-0 border-l border-r-0 border-solid border-[rgba(255,255,255,0.08)] text-[12.5px] [font-weight:450] [@media(max-height:820px)]:min-h-[30px] [@media(max-height:820px)]:text-[12px] ${
       active
         ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! after:absolute after:h-[22px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-[''] ${stacked ? 'after:left-0' : 'after:left-[-24px]'}`
-        : 'text-[#8da59b]!'
+        : 'text-[#8da59b]! hover:bg-[rgba(255,255,255,0.04)]! hover:text-[#eaf0ec]!'
     }`;
   }
   return `${NAV_ITEM_BASE} min-h-[43px] text-[13px] font-medium [@media(max-height:820px)]:min-h-[34px] ${
     active
       ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! shadow-[0_7px_16px_rgba(4,15,11,0.18)] after:absolute after:left-[-18px] after:h-[18px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-['']`
-      : 'text-[#a8bbb2]!'
+      : 'text-[#a8bbb2]! hover:bg-[rgba(255,255,255,0.055)] hover:text-[#f3f7f4]!'
   }`;
 }
 
