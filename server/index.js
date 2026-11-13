@@ -20,6 +20,7 @@ import {
   startAlertScheduler
 } from './alerts.js';
 import { projectEarnedValue, projectSeries } from './earned-value.js';
+import { lockProjectBaseline } from './baseline.js';
 import {
   baselineChangeFromItem,
   createBaselineChange,
@@ -4126,50 +4127,6 @@ function requireWritableProject(req, action) {
   assertProjectWritable(project, action);
   return project;
 }
-
-/** 提交基线：固化叶子任务的 BAC 与计划日期，之后计划调整只能走项目变更。 */
-app.post(
-  '/api/projects/:id/baseline',
-  route((req, res) => {
-    assertPermission(req, 'project:settings');
-    const project = requireWritableProject(req, '提交基线');
-    if (project.baselineLockedAt) throw httpError(409, '项目基线已锁定，如需调整请发起项目变更');
-    const tasks = allTasks().filter((task) => task.projectId === project.id);
-    const leaves = leafTasks(tasks);
-    if (!leaves.length) throw httpError(400, '请先拆解叶子任务再提交基线');
-    const invalid = leaves.find(
-      (task) => !(Number(task.bacHours) > 0) || !task.startDate || !task.dueDate
-    );
-    if (invalid) {
-      throw httpError(400, `任务「${invalid.title}」缺少 BAC 或计划日期，无法提交基线`);
-    }
-    const bacTotal = leaves.reduce((sum, task) => sum + Number(task.bacHours), 0);
-    const finishDate = leaves.reduce(
-      (max, task) => (task.dueDate > max ? task.dueDate : max),
-      leaves[0].dueDate
-    );
-    const now = new Date().toISOString();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(
-        `UPDATE projects SET baselineLockedAt = ?, baselineFinishDate = ?, baselineBacHours = ?, updatedAt = ?
-         WHERE id = ?`
-      ).run(now, finishDate, bacTotal, now, project.id);
-      const update = db.prepare(
-        `UPDATE tasks SET baselineBacHours = bacHours, baselineStartDate = startDate, baselineDueDate = dueDate
-         WHERE id = ?`
-      );
-      leaves.forEach((task) => update.run(task.id));
-      auditWork('project', project.id, 'baseline', '', finishDate, req.actorName, `基线 BAC ${bacTotal} 小时，完成日期 ${finishDate}`);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-    audit(req.actor, 'submit_baseline', project.code, `基线锁定：${leaves.length} 个叶子任务，BAC ${bacTotal} 小时`);
-    res.json(projectPayload(req, project.id));
-  })
-);
 
 app.get(
   '/api/projects/:id/metrics',
@@ -8392,7 +8349,52 @@ app.use((error, req, res, next) => {
   });
 });
 
+/**
+ * 历史项目兼容：已启动但没有基线的项目，按当前任务估算补建一次基线（幂等）。
+ * 无叶子任务或缺少计划日期的项目不静默跳过，启动日志会列出原因。
+ */
+function backfillProjectBaselines() {
+  const perDay = Number(getConfig('hoursPerDay')) || 8;
+  // 已启动项目里 BAC 为空的任务按估算补写，保证基线与 EVM 口径一致（幂等）。
+  const synced = db
+    .prepare(
+      `UPDATE tasks SET bacHours = MAX(1, COALESCE(estimateDays, 1)) * ?
+       WHERE (bacHours IS NULL OR bacHours <= 0)
+         AND projectId IN (SELECT id FROM projects WHERE status != 'planning')`
+    )
+    .run(perDay);
+  if (synced?.changes) console.log(`[baseline] 已按估算补齐 ${synced.changes} 个已启动项目任务的 BAC`);
+
+  const projects = db
+    .prepare(
+      `SELECT * FROM projects
+       WHERE baselineLockedAt IS NULL AND status IN ('in_progress', 'on_hold', 'completed', 'aborted')`
+    )
+    .all();
+  if (!projects.length) return;
+  const skipped = [];
+  let locked = 0;
+  db.exec('BEGIN');
+  try {
+    for (const project of projects) {
+      const result = lockProjectBaseline(project.id, '系统', {
+        reason: '历史项目补建（按当前任务估算）',
+        now: new Date().toISOString()
+      });
+      if (result?.skipped) skipped.push(`${project.code} ${project.name}：${result.reason}`);
+      else if (result) locked += 1;
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  if (locked) console.log(`[baseline] 已为 ${locked} 个已启动项目补建基线（BAC 与计划日期按当前任务估算）`);
+  skipped.forEach((item) => console.log(`[baseline] 跳过补建：${item}`));
+}
+
 repairDuplicateReportApplications();
+backfillProjectBaselines();
 startSnapshotScheduler();
 startAlertScheduler();
 

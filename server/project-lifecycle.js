@@ -10,6 +10,7 @@ import {
 } from './domain.js';
 import { dateRangeLabel, daysBetween, toDateStr } from './date.js';
 import { httpError } from './validate.js';
+import { lockProjectBaseline } from './baseline.js';
 
 export const PROJECT_TRANSITIONS = {
   planning: ['in_progress'],
@@ -413,6 +414,11 @@ function startupErrorText(check) {
 export function performProjectLaunch(project, actorName, tasks, check) {
   const now = new Date().toISOString();
   db.prepare("UPDATE projects SET status = 'in_progress', updatedAt = ? WHERE id = ?").run(now, project.id);
+  // 启动确认通过即锁定基线，与项目进入执行处于同一事务，之后调整只能走项目变更。
+  const baseline = lockProjectBaseline(project.id, actorName, {
+    reason: '启动确认完成自动锁定',
+    now
+  });
   const recipients = new Set([project.owner, ...tasks.flatMap((task) => assigneesOf(task))]);
   recipients.delete(actorName);
   for (const recipient of recipients) {
@@ -429,7 +435,7 @@ export function performProjectLaunch(project, actorName, tasks, check) {
     });
   }
   const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
-  return { project: updated, notified: recipients.size, check };
+  return { project: updated, notified: recipients.size, check, baseline };
 }
 
 /** 发起启动确认：按任务责任人去重建邀请，项目立即进入「进行中 · 启动确认中」。 */

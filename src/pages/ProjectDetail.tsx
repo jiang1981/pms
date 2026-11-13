@@ -20,7 +20,6 @@ import {
   ExternalLink,
   FileInput,
   FileText,
-  Flag,
   GitCompareArrows,
   History,
   Layers3,
@@ -1292,23 +1291,7 @@ export default function ProjectDetail() {
   const [docModalOpen, setDocModalOpen] = useState(false);
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
-  const [baselineBusy, setBaselineBusy] = useState(false);
   const [acceptanceBusy, setAcceptanceBusy] = useState<number | null>(null);
-
-  const submitBaseline = async () => {
-    if (!data?.project) return;
-    if (!window.confirm('提交后将锁定当前叶子任务的 BAC 与计划日期，后续调整需发起项目变更。确认提交基线？')) return;
-    setBaselineBusy(true);
-    try {
-      await api.submitProjectBaseline(data.project.id);
-      toast('基线已锁定');
-      reload();
-    } catch (submitError) {
-      toast(submitError instanceof Error ? submitError.message : '提交基线失败', 'error');
-    } finally {
-      setBaselineBusy(false);
-    }
-  };
 
   const decideTaskAcceptance = async (
     acceptanceId: number,
@@ -2466,14 +2449,9 @@ export default function ProjectDetail() {
               {project.baseline.bacHours ?? 0}h
             </span>
           ) : (
-            <>
-              <span className="work-baseline-hint">尚未提交基线，计划调整暂不受控</span>
-              {can('project:settings') && (
-                <button className="btn btn-secondary btn-sm" onClick={submitBaseline} disabled={baselineBusy}>
-                  {baselineBusy ? <Spinner size={13} /> : <Flag size={13} />} 提交基线
-                </button>
-              )}
-            </>
+            <span className="work-baseline-hint">
+              基线未生成：启动确认完成后自动锁定，计划调整需走项目变更
+            </span>
           )}
         </div>
         {(data.pendingAcceptances || []).length > 0 && (

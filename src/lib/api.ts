@@ -634,8 +634,6 @@ export const api = {
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
   checkinTask: (id: number, input: CheckinInput) =>
     request<CheckinResult>(`/api/tasks/${id}/checkins`, json('POST', input)),
-  submitProjectBaseline: (projectId: number | string) =>
-    request<ProjectDetailData>(`/api/projects/${projectId}/baseline`, json('POST')),
   getProjectMetrics: (projectId: number | string) =>
     request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
   getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {
