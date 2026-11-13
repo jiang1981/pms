@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,7 +26,6 @@ import {
   FormField,
   LoadingBlock,
   Modal,
-  PageHeader,
   PriorityBadge,
   ProgressBar,
   Spinner,
@@ -252,18 +251,19 @@ function DraftTaskModal({
   );
 }
 
-export default function ProjectCreate() {
-  const [searchParams] = useSearchParams();
-  const requirementId = searchParams.get('requirementId');
-  const requirementIds = searchParams.get('requirementIds');
-  // 合并立项时第一条为主需求，其余记为附属需求
+export default function ProjectFormModal({
+  onClose,
+  requirementIds: initialRequirementIds = []
+}: {
+  onClose: () => void;
+  requirementIds?: number[];
+}) {
+  // 合并立项时第一条为主需求，其余记为附属需求；以串稳定依赖，避免父组件每次渲染触发重复拉取
+  const requirementKey = initialRequirementIds.join(',');
   const linkedIds = useMemo(() => {
-    const ids = (requirementIds || '').split(',').map((value) => Number(value.trim()));
-    const valid = ids.filter((value) => Number.isInteger(value) && value > 0);
-    const single = Number(requirementId);
-    if (!valid.length && Number.isInteger(single) && single > 0) return [single];
-    return valid.length ? Array.from(new Set(valid)) : [];
-  }, [requirementId, requirementIds]);
+    const valid = initialRequirementIds.filter((value) => Number.isInteger(value) && value > 0);
+    return Array.from(new Set(valid));
+  }, [requirementKey]);
   const navigate = useNavigate();
   const { toast } = useToast();
   const { actor, can } = useSession();
@@ -655,6 +655,7 @@ export default function ProjectCreate() {
         ids.length > 1 ? `${ids.length} 条需求已合并立项` : ids.length ? '需求已成功转化为项目' : '项目创建成功',
         'success'
       );
+      onClose();
       navigate(`/projects/${project.id}`, { replace: true });
     } catch (requestError) {
       setError((requestError as Error).message);
@@ -767,15 +768,25 @@ export default function ProjectCreate() {
 
   if (linkedIds.length && loadingRequirement) {
     return (
-      <div className="page">
+      <Modal open onClose={onClose} width={520} title="创建项目">
         <LoadingBlock label="正在读取需求信息" />
-      </div>
+      </Modal>
     );
   }
 
   if (!canSubmit) {
     return (
-      <div className="page">
+      <Modal
+        open
+        onClose={onClose}
+        width={520}
+        title="创建项目"
+        footer={
+          <Button variant="secondary" onClick={onClose}>
+            关闭
+          </Button>
+        }
+      >
         <EmptyState
           icon={ShieldOff}
           title="当前角色没有立项权限"
@@ -784,58 +795,49 @@ export default function ProjectCreate() {
               ? '需求立项只由这条需求审批流中提交过结论、且具备 project:create 权限的成员发起。'
               : '「创建项目」需要 project:create 权限，请联系系统管理员在角色设置中开放。'
           }
-          action={
-            <Button variant="secondary" onClick={() => navigate('/projects')}>
-              返回项目管理
-            </Button>
-          }
         />
-      </div>
+      </Modal>
     );
   }
 
   return (
-    <div className="page">
-      <Link to={mainRequirement ? `/requirements/${mainRequirement.id}` : '/projects'} className="back-link">
-        <ArrowLeft size={14} />
-        {mainRequirement ? '返回需求详情' : '返回项目管理'}
-      </Link>
-
-      <PageHeader
-        eyebrow={mainRequirement ? '需求转化' : '交付中心'}
-        title={isMerge ? '多条需求合并立项' : mainRequirement ? '审核通过并关联项目' : '创建新项目'}
-        description={
-          step === 1
-            ? mainRequirement
-              ? '需求已完成评审，补充项目目标与交付周期即可进入任务分解。'
-              : '明确目标、负责人和交付周期，下一步确认任务分解后一次性创建。'
-            : '确认任务层级、责任人与计划时间，提交后项目与任务同时生成。'
-        }
-        actions={
-          step === 1 ? (
-            <>
-              <Button variant="ghost" onClick={() => navigate(-1)} disabled={submitting}>
-                取消
-              </Button>
-              <Button onClick={goNext} disabled={submitting}>
-                <ArrowRight size={14} />
-                下一步：任务分解
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="secondary" onClick={() => setStep(1)} disabled={submitting}>
-                <ArrowLeft size={14} />
-                上一步
-              </Button>
-              <Button onClick={handleCreate} disabled={submitting}>
-                {submitting ? <Spinner /> : <ArrowRight size={14} />}
-                {isMerge ? '合并创建项目' : '创建项目'}
-              </Button>
-            </>
-          )
-        }
-      />
+    <Modal
+      open
+      onClose={onClose}
+      width={1040}
+      title={isMerge ? '多条需求合并立项' : mainRequirement ? '审核通过并关联项目' : '创建新项目'}
+      subtitle={
+        step === 1
+          ? mainRequirement
+            ? '需求已完成评审，补充项目目标与交付周期即可进入任务分解。'
+            : '明确目标、负责人和交付周期，下一步确认任务分解后一次性创建。'
+          : '确认任务层级、责任人与计划时间，提交后项目与任务同时生成。'
+      }
+      footer={
+        step === 1 ? (
+          <>
+            <Button variant="ghost" onClick={onClose} disabled={submitting}>
+              取消
+            </Button>
+            <Button onClick={goNext} disabled={submitting}>
+              <ArrowRight size={14} />
+              下一步：任务分解
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={() => setStep(1)} disabled={submitting}>
+              <ArrowLeft size={14} />
+              上一步
+            </Button>
+            <Button onClick={handleCreate} disabled={submitting}>
+              {submitting ? <Spinner /> : <ArrowRight size={14} />}
+              {isMerge ? '合并创建项目' : '创建项目'}
+            </Button>
+          </>
+        )
+      }
+    >
 
       <nav
         className="mb-4 flex min-w-0 items-stretch gap-2.5 max-[761px]:flex-col max-[761px]:gap-2"
@@ -899,11 +901,7 @@ export default function ProjectCreate() {
       </nav>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4">
-        <form
-          id="project-create-form"
-          className={step === 1 ? 'panel px-[22px] pb-[22px] pt-5' : 'p-0'}
-          onSubmit={handleFormSubmit}
-        >
+        <form id="project-create-form" className="p-0" onSubmit={handleFormSubmit}>
           {step === 1 && requirements.length > 0 && (
             <div className="linked-requirement items-start!">
               <span className="linked-requirement-icon">
@@ -1109,6 +1107,6 @@ export default function ProjectCreate() {
         onClose={cancelEditing}
         onSave={saveDraft}
       />
-    </div>
+    </Modal>
   );
 }

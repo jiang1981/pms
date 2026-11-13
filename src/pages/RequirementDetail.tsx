@@ -500,7 +500,7 @@ export default function RequirementDetail() {
   const canStartFlow = isProposer;
   const canReview = can('requirement:review');
   const goCreateProject = () => {
-    navigate(`/projects/new?requirementId=${requirement.id}`);
+    navigate(`/projects?new=1&requirementId=${requirement.id}`);
   };
   const canDecideActive = Boolean(
     activeNode && canReview && actor && activeNode.reviewers.includes(actor.name)

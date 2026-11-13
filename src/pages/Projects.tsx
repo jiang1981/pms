@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
   CheckCircle2,
@@ -22,6 +22,7 @@ import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
 import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
+import ProjectFormModal from '../components/ProjectFormModal';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
 import {
   Avatar,
@@ -267,7 +268,6 @@ export default function Projects() {
   const canCreate = can('project:create');
   const [activeTab, setActiveTab] = useState<ProjectTab>('all');
   const [search, setSearch] = useState('');
-  const navigate = useNavigate();
   /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
   const [searchParams, setSearchParams] = useSearchParams();
   const keywords = useMemo(
@@ -332,8 +332,29 @@ export default function Projects() {
     : 0;
 
   const openCreate = () => {
-    navigate('/projects/new');
+    const next = new URLSearchParams(searchParams);
+    next.set('new', '1');
+    setSearchParams(next);
   };
+
+  const closeCreate = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    next.delete('requirementId');
+    next.delete('requirementIds');
+    setSearchParams(next, { replace: true });
+  };
+
+  /** 创建弹窗由 URL 驱动：/projects/new 会重定向到 ?new=1，刷新或分享链接都能还原 */
+  const createOpen = searchParams.get('new') === '1';
+  const createRequirementIds = useMemo(() => {
+    const ids = (searchParams.get('requirementIds') ?? '')
+      .split(',')
+      .concat(searchParams.get('requirementId') ?? '')
+      .map((value) => Number(value.trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    return Array.from(new Set(ids));
+  }, [searchParams]);
 
   return (
     <div className="page">
@@ -483,6 +504,10 @@ export default function Projects() {
             <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} flush />
           </div>
         </div>
+      )}
+
+      {createOpen && (
+        <ProjectFormModal requirementIds={createRequirementIds} onClose={closeCreate} />
       )}
     </div>
   );

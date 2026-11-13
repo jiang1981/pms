@@ -1,12 +1,11 @@
 import { ReactNode } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import Requirements from './pages/Requirements';
 import RequirementDetail from './pages/RequirementDetail';
 import Projects from './pages/Projects';
-import ProjectCreate from './pages/ProjectCreate';
 import ProjectDetail from './pages/ProjectDetail';
 import Issues from './pages/Issues';
 import IssueDetail from './pages/IssueDetail';
@@ -39,6 +38,19 @@ function NotFound() {
       </Link>
     </div>
   );
+}
+
+/** 新建项目已改为列表页弹窗：旧链接保留 query 参数并自动打开弹窗 */
+function LegacyProjectCreate() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const next = new URLSearchParams();
+  const requirementIds = params.get('requirementIds');
+  const requirementId = params.get('requirementId');
+  if (requirementIds) next.set('requirementIds', requirementIds);
+  if (requirementId) next.set('requirementId', requirementId);
+  next.set('new', '1');
+  return <Navigate to={`/projects?${next.toString()}`} replace />;
 }
 
 function RequirePermission({
@@ -79,7 +91,7 @@ export default function App() {
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
-        <Route path="projects/new" element={<ProjectCreate />} />
+        <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<ProjectCockpit />} />
         <Route

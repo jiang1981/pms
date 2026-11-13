@@ -207,7 +207,7 @@ export default function Requirements() {
   } : null;
   const startMerge = () => {
     if (selected.length < 2) return;
-    navigate(`/projects/new?requirementIds=${selectedList.map((r) => r.id).join(',')}`);
+    navigate(`/projects?new=1&requirementIds=${selectedList.map((r) => r.id).join(',')}`);
   };
 
   return (
