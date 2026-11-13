@@ -43,20 +43,26 @@ const dimValueClass =
 const dimWeightClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
 const detailClass =
   'flex flex-col gap-4 border-t border-[var(--line)] px-[18px] pb-[18px] pt-4';
-const detailTitleClass = 'mb-2 mt-0 text-[11px] font-[650] text-[color:var(--ink-700)]';
+const detailTitleClass = 'mb-2 text-[11px] font-[650] text-[color:var(--ink-700)]';
 const gridClass =
-  'grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[18px] max-[981px]:grid-cols-1';
+  'grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-[18px] max-[981px]:grid-cols-1';
 const gridWideClass = 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-[18px] max-[981px]:grid-cols-1';
 const tableWrapClass = 'overflow-x-auto';
+/* 五维表前三列给足固定宽度：中文列在 auto 布局里会被压到单字宽，导致「数据可信度」断成两行 */
+const dimColClass = 'w-[96px] whitespace-nowrap';
+const scoreColClass = 'w-[56px] whitespace-nowrap text-right tabular-nums';
+const weightColClass = 'w-[56px] whitespace-nowrap text-right tabular-nums';
 const drillClass = 'mt-[5px] flex flex-wrap gap-[6px]';
 const drillLinkClass =
   'rounded-[5px] border border-[var(--line)] bg-[var(--surface-soft)] px-[6px] py-px text-[9.5px] text-[color:var(--accent-600)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]';
 const deductionsClass = 'm-0 flex list-none flex-col gap-2 p-0 [counter-reset:deduction]';
+/* 序号独占左侧一列，正文全部从第二列起排：不再用 float，避免说明与引用标签绕着圆点错行 */
 const deductionItemClass =
-  'rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[11px] py-[9px] [counter-increment:deduction] before:float-left before:mr-2 before:inline-flex before:h-[17px] before:w-[17px] before:items-center before:justify-center before:rounded-full before:bg-[var(--danger-50)] before:text-[9px] before:font-[650] before:text-[color:var(--danger-700)] before:content-[counter(deduction)]';
+  'grid grid-cols-[17px_minmax(0,1fr)] gap-x-2 gap-y-[5px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[11px] py-[9px] [counter-increment:deduction] before:col-start-1 before:row-start-1 before:inline-flex before:h-[17px] before:w-[17px] before:items-center before:justify-center before:rounded-full before:bg-[var(--danger-50)] before:text-[9px] before:font-[650] before:text-[color:var(--danger-700)] before:content-[counter(deduction)] [&>*]:col-start-2';
 const deductionHeadClass = 'flex items-center justify-between gap-2';
 const deductionNameClass = 'text-[11px] text-[color:var(--ink-800)]';
-const deductionValueClass = 'text-[10px] font-[600] text-[color:var(--danger-700)]';
+const deductionValueClass =
+  'shrink-0 whitespace-nowrap text-[10px] font-[600] text-[color:var(--danger-700)]';
 const rulesClass = 'm-0 flex list-none flex-col gap-[6px] p-0';
 const ruleItemClass =
   'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2 text-[10px] text-[color:var(--ink-600)]';
@@ -90,7 +96,8 @@ const noteFieldLabelClass = 'text-[9.5px] text-[color:var(--ink-600)]';
 const noteTextareaClass =
   'min-h-[58px] resize-y rounded-[8px]! px-[9px]! py-[7px]! text-[11px]! leading-[1.6]';
 const noteActionsClass = 'col-span-full flex items-center justify-between gap-3';
-const triggeredClass = 'flex flex-wrap gap-[6px]';
+const triggeredClass =
+  'flex flex-wrap items-start gap-[6px] [&>.badge]:h-auto [&>.badge]:min-h-[23px] [&>.badge]:py-[2px] [&>.badge]:text-left [&>.badge]:leading-[1.5] [&>.badge]:whitespace-normal';
 
 function formatScore(value: number | null | undefined) {
   return value == null ? '-' : Number(value).toFixed(1);
@@ -155,7 +162,7 @@ export function HealthScoreCard({
   }
 
   return (
-    <section className={`${bare ? '' : cardClass} ${expanded && !bare ? cardExpandedClass : ''}`}>
+    <section className={`${bare ? '' : cardClass} ${expanded && !bare ? cardExpandedClass : ''} ${expanded && !health.lifecycle ? 'health-expanded' : ''}`}>
       <div className={`${cardHeadClass}${compact ? ' py-3!' : ''}${bare ? ' px-0! py-0!' : ''}`}>
         <div className={scoreBlockClass}>
           <div className={`${scoreClass} ${compact ? scoreClassCompact : ''} ${scoreToneClass[health.level] || ''}`}>
@@ -217,48 +224,48 @@ export function HealthScoreCard({
 
       {expanded && !health.lifecycle && (
         <div className={detailClass}>
-          <div className={gridClass}>
-            <div>
-              <h4 className={detailTitleClass}>五维拆解</h4>
-              <div className={tableWrapClass}>
-                <Table dense>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>维度</TableHead>
-                      <TableHead>得分</TableHead>
-                      <TableHead>权重</TableHead>
-                      <TableHead>计算依据</TableHead>
+          <div>
+            <h4 className={detailTitleClass}>五维拆解</h4>
+            <div className={`${tableWrapClass} health-dim-table`}>
+              <Table dense>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className={dimColClass}>维度</TableHead>
+                    <TableHead className={scoreColClass}>得分</TableHead>
+                    <TableHead className={weightColClass}>权重</TableHead>
+                    <TableHead>计算依据</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {health.dimensions.map((dim) => (
+                    <TableRow key={dim.key}>
+                      <TableCell className={dimColClass}>{dim.label}</TableCell>
+                      <TableCell className={scoreColClass}>
+                        <strong>{dim.enabled ? dim.score : '不参与'}</strong>
+                      </TableCell>
+                      <TableCell className={weightColClass}>{dim.effectiveWeight}%</TableCell>
+                      <TableCell>
+                        <div>{dim.valueLabel}</div>
+                        <div className={mutedClass}>{dim.reason}</div>
+                        {!!dim.drill.length && (
+                          <div className={drillClass}>
+                            {dim.drill.slice(0, 4).map((item) => (
+                              <Link key={`${item.type}-${item.id}`} to={item.link} className={drillLinkClass}>
+                                {item.type === 'task' ? '任务' : item.type === 'member' ? '成员' : item.type === 'report' ? '日报' : item.type === 'issue' ? '风险' : '项目'}：
+                                {item.title}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {health.dimensions.map((dim) => (
-                      <TableRow key={dim.key}>
-                        <TableCell>{dim.label}</TableCell>
-                        <TableCell>
-                          <strong>{dim.enabled ? dim.score : '不参与'}</strong>
-                        </TableCell>
-                        <TableCell>{dim.effectiveWeight}%</TableCell>
-                        <TableCell>
-                          <div>{dim.valueLabel}</div>
-                          <div className={mutedClass}>{dim.reason}</div>
-                          {!!dim.drill.length && (
-                            <div className={drillClass}>
-                              {dim.drill.slice(0, 4).map((item) => (
-                                <Link key={`${item.type}-${item.id}`} to={item.link} className={drillLinkClass}>
-                                  {item.type === 'task' ? '任务' : item.type === 'member' ? '成员' : item.type === 'report' ? '日报' : item.type === 'issue' ? '风险' : '项目'}：
-                                  {item.title}
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
+          </div>
 
+          <div className={gridClass}>
             <div>
               <h4 className={detailTitleClass}>扣分 TOP3</h4>
               {health.deductions.length ? (

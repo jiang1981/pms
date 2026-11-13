@@ -1516,3 +1516,72 @@ input[type='number']:focus {
     scroll-behavior: auto !important;
   }
 }
+
+/* 展开解释时健康度占满状态条整行：五维表与扣分/规则两列都需要完整宽度，
+   风险胶囊顺次上移到首行，避免被挤在 581px 窄列里把表格压碎 */
+.project-status-strip:has(.health-expanded) .project-status-strip-health {
+  flex-basis: 100%;
+}
+
+.project-status-strip:has(.health-expanded) .flow-risk-list {
+  order: -1;
+  margin-left: auto;
+}
+
+/* 五维拆解表：≤560 四列会挤成碎片，改为「维度标题 + 得分/权重 + 计算依据」的纵向卡片 */
+@media (max-width: 560px) {
+  .health-dim-table table,
+  .health-dim-table thead,
+  .health-dim-table tbody,
+  .health-dim-table tr,
+  .health-dim-table th,
+  .health-dim-table td {
+    display: block;
+  }
+
+  .health-dim-table thead {
+    display: none;
+  }
+
+  .health-dim-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .health-dim-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .health-dim-table td {
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .health-dim-table td:nth-child(1) {
+    grid-column: 1 / -1;
+    color: var(--ink-800);
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .health-dim-table td:nth-child(2)::before {
+    content: '得分 ';
+    color: var(--ink-500);
+    font-weight: 400;
+  }
+
+  .health-dim-table td:nth-child(3)::before {
+    content: '权重 ';
+    color: var(--ink-500);
+    font-weight: 400;
+  }
+
+  .health-dim-table td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
