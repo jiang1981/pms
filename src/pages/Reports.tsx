@@ -407,9 +407,10 @@ export default function Reports() {
           ]}
           onChange={(value) => setGroupMode(value as GroupMode)}
         />
-        <div className="search-field ml-auto max-[1181px]:ml-0 max-[761px]:ml-0">
-          <Search size={14} />
+        <div className="relative ml-auto flex items-center max-[1181px]:ml-0 max-[761px]:ml-0">
+          <Search size={14} className="pointer-events-none absolute left-[11px] text-[var(--ink-400)]" />
           <input
+            className="h-[31px] w-[210px] rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] pl-8 pr-7 text-[11.5px] text-[var(--ink-900)] placeholder:text-[var(--ink-300)] focus:border-[var(--accent-500)] focus:bg-[var(--surface)] focus:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] focus:outline-none max-[1181px]:w-full"
             value={searchInput}
             placeholder="搜索日报内容或项目…"
             aria-label="搜索日报"
@@ -420,7 +421,7 @@ export default function Reports() {
           />
           {searchInput && (
             <button
-              className="icon-btn"
+              className="absolute right-[5px] top-1/2 inline-flex h-[20px] w-[20px] -translate-y-1/2 items-center justify-center rounded-[5px] border-0 bg-transparent p-0 text-[13px] leading-none text-[var(--ink-400)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink-700)]"
               aria-label="清空搜索"
               onClick={() => {
                 setSearchInput('');

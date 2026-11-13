@@ -411,7 +411,7 @@ export default function TaskFormModal({
                       DoD
                     </label>
                     <button
-                      className="icon-btn"
+                      className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--ink-400)] transition-[background,color] duration-[160ms] hover:bg-[var(--surface-muted)] hover:text-[var(--ink-700)]"
                       type="button"
                       onClick={() => setChecklist((prev) => prev.filter((_, rowIndex) => rowIndex !== index))}
                       aria-label="删除检查项"

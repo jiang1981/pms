@@ -628,7 +628,7 @@ function IdentitySwitcher() {
         </div>
       )}
       <button
-        className="flex w-full items-center gap-2.5 rounded-[10px] bg-transparent p-[7px_8px] text-left text-inherit transition-[background] duration-[180ms] hover:bg-[rgba(255,255,255,0.05)]"
+        className="flex w-full items-center gap-2.5 rounded-[10px] border-none bg-transparent p-[7px_8px] text-left text-inherit transition-[background] duration-[180ms] hover:bg-[rgba(255,255,255,0.05)]"
         aria-expanded={open}
         onClick={() => {
           setTab('info');

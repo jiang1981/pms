@@ -928,7 +928,7 @@ export default function ReportEditor() {
                                 {staged && !editing && (
                                   <button
                                     type="button"
-                                    className="icon-btn mr-[2px] self-center"
+                                    className="mr-[2px] inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center self-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--ink-400)] transition-[background,color] duration-[160ms] hover:bg-[var(--surface-muted)] hover:text-[var(--ink-700)]"
                                     aria-label="移除进展"
                                     onClick={() => removeItem(task.id)}
                                   >
