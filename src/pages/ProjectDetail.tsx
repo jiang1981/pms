@@ -2409,85 +2409,6 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      <section className="panel work-metrics-panel mb-4">
-        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-          <div className="detail-card-head-copy min-w-0 mt-0.5">
-            <h2 className="panel-title">执行与基线</h2>
-            <p>进度由叶子任务按 BAC 加权汇总；自报与确认分离，验收通过后才计入 100%</p>
-          </div>
-        </div>
-        <div className="work-metrics-grid grid grid-cols-6 gap-[10px] px-[18px] pt-[14px] pb-1 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2">
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>BAC 总工时</span>
-            <strong>{project.bacHours ?? 0}h</strong>
-          </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>已发生 AC</span>
-            <strong>{project.acHours ?? 0}h</strong>
-          </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>剩余工时</span>
-            <strong>{project.remainingHours ?? 0}h</strong>
-          </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>自报进度</span>
-            <strong>{project.selfProgress ?? 0}%</strong>
-          </div>
-          <div className="work-metric is-accent flex flex-col gap-1 px-3 py-[10px] rounded-[10px] border border-[var(--accent-200)]! bg-[var(--accent-50)]! [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>确认进度</span>
-            <strong>{project.confirmedProgress ?? project.progress}%</strong>
-          </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
-            <span>验收待办</span>
-            <strong>{project.acceptanceSummary?.pending ?? 0}</strong>
-          </div>
-        </div>
-        <div className="work-metrics-foot flex items-center gap-[10px] px-[18px] pt-[10px] pb-4 text-[12px] text-[var(--color-text-muted)]">
-          {project.baseline?.lockedAt ? (
-            <span className="work-baseline-locked text-[var(--color-success,#1a7f4b)]">
-              基线已锁定 · 完成日期 {formatDate(project.baseline.finishDate || '', true)} · BAC{' '}
-              {project.baseline.bacHours ?? 0}h
-            </span>
-          ) : (
-            <span className="work-baseline-hint">
-              基线未生成：启动确认完成后自动锁定，计划调整需走项目变更
-            </span>
-          )}
-        </div>
-        {(data.pendingAcceptances || []).length > 0 && (
-          <div className="acceptance-review border-x-0 border-b-0 border-t border-dashed border-[var(--line)] px-[18px] pt-3 pb-4">
-            <div className="acceptance-review-title text-[12px] font-semibold mb-2 text-[var(--ink-700)]">待验收任务</div>
-            {data.pendingAcceptances.map((item) => (
-              <div key={item.id} className="acceptance-row flex items-center justify-between gap-3 py-2 border-b border-[var(--line)] last:border-b-0">
-                <div className="acceptance-copy flex flex-col gap-[2px] text-[12px] [&>span]:text-[var(--color-text-muted)]">
-                  <strong>{item.taskTitle}</strong>
-                  <span>
-                    {item.applicant} 申请 · {formatDate(item.appliedAt, true)}
-                    {item.evidence?.length ? ` · 证据 ${item.evidence.length} 条` : ''}
-                  </span>
-                </div>
-                <div className="acceptance-actions flex gap-2 shrink-0">
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    disabled={acceptanceBusy === item.id}
-                    onClick={() => decideTaskAcceptance(item.id, 'returned')}
-                  >
-                    退回
-                  </button>
-                  <button
-                    className="btn btn-primary btn-sm"
-                    disabled={acceptanceBusy === item.id}
-                    onClick={() => decideTaskAcceptance(item.id, 'approved')}
-                  >
-                    验收通过
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       <section className="panel project-overview-card mb-[18px]">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
@@ -2801,6 +2722,44 @@ export default function ProjectDetail() {
             )}
           </div>
 
+          <div className="status-metric-block status-execution col-span-full min-w-0">
+            <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">执行统计</span>
+            <div className="status-exec-grid grid grid-cols-5 gap-[10px] max-[1181px]:grid-cols-3 max-[761px]:grid-cols-1">
+              {[
+                { label: 'BAC 总工时', value: `${project.bacHours ?? 0}h` },
+                { label: '已发生 AC', value: `${project.acHours ?? 0}h` },
+                { label: '剩余工时', value: `${project.remainingHours ?? 0}h` },
+                { label: '自报进度', value: `${project.selfProgress ?? 0}%` },
+                { label: '确认进度', value: `${project.confirmedProgress ?? project.progress}%`, accent: true }
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className={`work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] [&>span]:text-[11px] [&>span]:text-[var(--ink-500)] [&>strong]:text-[18px] [&>strong]:text-[var(--ink-900)] [&>strong]:[font-variant-numeric:tabular-nums] ${
+                    item.accent
+                      ? 'border border-[var(--accent-200)]! bg-[var(--accent-50)]!'
+                      : 'border border-[var(--line)] bg-[var(--surface-soft)]'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <strong>{item.value}</strong>
+                </div>
+              ))}
+            </div>
+            <p className="status-exec-baseline flex flex-wrap items-center gap-x-[6px] gap-y-1 mt-[10px] mb-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">
+              {project.baseline?.lockedAt ? (
+                <span>
+                  <b className="font-[650] text-[var(--accent-700)]">基线 v1 已锁定</b>
+                  {' · '}锁定时间 {formatDateTime(project.baseline.lockedAt)}
+                  {' · '}完成日期 {formatDate(project.baseline.finishDate || '', true)}
+                  {' · '}BAC {project.baseline.bacHours ?? 0}h
+                  {' · '}计划调整需走项目变更
+                </span>
+              ) : (
+                <span>基线未生成：启动确认完成后自动锁定，计划调整需走项目变更</span>
+              )}
+            </p>
+          </div>
+
           <div className="status-metric-block is-burndown col-span-full min-w-0">
             <div className="status-burndown-head flex items-center justify-between gap-3 mb-1.5">
               <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">任务燃尽</span>
@@ -2854,6 +2813,43 @@ export default function ProjectDetail() {
           </div>
 
         </div>
+
+        {(data.pendingAcceptances || []).length > 0 && (
+          <div className="status-acceptances relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden">
+            <div className="status-acceptance-head flex items-baseline justify-between gap-2">
+              <span className="status-metric-label block mb-[7px] text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">
+                待验收任务 · {(data.pendingAcceptances || []).length} 项
+              </span>
+            </div>
+            {data.pendingAcceptances.map((item) => (
+              <div key={item.id} className="acceptance-row flex items-center justify-between gap-3 py-2 border-b border-[var(--line)] last:border-b-0">
+                <div className="acceptance-copy flex flex-col gap-[2px] text-[12px] [&>span]:text-[var(--ink-500)]">
+                  <strong>{item.taskTitle}</strong>
+                  <span>
+                    {item.applicant} 申请 · {formatDate(item.appliedAt, true)}
+                    {item.evidence?.length ? ` · 证据 ${item.evidence.length} 条` : ''}
+                  </span>
+                </div>
+                <div className="acceptance-actions flex gap-2 shrink-0">
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={acceptanceBusy === item.id}
+                    onClick={() => decideTaskAcceptance(item.id, 'returned')}
+                  >
+                    退回
+                  </button>
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={acceptanceBusy === item.id}
+                    onClick={() => decideTaskAcceptance(item.id, 'approved')}
+                  >
+                    验收通过
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {showCurrentTasks && currentTasks.length ? (
           <div className="status-current-tasks relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden [&_.overview-list-footer]:[--overview-list-inset:0] [&_.overview-list-footer]:mt-2 [&_.overview-list-footer]:px-0 [&_.overview-list-footer]:pt-[10px] [&_.overview-list-footer]:pb-0">
