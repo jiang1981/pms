@@ -2369,82 +2369,6 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      <section className="panel project-overview-card mb-[18px]">
-        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-          <div className="detail-card-head-row">
-            <DetailKicker text="PROJECT BRIEF" />
-          </div>
-          <div className="detail-card-head-copy min-w-0 mt-0.5">
-            <h2 className="panel-title">项目概述与目标</h2>
-            <p>项目背景与期望达成的结果，作为概览页的起点</p>
-          </div>
-        </div>
-        <div className="project-overview-body flex flex-col gap-[14px] px-[26px] pt-[18px] pb-5 max-[761px]:px-[17px] max-[761px]:pt-[15px] max-[761px]:pb-[17px]">
-          {briefDescription ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>01</b>
-                <i>/</i>项目概述
-              </span>
-              <OverviewText text={briefDescription} />
-            </div>
-          ) : null}
-          {briefGoal ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>02</b>
-                <i>/</i>项目目标
-              </span>
-              <OverviewText text={briefGoal} />
-            </div>
-          ) : null}
-          {!briefDescription && !briefGoal ? (
-            <p className="project-overview-empty text-[var(--ink-500)] text-[11.5px] leading-[1.7]">尚未填写项目概述与目标，可在编辑项目中补充</p>
-          ) : null}
-          {linkedRequirements.length ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>03</b>
-                <i>/</i>关联需求
-              </span>
-              <ul className="project-overview-requirements flex flex-col gap-[7px] m-0 p-0 list-none">
-                {linkedRequirements.map((item) => (
-                  <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
-                    <Link
-                      className="resource-row hover-card"
-                      to={`/requirements/${item.id}`}
-                      title={`${item.code} · ${item.title}`}
-                    >
-                      <span className="resource-row-icon" aria-hidden="true">
-                        <FileText size={14} />
-                      </span>
-                      <span className="resource-row-copy">
-                        <strong className="resource-row-title">{item.title}</strong>
-                        <em className="resource-row-meta">{item.code}</em>
-                      </span>
-                      <span className="resource-row-tail">
-                        {item.proposer ? (
-                          <span className="resource-row-owner">
-                            <Avatar name={item.proposer} size={18} />
-                            <span className="resource-row-owner-name">{item.proposer}</span>
-                          </span>
-                        ) : null}
-                        {item.expectedDate ? (
-                          <i className="resource-row-date">
-                            期望 {formatDate(item.expectedDate, true)}
-                          </i>
-                        ) : null}
-                        <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      </section>
-
       <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
@@ -3066,6 +2990,82 @@ export default function ProjectDetail() {
             />
           </div>
         )}
+      </section>
+
+      <section className="panel project-overview-card mb-[18px]">
+        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
+          <div className="detail-card-head-row">
+            <DetailKicker text="PROJECT BRIEF" />
+          </div>
+          <div className="detail-card-head-copy min-w-0 mt-0.5">
+            <h2 className="panel-title">项目概述与目标</h2>
+            <p>项目背景与期望达成的结果，作为概览页的起点</p>
+          </div>
+        </div>
+        <div className="project-overview-body flex flex-col gap-[14px] px-[26px] pt-[18px] pb-5 max-[761px]:px-[17px] max-[761px]:pt-[15px] max-[761px]:pb-[17px]">
+          {briefDescription ? (
+            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
+              <span className="paper-kicker">
+                <b>01</b>
+                <i>/</i>项目概述
+              </span>
+              <OverviewText text={briefDescription} />
+            </div>
+          ) : null}
+          {briefGoal ? (
+            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
+              <span className="paper-kicker">
+                <b>02</b>
+                <i>/</i>项目目标
+              </span>
+              <OverviewText text={briefGoal} />
+            </div>
+          ) : null}
+          {!briefDescription && !briefGoal ? (
+            <p className="project-overview-empty text-[var(--ink-500)] text-[11.5px] leading-[1.7]">尚未填写项目概述与目标，可在编辑项目中补充</p>
+          ) : null}
+          {linkedRequirements.length ? (
+            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
+              <span className="paper-kicker">
+                <b>03</b>
+                <i>/</i>关联需求
+              </span>
+              <ul className="project-overview-requirements flex flex-col gap-[7px] m-0 p-0 list-none">
+                {linkedRequirements.map((item) => (
+                  <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
+                    <Link
+                      className="resource-row hover-card"
+                      to={`/requirements/${item.id}`}
+                      title={`${item.code} · ${item.title}`}
+                    >
+                      <span className="resource-row-icon" aria-hidden="true">
+                        <FileText size={14} />
+                      </span>
+                      <span className="resource-row-copy">
+                        <strong className="resource-row-title">{item.title}</strong>
+                        <em className="resource-row-meta">{item.code}</em>
+                      </span>
+                      <span className="resource-row-tail">
+                        {item.proposer ? (
+                          <span className="resource-row-owner">
+                            <Avatar name={item.proposer} size={18} />
+                            <span className="resource-row-owner-name">{item.proposer}</span>
+                          </span>
+                        ) : null}
+                        {item.expectedDate ? (
+                          <i className="resource-row-date">
+                            期望 {formatDate(item.expectedDate, true)}
+                          </i>
+                        ) : null}
+                        <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
       </section>
 
         </>

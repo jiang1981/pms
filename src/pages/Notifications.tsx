@@ -167,7 +167,7 @@ export default function Notifications() {
         <div className="notification-metric">
           <span>未读通知</span>
           <strong>{data.unread}</strong>
-          <em>共 {data.total} 条评审通知</em>
+          <em>共 {data.total} 条通知</em>
         </div>
         <div className="notification-metric is-todo">
           <span>待我处理的事项</span>
@@ -175,31 +175,6 @@ export default function Notifications() {
           <em>评审待办、任务分配与 Issue 指派</em>
         </div>
       </div>
-
-      {channels.data && (
-        <div className="notification-channels">
-          <div className="notification-channels-head">
-            <strong>通知通道</strong>
-            <Badge tone={channels.data.im.configured ? 'success' : 'neutral'}>
-              {channels.data.im.configured ? 'IM 已接入' : 'IM 待接入'}
-            </Badge>
-          </div>
-          <div className="channel-chips">
-            {channels.data.channels.map((channel) => (
-              <span key={channel.key} className={`channel-chip ${channel.ready ? 'is-ready' : ''}`}>
-                {channel.label}
-                <b>{channel.ready ? '可用' : '待接入'}</b>
-              </span>
-            ))}
-          </div>
-          <p>
-            IM 通过 webhook 机器人投递，配置 <code>imWebhookUrl</code> 与 <code>imWebhookType</code> 后生效；未配置时站内通知不受影响。
-            {channels.data.im.lastDelivery
-              ? ` 最近一次投递：${channels.data.im.lastDelivery.ok ? '成功' : '失败'}（${channels.data.im.lastDelivery.status || channels.data.im.lastDelivery.error}）`
-              : ''}
-          </p>
-        </div>
-      )}
 
       <div className="panel notification-toolbar">
         <div className="segmented">
@@ -272,6 +247,31 @@ export default function Notifications() {
             );
           })}
           <Pager state={paging} unit="条通知" sizes={[10, 20, 50]} />
+        </div>
+      )}
+
+      {channels.data && (
+        <div className="notification-channels mt-[14px]">
+          <div className="notification-channels-head">
+            <strong>通知通道</strong>
+            <Badge tone={channels.data.im.configured ? 'success' : 'neutral'}>
+              {channels.data.im.configured ? 'IM 已接入' : 'IM 待接入'}
+            </Badge>
+          </div>
+          <div className="channel-chips">
+            {channels.data.channels.map((channel) => (
+              <span key={channel.key} className={`channel-chip ${channel.ready ? 'is-ready' : ''}`}>
+                {channel.label}
+                <b>{channel.ready ? '可用' : '待接入'}</b>
+              </span>
+            ))}
+          </div>
+          <p>
+            IM 通过 webhook 机器人投递，配置 <code>imWebhookUrl</code> 与 <code>imWebhookType</code> 后生效；未配置时站内通知不受影响。
+            {channels.data.im.lastDelivery
+              ? ` 最近一次投递：${channels.data.im.lastDelivery.ok ? '成功' : '失败'}（${channels.data.im.lastDelivery.status || channels.data.im.lastDelivery.error}）`
+              : ''}
+          </p>
         </div>
       )}
     </div>

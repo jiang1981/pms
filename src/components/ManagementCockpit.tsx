@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -226,205 +227,229 @@ function CockpitCard({
   );
 }
 
-export function ManagementCockpit({ data }: { data: ManagementOverview }) {
+export function ManagementCockpit({
+  data,
+  riskSlot
+}: {
+  data: ManagementOverview;
+  riskSlot?: ReactNode;
+}) {
   const navigate = useNavigate();
   const { requirements, projects, tasks, issues, reports, software, delivery } = data;
 
   return (
-    <div className="cockpit-band">
-      <CockpitCard
-        icon={Inbox}
-        title="需求状态与评审效率"
-        description={`共 ${requirements.total} 条需求，转化率反映立项质量`}
-        action={{ label: '需求中心', onClick: () => navigate('/requirements') }}
-      >
-        <StackBar slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
-        <div className="cockpit-row">
-          <Legend slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
-          <div className="cockpit-split-side">
-            <div className="cockpit-rate">
-              <strong>{requirements.conversionRate}%</strong>
-              <span>立项转化率</span>
+    <>
+    <div className="cockpit-section">
+      <h2 className="cockpit-section-title">健康与负荷</h2>
+      <div className="cockpit-band">
+        <CockpitCard
+          icon={Gauge}
+          title="项目组合与完成比例"
+          description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，逾期项目 ${projects.overdueProjects} 个`}
+          action={{ label: '项目看板', onClick: () => navigate('/projects') }}
+        >
+          <div className="cockpit-row">
+            <Donut
+              slices={projects.byStatus}
+              meta={PROJECT_STATUS_META}
+              centerValue={`${projects.completionRate}%`}
+              centerLabel="项目完成率"
+            />
+            <div className="cockpit-split-side">
+              <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
+              <p className="cockpit-note">
+                项目平均进度 {projects.averageProgress}%，叶子任务完成 {tasks.completionRate}%。
+              </p>
             </div>
-            <p className="cockpit-note">
-              本周新增 {requirements.newThisWeek} 条，平均 {requirements.avgReviewDays} 天出评审结论。
-            </p>
           </div>
-        </div>
-        {requirements.stalled.length > 0 && (
-          <ul className="cockpit-stalled">
-            {requirements.stalled.map((item) => (
-              <li key={item.id} onClick={() => navigate(`/requirements/${item.id}`)}>
-                <CircleAlert size={13} className="text-danger" />
-                <span className="project-code">{item.code}</span>
-                <strong>{item.title}</strong>
-                <em>
-                  {item.proposer} 提出，评审 {item.waitingDays} 天没有新结论
-                </em>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CockpitCard>
+          <div className="cockpit-subtitle">临期与逾期项目</div>
+          {projects.pipeline.length === 0 ? (
+            <p className="cockpit-empty">没有 14 天内到期或已逾期的项目，交付节奏平稳。</p>
+          ) : (
+            <div className="cockpit-project-list">
+              {projects.pipeline.map((project) => (
+                <button key={project.id} onClick={() => navigate(`/projects/${project.id}`)}>
+                  <div className="cockpit-project-line">
+                    <span className="project-code">{project.code}</span>
+                    {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
+                  </div>
+                  <strong>{project.name}</strong>
+                  <div className="cockpit-project-meta">
+                    <Avatar name={project.owner} size={20} />
+                    <span>{project.owner}</span>
+                    <em>
+                      {project.daysLeft === null
+                        ? '未设置截止'
+                        : project.daysLeft < 0
+                          ? `已逾期 ${Math.abs(project.daysLeft)} 天`
+                          : `${formatDate(project.endDate)} 交付 · 剩 ${project.daysLeft} 天`}
+                    </em>
+                  </div>
+                  <div className="cockpit-meter">
+                    <span style={{ width: `${project.progress}%` }} />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </CockpitCard>
 
-      <CockpitCard
-        icon={Gauge}
-        title="项目组合与完成比例"
-        description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，逾期项目 ${projects.overdueProjects} 个`}
-        action={{ label: '项目看板', onClick: () => navigate('/projects') }}
-      >
-        <div className="cockpit-row">
-          <Donut
-            slices={projects.byStatus}
-            meta={PROJECT_STATUS_META}
-            centerValue={`${projects.completionRate}%`}
-            centerLabel="项目完成率"
+        <CockpitCard
+          icon={Activity}
+          title="日报覆盖与交付节奏"
+          description={`今日 ${reports.submitted}/${reports.writers} 人已提交，近 7 天 ${delivery.weekCheckins} 条进度写回`}
+          action={{ label: '日报中心', onClick: () => navigate('/daily-reports') }}
+        >
+          <div className="cockpit-subtitle">近 7 天日报提交</div>
+          <MiniBars
+            items={reports.series.map((day) => ({
+              label: day.label,
+              value: day.submitted,
+              secondary: day.drafts,
+              title: `${day.label} · 已提交 ${day.submitted} 份 / 草稿 ${day.drafts} 份 / 迟报 ${day.late} 份 · 覆盖率 ${day.coverage}%`
+            }))}
           />
-          <div className="cockpit-split-side">
-            <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
-            <p className="cockpit-note">
-              项目平均进度 {projects.averageProgress}%，叶子任务完成 {tasks.completionRate}%。
-            </p>
-          </div>
-        </div>
-        <div className="cockpit-subtitle">临期与逾期项目</div>
-        {projects.pipeline.length === 0 ? (
-          <p className="cockpit-empty">没有 14 天内到期或已逾期的项目，交付节奏平稳。</p>
-        ) : (
-          <div className="cockpit-project-list">
-            {projects.pipeline.map((project) => (
-              <button key={project.id} onClick={() => navigate(`/projects/${project.id}`)}>
-                <div className="cockpit-project-line">
-                  <span className="project-code">{project.code}</span>
-                  {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
-                </div>
-                <strong>{project.name}</strong>
-                <div className="cockpit-project-meta">
-                  <Avatar name={project.owner} size={20} />
-                  <span>{project.owner}</span>
-                  <em>
-                    {project.daysLeft === null
-                      ? '未设置截止'
-                      : project.daysLeft < 0
-                        ? `已逾期 ${Math.abs(project.daysLeft)} 天`
-                        : `${formatDate(project.endDate)} 交付 · 剩 ${project.daysLeft} 天`}
-                  </em>
-                </div>
-                <div className="cockpit-meter">
-                  <span style={{ width: `${project.progress}%` }} />
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </CockpitCard>
+          <MetricRow
+            items={[
+              { label: '今日覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
+              { label: '今日草稿', value: `${reports.drafts}` },
+              { label: '今日迟报', value: `${reports.late}`, danger: reports.late > 0 },
+              { label: '本周完成任务', value: `${delivery.weekCompleted}` }
+            ]}
+          />
+          <div className="cockpit-subtitle">近 7 天进度写回</div>
+          <MiniBars
+            items={delivery.days.map((day) => ({
+              label: String(new Date(`${day.date}T00:00:00`).getDate()),
+              value: day.checkins,
+              secondary: day.completed,
+              title: `${day.date} · ${day.checkins} 条进度写回，完成 ${day.completed} 项`
+            }))}
+          />
+          <p className="cockpit-note">
+            {reports.missing.length
+              ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}`
+              : '全员今日日报已提交。'}
+          </p>
+        </CockpitCard>
 
-      <CockpitCard
-        icon={Layers}
-        title="Issue 数量与分布"
-        description={`未关闭 ${issues.active} 个，逾期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
-        action={{ label: 'Issue 管理', onClick: () => navigate('/issues') }}
-      >
-        <div className="cockpit-subtitle">严重程度（未关闭）</div>
-        <StackBar slices={issues.bySeverity} meta={PRIORITY_META} />
-        <div className="cockpit-subtitle">类型分布</div>
-        <StackBar slices={issues.byType} meta={ISSUE_TYPE_META_WITH_TONE} />
-        <div className="cockpit-row">
-          <Legend slices={issues.byStatus} meta={ISSUE_STATUS_META} />
-          <div className="cockpit-split-side">
-            <div className="cockpit-rate">
-              <strong>{issues.resolveRate}%</strong>
-              <span>整体解决率</span>
-            </div>
-            <p className="cockpit-note">
-              {issues.critical > 0
-                ? `${issues.critical} 个 P0 仍未关闭，建议本周内给出结论。`
-                : '暂无 P0 紧急问题，本周解决 ' + issues.resolvedThisWeek + ' 个。'}
-            </p>
-          </div>
-        </div>
-        <div className="cockpit-subtitle">项目热点</div>
-        {issues.hotspots.length === 0 ? (
-          <p className="cockpit-empty">暂无活跃 Issue。</p>
-        ) : (
-          <ul className="cockpit-hotspots">
-            {issues.hotspots.map((hotspot) => (
-              <li key={hotspot.key}>
-                <span>{hotspot.projectName}</span>
-                <em>
-                  {hotspot.active} 个在办{hotspot.overdue > 0 ? ` · ${hotspot.overdue} 个逾期` : ''}
-                </em>
-                <i>
-                  <b style={{ width: `${Math.min(100, hotspot.active * 25)}%` }} />
-                </i>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CockpitCard>
-
-      <CockpitCard
-        icon={Activity}
-        title="日报覆盖与交付节奏"
-        description={`今日 ${reports.submitted}/${reports.writers} 人已提交，近 7 天 ${delivery.weekCheckins} 条进度写回`}
-        action={{ label: '日报中心', onClick: () => navigate('/daily-reports') }}
-      >
-        <div className="cockpit-subtitle">近 7 天日报提交</div>
-        <MiniBars
-          items={reports.series.map((day) => ({
-            label: day.label,
-            value: day.submitted,
-            secondary: day.drafts,
-            title: `${day.label} · 已提交 ${day.submitted} 份 / 草稿 ${day.drafts} 份 / 迟报 ${day.late} 份 · 覆盖率 ${day.coverage}%`
-          }))}
-        />
-        <MetricRow
-          items={[
-            { label: '今日覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
-            { label: '今日草稿', value: `${reports.drafts}` },
-            { label: '今日迟报', value: `${reports.late}`, danger: reports.late > 0 },
-            { label: '本周完成任务', value: `${delivery.weekCompleted}` }
-          ]}
-        />
-        <div className="cockpit-subtitle">近 7 天进度写回</div>
-        <MiniBars
-          items={delivery.days.map((day) => ({
-            label: String(new Date(`${day.date}T00:00:00`).getDate()),
-            value: day.checkins,
-            secondary: day.completed,
-            title: `${day.date} · ${day.checkins} 条进度写回，完成 ${day.completed} 项`
-          }))}
-        />
-        <p className="cockpit-note">
-          {reports.missing.length
-            ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}`
-            : '全员今日日报已提交。'}
-        </p>
-      </CockpitCard>
-
-      <CockpitCard
-        icon={ShieldAlert}
-        title="工控软件与授权"
-        description={`共 ${software.total} 套软件 · ${software.versions} 个在管版本`}
-        action={{ label: '软件中心', onClick: () => navigate('/software') }}
-      >
-        <StackBar slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
-        <div className="cockpit-row">
-          <Legend slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
-          <div className="cockpit-split-side">
-            <div className="cockpit-rate">
-              <strong className={software.licenseAlerts ? 'text-danger' : ''}>{software.licenseAlerts}</strong>
-              <span>授权临期或过期</span>
-            </div>
-            <p className="cockpit-note">
-              {software.licenseAlerts
-                ? `${software.licenseAlerts} 套在用软件的授权临期或已过期，需确认续期或替换方案。`
-                : '在用软件的授权均在有效期内。'}
-            </p>
-          </div>
-        </div>
-      </CockpitCard>
+      </div>
     </div>
+
+    <div className="cockpit-section">
+      <h2 className="cockpit-section-title">风险</h2>
+      {riskSlot}
+      <div className="cockpit-band">
+        <CockpitCard
+          icon={Layers}
+          title="Issue 数量与分布"
+          description={`未关闭 ${issues.active} 个，逾期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
+          action={{ label: 'Issue 管理', onClick: () => navigate('/issues') }}
+        >
+          <div className="cockpit-subtitle">严重程度（未关闭）</div>
+          <StackBar slices={issues.bySeverity} meta={PRIORITY_META} />
+          <div className="cockpit-subtitle">类型分布</div>
+          <StackBar slices={issues.byType} meta={ISSUE_TYPE_META_WITH_TONE} />
+          <div className="cockpit-row">
+            <Legend slices={issues.byStatus} meta={ISSUE_STATUS_META} />
+            <div className="cockpit-split-side">
+              <div className="cockpit-rate">
+                <strong>{issues.resolveRate}%</strong>
+                <span>整体解决率</span>
+              </div>
+              <p className="cockpit-note">
+                {issues.critical > 0
+                  ? `${issues.critical} 个 P0 仍未关闭，建议本周内给出结论。`
+                  : '暂无 P0 紧急问题，本周解决 ' + issues.resolvedThisWeek + ' 个。'}
+              </p>
+            </div>
+          </div>
+          <div className="cockpit-subtitle">项目热点</div>
+          {issues.hotspots.length === 0 ? (
+            <p className="cockpit-empty">暂无活跃 Issue。</p>
+          ) : (
+            <ul className="cockpit-hotspots">
+              {issues.hotspots.map((hotspot) => (
+                <li key={hotspot.key}>
+                  <span>{hotspot.projectName}</span>
+                  <em>
+                    {hotspot.active} 个在办{hotspot.overdue > 0 ? ` · ${hotspot.overdue} 个逾期` : ''}
+                  </em>
+                  <i>
+                    <b style={{ width: `${Math.min(100, hotspot.active * 25)}%` }} />
+                  </i>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CockpitCard>
+
+      </div>
+    </div>
+
+    <div className="cockpit-section">
+      <h2 className="cockpit-section-title">交付</h2>
+      <div className="cockpit-band">
+        <CockpitCard
+          icon={Inbox}
+          title="需求状态与评审效率"
+          description={`共 ${requirements.total} 条需求，转化率反映立项质量`}
+          action={{ label: '需求中心', onClick: () => navigate('/requirements') }}
+        >
+          <StackBar slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
+          <div className="cockpit-row">
+            <Legend slices={requirements.byStatus} meta={REQUIREMENT_STATUS_META} />
+            <div className="cockpit-split-side">
+              <div className="cockpit-rate">
+                <strong>{requirements.conversionRate}%</strong>
+                <span>立项转化率</span>
+              </div>
+              <p className="cockpit-note">
+                本周新增 {requirements.newThisWeek} 条，平均 {requirements.avgReviewDays} 天出评审结论。
+              </p>
+            </div>
+          </div>
+          {requirements.stalled.length > 0 && (
+            <ul className="cockpit-stalled">
+              {requirements.stalled.map((item) => (
+                <li key={item.id} onClick={() => navigate(`/requirements/${item.id}`)}>
+                  <CircleAlert size={13} className="text-danger" />
+                  <span className="project-code">{item.code}</span>
+                  <strong>{item.title}</strong>
+                  <em>
+                    {item.proposer} 提出，评审 {item.waitingDays} 天没有新结论
+                  </em>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CockpitCard>
+
+        <CockpitCard
+          icon={ShieldAlert}
+          title="工控软件与授权"
+          description={`共 ${software.total} 套软件 · ${software.versions} 个在管版本`}
+          action={{ label: '软件中心', onClick: () => navigate('/software') }}
+        >
+          <StackBar slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
+          <div className="cockpit-row">
+            <Legend slices={software.byStatus} meta={SOFTWARE_STATUS_META} />
+            <div className="cockpit-split-side">
+              <div className="cockpit-rate">
+                <strong className={software.licenseAlerts ? 'text-danger' : ''}>{software.licenseAlerts}</strong>
+                <span>授权临期或过期</span>
+              </div>
+              <p className="cockpit-note">
+                {software.licenseAlerts
+                  ? `${software.licenseAlerts} 套在用软件的授权临期或已过期，需确认续期或替换方案。`
+                  : '在用软件的授权均在有效期内。'}
+              </p>
+            </div>
+          </div>
+        </CockpitCard>
+      </div>
+    </div>
+    </>
   );
 }
 

@@ -180,71 +180,8 @@ export default function Reports() {
         }
       />
 
-      <div className="mb-[18px] grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
-        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
-          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--accent-600)] bg-[var(--accent-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
-            <CheckCircle2 size={17} />
-          </span>
-          <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">今日已提交</span>
-            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
-              {coverage?.submitted ?? 0}
-            </strong>
-          </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
-            应报 {coverage?.expected ?? 0} 人
-          </em>
-        </div>
-        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
-          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--ink-500)] bg-[var(--surface-muted)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
-            <FileText size={17} />
-          </span>
-          <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">草稿</span>
-            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
-              {counts?.draft ?? 0}
-            </strong>
-          </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
-            待提交
-          </em>
-        </div>
-        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
-          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--warning-700)] bg-[var(--warning-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
-            <Clock3 size={17} />
-          </span>
-          <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">
-              {coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}
-            </span>
-            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
-              {coverage?.date === new Date().toISOString().slice(0, 10)
-                ? coverage?.pending ?? 0
-                : coverage?.missing ?? 0}
-            </strong>
-          </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
-            {coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}
-          </em>
-        </div>
-        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
-          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--info-600)] bg-[var(--info-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
-            <AlertTriangle size={17} />
-          </span>
-          <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">迟报</span>
-            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
-              {coverage?.late ?? 0}
-            </strong>
-          </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
-            当日 24:00 后提交
-          </em>
-        </div>
-      </div>
-
       <section
-        className="relative mb-[22px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[30px] overflow-hidden rounded-[18px] p-[26px_28px] text-[#edf4ef] shadow-[0_18px_42px_rgba(19,45,34,0.18)] [&_.badge]:!border-[rgba(255,255,255,0.15)] [&_.badge]:!bg-[rgba(255,255,255,0.09)] [&_.badge]:!text-[#f0e7d6] before:pointer-events-none before:absolute before:inset-0 before:bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] before:[background-size:34px_34px] before:[mask-image:radial-gradient(500px_240px_at_100%_0%,#000,transparent_75%)] bg-[radial-gradient(600px_260px_at_92%_-30%,rgba(194,160,100,0.26),transparent_65%),radial-gradient(500px_260px_at_5%_130%,rgba(93,161,136,0.28),transparent_70%),linear-gradient(118deg,#152f25,#1a3c2e_58%,#1f4a38)] max-[901px]:grid-cols-1 max-[901px]:gap-[18px] max-[761px]:p-[22px_20px]"
+        className="relative mb-[18px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[30px] overflow-hidden rounded-[18px] p-[26px_28px] text-[#edf4ef] shadow-[0_18px_42px_rgba(19,45,34,0.18)] [&_.badge]:!border-[rgba(255,255,255,0.15)] [&_.badge]:!bg-[rgba(255,255,255,0.09)] [&_.badge]:!text-[#f0e7d6] before:pointer-events-none before:absolute before:inset-0 before:bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] before:[background-size:34px_34px] before:[mask-image:radial-gradient(500px_240px_at_100%_0%,#000,transparent_75%)] bg-[radial-gradient(600px_260px_at_92%_-30%,rgba(194,160,100,0.26),transparent_65%),radial-gradient(500px_260px_at_5%_130%,rgba(93,161,136,0.28),transparent_70%),linear-gradient(118deg,#152f25,#1a3c2e_58%,#1f4a38)] max-[901px]:grid-cols-1 max-[901px]:gap-[18px] max-[761px]:p-[22px_20px]"
       >
         <span className="absolute bottom-[26px] left-0 top-[26px] w-[3px] rounded-r-[4px] bg-[linear-gradient(180deg,var(--gold-500),transparent_85%)] opacity-80" />
         <div className="relative z-[1] min-w-0">
@@ -330,6 +267,69 @@ export default function Reports() {
         </div>
       </section>
 
+      <div className="mb-[18px] grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--accent-600)] bg-[var(--accent-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
+            <CheckCircle2 size={17} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">今日已提交</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {coverage?.submitted ?? 0}
+            </strong>
+          </div>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            应报 {coverage?.expected ?? 0} 人
+          </em>
+        </div>
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--ink-500)] bg-[var(--surface-muted)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
+            <FileText size={17} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">草稿</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {counts?.draft ?? 0}
+            </strong>
+          </div>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            待提交
+          </em>
+        </div>
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--warning-700)] bg-[var(--warning-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
+            <Clock3 size={17} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">
+              {coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}
+            </span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {coverage?.date === new Date().toISOString().slice(0, 10)
+                ? coverage?.pending ?? 0
+                : coverage?.missing ?? 0}
+            </strong>
+          </div>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            {coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}
+          </em>
+        </div>
+        <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
+          <span className="inline-flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[9px] text-[color:var(--info-600)] bg-[var(--info-50)] max-[481px]:h-[29px] max-[481px]:w-[29px]">
+            <AlertTriangle size={17} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-[1px]">
+            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">迟报</span>
+            <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
+              {coverage?.late ?? 0}
+            </strong>
+          </div>
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+            当日 24:00 后提交
+          </em>
+        </div>
+      </div>
+
       {coverage && coverage.missingNames.length > 0 && (
         <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[10.5px] text-[color:var(--ink-500)] max-[901px]:items-start">
           <span className="inline-flex items-center gap-[5px] font-semibold text-[color:var(--ink-700)]">
@@ -354,7 +354,7 @@ export default function Reports() {
         </div>
       )}
 
-      <div className="panel mb-[20px] flex flex-wrap items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:gap-[9px] max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[9px]">
+      <div className="panel mb-[14px] flex flex-wrap items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:gap-[9px] max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[9px]">
         <div className="segmented flex-wrap !bg-transparent !p-0">
           {(
             [
@@ -374,7 +374,7 @@ export default function Reports() {
         </div>
         <Select
           className="w-[132px] flex-none"
-          triggerClassName="h-[31px] pl-[10px] pr-[26px] text-[11.5px]"
+          triggerClassName="h-[34px] pl-[10px] pr-[26px] text-[11.5px]"
           value={groupMode}
           ariaLabel="分组方式"
           options={[
@@ -388,7 +388,7 @@ export default function Reports() {
         <div className="relative ml-auto flex items-center max-[1181px]:ml-0 max-[761px]:ml-0">
           <Search size={14} className="pointer-events-none absolute left-[11px] text-[var(--ink-400)]" />
           <input
-            className="h-[31px] w-[210px] rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] pl-8 pr-7 text-[11.5px] text-[var(--ink-900)] placeholder:text-[var(--ink-300)] focus:border-[var(--accent-500)] focus:bg-[var(--surface)] focus:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] focus:outline-none max-[1181px]:w-full"
+            className="h-[34px] w-[210px] rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] pl-8 pr-7 text-[11.5px] text-[var(--ink-900)] placeholder:text-[var(--ink-300)] focus:border-[var(--accent-500)] focus:bg-[var(--surface)] focus:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] focus:outline-none max-[1181px]:w-full"
             value={searchInput}
             placeholder="搜索日报内容或项目…"
             aria-label="搜索日报"

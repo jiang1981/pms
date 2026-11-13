@@ -11,7 +11,7 @@ const LEVEL_TONE = { green: 'accent', yellow: 'warning', red: 'danger' } as cons
 
 const pageClass = 'page flex flex-col gap-4';
 const headActionsClass = 'inline-flex items-center gap-2';
-const dateInputClass = 'h-[31px]! rounded-[7px]! px-[9px]! text-[11.5px]! leading-[31px]';
+const dateInputClass = 'h-[34px]! rounded-[7px]! px-[9px]! text-[11.5px]! leading-[34px]';
 const summaryGridClass =
   'grid grid-cols-6 gap-3 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2';
 const summaryCardClass =

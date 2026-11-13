@@ -403,9 +403,13 @@ function MyTasksPanel({
 
 /** 左栏放个人事务，右栏放项目 / 评审 / 日报，避免自动均分把新块挤到不相关的位置 */
 const LEFT_SECTIONS = ['mytasks'];
-const RIGHT_SECTIONS = ['project', 'requirement', 'risk', 'report'];
+const RIGHT_SECTIONS = ['report', 'project', 'requirement', 'risk'];
 
-function buildStatCards(data: OverviewData, navigate: (path: string) => void): React.ReactNode[] {
+function buildStatCards(
+  data: OverviewData,
+  navigate: (path: string) => void,
+  can: (permission: string) => boolean
+): React.ReactNode[] {
   const { stats, mine } = data;
   const my = data.myStats;
   const cards: React.ReactNode[] = [];
@@ -441,10 +445,14 @@ function buildStatCards(data: OverviewData, navigate: (path: string) => void): R
         ? '你负责或参与的项目按期推进'
         : `本周写回 ${stats.weeklyCheckins} 条进度`,
     my?.overdueTasks ? 'red' : 'accent', '/projects');
-  push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, '项',
-    `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
-  push('version', Cpu, '待我评审版本', reviewVersions, '个',
-    '试流、安装与发布链上的节点等你提交结论', 'accent', '/software');
+  if (can('requirement:review')) {
+    push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, '项',
+      `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
+  }
+  if (can('software:review')) {
+    push('version', Cpu, '待我评审版本', reviewVersions, '个',
+      '试流、安装与发布链上的节点等你提交结论', 'accent', '/software');
+  }
   push('verify', ClipboardCheck, '待回归验证', my?.pendingVerification ?? 0, '项',
     my?.bugs ? `${my.bugs} 个缺陷指派给你` : `已给出解决说明的 ${stats.resolvedIssues} 项等你确认`,
     my?.pendingVerification ? 'blue' : 'accent', '/issues');
@@ -720,9 +728,21 @@ export default function Dashboard() {
       actions={
         <>
           {can('daily:write') ? (
-            <button className="btn btn-secondary" onClick={() => navigate('/daily-reports')}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                const report = data?.currentDayReport;
+                if (!report) navigate('/daily-reports?editor=new');
+                else if (report.status === 'draft') navigate(`/daily-reports?editor=${report.id}`);
+                else navigate(`/daily-reports/${report.id}`);
+              }}
+            >
               <CalendarClock size={15} />
-              今日日报
+              {data?.currentDayReport
+                ? data.currentDayReport.status === 'draft'
+                  ? '继续今日日报'
+                  : '查看今日日报'
+                : '写今日日报'}
             </button>
           ) : null}
           {can('requirement:create') ? (
@@ -1107,7 +1127,9 @@ export default function Dashboard() {
   const leftKeys = LEFT_SECTIONS.filter((key) => sections[key]);
   const rightKeys = RIGHT_SECTIONS.filter((key) => sections[key]);
 
-  const statsCards = buildStatCards(data, navigate);
+  const statsCards = buildStatCards(data, navigate, can);
+  const metricCols =
+    statsCards.length === 2 ? ' metric-row-2' : statsCards.length === 3 ? ' metric-row-3' : '';
 
   return (
     <div className="page">
@@ -1117,7 +1139,7 @@ export default function Dashboard() {
           : `以「${actor?.roleLabel || '成员'}」身份进入，待办已清空。`
       )}
 
-      <div className="metric-row mb-5!">{statsCards}</div>
+      <div className={`metric-row${metricCols} mb-[18px]!`}>{statsCards}</div>
 
       <div className="mb-5 flex flex-col gap-2.5 max-[761px]:gap-2" aria-label="我的待办">
         {pendingTodoCount === 0 && (
