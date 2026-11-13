@@ -671,6 +671,10 @@
 }
 
 /* 指标卡数量随权限收窄时保持等宽铺满，不留空位 */
+.metric-row-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .metric-row-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -827,7 +831,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* 3 张卡在双列下让最后一张占满整行，避免半格空位 */
+  /* 单卡在双列断点下仍占满整行；3 张卡让最后一张占满整行，避免半格空位 */
+  .metric-row-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .metric-row-3 > :last-child {
     grid-column: span 2;
   }

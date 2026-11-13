@@ -461,9 +461,15 @@ export default function Reports() {
                     key={`${group.key}-${report.id}`}
                     role="button"
                     tabIndex={0}
-                    onClick={() => navigate(`/daily-reports/${report.id}`)}
+                    onClick={() =>
+                      report.status === 'draft'
+                        ? openReport(report)
+                        : navigate(`/daily-reports/${report.id}`)
+                    }
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') navigate(`/daily-reports/${report.id}`);
+                      if (event.key !== 'Enter') return;
+                      if (report.status === 'draft') openReport(report);
+                      else navigate(`/daily-reports/${report.id}`);
                     }}
                   >
                     <div className="grid content-start gap-[2px]">

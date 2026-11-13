@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -73,6 +73,22 @@ export default function Requirements() {
   const { toast } = useToast();
   const { actor: sessionActor } = useSession();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  /* 窄屏状态标签横向滚动：切换后把选中项滚入视野 */
+  useEffect(() => {
+    const box = tabsRef.current;
+    const active = box?.querySelector<HTMLElement>('button.active');
+    if (!box || !active) return;
+    const boxRect = box.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const pad = 8;
+    if (activeRect.left < boxRect.left) {
+      box.scrollBy({ left: activeRect.left - boxRect.left - pad, behavior: 'smooth' });
+    } else if (activeRect.right > boxRect.right) {
+      box.scrollBy({ left: activeRect.right - boxRect.right + pad, behavior: 'smooth' });
+    }
+  }, [activeTab]);
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
@@ -277,7 +293,10 @@ export default function Requirements() {
       </div>
 
       <div className="panel mb-4 flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
-        <div className="segmented min-w-0 flex-wrap bg-transparent! p-0! max-[1181px]:gap-y-1!">
+        <div
+          ref={tabsRef}
+          className="segmented min-w-0 flex-nowrap overflow-x-auto bg-transparent! p-0! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[1181px]:w-full"
+        >
           {tabs.map((tab) => (
             <button
               key={tab.key}

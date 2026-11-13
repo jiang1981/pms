@@ -13,7 +13,7 @@ import { Select } from '../components/ui/select';
 
 const toolbarClass = 'mb-4 flex flex-wrap items-center gap-[10px]';
 const fieldClass = 'flex flex-col gap-[4px]';
-const fieldLabelClass = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const fieldLabelClass = 'text-[9.5px] font-medium text-[color:var(--ink-500)]';
 const selectTriggerClass = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
 const spacerClass = 'flex-1';
 const countsClass = 'ml-auto flex flex-wrap gap-[6px]';
@@ -38,7 +38,7 @@ const itemActionsClass =
 const itemTitleClass =
   'flex flex-wrap items-center gap-[6px] text-[12px] font-semibold text-[color:var(--ink-900)]';
 const itemMetaClass =
-  'mt-1 flex flex-wrap gap-[10px] text-[10px] text-[color:var(--ink-500)]';
+  'mt-1 flex flex-wrap gap-[10px] text-[10.5px] text-[color:var(--ink-500)]';
 const reviewHeadClass =
   'flex items-center gap-[10px] border-b border-[var(--line-soft)] bg-[var(--surface-soft)] px-[18px] py-[14px]';
 const reviewToolsClass =
@@ -48,7 +48,7 @@ const reviewToolsLabelClass =
 const subBlockClass =
   'border-x-0 border-b-0 border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
 const subRowClass =
-  'flex flex-wrap items-center gap-2 py-[5px] text-[11px] text-[color:var(--ink-700)]';
+  'flex flex-wrap items-center gap-2 py-[5px] text-[12px] text-[color:var(--ink-700)]';
 const subTitleClass =
   'mb-2 text-[10.5px] font-[650] tracking-[0.02em] text-[color:var(--ink-600)]';
 const subGrowClass = 'min-w-[160px] flex-1';
@@ -179,7 +179,7 @@ export default function DailyReview() {
             {item.taskBac ? <span>BAC {item.taskBac}h</span> : null}
           </div>
           {item.note && (
-            <div className="mt-[6px] whitespace-pre-wrap text-[11px] leading-[1.65] text-[color:var(--ink-700)]">
+            <div className="mt-[6px] whitespace-pre-wrap text-[12px] leading-[1.65] text-[color:var(--ink-700)]">
               {item.note}
             </div>
           )}
@@ -238,7 +238,7 @@ export default function DailyReview() {
               </>
             ) : null
           ) : (
-            <span className="self-center whitespace-nowrap text-[10px] text-[color:var(--ink-500)]">
+            <span className="self-center whitespace-nowrap text-[10.5px] text-[color:var(--ink-500)]">
               {resultLabel(item.reviewResult)} · {item.reviewedBy || '—'}
             </span>
           )}
@@ -259,7 +259,7 @@ export default function DailyReview() {
           <span className="tracking-[0.02em] text-[10.5px] text-[color:var(--ink-400)] [font-family:var(--font-display)]">
             {group.projectCode}
           </span>
-          <h3 className="text-[13px] font-[650] text-[color:var(--ink-900)]">{group.projectName}</h3>
+          <h3 className="text-[12.5px] font-[650] text-[color:var(--ink-900)]">{group.projectName}</h3>
           <div className={countsClass}>
             <span className={`${countPillClass} ${group.anomalyCount ? countPillDangerClass : ''}`}>
               异常 {group.anomalyCount}

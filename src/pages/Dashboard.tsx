@@ -445,11 +445,12 @@ function buildStatCards(
         ? '你负责或参与的项目按期推进'
         : `本周写回 ${stats.weeklyCheckins} 条进度`,
     my?.overdueTasks ? 'red' : 'accent', '/projects');
-  if (can('requirement:review')) {
-    push('review', Inbox, '待我评审需求', my?.requirementReviews ?? 0, '项',
+  const requirementReviews = my?.requirementReviews ?? 0;
+  if (can('requirement:review') && requirementReviews > 0) {
+    push('review', Inbox, '待我评审需求', requirementReviews, '项',
       `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
   }
-  if (can('software:review')) {
+  if (can('software:review') && reviewVersions > 0) {
     push('version', Cpu, '待我评审版本', reviewVersions, '个',
       '试流、安装与发布链上的节点等你提交结论', 'accent', '/software');
   }
@@ -1128,8 +1129,7 @@ export default function Dashboard() {
   const rightKeys = RIGHT_SECTIONS.filter((key) => sections[key]);
 
   const statsCards = buildStatCards(data, navigate, can);
-  const metricCols =
-    statsCards.length === 2 ? ' metric-row-2' : statsCards.length === 3 ? ' metric-row-3' : '';
+  const metricCols = statsCards.length < 4 ? ` metric-row-${statsCards.length}` : '';
 
   return (
     <div className="page">
