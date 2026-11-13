@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import type { FormEvent, ReactNode } from 'react';
 import type { ECharts, EChartsCoreOption } from 'echarts/core';
@@ -1186,56 +1186,6 @@ function TaskRow({
   );
 }
 
-/**
- * 项目概述 / 项目目标正文：超过 6 行时折叠为 4 行并提供展开按钮。
- * 用一个隐藏的同宽文本节点测量完整高度，避免折叠后无法判断是否超过 6 行。
- */
-function OverviewText({ text }: { text: string }) {
-  const measureRef = useRef<HTMLParagraphElement>(null);
-  const [overflow, setOverflow] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const textId = useId();
-
-  useLayoutEffect(() => {
-    const element = measureRef.current;
-    if (!element) return;
-    const measure = () => {
-      const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 21.6;
-      setOverflow(element.scrollHeight > lineHeight * 6 + 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [text]);
-
-  useEffect(() => {
-    setExpanded(false);
-  }, [text]);
-
-  return (
-    <div className="project-overview-copy relative">
-      <p className="project-overview-text is-measure absolute top-0 right-0 left-0 invisible pointer-events-none m-0 text-[var(--ink-700)] text-[12px] leading-[1.8] [overflow-wrap:anywhere]" ref={measureRef} aria-hidden="true">
-        {text}
-      </p>
-      <p id={textId} className={`project-overview-text m-0 text-[var(--ink-700)] text-[12px] leading-[1.8] [overflow-wrap:anywhere] max-[761px]:leading-[1.7]${overflow && !expanded ? ' is-clamped [display:-webkit-box] overflow-hidden [-webkit-box-orient:vertical] [-webkit-line-clamp:4] [line-clamp:4]' : ''}`}>
-        {text}
-      </p>
-      {overflow ? (
-        <button
-          type="button"
-          className="project-overview-toggle inline-flex items-center mt-2 p-0 border-0 bg-none text-[var(--accent-700)] text-[11.5px] font-semibold cursor-pointer hover:underline focus-visible:rounded-[4px] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
-          aria-expanded={expanded}
-          aria-controls={textId}
-          onClick={() => setExpanded((previous) => !previous)}
-        >
-          {expanded ? '收起' : '展开'}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 export default function ProjectDetail() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1283,6 +1233,9 @@ export default function ProjectDetail() {
   const [releaseSoftware, setReleaseSoftware] = useState('');
   const [decisionTarget, setDecisionTarget] = useState<{ changeId: number; nodeId: number } | null>(null);
   const [acceptanceBusy, setAcceptanceBusy] = useState<number | null>(null);
+  /** 页头「项目简介」展开态：默认只占一行，展开后显示完整概述与目标 */
+  const [briefOpen, setBriefOpen] = useState(false);
+  const briefPanelId = useId();
 
   const decideTaskAcceptance = async (
     acceptanceId: number,
@@ -2308,6 +2261,8 @@ export default function ProjectDetail() {
   /** 概览卡正文：仅展示非空字段，避免渲染空标题 */
   const briefDescription = (project.description ?? '').trim();
   const briefGoal = (project.goal ?? '').trim();
+  /** 页头「项目简介」默认那一行：优先给目标，没有目标时退回概述 */
+  const briefPreview = briefGoal || briefDescription;
 
   return (
     <div className="page project-detail-page [--list-row-inset:9px] [--overview-list-inset:22px] max-[761px]:[--overview-list-inset:20px] max-[561px]:[--overview-list-inset:16px]">
@@ -2353,6 +2308,65 @@ export default function ProjectDetail() {
             <span className="meta-divider" />
             <span>我的角色：{viewerRoleLabel}</span>
           </div>
+          {/* 项目简介：页头唯一入口，默认一行目标，展开看完整概述与目标；概览页签不再重复整块 */}
+          {briefPreview ? (
+            <>
+              <div className="detail-hero-brief mt-[11px] flex items-start gap-[10px]">
+                <span className="mt-[3px] shrink-0 text-[9px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">
+                  项目简介
+                </span>
+                {briefOpen ? null : (
+                  <p
+                    className="m-0 min-w-0 flex-auto truncate text-[11.5px] leading-[1.6] text-[var(--ink-600)]"
+                    title={briefPreview}
+                  >
+                    {briefPreview}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--line)] rounded-[6px] bg-[var(--surface-soft)] text-[9.5px] font-medium text-[color:var(--accent-700)] transition-colors hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-1"
+                  aria-expanded={briefOpen}
+                  aria-controls={briefPanelId}
+                  onClick={() => setBriefOpen((previous) => !previous)}
+                >
+                  {briefOpen ? '收起' : '展开'}
+                  <ChevronRight
+                    size={11}
+                    aria-hidden="true"
+                    className={`transition-transform duration-150${briefOpen ? ' rotate-90' : ''}`}
+                  />
+                </button>
+              </div>
+              {briefOpen ? (
+                <div
+                  id={briefPanelId}
+                  className="mt-[10px] flex flex-col gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[12px] py-[10px]"
+                >
+                  {briefDescription ? (
+                    <div className="flex flex-col gap-[3px]">
+                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[var(--ink-400)]">
+                        项目概述
+                      </span>
+                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[var(--ink-700)] [overflow-wrap:anywhere]">
+                        {briefDescription}
+                      </p>
+                    </div>
+                  ) : null}
+                  {briefGoal ? (
+                    <div className="flex flex-col gap-[3px]">
+                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[var(--ink-400)]">
+                        项目目标
+                      </span>
+                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[var(--ink-700)] [overflow-wrap:anywhere]">
+                        {briefGoal}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
         </div>
         <aside className="detail-hero-rail max-[761px]:mt-[5px]! max-[481px]:mt-[9px]!">
           <div className="detail-hero-actions">
@@ -3021,81 +3035,58 @@ export default function ProjectDetail() {
         ) : null}
       </section>
 
-      <section className="panel project-overview-card mb-[18px]">
-        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-          <div className="detail-card-head-row">
-            <DetailKicker text="PROJECT BRIEF" />
+      {/* 项目概述与目标已收进页头「项目简介」，这里只保留关联需求，避免页头与页内各留一份 */}
+      {linkedRequirements.length ? (
+        <section className="panel project-overview-card mb-[18px]">
+          <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
+            <div className="detail-card-head-row">
+              <DetailKicker text="REQUIREMENTS" />
+            </div>
+            <div className="detail-card-head-copy min-w-0 mt-0.5">
+              <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
+                <h2 className="panel-title">关联需求</h2>
+                <span className="detail-card-head-count">{linkedRequirements.length} 个需求</span>
+              </div>
+              <p>本项目承接的需求，点击进入需求详情</p>
+            </div>
           </div>
-          <div className="detail-card-head-copy min-w-0 mt-0.5">
-            <h2 className="panel-title">项目概述与目标</h2>
-            <p>项目背景与期望达成的结果，作为概览页的起点</p>
+          <div className="project-overview-body flex flex-col gap-[14px] px-[26px] pt-[18px] pb-5 max-[761px]:px-[17px] max-[761px]:pt-[15px] max-[761px]:pb-[17px]">
+            <ul className="project-overview-requirements flex flex-col gap-[7px] m-0 p-0 list-none">
+              {linkedRequirements.map((item) => (
+                <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
+                  <Link
+                    className="resource-row hover-card"
+                    to={`/requirements/${item.id}`}
+                    title={`${item.code} · ${item.title}`}
+                  >
+                    <span className="resource-row-icon" aria-hidden="true">
+                      <FileText size={14} />
+                    </span>
+                    <span className="resource-row-copy">
+                      <strong className="resource-row-title">{item.title}</strong>
+                      <em className="resource-row-meta">{item.code}</em>
+                    </span>
+                    <span className="resource-row-tail">
+                      {item.proposer ? (
+                        <span className="resource-row-owner">
+                          <Avatar name={item.proposer} size={18} />
+                          <span className="resource-row-owner-name">{item.proposer}</span>
+                        </span>
+                      ) : null}
+                      {item.expectedDate ? (
+                        <i className="resource-row-date">
+                          期望 {formatDate(item.expectedDate, true)}
+                        </i>
+                      ) : null}
+                      <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
-        <div className="project-overview-body flex flex-col gap-[14px] px-[26px] pt-[18px] pb-5 max-[761px]:px-[17px] max-[761px]:pt-[15px] max-[761px]:pb-[17px]">
-          {briefDescription ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>01</b>
-                <i>/</i>项目概述
-              </span>
-              <OverviewText text={briefDescription} />
-            </div>
-          ) : null}
-          {briefGoal ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>02</b>
-                <i>/</i>项目目标
-              </span>
-              <OverviewText text={briefGoal} />
-            </div>
-          ) : null}
-          {!briefDescription && !briefGoal ? (
-            <p className="project-overview-empty text-[var(--ink-500)] text-[11.5px] leading-[1.7]">尚未填写项目概述与目标，可在编辑项目中补充</p>
-          ) : null}
-          {linkedRequirements.length ? (
-            <div className="project-overview-block [&+&]:pt-[14px] [&+&]:border-t [&+&]:border-[var(--line)] ">
-              <span className="paper-kicker">
-                <b>03</b>
-                <i>/</i>关联需求
-              </span>
-              <ul className="project-overview-requirements flex flex-col gap-[7px] m-0 p-0 list-none">
-                {linkedRequirements.map((item) => (
-                  <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
-                    <Link
-                      className="resource-row hover-card"
-                      to={`/requirements/${item.id}`}
-                      title={`${item.code} · ${item.title}`}
-                    >
-                      <span className="resource-row-icon" aria-hidden="true">
-                        <FileText size={14} />
-                      </span>
-                      <span className="resource-row-copy">
-                        <strong className="resource-row-title">{item.title}</strong>
-                        <em className="resource-row-meta">{item.code}</em>
-                      </span>
-                      <span className="resource-row-tail">
-                        {item.proposer ? (
-                          <span className="resource-row-owner">
-                            <Avatar name={item.proposer} size={18} />
-                            <span className="resource-row-owner-name">{item.proposer}</span>
-                          </span>
-                        ) : null}
-                        {item.expectedDate ? (
-                          <i className="resource-row-date">
-                            期望 {formatDate(item.expectedDate, true)}
-                          </i>
-                        ) : null}
-                        <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      </section>
+        </section>
+      ) : null}
 
         </>
       )}
