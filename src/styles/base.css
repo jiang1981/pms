@@ -1160,6 +1160,53 @@ input[type='number']:focus {
   background: transparent;
 }
 
+/* 项目详情标头配色：对齐「需求中心」参考页的暖白纸面 + 金色小标 + 深墨正文。
+   变量定义在 .project-title-card 上，只影响项目详情标头，其它详情页的 .detail-title-card 不变。 */
+.project-title-card {
+  /* 底色层次：白顶 → 暖米底，映射 --surface / --surface-soft 的暖档 */
+  --hero-paper-top: #ffffff;
+  --hero-paper-bottom: #fbf9f2;
+  /* 暖描边与分隔线，替代 --line / --line-strong 的冷灰 */
+  --hero-line: #e9e3d5;
+  --hero-line-strong: #dcd3c0;
+  /* 金色小标，映射 --gold-700（参考图 kicker 与激活标记同色系） */
+  --hero-gold: var(--gold-700);
+  border-color: var(--hero-line);
+  background: linear-gradient(180deg, var(--hero-paper-top) 0%, var(--hero-paper-bottom) 100%);
+  box-shadow: 0 10px 26px rgba(60, 49, 24, 0.055), inset 0 1px 0 #fff;
+}
+
+.project-title-card .detail-hero-title {
+  color: var(--ink-950);
+}
+
+/* 辅助文字提到 ink-600：#596a61 在暖白底上约 5.5:1，10px 小字也过 AA */
+.project-title-card .detail-hero-meta {
+  color: var(--ink-600);
+}
+
+.project-title-card .owner-chip {
+  color: var(--ink-700);
+}
+
+.project-title-card .detail-code {
+  color: var(--ink-600);
+}
+
+.project-title-card .detail-hero-meta .meta-divider {
+  background: var(--hero-line-strong);
+}
+
+/* 主操作按钮压到参考图的深墨绿，hover 再深一档；焦点环沿用全站 accent-500 */
+.project-title-card .btn-primary {
+  background: linear-gradient(180deg, #2b6a55, var(--accent-800));
+  border-color: var(--accent-800);
+}
+
+.project-title-card .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #327a61, var(--accent-900));
+}
+
 @media (max-width: 1180px) {
   .detail-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
