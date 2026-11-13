@@ -354,7 +354,7 @@ export default function Reports() {
         </div>
       )}
 
-      <div className="panel mb-[14px] flex flex-wrap items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:gap-[9px] max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[9px]">
+      <div className="panel mb-[14px] flex flex-wrap items-center gap-x-[18px] gap-y-[9px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)]">
         <div className="segmented flex-wrap !bg-transparent !p-0">
           {(
             [
@@ -385,10 +385,10 @@ export default function Reports() {
           ]}
           onChange={(value) => setGroupMode(value as GroupMode)}
         />
-        <div className="relative ml-auto flex items-center max-[1181px]:ml-0 max-[761px]:ml-0">
+        <div className="relative ml-auto flex items-center max-[561px]:ml-0 max-[561px]:w-full">
           <Search size={14} className="pointer-events-none absolute left-[11px] text-[var(--ink-400)]" />
           <input
-            className="h-[34px] w-[210px] rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] pl-8 pr-7 text-[11.5px] text-[var(--ink-900)] placeholder:text-[var(--ink-300)] focus:border-[var(--accent-500)] focus:bg-[var(--surface)] focus:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] focus:outline-none max-[1181px]:w-full"
+            className="h-[34px] w-[210px] rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] pl-8 pr-7 text-[11.5px] text-[var(--ink-900)] placeholder:text-[var(--ink-300)] focus:border-[var(--accent-500)] focus:bg-[var(--surface)] focus:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] focus:outline-none max-[561px]:w-full"
             value={searchInput}
             placeholder="搜索日报内容或项目…"
             aria-label="搜索日报"
