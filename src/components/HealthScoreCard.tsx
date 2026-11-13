@@ -187,9 +187,7 @@ export function HealthScoreCard({
                   {health.date}｜
                   {health.rules.pvDisabled
                     ? `PV 占比 ${(health.rules.pvRatio * 100).toFixed(1)}%，SPI/CPI 不参与评分`
-                    : `SPI ${health.earned.spi ?? '-'}｜CPI ${health.earned.cpi ?? '-'}｜预计完工 ${
-                        health.earned.forecastFinishDate || '-'
-                      }`}
+                    : '按当日数据计算'}
                 </span>
               )}
             </div>

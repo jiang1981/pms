@@ -2628,7 +2628,11 @@ export default function ProjectDetail() {
               {[
                 { label: 'BAC 总工时', value: `${project.bacHours ?? 0}h` },
                 { label: '已发生 AC', value: `${project.acHours ?? 0}h` },
-                { label: '剩余工时', value: `${project.remainingHours ?? 0}h` },
+                {
+                  label: '剩余工时',
+                  value: `${project.remainingHours ?? 0}h`,
+                  note: cockpit.data ? `关键路径 ${cockpit.data.earned.criticalRemainingHours}h` : undefined
+                },
                 { label: '自报进度', value: `${project.selfProgress ?? 0}%` },
                 { label: '确认进度', value: `${project.confirmedProgress ?? project.progress}%`, accent: true }
               ].map((item) => (
@@ -2642,6 +2646,9 @@ export default function ProjectDetail() {
                 >
                   <span>{item.label}</span>
                   <strong>{item.value}</strong>
+                  {'note' in item && item.note ? (
+                    <em className="text-[9px] not-italic leading-[1.4] text-[var(--ink-400)]">{item.note}</em>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -2651,7 +2658,6 @@ export default function ProjectDetail() {
                   <b className="font-[650] text-[var(--accent-700)]">基线 v1 已锁定</b>
                   {' · '}锁定时间 {formatDateTime(project.baseline.lockedAt)}
                   {' · '}完成日期 {formatDate(project.baseline.finishDate || '', true)}
-                  {' · '}BAC {project.baseline.bacHours ?? 0}h
                   {' · '}计划调整需走项目变更
                 </span>
               ) : (

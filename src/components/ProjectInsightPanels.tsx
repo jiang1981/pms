@@ -25,8 +25,6 @@ const cardTitleClass = 'text-[12.5px] font-[650] tracking-[-0.01em] text-[color:
 const cardDescClass = 'mt-1 text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
 const cardBodyClass = 'px-[18px] pb-[16px] pt-3';
 const chartClass = 'h-[238px] w-full max-[761px]:h-[196px]';
-const kpiStripClass =
-  'grid grid-cols-6 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[1181px]:grid-cols-3 max-[761px]:grid-cols-2';
 const kpiStrip3Class =
   'grid grid-cols-3 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
 const kpiClass = 'bg-[var(--surface)] px-[13px] py-3';
@@ -187,12 +185,8 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
             </div>
           ) : null}
           <EChart className={chartClass} option={option} />
-          <div className={kpiStripClass}>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>BAC 总预算</span>
-              <strong className={kpiValueClass}>{earned.bac}h</strong>
-              <em className={kpiNoteClass}>基线 {earned.baseline.bacHours ?? '—'}h</em>
-            </div>
+          {/* BAC / AC / ETC 与下方「执行统计」同值同义，只保留一处，避免两段读数并排重复 */}
+          <div className={kpiStrip3Class}>
             <div className={kpiClass}>
               <span className={kpiLabelClass}>PV 计划价值</span>
               <strong className={kpiValueClass}>{earned.pv}h</strong>
@@ -202,16 +196,6 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
               <span className={kpiLabelClass}>EV 挣值</span>
               <strong className={kpiValueClass}>{earned.ev}h</strong>
               <em className={kpiNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>AC 实际成本</span>
-              <strong className={kpiValueClass}>{earned.ac}h</strong>
-              <em className={kpiNoteClass}>已投入工时</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>ETC 剩余</span>
-              <strong className={kpiValueClass}>{earned.etc}h</strong>
-              <em className={kpiNoteClass}>关键路径 {earned.criticalRemainingHours}h</em>
             </div>
             <div className={kpiClass}>
               <span className={kpiLabelClass}>VAC 偏差</span>
