@@ -1402,7 +1402,7 @@ export default function RequirementDetail() {
                         }
                       />
                       {reviewTip && (
-                        <p className="mt-[11px] border-t border-dashed border-[var(--line)] pt-[10px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
+                        <p className="mt-[11px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[10px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
                           {reviewTip}
                         </p>
                       )}

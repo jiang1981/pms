@@ -2477,7 +2477,7 @@ export default function ProjectDetail() {
           )}
         </div>
         {(data.pendingAcceptances || []).length > 0 && (
-          <div className="acceptance-review border-t border-dashed border-[var(--line)] px-[18px] pt-3 pb-4">
+          <div className="acceptance-review border-x-0 border-b-0 border-t border-dashed border-[var(--line)] px-[18px] pt-3 pb-4">
             <div className="acceptance-review-title text-[12px] font-semibold mb-2 text-[var(--ink-700)]">待验收任务</div>
             {data.pendingAcceptances.map((item) => (
               <div key={item.id} className="acceptance-row flex items-center justify-between gap-3 py-2 border-b border-[var(--line)] last:border-b-0">
@@ -2926,7 +2926,7 @@ export default function ProjectDetail() {
                       canCheckin={canCheckin}
                       onCheckin={openTaskDailyReport}
                       onLocateTask={locateTaskInTree}
-                      className="status-current-row relative flex items-center gap-3 w-full min-h-[79px] px-[var(--list-row-inset)] py-[11px] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left cursor-default after:absolute after:right-[var(--list-row-inset)] after:bottom-[-1px] after:left-[var(--list-row-inset)] after:border-t after:border-dashed after:border-[color-mix(in_srgb,var(--line)_70%,transparent)] after:pointer-events-none after:content-[''] max-[761px]:flex-wrap max-[761px]:gap-1 max-[761px]:py-[10px]"
+                      className="status-current-row relative flex items-center gap-3 w-full min-h-[79px] px-[var(--list-row-inset)] py-[11px] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left cursor-default after:absolute after:right-[var(--list-row-inset)] after:bottom-[-1px] after:left-[var(--list-row-inset)] after:border-x-0 after:border-t after:border-b-0 after:border-dashed after:border-[color-mix(in_srgb,var(--line)_70%,transparent)] after:pointer-events-none after:content-[''] max-[761px]:flex-wrap max-[761px]:gap-1 max-[761px]:py-[10px]"
                       interactive={false}
                     >
                       {content}

@@ -49,10 +49,10 @@ const ROW_BAR: Record<string, string> = {
 };
 
 const PROJECT_ROW =
-  'group relative grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-b border-solid border-[var(--line)] px-[22px] py-[17px] text-inherit no-underline outline-none transition-[background,box-shadow] duration-[0.16s] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_14px] max-[701px]:gap-2.5 max-[701px]:px-4';
+  'group relative grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[22px] py-[17px] text-inherit no-underline outline-none transition-[background,box-shadow] duration-[0.16s] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_14px] max-[701px]:gap-2.5 max-[701px]:px-4';
 
 const TABLE_HEAD =
-  'grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[1181px]:[&>span:nth-child(4)]:hidden max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[901px]:[&>span:nth-child(3)]:hidden max-[701px]:hidden';
+  'grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[1181px]:[&>span:nth-child(4)]:hidden max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[901px]:[&>span:nth-child(3)]:hidden max-[701px]:hidden';
 
 const FLAG_CHIP =
   'inline-flex h-[19px] items-center gap-[3px] rounded-[4px] border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] px-1.5 text-[8.5px] font-medium text-[var(--accent-700)]';
@@ -478,7 +478,7 @@ export default function Projects() {
               <ProjectRow key={project.id} project={project} />
             ))}
           </div>
-          <div className="flex items-center justify-between gap-4 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
+          <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>项目进度按叶子任务工时加权自动计算</span>
             <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} flush />
           </div>

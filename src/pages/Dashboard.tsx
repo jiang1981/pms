@@ -235,7 +235,7 @@ function WorkbenchGroup({
         </button>
       </div>
       {expanded ? (
-        <div className="border-t border-solid border-[var(--line)]">
+        <div className="border-x-0 border-b-0 border-t border-solid border-[var(--line)]">
           {count > 0 ? children : <p className="m-0 px-5 py-4 text-xs text-[var(--ink-400)]">{emptyHint}</p>}
         </div>
       ) : null}
@@ -1039,7 +1039,7 @@ export default function Dashboard() {
               <p className="mt-1.5 line-clamp-3 text-[11px] leading-[1.7] text-[var(--ink-500)]">
                 {currentDayReport.summary}
               </p>
-              <div className="my-[15px] grid grid-cols-3 border-y border-solid border-[var(--line)] py-3 [&>div+div]:border-l [&>div+div]:border-[var(--line)] [&>div+div]:pl-3.5 max-[481px]:[&>div+div]:pl-[9px]">
+              <div className="my-[15px] grid grid-cols-3 border-x-0 border-y border-solid border-[var(--line)] py-3 [&>div+div]:border-l [&>div+div]:border-[var(--line)] [&>div+div]:pl-3.5 max-[481px]:[&>div+div]:pl-[9px]">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
                     {currentDayReport.itemCount}
@@ -1516,7 +1516,7 @@ export default function Dashboard() {
             <div className="panel-list flex flex-col gap-[9px] px-[22px] max-[761px]:px-[17px]">
               {data.teamLoad.map((member) => (
                 <div
-                  className="flex items-center gap-[7px] [&:not(:last-child)]:border-b [&:not(:last-child)]:border-solid [&:not(:last-child)]:border-[var(--line)]"
+                  className="flex items-center gap-[7px] [&:not(:last-child)]:border-x-0 [&:not(:last-child)]:border-t-0 [&:not(:last-child)]:border-b [&:not(:last-child)]:border-solid [&:not(:last-child)]:border-[var(--line)]"
                   key={member.name}
                 >
                   <Avatar name={member.name} size={25} />

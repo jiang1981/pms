@@ -28,7 +28,7 @@ const kpiNoteClass = 'mt-[2px] block text-[9px] not-italic text-[color:var(--ink
 const stackClass = 'flex flex-col gap-[14px]';
 const emptyLineClass = 'px-1 py-[18px] text-center text-[11px] text-[color:var(--ink-400)]';
 const subBlockClass =
-  'border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
+  'border-x-0 border-b-0 border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
 const subTitleClass = 'mb-2 text-[10.5px] font-[650] tracking-[0.02em] text-[color:var(--ink-600)]';
 const subRowClass = 'flex flex-wrap items-center gap-2 py-[5px] text-[11px] text-[color:var(--ink-700)]';
 const subGrowClass = 'min-w-[160px] flex-1';

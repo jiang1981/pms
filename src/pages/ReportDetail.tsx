@@ -86,7 +86,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
       </div>
 
       {section.items.length ? (
-        <div className="mt-[15px] border-t border-dashed border-[var(--line)] pt-[14px]">
+        <div className="mt-[15px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
           <h4 className="mb-[9px] flex items-center gap-[5px] text-[10px] text-[color:var(--ink-600)] [font-weight:600] [&_span]:ml-auto [&_span]:inline-flex [&_span]:h-4 [&_span]:min-w-4 [&_span]:items-center [&_span]:justify-center [&_span]:rounded-[4px] [&_span]:bg-[var(--surface-muted)] [&_span]:px-1 [&_span]:text-[8.5px] [&_span]:text-[color:var(--ink-400)] [&_svg]:text-[color:var(--accent-500)]">
             <ClipboardCheck size={13} /> 当日任务进展
             <span>{section.items.length} 条</span>

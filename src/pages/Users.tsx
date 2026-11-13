@@ -76,7 +76,7 @@ const auditFooterClass =
   'flex items-center justify-end gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
 const auditListClass = 'm-0 list-none px-0 pb-2 pt-[6px]';
 const auditItemClass =
-  'grid grid-cols-[92px_minmax(0,1fr)_auto] items-baseline gap-[14px] border-b border-dashed border-[var(--line)] px-5 py-[11px] last:border-b-0 max-[601px]:grid-cols-[minmax(0,1fr)] max-[601px]:items-start max-[601px]:gap-1 max-[601px]:px-[17px]';
+  'grid grid-cols-[92px_minmax(0,1fr)_auto] items-baseline gap-[14px] border-x-0 border-t-0 border-b border-dashed border-[var(--line)] px-5 py-[11px] last:border-b-0 max-[601px]:grid-cols-[minmax(0,1fr)] max-[601px]:items-start max-[601px]:gap-1 max-[601px]:px-[17px]';
 const auditActionClass =
   'block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[9.5px] font-[600] tracking-[0.06em] text-[#2f6b5f]';
 const auditItemMainClass = 'min-w-0 [overflow-wrap:anywhere]';

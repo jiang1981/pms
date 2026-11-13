@@ -714,7 +714,7 @@ export default function ReportEditor() {
                 )}
               </span>
             </div>
-            <div className="ml-auto flex flex-wrap gap-[8px_18px] text-[11.5px] text-[color:var(--ink-500)] [&_.is-warn>strong]:text-[color:var(--warning-700)] [&_strong]:text-[14px] [&_strong]:text-[color:var(--ink-900)] max-[761px]:ml-0 max-[761px]:w-full max-[761px]:justify-between max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line)] max-[761px]:pt-[10px] max-[481px]:gap-[6px_10px] max-[481px]:text-[10.5px] max-[481px]:[&_strong]:text-[12.5px]">
+            <div className="ml-auto flex flex-wrap gap-[8px_18px] text-[11.5px] text-[color:var(--ink-500)] [&_.is-warn>strong]:text-[color:var(--warning-700)] [&_strong]:text-[14px] [&_strong]:text-[color:var(--ink-900)] max-[761px]:ml-0 max-[761px]:w-full max-[761px]:justify-between max-[761px]:border-x-0 max-[761px]:border-b-0 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line)] max-[761px]:pt-[10px] max-[481px]:gap-[6px_10px] max-[481px]:text-[10.5px] max-[481px]:[&_strong]:text-[12.5px]">
               <span>
                 关联项目 <strong>{projectIds.length}</strong>
               </span>
@@ -730,7 +730,7 @@ export default function ReportEditor() {
             </div>
           </div>
 
-          <div className="mt-[14px] border-t border-dashed border-[var(--line)] pt-[14px]">
+          <div className="mt-[14px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
             <div className="flex flex-wrap items-center gap-[7px]">
               <span className="mr-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">当天关联项目</span>
               {selectedProjects.map((project) => (
@@ -889,7 +889,7 @@ export default function ReportEditor() {
                                       {task.isOverdue && <em className="is-warn">逾期</em>}
                                     </span>
                                   </span>
-                                  <span className="flex flex-none items-center gap-4 max-[761px]:order-3 max-[761px]:w-full max-[761px]:justify-between max-[761px]:gap-2 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line-soft)] max-[761px]:pt-[6px] [&>span]:flex [&>span]:flex-col [&>span]:items-end [&>span]:gap-[2px] max-[761px]:[&>span]:items-start">
+                                  <span className="flex flex-none items-center gap-4 max-[761px]:order-3 max-[761px]:w-full max-[761px]:justify-between max-[761px]:gap-2 max-[761px]:border-x-0 max-[761px]:border-b-0 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line-soft)] max-[761px]:pt-[6px] [&>span]:flex [&>span]:flex-col [&>span]:items-end [&>span]:gap-[2px] max-[761px]:[&>span]:items-start">
                                     <span>
                                       <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">计划</em>
                                       <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
@@ -939,7 +939,7 @@ export default function ReportEditor() {
 
                               {editing && (
                                 <div className="px-1 pb-4 pt-[2px]">
-                                  <div className="flex flex-col gap-3 border-t border-dashed border-[var(--line)] pt-[14px]">
+                                  <div className="flex flex-col gap-3 border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
                                     <div className="grid grid-cols-3 gap-3 max-[901px]:grid-cols-2 max-[761px]:grid-cols-1">
                                       <label className={fieldClass}>
                                         <span>本次工时（小时）</span>
@@ -1289,7 +1289,7 @@ export default function ReportEditor() {
               <div className={scopeEmptyClass}>今天没有计划外工作，可点击下方按钮添加。</div>
             )}
             {tempTasks.map((row) => (
-              <div className="border-b border-dashed border-[var(--line-soft)] py-[14px] first:pt-1" key={row.key}>
+              <div className="border-x-0 border-t-0 border-b border-dashed border-[var(--line-soft)] py-[14px] first:pt-1" key={row.key}>
                 <div className="form-grid">
                   <label className={fieldClass}>
                     <span>所属项目</span>

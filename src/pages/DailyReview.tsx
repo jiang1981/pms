@@ -46,7 +46,7 @@ const reviewToolsClass =
 const reviewToolsLabelClass =
   'inline-flex cursor-pointer items-center gap-[5px] text-[10.5px] text-[color:var(--ink-500)]';
 const subBlockClass =
-  'border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
+  'border-x-0 border-b-0 border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
 const subRowClass =
   'flex flex-wrap items-center gap-2 py-[5px] text-[11px] text-[color:var(--ink-700)]';
 const subTitleClass =
