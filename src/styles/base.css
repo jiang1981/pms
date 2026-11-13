@@ -65,18 +65,8 @@
   --shadow-card: 0 8px 24px rgba(26, 43, 34, 0.045);
   --shadow-lift: 0 16px 40px rgba(20, 42, 31, 0.09);
   --radius-card: 16px;
-  /* 详情标题卡渐变：取自设计稿 B1 / 现有工控软件详情同款淡绿卡底 */
-  --hero-grad-start: #f7faf6;
-  --hero-grad-end: #eef5ee;
-  --hero-glow: rgba(210, 224, 214, 0.5);
+  /* 详情标题卡阴影：底色与正文卡一致（--surface），只保留这一层阴影做标题卡抬升 */
   --hero-shadow: 0 10px 28px rgba(26, 43, 34, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  /* 正文内容卡渐变：同色系再弱一层，起始色接近白，只保留可辨识的层次 */
-  --panel-grad-start: #fcfdfa;
-  --panel-grad-end: #f6faf5;
-  --panel-glow: rgba(210, 224, 214, 0.18);
-  --panel-surface:
-    radial-gradient(circle at 94% 0%, var(--panel-glow), transparent 42%),
-    linear-gradient(135deg, var(--panel-grad-start) 0%, var(--panel-grad-end) 100%);
   /* 页面级底色：取自设计稿 body，左冷绿 + 右暖米两层柔光叠在 --bg 上 */
   --page-grad-cool: rgba(196, 223, 210, 0.32);
   --page-grad-warm: rgba(246, 238, 220, 0.55);
@@ -788,17 +778,16 @@ input[type='number']:focus {
   height: 13px;
 }
 
+/* 详情标题卡：与正文卡同层，统一白底 + 1px --line 描边；水印作为卡片背景层 */
 .detail-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
   padding: 20px 22px;
-  border: 1px solid var(--accent-100);
+  border: 1px solid var(--line);
   border-radius: 14px;
-  background:
-    radial-gradient(circle at 94% 2%, var(--hero-glow), transparent 36%),
-    linear-gradient(135deg, var(--hero-grad-start) 0%, var(--hero-grad-end) 100%);
+  background: var(--surface);
   box-shadow: var(--hero-shadow);
 }
 

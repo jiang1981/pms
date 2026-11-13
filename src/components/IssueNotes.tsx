@@ -276,7 +276,7 @@ export default function IssueNotes({
   };
 
   return (
-    <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px] !bg-[var(--panel-surface)]">
+    <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px]">
       <div className="detail-section-head mb-[16px] flex items-start !gap-[8px]">
         <div>
           <DetailKicker text="ISSUE NOTES" />

@@ -1478,7 +1478,7 @@ export default function ProjectDetail() {
         <Link to="/projects" className="back-link">
           <ArrowLeft size={14} /> 返回项目列表
         </Link>
-        <div className="panel bg-[var(--panel-surface)]!">
+        <div className="panel">
           <LoadingBlock label="正在加载项目详情…" />
         </div>
       </div>
@@ -2426,7 +2426,7 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      <section className="panel work-metrics-panel bg-[var(--panel-surface)]! mb-4">
+      <section className="panel work-metrics-panel mb-4">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-copy min-w-0 mt-0.5">
             <h2 className="panel-title">执行与基线</h2>
@@ -2434,27 +2434,27 @@ export default function ProjectDetail() {
           </div>
         </div>
         <div className="work-metrics-grid grid grid-cols-6 gap-[10px] px-[18px] pt-[14px] pb-1 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2">
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--color-surface-muted,#f6f7f9)] border border-[var(--color-border,#e6e8ec)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>BAC 总工时</span>
             <strong>{project.bacHours ?? 0}h</strong>
           </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--color-surface-muted,#f6f7f9)] border border-[var(--color-border,#e6e8ec)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>已发生 AC</span>
             <strong>{project.acHours ?? 0}h</strong>
           </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--color-surface-muted,#f6f7f9)] border border-[var(--color-border,#e6e8ec)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>剩余工时</span>
             <strong>{project.remainingHours ?? 0}h</strong>
           </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--color-surface-muted,#f6f7f9)] border border-[var(--color-border,#e6e8ec)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>自报进度</span>
             <strong>{project.selfProgress ?? 0}%</strong>
           </div>
-          <div className="work-metric is-accent flex flex-col gap-1 px-3 py-[10px] rounded-[10px] border border-[var(--color-accent,#2f6fed)]! bg-[var(--color-accent-soft,#edf3ff)]! [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric is-accent flex flex-col gap-1 px-3 py-[10px] rounded-[10px] border border-[var(--accent-200)]! bg-[var(--accent-50)]! [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>确认进度</span>
             <strong>{project.confirmedProgress ?? project.progress}%</strong>
           </div>
-          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--color-surface-muted,#f6f7f9)] border border-[var(--color-border,#e6e8ec)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
+          <div className="work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] bg-[var(--surface-soft)] border border-[var(--line)] [&>span]:text-[11px] [&>span]:text-[var(--color-text-muted)] [&>strong]:text-[18px] [&>strong]:[font-variant-numeric:tabular-nums]">
             <span>验收待办</span>
             <strong>{project.acceptanceSummary?.pending ?? 0}</strong>
           </div>
@@ -2510,7 +2510,7 @@ export default function ProjectDetail() {
         )}
       </section>
 
-      <section className="panel project-overview-card bg-[var(--panel-surface)]! mb-[18px]">
+      <section className="panel project-overview-card mb-[18px]">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
             <DetailKicker text="PROJECT BRIEF" />
@@ -2586,7 +2586,7 @@ export default function ProjectDetail() {
         </div>
       </section>
 
-      <section className="panel flow-card bg-[var(--panel-surface)]! mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
+      <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
         <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
           <div className="detail-card-head-row">
             <DetailKicker text="CURRENT STATUS" />
@@ -3140,7 +3140,7 @@ export default function ProjectDetail() {
       {tab === 'overview' && (
         <div className="project-overview-grid grid grid-cols-[minmax(0,1.72fr)_minmax(320px,1fr)] items-start gap-[18px] [grid-template-areas:'activity_attention'_'coverage_attention'_'resources_resources'] [&>.panel]:flex [&>.panel]:flex-col [&>.panel]:min-w-0 [&>.panel>.panel-header]:shrink-0 [&_.proj-issue-list]:flex [&_.proj-issue-list]:flex-auto [&_.proj-issue-list]:flex-col [&_.proj-issue-list]:gap-0 [&_.proj-issue-list]:px-[15px] [&_.proj-issue-list]:pt-[6px] [&_.proj-issue-list]:pb-[17px] [&_.recent-checkin-list]:flex [&_.recent-checkin-list]:flex-auto [&_.recent-checkin-list]:flex-col [&_.recent-checkin-list]:gap-0 [&_.recent-checkin-list]:px-[15px] [&_.recent-checkin-list]:pt-[6px] [&_.recent-checkin-list]:pb-[17px] [&_.project-release-list]:flex [&_.project-release-list]:flex-auto [&_.project-release-list]:flex-col [&_.project-release-list]:gap-0 [&_.project-release-list]:px-[15px] [&_.project-release-list]:pt-[6px] [&_.project-release-list]:pb-[17px] [&_.project-doc-list]:flex [&_.project-doc-list]:flex-auto [&_.project-doc-list]:flex-col [&_.project-doc-list]:gap-0 [&_.project-doc-list]:px-[15px] [&_.project-doc-list]:pt-[6px] [&_.project-doc-list]:pb-[17px] [&_.recent-checkin-row]:min-h-[88px] [&_.recent-checkin-row]:items-center [&_.recent-checkin-row]:gap-[9px] [&_.recent-checkin-row]:px-[9px] [&_.recent-checkin-row]:py-[11px] [&_.recent-checkin-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.recent-checkin-row]:rounded-lg [&_.risk-row]:min-h-[88px] [&_.risk-row]:items-center [&_.risk-row]:gap-[9px] [&_.risk-row]:px-[9px] [&_.risk-row]:py-[11px] [&_.risk-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.risk-row]:rounded-lg [&_.proj-issue-row]:min-h-[88px] [&_.proj-issue-row]:items-center [&_.proj-issue-row]:gap-[9px] [&_.proj-issue-row]:px-[9px] [&_.proj-issue-row]:py-[11px] [&_.proj-issue-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.proj-issue-row]:rounded-lg [&_.project-release-row]:min-h-[88px] [&_.project-release-row]:items-center [&_.project-release-row]:gap-[9px] [&_.project-release-row]:px-[9px] [&_.project-release-row]:py-[11px] [&_.project-release-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-release-row]:rounded-lg [&_.project-doc-row]:min-h-[88px] [&_.project-doc-row]:items-center [&_.project-doc-row]:gap-[9px] [&_.project-doc-row]:px-[9px] [&_.project-doc-row]:py-[11px] [&_.project-doc-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-doc-row]:rounded-lg max-[621px]:[&_.project-doc-row]:items-start max-[481px]:[&_.project-doc-row]:flex-wrap [&_.owner-chip]:text-[10px]! [&_.priority-tag]:h-[18px]! [&_.priority-tag]:px-[5px]! [&_.priority-tag]:rounded-[4px]! [&_.priority-tag]:text-[9px]! [&_.priority-tag]:font-semibold! [&_.issue-type-tag]:h-[18px]! [&_.issue-type-tag]:px-[5px]! [&_.issue-type-tag]:rounded-[4px]! [&_.issue-type-tag]:text-[9px]! [&_.issue-type-tag]:font-medium! [&_.project-release-row_.badge]:h-[18px]! [&_.project-release-row_.badge]:px-[5px]! [&_.project-release-row_.badge]:rounded-[4px]! [&_.project-release-row_.badge]:text-[9px]! [&_.project-release-row_.badge]:font-semibold! max-[1081px]:grid-cols-1 max-[1081px]:[grid-template-areas:'attention'_'activity'_'coverage'_'resources']">
             <div className="overview-resources grid [grid-area:resources] [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-[18px] min-w-0 [&>section]:mb-0 [&>.panel]:flex [&>.panel]:flex-col [&>.panel>.panel-header]:shrink-0 max-[1061px]:grid-cols-1 max-[761px]:grid-cols-1">
-            <section className="panel project-docs-panel bg-[var(--panel-surface)]! mb-4">
+            <section className="panel project-docs-panel mb-4">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
                   <DetailKicker text="DOCUMENTS" />
@@ -3189,7 +3189,7 @@ export default function ProjectDetail() {
             </section>
 
             {(project.status === 'completed' || releaseVersions.length > 0) && (
-              <section className="panel project-release-panel bg-[var(--panel-surface)]!">
+              <section className="panel project-release-panel">
                 <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                   <div className="detail-card-head-row">
                     <DetailKicker text="RELEASES" />
@@ -3266,7 +3266,7 @@ export default function ProjectDetail() {
             )}
             </div>
 
-            <section className="panel recent-checkins-panel overview-activity bg-[var(--panel-surface)]! [grid-area:activity] min-w-0">
+            <section className="panel recent-checkins-panel overview-activity [grid-area:activity] min-w-0">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
                   <DetailKicker text="RECENT CHECK-INS" />
@@ -3354,7 +3354,7 @@ export default function ProjectDetail() {
               )}
             </section>
 
-            <section className="panel daily-coverage-panel bg-[var(--panel-surface)]! [grid-area:coverage] min-w-0">
+            <section className="panel daily-coverage-panel [grid-area:coverage] min-w-0">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
                   <DetailKicker text="DAILY REPORTS" />
@@ -3500,7 +3500,7 @@ export default function ProjectDetail() {
               )}
             </section>
 
-            <section className="panel proj-issue-panel bg-[var(--panel-surface)]!">
+            <section className="panel proj-issue-panel">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
                   <DetailKicker text="ISSUES" />
@@ -3580,7 +3580,7 @@ export default function ProjectDetail() {
       )}
 
       {tab === 'tasks' && (
-        <section className="panel task-tree-panel bg-[var(--panel-surface)]! overflow-hidden">
+        <section className="panel task-tree-panel overflow-hidden">
           <div className="panel-header task-tree-header detail-section-head detail-card-head relative border-b-transparent! px-5! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-5 after:bottom-0 after:left-5 after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4">
             <div className="detail-card-head-row">
               <DetailKicker text="TASKS" />
@@ -3748,7 +3748,7 @@ export default function ProjectDetail() {
             ) : null}
           </div>
 
-          <div className="panel checkin-timeline-panel bg-[var(--panel-surface)]!">
+          <div className="panel checkin-timeline-panel">
             <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
               <div className="detail-card-head-row">
                 <DetailKicker text="CHECK-INS" />
@@ -3829,7 +3829,7 @@ export default function ProjectDetail() {
 
       {tab === 'documents' && (
         <section className="checkin-tab flex flex-col gap-[18px]">
-          <div className="panel project-documents-panel bg-[var(--panel-surface)]!">
+          <div className="panel project-documents-panel">
             <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
               <div className="detail-card-head-row">
                 <DetailKicker text="DOCUMENTS" />
@@ -3869,7 +3869,7 @@ export default function ProjectDetail() {
       )}
 
       {tab === 'journey' && (
-        <section className="panel journey-panel bg-[var(--panel-surface)]!">
+        <section className="panel journey-panel">
           <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
             <div className="detail-card-head-row">
               <DetailKicker text="PROJECT JOURNEY" />

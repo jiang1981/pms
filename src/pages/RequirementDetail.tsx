@@ -442,7 +442,7 @@ export default function RequirementDetail() {
         <Link to="/requirements" className="back-link">
           <ArrowLeft size={14} /> 返回需求池
         </Link>
-        <div className="panel !bg-[var(--panel-surface)]">
+        <div className="panel">
           <LoadingBlock label="正在加载需求详情…" />
         </div>
       </div>
@@ -1076,7 +1076,7 @@ export default function RequirementDetail() {
           {/* ===== Tab 1: 需求概览 ===== */}
           {activeTab === 'overview' && (
             <>
-          <section className="panel requirement-paper !bg-[var(--panel-surface)]">
+          <section className="panel requirement-paper">
             <div className="panel-header detail-section-head detail-card-head req-content-head">
               <div className="detail-card-head-row">
                 <DetailKicker text="REQUIREMENT CONTENT" />
@@ -1432,7 +1432,7 @@ export default function RequirementDetail() {
           </section>
 
           {/* ===== 需求备注：概览内的协作输入区；时间轴留痕见「需求历程」 ===== */}
-          <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px] !bg-[var(--panel-surface)]">
+          <section className="panel mt-0 p-[24px_26px] max-[761px]:p-[18px_19px] max-[561px]:p-[16px]">
             <div className="detail-section-head mb-[16px] flex items-start !gap-[8px]">
               <div>
                 <DetailKicker text="REVIEW NOTES" />
@@ -1605,7 +1605,7 @@ export default function RequirementDetail() {
 
           {/* ===== Tab 2: 需求历程 ===== */}
           {activeTab === 'journey' && (
-            <section className="panel journey-panel !bg-[var(--panel-surface)]">
+            <section className="panel journey-panel">
               <div className="panel-header detail-section-head">
                 <div>
                   <DetailKicker text="REQUIREMENT JOURNEY" />

@@ -44,7 +44,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
   const completed = taskItems.filter((item) => item.completed).length;
   const risks = section.items.filter((item) => item.blocker).length;
   return (
-    <section className="rounded-[13px] border border-[var(--line)] bg-[linear-gradient(180deg,#fdfdfa,#fafbf7)] p-[19px_20px] print:break-inside-avoid max-[761px]:p-[15px]">
+    <section className="rounded-[13px] border border-[var(--line)] bg-[var(--surface-soft)] p-[19px_20px] print:break-inside-avoid max-[761px]:p-[15px]">
       <header className="flex items-center justify-between gap-4 max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[6px]">
         <div className="flex min-w-0 flex-wrap items-center gap-[9px]">
           <span className="text-[9px] tracking-[0.04em] text-[color:var(--ink-400)] [font-family:var(--font-display)] [font-weight:600]">

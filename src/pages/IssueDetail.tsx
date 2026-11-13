@@ -391,7 +391,7 @@ export default function IssueDetail() {
   };
 
   return (
-    <div className="page [&_.panel]:bg-[var(--panel-surface)]">
+    <div className="page">
       <Link to="/issues" className="back-link">
         <ArrowLeft size={14} /> 返回 Issue 列表
       </Link>
