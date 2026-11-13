@@ -39,16 +39,16 @@ const NAV_ITEM_BASE =
 /** 一级项 / 子项两套口径；子项激活标记左移 24px，挂在一级项下时贴左 0 */
 function navItemClass(active: boolean, sub: boolean, stacked: boolean) {
   if (sub) {
-    return `${NAV_ITEM_BASE} ml-1.5 min-h-[38px] rounded-l-none rounded-r-[8px] border-y-0 border-l border-r-0 border-solid border-[rgba(255,255,255,0.08)] text-[12.5px] [font-weight:450] text-[#8da59b]! hover:bg-[rgba(255,255,255,0.04)]! hover:text-[#eaf0ec]! [@media(max-height:820px)]:min-h-[30px] [@media(max-height:820px)]:text-[12px] ${
+    return `${NAV_ITEM_BASE} ml-1.5 min-h-[38px] rounded-l-none rounded-r-[8px] border-y-0 border-l border-r-0 border-solid border-[rgba(255,255,255,0.08)] text-[12.5px] [font-weight:450] hover:bg-[rgba(255,255,255,0.04)]! hover:text-[#eaf0ec]! [@media(max-height:820px)]:min-h-[30px] [@media(max-height:820px)]:text-[12px] ${
       active
         ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! after:absolute after:h-[22px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-[''] ${stacked ? 'after:left-0' : 'after:left-[-24px]'}`
-        : ''
+        : 'text-[#8da59b]!'
     }`;
   }
-  return `${NAV_ITEM_BASE} min-h-[43px] text-[13px] font-medium text-[#a8bbb2]! [@media(max-height:820px)]:min-h-[34px] ${
+  return `${NAV_ITEM_BASE} min-h-[43px] text-[13px] font-medium [@media(max-height:820px)]:min-h-[34px] ${
     active
       ? `bg-[#e7eee9]! font-semibold! text-[#10251f]! shadow-[0_7px_16px_rgba(4,15,11,0.18)] after:absolute after:left-[-18px] after:h-[18px] after:w-[3px] after:rounded-r-[3px] after:bg-[#d8bb7e] after:content-['']`
-      : ''
+      : 'text-[#a8bbb2]!'
   }`;
 }
 
@@ -770,7 +770,7 @@ export default function Layout() {
         onClick={() => setMobileOpen(false)}
       />
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[var(--sidebar-width)] flex-col overflow-hidden border-y-0 border-r border-l-0 border-solid border-[rgba(255,255,255,0.04)] bg-[radial-gradient(circle_at_22%_12%,rgba(91,145,124,0.17),transparent_30%),radial-gradient(circle_at_85%_86%,rgba(199,167,104,0.08),transparent_24%),#10231d] px-[18px] pt-[25px] pb-4 text-[#d6e0db] [@media(max-height:820px)]:pt-[18px] [@media(max-height:820px)]:pb-2.5 [&>*]:relative [&>*]:z-[1] [&>*]:shrink-0 after:pointer-events-none after:absolute after:inset-0 after:bg-[url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20180%20180'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.9'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'%20opacity='.25'/%3E%3C/svg%3E")] after:opacity-15 after:content-[''] max-[901px]:z-[80] max-[901px]:w-[260px] max-[901px]:transition-transform max-[901px]:duration-[250ms] ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[var(--sidebar-width)] flex-col overflow-hidden border-y-0 border-r border-l-0 border-solid border-[rgba(255,255,255,0.04)] bg-[#10231d] [background:radial-gradient(circle_at_22%_12%,rgba(91,145,124,0.17),transparent_30%),radial-gradient(circle_at_85%_86%,rgba(199,167,104,0.08),transparent_24%),#10231d] px-[18px] pt-[25px] pb-4 text-[#d6e0db] [@media(max-height:820px)]:pt-[18px] [@media(max-height:820px)]:pb-2.5 [&>*]:relative [&>*]:z-[1] [&>*]:shrink-0 after:pointer-events-none after:absolute after:inset-0 after:bg-[url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20180%20180'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.9'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'%20opacity='.25'/%3E%3C/svg%3E")] after:opacity-15 after:content-[''] max-[901px]:z-[80] max-[901px]:w-[260px] max-[901px]:transition-transform max-[901px]:duration-[250ms] ${
           mobileOpen ? 'max-[901px]:translate-x-0' : 'max-[901px]:-translate-x-full'
         } print:hidden!`}
       >
@@ -796,7 +796,7 @@ export default function Layout() {
         <WorkspaceSwitcher />
 
         <nav
-          className={`mr-[-8px] flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto overscroll-contain pr-2 [@media(max-height:820px)]:gap-0.5 ${THIN_SCROLL}`}
+          className={`-ml-[18px] mr-[-8px] flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto overscroll-contain pl-[18px] pr-2 [@media(max-height:820px)]:gap-0.5 ${THIN_SCROLL}`}
         >
           <span className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
             工作空间
