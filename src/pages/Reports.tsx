@@ -1,14 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   Clock3,
   FileText,
-  ListChecks,
   Plus,
   Search,
   TrendingUp,
@@ -60,13 +58,11 @@ function projectNames(report: DailyReport, projectMap: Map<number, string>) {
 export default function Reports() {
   const navigate = useNavigate();
   const { data, loading, error, reload } = useApi(() => api.getDailyReports(), []);
-  const { data: todoData } = useApi(() => api.getReportTodos(), []);
   const { data: projectData } = useApi(() => api.getProjects(), []);
   const [tab, setTab] = useState<Tab>('all');
   const [groupMode, setGroupMode] = useState<GroupMode>('date');
   const [keyword, setKeyword] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [todosOpen, setTodosOpen] = useState(false);
 
   const projectMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -136,7 +132,6 @@ export default function Reports() {
   const counts = data?.counts;
   const coverage = data?.coverage;
   const current = data?.currentDayReport;
-  const todos = (todoData?.todos ?? []).filter((todo) => todo.count > 0);
 
   const createToday = () => navigate('/daily-reports/new');
   const openReport = (report: DailyReport) => {
@@ -222,48 +217,6 @@ export default function Reports() {
           </em>
         </div>
       </div>
-
-      {todos.length > 0 && (
-        <section className={`m-[14px_0_0] overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] ${todosOpen ? 'is-open' : ''}`}>
-          <button
-            type="button"
-            className="flex w-full cursor-pointer items-center gap-[14px] border-0 bg-transparent p-[12px_16px] text-left max-[761px]:flex-wrap max-[761px]:gap-[6px_10px]"
-            aria-expanded={todosOpen}
-            onClick={() => setTodosOpen((open) => !open)}
-          >
-            <span className="inline-flex flex-none items-center gap-[8px] text-[13px] text-[color:var(--ink-800)]">
-              <ListChecks size={15} />
-              <strong className="text-[13.5px]">待办处理</strong>
-            </span>
-            <span className="flex min-w-0 flex-1 flex-wrap gap-[6px_14px] text-[11.5px] text-[color:var(--ink-500)] max-[761px]:order-3 max-[761px]:w-full">
-              {todos.map((todo) => (
-                <span key={todo.key}>
-                  {todo.label} <strong className="text-[12.5px] text-[color:var(--danger-600)]">{todo.count}</strong>
-                </span>
-              ))}
-            </span>
-            <ChevronDown
-              size={15}
-              className={`flex-none text-[color:var(--ink-400)] transition-transform duration-[var(--hover-dur)] max-[761px]:ml-auto ${todosOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
-          {todosOpen && (
-            <div className="grid grid-cols-4 border-t border-[var(--line-soft)] max-[901px]:grid-cols-2 max-[761px]:grid-cols-1">
-              {todos.map((todo) => (
-                <Link
-                  className="flex items-center gap-[8px] border-r border-[var(--line-soft)] px-[16px] py-[12px] text-[11.5px] text-[color:var(--ink-600)] no-underline transition-colors duration-[var(--hover-dur)] hover:bg-[var(--surface-hover)] last:border-r-0 max-[901px]:even:border-r-0 max-[901px]:[&:nth-child(n+3)]:border-t max-[761px]:border-r-0 max-[761px]:border-t max-[761px]:first:border-t-0"
-                  to={todo.link}
-                  key={todo.key}
-                >
-                  <span className="min-w-0 flex-1">{todo.label}</span>
-                  <strong className="text-[16px] leading-[1] text-[color:var(--ink-900)]">{todo.count}</strong>
-                  <ArrowRight size={13} className="text-[color:var(--ink-300)]" />
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
 
       <section
         className="relative mb-[22px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[30px] overflow-hidden rounded-[18px] p-[26px_28px] text-[#edf4ef] shadow-[0_18px_42px_rgba(19,45,34,0.18)] [&_.badge]:!border-[rgba(255,255,255,0.15)] [&_.badge]:!bg-[rgba(255,255,255,0.09)] [&_.badge]:!text-[#f0e7d6] before:pointer-events-none before:absolute before:inset-0 before:bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] before:[background-size:34px_34px] before:[mask-image:radial-gradient(500px_240px_at_100%_0%,#000,transparent_75%)] bg-[radial-gradient(600px_260px_at_92%_-30%,rgba(194,160,100,0.26),transparent_65%),radial-gradient(500px_260px_at_5%_130%,rgba(93,161,136,0.28),transparent_70%),linear-gradient(118deg,#152f25,#1a3c2e_58%,#1f4a38)] max-[901px]:grid-cols-1 max-[901px]:gap-[18px] max-[761px]:p-[22px_20px]"

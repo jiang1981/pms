@@ -778,7 +778,7 @@ export default function Dashboard() {
     (issue) => issue.status === 'open' || issue.status === 'in_progress'
   );
   const overdueIssues = activeIssues.filter((issue) => issue.owner === myName && issue.isOverdue);
-  const overdueTasks = (mine?.tasks ?? []).filter((task) => task.isOverdue);
+  const overdueTasks = mine?.overdueTasks ?? (mine?.tasks ?? []).filter((task) => task.isOverdue);
   const assignedIssues = activeIssues
     .filter((issue) => issue.owner === myName && issue.status === 'open' && !issue.isOverdue)
     .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9));

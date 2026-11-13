@@ -817,64 +817,6 @@ app.get(
   })
 );
 
-/** 日报待办：待我验收 / 待我审阅 / 待我审批 / 我负责的逾期任务 */
-app.get(
-  '/api/reports/todos',
-  route((req, res) => {
-    const date = dayParam(req.query.date);
-    const visibleProjects = scopeProjects(req, projectRows()).filter((project) =>
-      ['planning', 'in_progress', 'on_hold'].includes(project.status)
-    );
-    const ownerIds = visibleProjects.filter((project) => project.owner === req.actorName).map((project) => project.id);
-    const acceptanceIds =
-      can(req.actor, 'project:task') || hasGlobalScope(req) ? visibleProjects.map((project) => project.id) : ownerIds;
-    const countIn = (ids, sql, params) =>
-      ids.length
-        ? Number(db.prepare(sql.replace('__IDS__', ids.map(() => '?').join(','))).get(...params, ...ids).count)
-        : 0;
-    const acceptanceCount = countIn(
-      acceptanceIds,
-      `SELECT COUNT(*) AS count FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
-       WHERE a.result = 'pending' AND a.applicant <> ? AND t.projectId IN (__IDS__)`,
-      [req.actorName]
-    );
-    const reviewCount = countIn(
-      ownerIds,
-      `SELECT COUNT(DISTINCT r.id) AS count FROM dailyReports r
-       JOIN dailyReportItems i ON i.reportId = r.id
-       WHERE r.status = 'submitted' AND r.author <> ? AND i.projectId IN (__IDS__)`,
-      [req.actorName]
-    );
-    const approvalCount = Number(
-      db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM notifications
-           WHERE recipient = ? AND read = 0
-             AND kind IN ('review_todo', 'change_todo', 'req_review_todo', 'req_change_todo', 'task_assigned')`
-        )
-        .get(req.actorName).count
-    );
-    const overdueCount = Number(
-      db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM tasks t JOIN projects p ON p.id = t.projectId
-           WHERE p.status IN ('planning', 'in_progress', 'on_hold')
-             AND (t.assignee = ? OR EXISTS (SELECT 1 FROM taskAssignees ta WHERE ta.taskId = t.id AND ta.userName = ?))
-             AND t.dueDate IS NOT NULL AND t.dueDate < ?
-             AND COALESCE(t.confirmedProgress, 0) < 100`
-        )
-        .get(req.actorName, req.actorName, date).count
-    );
-    const todos = [
-      { key: 'acceptance', label: '待我验收', count: acceptanceCount, link: '/acceptances' },
-      { key: 'review', label: '待我审阅日报', count: reviewCount, link: '/reviews' },
-      { key: 'approval', label: '待我审批/处理', count: approvalCount, link: '/notifications' },
-      { key: 'overdue', label: '我负责的逾期任务', count: overdueCount, link: '/projects' }
-    ];
-    res.json({ date, todos });
-  })
-);
-
 /** 阶段四：结项复盘（JSON 或 Markdown） */
 app.get(
   '/api/projects/:id/retrospective',
@@ -1101,7 +1043,22 @@ app.get(
     const todayDate = new Date(`${today}T00:00:00`);
     const monthStart = toDateStr(new Date(todayDate.getFullYear(), todayDate.getMonth(), 1));
     const monthEnd = toDateStr(new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0));
-    const myOverdueLeaves = myOpenLeaves.filter((task) => task.dueDate && task.dueDate < today);
+    // 逾期口径覆盖规划 / 进行中 / 挂起项目，避免日报页待办卡下线后缺少入口
+    const overdueProjectIds = new Set(
+      viewedProjects
+        .filter((project) => ['planning', 'in_progress', 'on_hold'].includes(project.status))
+        .map((project) => project.id)
+    );
+    const myOverdueLeaves = leaves
+      .filter(
+        (task) =>
+          isTaskAssignee(task, actorName) &&
+          task.progress < 100 &&
+          overdueProjectIds.has(task.projectId) &&
+          task.dueDate &&
+          task.dueDate < today
+      )
+      .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
     const myDueThisWeek = myOpenLeaves.filter(
       (task) => task.dueDate && task.dueDate >= today && task.dueDate >= weekStart && task.dueDate <= weekEnd
     );
@@ -1303,6 +1260,7 @@ app.get(
       canViewAllProjects: canViewAllProjects,
       mine: {
         tasks: myTasks,
+        overdueTasks: myOverdueLeaves.map(mapMyTask),
         taskTabs: myTaskTabs,
         softwareReviews: mySoftwareReviews,
         myVersions,

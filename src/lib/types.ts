@@ -1327,6 +1327,8 @@ export interface MyTaskTab {
 
 export interface MyWorkbench {
   tasks: MyTaskBrief[];
+  /** 我负责的全部逾期叶子任务（不受 tasks 截断影响） */
+  overdueTasks: MyTaskBrief[];
   /** 工作台「我的任务」的三个口径，切换 tab 不再重新请求 */
   taskTabs: {
     week: MyTaskTab;
@@ -2347,18 +2349,6 @@ export interface ChangesRisksData {
   tempTasks: { id: number; projectId: number; projectCode: string; title: string; createdAt: string; link: string }[];
   alerts: { id: number; projectId: number | null; projectCode: string | null; level: string; title: string; detail: string; ruleCode: string; lastAt: string; link: string }[];
   issues: { id: number; projectId: number | null; projectCode: string | null; title: string; severity: string; status: string; owner: string; dueDate: string | null; link: string }[];
-}
-
-export interface ReportTodo {
-  key: string;
-  label: string;
-  count: number;
-  link: string;
-}
-
-export interface ReportTodosData {
-  date: string;
-  todos: ReportTodo[];
 }
 
 export interface RetrospectiveTaskVariance {

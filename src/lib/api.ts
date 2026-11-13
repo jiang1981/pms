@@ -72,7 +72,6 @@ import type {
   EffortMixData,
   DataQualityData,
   ChangesRisksData,
-  ReportTodosData,
   RetrospectiveData,
   NotifyChannelStatus
 } from './types';
@@ -934,8 +933,6 @@ export const api = {
   getDataQuality: (date?: string) =>
     request<DataQualityData>(`/api/management/data-quality${date ? `?date=${date}` : ''}`),
   getChangesRisks: () => request<ChangesRisksData>('/api/management/changes-risks'),
-  getReportTodos: (date?: string) =>
-    request<ReportTodosData>(`/api/reports/todos${date ? `?date=${date}` : ''}`),
 
   getProjectRetrospective: (projectId: number, asOf?: string) =>
     request<{ retrospective: RetrospectiveData }>(
