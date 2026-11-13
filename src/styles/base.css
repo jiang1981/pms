@@ -1160,51 +1160,112 @@ input[type='number']:focus {
   background: transparent;
 }
 
-/* 项目详情标头配色：对齐「需求中心」参考页的暖白纸面 + 金色小标 + 深墨正文。
+/* 项目详情标头配色：对齐参考横幅的深墨绿底 + 金色小标 + 纯白标题 + 米色主按钮。
    变量定义在 .project-title-card 上，只影响项目详情标头，其它详情页的 .detail-title-card 不变。 */
 .project-title-card {
-  /* 底色层次：白顶 → 暖米底，映射 --surface / --surface-soft 的暖档 */
-  --hero-paper-top: #ffffff;
-  --hero-paper-bottom: #fbf9f2;
-  /* 暖描边与分隔线，替代 --line / --line-strong 的冷灰 */
-  --hero-line: #e9e3d5;
-  --hero-line-strong: #dcd3c0;
-  /* 金色小标，映射 --gold-700（参考图 kicker 与激活标记同色系） */
-  --hero-gold: var(--gold-700);
+  /* 底色层次：深墨绿主色压到 accent-800/900，左上叠一层更亮的绿做柔光 */
+  --hero-bg: var(--accent-800);
+  --hero-bg-deep: #14382a;
+  --hero-bg-glow: #24513e;
+  --hero-grid: rgba(255, 255, 255, 0.04);
+  /* 深底上的分隔线与描边 */
+  --hero-line: rgba(255, 255, 255, 0.14);
+  --hero-line-strong: rgba(255, 255, 255, 0.2);
+  /* 金色小标：gold-500 提亮一档，保证 9px 小字在深绿上过 AA */
+  --hero-gold: #d8bc86;
+  /* 米色主按钮，映射 --gold-100 提亮 */
+  --hero-cream: #f7efdd;
+  --hero-cream-hover: #fff8ea;
+  /* 文字层级：纯白标题 / 浅薄荷辅助 / 更暗的编号与标签 */
+  --hero-ink: #ffffff;
+  --hero-ink-soft: #c2d2c8;
+  --hero-ink-mute: #a9bfb3;
   border-color: var(--hero-line);
-  background: linear-gradient(180deg, var(--hero-paper-top) 0%, var(--hero-paper-bottom) 100%);
-  box-shadow: 0 10px 26px rgba(60, 49, 24, 0.055), inset 0 1px 0 #fff;
+  background-color: var(--hero-bg);
+  background-image:
+    radial-gradient(120% 150% at 6% -25%, var(--hero-bg-glow) 0%, transparent 58%),
+    linear-gradient(var(--hero-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hero-grid) 1px, transparent 1px),
+    linear-gradient(145deg, var(--hero-bg) 0%, var(--hero-bg-deep) 100%);
+  background-size: auto, 56px 56px, 56px 56px, auto;
+  box-shadow: 0 14px 32px rgba(15, 42, 31, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .project-title-card .detail-hero-title {
-  color: var(--ink-950);
+  color: var(--hero-ink);
 }
 
-/* 辅助文字提到 ink-600：#596a61 在暖白底上约 5.5:1，10px 小字也过 AA */
+/* 辅助文字：#c2d2c8 在 #194b3b 上约 6.3:1，10px 小字也过 AA */
 .project-title-card .detail-hero-meta {
-  color: var(--ink-600);
+  color: var(--hero-ink-soft);
 }
 
 .project-title-card .owner-chip {
-  color: var(--ink-700);
+  color: var(--hero-ink-soft);
 }
 
 .project-title-card .detail-code {
-  color: var(--ink-600);
+  color: var(--hero-ink-mute);
 }
 
 .project-title-card .detail-hero-meta .meta-divider {
   background: var(--hero-line-strong);
 }
 
-/* 主操作按钮压到参考图的深墨绿，hover 再深一档；焦点环沿用全站 accent-500 */
+/* 深底上状态红需要提亮：#f0a99f 约 5.2:1，原 --danger-700 在深绿上仅 2.2:1 */
+.project-title-card .text-danger {
+  color: #f0a99f;
+}
+
+/* 水印在深底上转白，避免与底色同色系糊在一起 */
+.project-title-card .title-watermark {
+  --wm-color: #ffffff;
+  --wm-stroke: rgba(255, 255, 255, 0.55);
+  opacity: 0.08;
+}
+
+/* 主操作对齐参考图的米色药丸按钮：米底 + 深墨绿字 */
 .project-title-card .btn-primary {
-  background: linear-gradient(180deg, #2b6a55, var(--accent-800));
-  border-color: var(--accent-800);
+  color: #17372a;
+  background: var(--hero-cream);
+  border-color: var(--hero-cream);
+  box-shadow: 0 6px 16px rgba(9, 28, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
 .project-title-card .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #327a61, var(--accent-900));
+  color: #102b20;
+  background: var(--hero-cream-hover);
+  border-color: var(--hero-cream-hover);
+  box-shadow: 0 8px 20px rgba(9, 28, 20, 0.32);
+}
+
+/* 次要/幽灵按钮在深底上改为半透明描边 + 浅字 */
+.project-title-card .btn-secondary {
+  color: var(--hero-ink);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--hero-line-strong);
+  box-shadow: none;
+}
+
+.project-title-card .btn-secondary:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+.project-title-card .btn-ghost {
+  color: var(--hero-ink-soft);
+}
+
+.project-title-card .btn-ghost:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 深底上的焦点环用金色，比 accent-500 更显眼 */
+.project-title-card .btn:focus-visible,
+.project-title-card button:focus-visible {
+  outline-color: var(--hero-gold);
 }
 
 @media (max-width: 1180px) {

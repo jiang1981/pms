@@ -2317,7 +2317,7 @@ export default function ProjectDetail() {
                 </span>
                 {briefOpen ? null : (
                   <p
-                    className="m-0 min-w-0 flex-auto truncate text-[11.5px] leading-[1.6] text-[var(--ink-600)]"
+                    className="m-0 min-w-0 flex-auto truncate text-[11.5px] leading-[1.6] text-[color:var(--hero-ink-soft)]"
                     title={briefPreview}
                   >
                     {briefPreview}
@@ -2325,7 +2325,7 @@ export default function ProjectDetail() {
                 )}
                 <button
                   type="button"
-                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--hero-line)] rounded-[6px] bg-[var(--hero-paper-top)] text-[9.5px] font-medium text-[color:var(--accent-700)] transition-colors hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)] hover:text-[color:var(--accent-800)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-1"
+                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--hero-line-strong)] rounded-[6px] bg-[rgba(255,255,255,0.06)] text-[9.5px] font-medium text-[color:var(--hero-cream)] transition-colors hover:border-[rgba(255,255,255,0.34)] hover:bg-[rgba(255,255,255,0.14)] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--hero-gold)] focus-visible:outline-offset-1"
                   aria-expanded={briefOpen}
                   aria-controls={briefPanelId}
                   onClick={() => setBriefOpen((previous) => !previous)}
@@ -2341,24 +2341,24 @@ export default function ProjectDetail() {
               {briefOpen ? (
                 <div
                   id={briefPanelId}
-                  className="mt-[10px] flex flex-col gap-[9px] rounded-[10px] border border-[var(--hero-line)] bg-[var(--hero-paper-bottom)] px-[12px] py-[10px]"
+                  className="mt-[10px] flex flex-col gap-[9px] rounded-[10px] border border-[var(--hero-line)] bg-[rgba(255,255,255,0.06)] px-[12px] py-[10px]"
                 >
                   {briefDescription ? (
                     <div className="flex flex-col gap-[3px]">
-                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[var(--ink-600)]">
+                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[color:var(--hero-ink-mute)]">
                         项目概述
                       </span>
-                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[var(--ink-700)] [overflow-wrap:anywhere]">
+                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[color:var(--hero-ink-soft)] [overflow-wrap:anywhere]">
                         {briefDescription}
                       </p>
                     </div>
                   ) : null}
                   {briefGoal ? (
                     <div className="flex flex-col gap-[3px]">
-                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[var(--ink-600)]">
+                      <span className="text-[9px] font-semibold tracking-[0.05em] text-[color:var(--hero-ink-mute)]">
                         项目目标
                       </span>
-                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[var(--ink-700)] [overflow-wrap:anywhere]">
+                      <p className="m-0 whitespace-pre-line text-[11.5px] leading-[1.7] text-[color:var(--hero-ink-soft)] [overflow-wrap:anywhere]">
                         {briefGoal}
                       </p>
                     </div>
