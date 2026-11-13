@@ -1063,7 +1063,7 @@ export default function Dashboard() {
                   onClick={() =>
                     navigate(
                       currentDayReport.status === 'draft'
-                        ? `/daily-reports/${currentDayReport.id}/edit`
+                        ? `/daily-reports?editor=${currentDayReport.id}`
                         : `/daily-reports/${currentDayReport.id}`
                     )
                   }
@@ -1088,7 +1088,7 @@ export default function Dashboard() {
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 {canWriteReport ? (
-                  <button className="btn btn-primary btn-sm" onClick={() => navigate('/daily-reports/new')}>
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate('/daily-reports?editor=new')}>
                     写今日日报 <ArrowRight size={13} />
                   </button>
                 ) : (

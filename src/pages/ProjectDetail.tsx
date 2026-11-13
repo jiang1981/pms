@@ -1255,7 +1255,7 @@ export default function ProjectDetail() {
   }, [searchParams, setSearchParams]);
   const [taskModal, setTaskModal] = useState<TaskModalState>({ open: false });
   const openTaskDailyReport = (target: Task) =>
-    navigate(`/daily-reports/new?projectId=${target.projectId}&taskId=${target.id}`);
+    navigate(`/daily-reports?editor=new&projectId=${target.projectId}&taskId=${target.id}`);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');

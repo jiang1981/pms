@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,6 +25,7 @@ import {
   ReportStatusBadge
 } from '../components/ui';
 import { Select } from '../components/ui/select';
+import ReportEditorModal from '../components/ReportEditorModal';
 
 type Tab = 'all' | 'draft' | 'submitted';
 type GroupMode = 'date' | 'project' | 'owner' | 'status';
@@ -57,6 +58,7 @@ function projectNames(report: DailyReport, projectMap: Map<number, string>) {
 
 export default function Reports() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data, loading, error, reload } = useApi(() => api.getDailyReports(), []);
   const { data: projectData } = useApi(() => api.getProjects(), []);
   const [tab, setTab] = useState<Tab>('all');
@@ -133,9 +135,32 @@ export default function Reports() {
   const coverage = data?.coverage;
   const current = data?.currentDayReport;
 
-  const createToday = () => navigate('/daily-reports/new');
+  const createToday = () => openEditor();
   const openReport = (report: DailyReport) => {
-    navigate(report.status === 'draft' ? `/daily-reports/${report.id}/edit` : `/daily-reports/${report.id}`);
+    if (report.status === 'draft') openEditor(report.id);
+    else navigate(`/daily-reports/${report.id}`);
+  };
+
+  /** 日报编辑弹窗由 URL 驱动：editor=new 或 editor=<id>，刷新/外部链接都能还原 */
+  const editorParam = searchParams.get('editor');
+  const editorOpen = editorParam !== null;
+  const parsedEditorId = Number(editorParam);
+  const editorReportId = editorParam && editorParam !== 'new' && Number.isInteger(parsedEditorId) ? parsedEditorId : null;
+  const editorPresetProjectId = Number(searchParams.get('projectId')) || 0;
+  const editorPresetTaskId = Number(searchParams.get('taskId')) || 0;
+
+  function openEditor(reportId?: number) {
+    const next = new URLSearchParams(searchParams);
+    next.set('editor', reportId ? String(reportId) : 'new');
+    setSearchParams(next);
+  }
+
+  const closeEditor = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('editor');
+    next.delete('projectId');
+    next.delete('taskId');
+    setSearchParams(next, { replace: true });
   };
 
   return (
@@ -502,6 +527,16 @@ export default function Reports() {
             <span>{reports.length} 份日报</span>
           </div>
         </div>
+      )}
+
+      {editorOpen && (
+        <ReportEditorModal
+          key={editorReportId ?? 'new'}
+          reportId={editorReportId}
+          presetProjectId={editorPresetProjectId}
+          presetTaskId={editorPresetTaskId}
+          onClose={closeEditor}
+        />
       )}
     </div>
   );

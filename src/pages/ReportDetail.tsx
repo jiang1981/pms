@@ -268,7 +268,7 @@ export default function ReportDetail() {
               </button>
               <button
                 className="btn btn-primary btn-sm"
-                onClick={() => navigate(`/daily-reports/${report.id}/edit`)}
+                onClick={() => navigate(`/daily-reports?editor=${report.id}`)}
               >
                 <Pencil size={14} /> 继续编辑
               </button>
@@ -411,7 +411,7 @@ export default function ReportDetail() {
                   {isDraft && (
                     <button
                       className="btn btn-secondary btn-sm"
-                      onClick={() => navigate(`/daily-reports/${report.id}/edit`)}
+                      onClick={() => navigate(`/daily-reports?editor=${report.id}`)}
                     >
                       去完善
                     </button>

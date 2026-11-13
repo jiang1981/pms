@@ -14,7 +14,6 @@ import SoftwareDetail from './pages/SoftwareDetail';
 import Notifications from './pages/Notifications';
 import Reports from './pages/Reports';
 import ReportDetail from './pages/ReportDetail';
-import ReportEditor from './pages/ReportEditor';
 import Roles from './pages/Roles';
 import Users from './pages/Users';
 import Flows from './pages/Flows';
@@ -51,6 +50,20 @@ function LegacyProjectCreate() {
   if (requirementId) next.set('requirementId', requirementId);
   next.set('new', '1');
   return <Navigate to={`/projects?${next.toString()}`} replace />;
+}
+
+/** 日报填写已改为列表页弹窗：旧的新建/编辑链接保留参数并自动打开对应弹窗 */
+function LegacyReportEditor() {
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+  const next = new URLSearchParams();
+  const editing = pathname.match(/^\/daily-reports\/(\d+)\/edit\/?$/);
+  next.set('editor', editing ? editing[1] : 'new');
+  const projectId = params.get('projectId');
+  const taskId = params.get('taskId');
+  if (projectId) next.set('projectId', projectId);
+  if (taskId) next.set('taskId', taskId);
+  return <Navigate to={`/daily-reports?${next.toString()}`} replace />;
 }
 
 function RequirePermission({
@@ -114,11 +127,11 @@ export default function App() {
         <Route path="software/:id" element={<SoftwareDetail />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="daily-reports" element={<Reports />} />
-        <Route path="daily-reports/new" element={<ReportEditor />} />
+        <Route path="daily-reports/new" element={<LegacyReportEditor />} />
         <Route path="daily-reports/quick" element={<Navigate to="/daily-reports" replace />} />
         <Route path="projects/:id/retrospective" element={<ProjectRetrospective />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />
-        <Route path="daily-reports/:id/edit" element={<ReportEditor />} />
+        <Route path="daily-reports/:id/edit" element={<LegacyReportEditor />} />
         <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
         <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route

@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
-  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -30,10 +28,10 @@ import { measureMethodLabel } from '../lib/constants';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useApi } from '../hooks/useApi';
-import { Avatar, ErrorBlock, LoadingBlock, PageHeader, ProjectStatusBadge } from '../components/ui';
-import { Checkbox } from '../components/ui/checkbox';
-import { Select } from '../components/ui/select';
-import { useToast } from '../components/Toast';
+import { Avatar, ErrorBlock, LoadingBlock, Modal, ProjectStatusBadge } from './ui';
+import { Checkbox } from './ui/checkbox';
+import { Select } from './ui/select';
+import { useToast } from './Toast';
 
 const dateNavBtnClass =
   'h-6 min-w-6 cursor-pointer rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-[7px] text-[11px] text-[color:var(--ink-600)] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-45';
@@ -129,12 +127,20 @@ function stageDone(staged: StagedItem | undefined, task: DailyReportTask) {
   return (task.selfProgress ?? task.progress) >= 100;
 }
 
-export default function ReportEditor() {
-  const { id } = useParams();
+export default function ReportEditorModal({
+  reportId: initialReportId = null,
+  presetProjectId = 0,
+  presetTaskId = 0,
+  onClose
+}: {
+  reportId?: number | null;
+  presetProjectId?: number;
+  presetTaskId?: number;
+  onClose: () => void;
+}) {
+  // 列表页通过 URL 传入待编辑的日报 ID；新建时为 null
+  const id = initialReportId ? String(initialReportId) : undefined;
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const presetProjectId = Number(searchParams.get('projectId')) || 0;
-  const presetTaskId = Number(searchParams.get('taskId')) || 0;
   const presetApplied = useRef(false);
   const presetTaskOpened = useRef(false);
   const { actor, can } = useSession();
@@ -238,7 +244,7 @@ export default function ReportEditor() {
           (report) => report.author === actor.name && report.reportDate === today
         );
         if (mine) {
-          navigate(`/daily-reports/${mine.id}/edit`, { replace: true });
+          navigate(`/daily-reports?editor=${mine.id}`, { replace: true });
         }
       })
       .catch(() => undefined);
@@ -633,43 +639,74 @@ export default function ReportEditor() {
 
   if (loadError) {
     return (
-      <div className="page pb-24 max-[761px]:pb-[84px]">
-        <ErrorBlock message={loadError} onRetry={() => navigate('/daily-reports')} />
-      </div>
+      <Modal
+        open
+        onClose={onClose}
+        width={1040}
+        title={reportId ? '编辑日报' : '写今日日报'}
+        footer={
+          <button className="btn btn-secondary" onClick={onClose}>
+            关闭
+          </button>
+        }
+      >
+        <ErrorBlock message={loadError} onRetry={onClose} />
+      </Modal>
     );
   }
 
   if (projectsLoading) {
     return (
-      <div className="page pb-24 max-[761px]:pb-[84px]">
-        <div className="panel">
-          <LoadingBlock label="正在加载项目与任务…" />
-        </div>
-      </div>
+      <Modal open onClose={onClose} width={1040} title={reportId ? '编辑日报' : '写今日日报'}>
+        <LoadingBlock label="正在加载项目与任务…" />
+      </Modal>
     );
   }
 
   return (
-    <div className="page pb-24 max-[761px]:pb-[84px]">
-      <PageHeader
-        eyebrow={
-          <>
-            <CalendarDays size={13} /> DAILY REPORT
-          </>
-        }
-        title={reportId ? '编辑日报' : '写今日日报'}
-        description={
-          isGlobal
-            ? '以团队负责人身份记录当日进展；提交后同步任务进度、项目健康度与燃尽图。'
-            : '记录你今天负责的项目与任务进展；提交后自动写回任务，草稿不会改动任何进度。'
-        }
-        actions={
-          <Link to="/daily-reports" className="btn btn-ghost">
-            <ArrowLeft size={14} /> 返回日报中心
-          </Link>
-        }
-      />
-
+    <Modal
+      open
+      onClose={onClose}
+      width={1040}
+      title={reportId ? '编辑日报' : '写今日日报'}
+      subtitle={
+        isGlobal
+          ? '以团队负责人身份记录当日进展；提交后同步任务进度、项目健康度与燃尽图。'
+          : '记录你今天负责的项目与任务进展；提交后自动写回任务，草稿不会改动任何进度。'
+      }
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px_16px]">
+            <span className="inline-flex items-center gap-[5px] text-[11px] text-[color:var(--ink-500)] [&_strong]:text-[12.5px] [&_strong]:text-[color:var(--ink-900)]">
+              <ListChecks size={13} />
+              已记录 <strong>{stagedList.length}</strong> 项 · 合计 <strong>{totalHours}h</strong> · 未填写{' '}
+              <strong>{unfilledCount}</strong> 项
+            </span>
+            {issues.length ? (
+              <span className="inline-flex items-center gap-[5px] text-[10.5px] text-[color:var(--danger-600)]">
+                <CircleAlert size={12} />
+                {issues[0].message}
+                {issues.length > 1 ? `（共 ${issues.length} 项待补充）` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-[5px] text-[10.5px] text-[color:var(--accent-700)]">
+                <CheckCircle2 size={12} /> 校验通过，可提交
+              </span>
+            )}
+          </div>
+          <div className="flex flex-none gap-2 max-[561px]:w-full max-[561px]:[&_.btn]:flex-1 max-[561px]:[&_.btn]:justify-center">
+            <button className="btn btn-secondary" onClick={() => persist('draft')} disabled={saving !== null}>
+              {saving === 'draft' ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+              保存草稿
+            </button>
+            <button className="btn btn-primary" onClick={() => persist('submit')} disabled={saving !== null}>
+              {saving === 'submit' ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+              提交日报
+            </button>
+          </div>
+        </div>
+      }
+    >
       <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)]">
         <header className="border-b border-[var(--line)] bg-[var(--surface-soft)] p-[18px_20px] max-[761px]:px-[14px]">
           <div className="flex flex-wrap items-center gap-[14px_28px] max-[761px]:gap-3">
@@ -1390,45 +1427,6 @@ export default function ReportEditor() {
           </div>
         </section>
       </section>
-
-      <div className="sticky bottom-3 z-30 mt-[14px] flex items-center gap-4 rounded-[14px] border border-[var(--line-strong)] bg-[var(--surface)] p-[12px_16px] shadow-[var(--shadow-lift)] max-[761px]:bottom-2 max-[761px]:flex-col max-[761px]:items-stretch max-[761px]:gap-[10px] max-[761px]:p-[10px_12px]">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px_16px]">
-          <span className="inline-flex items-center gap-[5px] text-[11.5px] text-[color:var(--ink-500)] [&_strong]:text-[13px] [&_strong]:text-[color:var(--ink-900)]">
-            <ListChecks size={14} />
-            已记录 <strong>{stagedList.length}</strong> 项 · 合计 <strong>{totalHours}h</strong> · 未填写{' '}
-            <strong>{unfilledCount}</strong> 项
-          </span>
-          {issues.length ? (
-            <span className="inline-flex items-center gap-[5px] text-[11px] text-[color:var(--danger-600)]">
-              <CircleAlert size={13} />
-              {issues[0].message}
-              {issues.length > 1 ? `（共 ${issues.length} 项待补充）` : ''}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-[5px] text-[11px] text-[color:var(--accent-700)]">
-              <CheckCircle2 size={13} /> 校验通过，可提交
-            </span>
-          )}
-        </div>
-        <div className="flex flex-none gap-2 max-[761px]:w-full max-[761px]:[&_.btn]:flex-1 max-[761px]:[&_.btn]:justify-center">
-          <button
-            className="btn btn-secondary"
-            onClick={() => persist('draft')}
-            disabled={saving !== null}
-          >
-            {saving === 'draft' ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-            保存草稿
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => persist('submit')}
-            disabled={saving !== null}
-          >
-            {saving === 'submit' ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
-            提交日报
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
