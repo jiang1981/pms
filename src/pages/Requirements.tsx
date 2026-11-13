@@ -43,10 +43,12 @@ type FilterTab = 'all' | RequirementStatus;
 
 /* 需求列表列宽：1180 以下收窄，1120 隐藏提交时间，700 收成「需求 / 状态 / 箭头」，460 再压成两列 */
 const TABLE_HEAD =
-  'box-border grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
+  'box-border grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
 
+/* 未引入 preflight：border-solid 未声明宽度会落到 UA 的 3px，
+   故只在底部保留 1px 分隔线，其余三边显式归零；悬停只改底色，焦点态用内描边 */
 const TABLE_ROW =
-  'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-b border-solid border-[var(--line)] px-[22px] py-[17px] outline-none transition-[background,box-shadow] duration-[0.16s] [--row-bar:transparent] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[701px]:gap-2.5 max-[701px]:px-4 max-[461px]:grid-cols-[minmax(0,1fr)_14px]';
+  'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[22px] py-[17px] outline-none transition-[background,box-shadow] duration-[0.16s] [--row-bar:transparent] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[701px]:gap-2.5 max-[701px]:px-4 max-[461px]:grid-cols-[minmax(0,1fr)_14px]';
 
 /* 选中态：背景与内描边压过 hover 规则，状态竖条颜色仍由 row-bar-* 决定 */
 const TABLE_ROW_SELECTED =
@@ -461,7 +463,7 @@ export default function Requirements() {
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-4 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
+          <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>先评审，再立项，确保每一份投入都有依据</span>
             <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} flush />
           </div>
