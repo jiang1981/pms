@@ -20,6 +20,8 @@ const cardHeadClass =
 const scoreBlockClass = 'flex min-w-0 items-center gap-[14px]';
 const scoreClass =
   'inline-flex h-[58px] min-w-[78px] items-baseline justify-center gap-[2px] rounded-[12px] px-3 [font-family:var(--font-display)] text-[26px] font-[650] leading-[58px] max-[421px]:h-[50px] max-[421px]:min-w-[66px] max-[421px]:text-[22px] max-[421px]:leading-[50px]';
+const scoreClassCompact =
+  'h-[50px]! min-w-[72px]! text-[24px]! leading-[50px]!';
 const scoreUnitClass = 'text-[11px] font-[500]';
 const scoreToneClass: Record<string, string> = {
   green: 'bg-[var(--accent-50)] text-[color:var(--accent-700)]',
@@ -117,13 +119,16 @@ export function HealthScoreCard({
   health,
   onSaved,
   defaultExpanded = false,
-  compact = false
+  compact = false,
+  bare = false
 }: {
   health: ProjectHealth;
   onSaved?: (next: ProjectHealth) => void;
   defaultExpanded?: boolean;
   /** 项目概览首屏用：收起五维条，维度拆解仍可在「展开解释」中查看 */
   compact?: boolean;
+  /** 嵌入其他面板时去掉自身卡片外框与内边距 */
+  bare?: boolean;
 }) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -150,10 +155,10 @@ export function HealthScoreCard({
   }
 
   return (
-    <section className={`${cardClass} ${expanded ? cardExpandedClass : ''}`}>
-      <div className={cardHeadClass}>
+    <section className={`${bare ? '' : cardClass} ${expanded && !bare ? cardExpandedClass : ''}`}>
+      <div className={`${cardHeadClass}${compact ? ' py-3!' : ''}${bare ? ' px-0! py-0!' : ''}`}>
         <div className={scoreBlockClass}>
-          <div className={`${scoreClass} ${scoreToneClass[health.level] || ''}`}>
+          <div className={`${scoreClass} ${compact ? scoreClassCompact : ''} ${scoreToneClass[health.level] || ''}`}>
             {formatScore(health.score)}
             <span className={scoreUnitClass}>分</span>
           </div>

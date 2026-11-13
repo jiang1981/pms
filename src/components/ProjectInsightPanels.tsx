@@ -1,4 +1,4 @@
-import { CalendarClock, FileText, Gauge, TrendingDown, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import EChart from './EChart';
 import { Badge } from './ui';
 import { useChartTokens } from '../lib/chartTokens';
@@ -15,6 +15,12 @@ const scoreNoteClass =
   'mb-[12px] flex items-start gap-2 rounded-[9px] border-y border-r border-[var(--warning-100)] bg-[var(--warning-50)] px-[13px] py-[10px] text-[11px] leading-[1.7] text-[color:var(--warning-700)] [border-left-color:var(--warning-500)] [border-left-width:3px]';
 const chartBoxClass = 'overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--surface)]';
 const cardHeadClass = 'flex items-start justify-between gap-3 px-[18px] pt-[15px]';
+const statRailClass = 'flex flex-wrap items-start gap-x-[20px] gap-y-[6px] max-[761px]:gap-x-[16px]';
+const statItemClass = 'flex min-w-0 flex-col';
+const statLabelClass = 'text-[9px] leading-[1.5] text-[color:var(--ink-500)]';
+const statValueClass =
+  'text-[15px] font-[650] leading-[1.25] tracking-[-0.03em] text-[color:var(--ink-950)] [font-family:var(--font-display)]';
+const statNoteClass = 'text-[9px] not-italic leading-[1.4] text-[color:var(--ink-400)]';
 const cardTitleClass = 'text-[12.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
 const cardDescClass = 'mt-1 text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
 const cardBodyClass = 'px-[18px] pb-[16px] pt-3';
@@ -133,81 +139,53 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
 
   return (
     <div className="status-metric-block col-span-full min-w-0">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <span className={`${blockLabelClass} mb-0!`}>EVM 挣值</span>
-        <span className={blockHintClass}>按基线计划折算 PV，EV / AC 取任务日快照</span>
-      </div>
-      <div className="metric-row mb-[12px]! max-[481px]:gap-2!">
-        <div className="metric is-static">
-          <span className="metric-icon icon-info">
-            <Gauge size={17} />
-          </span>
-          <div>
-            <span>SPI 进度绩效</span>
-            <strong className={scoreTone(earned.spi)}>{earned.spi ?? '—'}</strong>
-            <span className="metric-note">
-              EV {earned.ev}h / PV {earned.pv}h
-            </span>
-          </div>
-        </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-warning">
-            <TrendingDown size={17} />
-          </span>
-          <div>
-            <span>CPI 成本绩效</span>
-            <strong className={scoreTone(earned.cpi)}>{earned.cpi ?? '—'}</strong>
-            <span className="metric-note">
-              EV {earned.ev}h / AC {earned.ac}h
-            </span>
-          </div>
-        </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-neutral">
-            <FileText size={17} />
-          </span>
-          <div>
-            <span>EAC 预计总成本</span>
-            <strong className={earned.eac > earned.bac ? warningValueClass : ''}>
-              {earned.eac}
-              <span className="metric-unit">h</span>
-            </strong>
-            <span className="metric-note">VAC {earned.vac}h</span>
-          </div>
-        </div>
-        <div className="metric is-static">
-          <span className="metric-icon icon-success">
-            <CalendarClock size={17} />
-          </span>
-          <div>
-            <span>预计完工</span>
-            <strong className={earned.forecastDelayWorkdays > 0 ? dangerValueClass : ''}>
-              {formatDate(earned.forecastFinishDate, true)}
-            </strong>
-            <span className="metric-note">
-              {earned.forecastDelayWorkdays > 0
-                ? `较基线晚 ${earned.forecastDelayWorkdays} 个工作日`
-                : '按当前绩效可如期完成'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {!earned.scoreEnabled ? (
-        <div className={scoreNoteClass}>
-          <strong className="font-[650]">PV 尚未达到评分门槛。</strong>
-          <span>当前 PV {earned.pv}h 仅占 BAC 的 {Math.round(earned.pvRatio * 1000) / 10}%，SPI / CPI 仅供参考。</span>
-        </div>
-      ) : null}
-
       <div className={chartBoxClass}>
-        <div className={cardHeadClass}>
-          <div>
-            <h3 className={cardTitleClass}>PV / EV / AC 曲线</h3>
-            <p className={cardDescClass}>PV 按基线计划日期折算；EV / AC 取任务日快照，未产生快照的日期留空。</p>
+        {/* 区块标签、SPI/CPI/EAC/预计完工 与图卡标题原本分三处重复，合并为一行信息带 */}
+        <div className="flex flex-wrap items-start justify-between gap-x-[20px] gap-y-[10px] px-[18px] pt-[14px]">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-[10px] gap-y-1">
+            <h3 className={cardTitleClass}>EVM 挣值 · PV / EV / AC 曲线</h3>
+            <p className="m-0 text-[10px] leading-[1.5] text-[color:var(--ink-400)]">
+              按基线计划日期折算 PV；EV / AC 取任务日快照，未产生快照的日期留空。
+            </p>
+          </div>
+          <div className={statRailClass} aria-label="EVM 关键指标">
+            <div className={statItemClass}>
+              <span className={statLabelClass}>SPI 进度绩效</span>
+              <strong className={`${statValueClass} ${scoreTone(earned.spi)}`}>{earned.spi ?? '—'}</strong>
+            </div>
+            <div className={statItemClass}>
+              <span className={statLabelClass}>CPI 成本绩效</span>
+              <strong className={`${statValueClass} ${scoreTone(earned.cpi)}`}>{earned.cpi ?? '—'}</strong>
+            </div>
+            <div className={statItemClass}>
+              <span className={statLabelClass}>EAC 预计总成本</span>
+              <strong className={`${statValueClass} ${earned.eac > earned.bac ? warningValueClass : ''}`}>
+                {earned.eac}
+                <span className="ml-px text-[10px] font-[500]">h</span>
+              </strong>
+            </div>
+            <div className={statItemClass}>
+              <span className={statLabelClass}>预计完工</span>
+              <strong
+                className={`${statValueClass} ${earned.forecastDelayWorkdays > 0 ? dangerValueClass : ''}`}
+              >
+                {formatDate(earned.forecastFinishDate, true)}
+              </strong>
+              <span className={statNoteClass}>
+                {earned.forecastDelayWorkdays > 0
+                  ? `较基线晚 ${earned.forecastDelayWorkdays} 个工作日`
+                  : '按当前绩效可如期完成'}
+              </span>
+            </div>
           </div>
         </div>
         <div className={cardBodyClass}>
+          {!earned.scoreEnabled ? (
+            <div className={scoreNoteClass}>
+              <strong className="font-[650]">PV 尚未达到评分门槛。</strong>
+              <span>当前 PV {earned.pv}h 仅占 BAC 的 {Math.round(earned.pvRatio * 1000) / 10}%，SPI / CPI 仅供参考。</span>
+            </div>
+          ) : null}
           <EChart className={chartClass} option={option} />
           <div className={kpiStripClass}>
             <div className={kpiClass}>

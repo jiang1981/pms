@@ -2383,45 +2383,32 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      {healthDetail.data?.health ? (
-        <div className="project-health-card mb-[12px]">
-          <HealthScoreCard
-            health={healthDetail.data.health}
-            compact
-            onSaved={() => {
-              healthDetail.reload();
-              reload();
-            }}
-          />
-        </div>
-      ) : null}
       <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
-        <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-5! pb-[14px]! min-h-[72px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-          <div className="detail-card-head-row">
-            <DetailKicker text="CURRENT STATUS" />
-            <div className="detail-card-head-actions [&>.btn]:flex-none [&>.project-release-action]:flex-none">
-              <div className="flow-header-badge-row flex flex-wrap items-center justify-end gap-1.5 min-w-0 [&_.badge]:h-6! [&_.badge]:px-[9px]! [&_.badge]:rounded-[7px]! [&_.badge]:text-[10px]!">
-                {startupConfirming && hasReviewingChange ? (
-                  <Badge tone="warning">变更审批中</Badge>
-                ) : null}
-                <HealthBadge health={project.health} className="flow-health-badge min-w-[78px]! justify-center!" dot />
-              </div>
-            </div>
+        <div className="project-status-strip relative flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] px-[var(--overview-list-inset)] pt-[14px] pb-[12px] max-[761px]:px-5 max-[561px]:px-4">
+          <div className="min-w-0 flex-1">
+            {healthDetail.data?.health ? (
+              <HealthScoreCard
+                health={healthDetail.data.health}
+                compact
+                bare
+                onSaved={() => {
+                  healthDetail.reload();
+                  reload();
+                }}
+              />
+            ) : (
+              <h2 className="panel-title m-0">当前状态</h2>
+            )}
           </div>
-          <div className="detail-card-head-body flex items-start justify-between gap-4 min-w-0 [&>.detail-card-head-copy]:flex-auto [&>.flow-risk-list]:flex-none [&>.flow-risk-list]:basis-[180px] max-[761px]:flex-wrap max-[761px]:[&>.flow-risk-list]:w-full max-[761px]:[&>.flow-risk-list]:max-w-none max-[761px]:[&>.flow-risk-list]:basis-full">
-            <div className="detail-card-head-copy min-w-0 mt-0.5">
-              <h2 className="panel-title">当前状态</h2>
-              <p>项目当前所处阶段与可执行的操作</p>
-            </div>
             {visibleRiskItems.length > 0 ? (
-              <ul className="flow-risk-list flex w-[180px] max-w-[200px] min-w-0 flex-col gap-[2px] m-0 p-0 list-none [&>li]:min-w-0" aria-label="项目风险条目">
+              <ul className="flow-risk-list m-0 flex min-w-0 list-none flex-wrap items-center gap-[6px] p-0" aria-label="项目风险条目">
                 {visibleRiskItems.map((item) => {
                   const Icon = item.icon;
                   return (
-                    <li key={item.key}>
+                    <li key={item.key} className="min-w-0">
                       <button
                         type="button"
-                        className={`flow-risk-item is-${item.tone} [--risk-border:var(--danger-100)] [--risk-bg:var(--danger-50)] [--risk-fg:var(--danger-700)] [--risk-hover-border:var(--danger-500)] [--risk-hover-bg:var(--danger-100)] flex items-center gap-1.5 w-full min-w-0 h-5 px-[7px] border border-[var(--risk-border)] rounded-[6px] bg-[var(--risk-bg)] text-[var(--risk-fg)] text-[9.5px] leading-none text-left transition-[background,border-color] duration-150 hover:border-[var(--risk-hover-border)] hover:bg-[var(--risk-hover-bg)] focus-visible:outline-2 focus-visible:outline-[var(--risk-hover-border)] focus-visible:outline-offset-1 [&>svg]:shrink-0 [&>span]:overflow-hidden [&>span]:flex-auto [&>span]:min-w-0 [&>span]:truncate [&>strong]:ml-auto [&>strong]:shrink-0 [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[10.5px] [&>strong]:font-[650] [&>strong]:[font-variant-numeric:tabular-nums] [&.is-warning]:[--risk-border:var(--warning-100)] [&.is-warning]:[--risk-bg:var(--warning-50)] [&.is-warning]:[--risk-fg:var(--warning-700)] [&.is-warning]:[--risk-hover-border:var(--warning-500)] [&.is-warning]:[--risk-hover-bg:var(--warning-100)]`}
+                        className={`flow-risk-item is-${item.tone} [--risk-border:var(--danger-100)] [--risk-bg:var(--danger-50)] [--risk-fg:var(--danger-700)] [--risk-hover-border:var(--danger-500)] [--risk-hover-bg:var(--danger-100)] flex items-center gap-1.5 min-w-0 h-5 px-[7px] border border-[var(--risk-border)] rounded-[6px] bg-[var(--risk-bg)] text-[var(--risk-fg)] text-[9.5px] leading-none text-left transition-[background,border-color] duration-150 hover:border-[var(--risk-hover-border)] hover:bg-[var(--risk-hover-bg)] focus-visible:outline-2 focus-visible:outline-[var(--risk-hover-border)] focus-visible:outline-offset-1 [&>svg]:shrink-0 [&>span]:overflow-hidden [&>span]:flex-auto [&>span]:min-w-0 [&>span]:truncate [&>strong]:ml-auto [&>strong]:shrink-0 [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[10.5px] [&>strong]:font-[650] [&>strong]:[font-variant-numeric:tabular-nums] [&.is-warning]:[--risk-border:var(--warning-100)] [&.is-warning]:[--risk-bg:var(--warning-50)] [&.is-warning]:[--risk-fg:var(--warning-700)] [&.is-warning]:[--risk-hover-border:var(--warning-500)] [&.is-warning]:[--risk-hover-bg:var(--warning-100)]`}
                         title={`${item.label} ${item.count} 项，点击查看`}
                         onClick={() => jumpFromRisk(item.key)}
                       >
@@ -2437,7 +2424,6 @@ export default function ProjectDetail() {
                 ) : null}
               </ul>
             ) : null}
-          </div>
         </div>
 
         <div className="status-metrics relative grid grid-cols-2 items-center gap-[22px] px-[var(--overview-list-inset)] py-[14px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden max-[761px]:grid-cols-1 max-[761px]:gap-4 max-[761px]:py-[15px]">
