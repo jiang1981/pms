@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowRight, Info } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ProjectHealth } from '../lib/types';
 import { Badge, EmptyState } from './ui';
@@ -31,7 +32,22 @@ const scoreToneClass: Record<string, string> = {
 const headlineClass = 'flex flex-wrap items-center gap-[7px]';
 const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
 const subClass = 'mt-[5px] text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
-const pendingClass = 'text-[color:var(--warning-700)]';
+/* 等级行按逻辑块换行：块内 nowrap，窄屏最多断成「当日计算…」/「→ 暂生效…」两行，不会碎成单字 */
+const levelLineClass = 'group/tip relative inline-flex flex-wrap items-center gap-x-[4px] gap-y-[2px]';
+const levelChunkClass = 'inline-flex items-center gap-[3px] whitespace-nowrap';
+const levelValueClass = 'text-[11px] font-[650] leading-[1.5]';
+const levelToneTextClass: Record<string, string> = {
+  green: 'text-[color:var(--accent-700)]',
+  yellow: 'text-[color:var(--warning-700)]',
+  red: 'text-[color:var(--danger-700)]'
+};
+const levelArrowClass = 'shrink-0 text-[color:var(--ink-400)]';
+const levelTipClass = 'relative inline-flex items-center';
+const levelTipButtonClass =
+  'inline-flex h-[15px] w-[15px] items-center justify-center rounded-full border-0 bg-transparent p-0 text-[color:var(--ink-400)] transition-colors hover:text-[color:var(--ink-600)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]';
+/* 气泡从图标向左展开：图标恒在行尾，向左扩展不会越过视口右缘 */
+const levelTipBubbleClass =
+  'pointer-events-none absolute right-0 top-[calc(100%+6px)] z-30 w-[272px] max-w-[calc(100vw-130px)] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[10px] font-normal leading-[1.6] text-[color:var(--ink-600)] opacity-0 shadow-[var(--shadow-card)] transition-opacity duration-150 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100';
 const dimStripClass =
   'grid grid-cols-5 gap-2 px-[18px] pb-[14px] max-[721px]:grid-cols-2';
 const dimChipClass =
@@ -152,6 +168,10 @@ export function HealthScoreCard({
     [health.forcedRules]
   );
 
+  /* 防抖天数取自后端规则配置，文案里的「需连续 N 个工作日」与计算一致 */
+  const stabilizeWorkdays = health.rules.stabilizeWorkdays || 2;
+  const stabilizeTip = `健康度每日重算：「当日计算」是今天按五维数据算出的等级，「生效」是页面实际采用的等级。等级变化要连续 ${stabilizeWorkdays} 个工作日保持才切换，避免单日波动让颜色反复；今天刚变化、还没满 ${stabilizeWorkdays} 天时两者会不一致。`;
+
   async function saveNote() {
     setSaving(true);
     try {
@@ -178,10 +198,40 @@ export function HealthScoreCard({
               <Badge tone={LEVEL_TONE[health.level]} dot>
                 {health.label}
               </Badge>
-              <span className={mutedClass}>
-                {health.lifecycle
-                  ? '生命周期状态，不参与五维评分'
-                  : `生效 ${LEVEL_LABEL[health.level]}｜当日计算 ${LEVEL_LABEL[health.rawLevel]}`}
+              <span className={levelLineClass}>
+                {health.lifecycle ? (
+                  <span className={`${levelChunkClass} ${mutedClass}`}>生命周期状态，不参与五维评分</span>
+                ) : (
+                  <>
+                    <span className={levelChunkClass}>
+                      <span className={mutedClass}>当日计算</span>
+                      <b className={`${levelValueClass} ${levelToneTextClass[health.rawLevel] || ''}`}>
+                        {LEVEL_LABEL[health.rawLevel]}
+                      </b>
+                      <span className={mutedClass}>（{formatScore(health.score)} 分）</span>
+                    </span>
+                    {health.level === health.rawLevel ? (
+                      <span className={`${levelChunkClass} ${mutedClass}`}>· 已生效</span>
+                    ) : (
+                      <span className={levelChunkClass}>
+                        <ArrowRight size={11} aria-hidden="true" className={levelArrowClass} />
+                        <span className={mutedClass}>暂生效</span>
+                        <b className={`${levelValueClass} ${levelToneTextClass[health.level] || ''}`}>
+                          {LEVEL_LABEL[health.level]}
+                        </b>
+                        <span className={mutedClass}>（需连续 {stabilizeWorkdays} 个工作日）</span>
+                      </span>
+                    )}
+                    <span className={levelTipClass}>
+                      <button type="button" className={levelTipButtonClass} aria-label={stabilizeTip}>
+                        <Info size={11} aria-hidden="true" />
+                      </button>
+                      <span role="tooltip" aria-hidden="true" className={levelTipBubbleClass}>
+                        {stabilizeTip}
+                      </span>
+                    </span>
+                  </>
+                )}
               </span>
               {health.dataLow && <Badge tone="warning">数据可信度低</Badge>}
               {health.notesMissing && <Badge tone="danger">缺偏差说明</Badge>}
@@ -191,14 +241,12 @@ export function HealthScoreCard({
                 <span>
                   {health.date}｜项目已进入「{health.label}」，健康度按生命周期展示，不再计算偏差说明。
                 </span>
-              ) : health.pendingChange ? (
-                <span className={pendingClass}>{health.pendingChange.message}</span>
               ) : (
                 <span>
-                  {health.date}｜
+                  {health.date}
                   {health.rules.pvDisabled
-                    ? `PV 占比 ${(health.rules.pvRatio * 100).toFixed(1)}%，SPI/CPI 不参与评分`
-                    : '按当日数据计算'}
+                    ? `｜PV 占比 ${(health.rules.pvRatio * 100).toFixed(1)}%，SPI/CPI 不参与评分`
+                    : ''}
                 </span>
               )}
             </div>
