@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Info } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ProjectHealth } from '../lib/types';
+import { AbbrText } from './MetricTip';
 import { Badge, EmptyState } from './ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { useToast } from './Toast';
@@ -254,9 +255,13 @@ export function HealthScoreCard({
               ) : (
                 <span>
                   {health.date}
-                  {health.rules.pvDisabled
-                    ? `｜PV 占比 ${(health.rules.pvRatio * 100).toFixed(1)}%，SPI/CPI 不参与评分`
-                    : ''}
+                  {health.rules.pvDisabled ? (
+                    <AbbrText
+                      text={`｜PV 占比 ${(health.rules.pvRatio * 100).toFixed(1)}%，SPI/CPI 不参与评分`}
+                    />
+                  ) : (
+                    ''
+                  )}
                 </span>
               )}
             </div>
@@ -276,7 +281,9 @@ export function HealthScoreCard({
               key={dim.key}
               className={`${dimChipClass} ${dim.enabled ? '' : dimChipDisabledClass}`}
             >
-              <span className={dimLabelClass}>{dim.label}</span>
+              <span className={dimLabelClass}>
+                <AbbrText text={dim.label} />
+              </span>
               <strong className={dimValueClass}>{dim.enabled ? dim.score : '不计分'}</strong>
               <em className={dimWeightClass}>权重 {dim.effectiveWeight}%</em>
             </div>
@@ -301,7 +308,9 @@ export function HealthScoreCard({
                 <TableBody>
                   {health.dimensions.map((dim) => (
                     <TableRow key={dim.key}>
-                      <TableCell className={dimColClass}>{dim.label}</TableCell>
+                      <TableCell className={dimColClass}>
+                        <AbbrText text={dim.label} />
+                      </TableCell>
                       <TableCell className={scoreColClass}>
                         <strong className={scoreValueClass}>{dim.enabled ? dim.score : '不参与'}</strong>
                       </TableCell>
@@ -309,8 +318,12 @@ export function HealthScoreCard({
                         <span className={weightValueClass}>{dim.effectiveWeight}%</span>
                       </TableCell>
                       <TableCell>
-                        <div>{dim.valueLabel}</div>
-                        <div className={mutedClass}>{dim.reason}</div>
+                        <div>
+                          <AbbrText text={dim.valueLabel} />
+                        </div>
+                        <div className={mutedClass}>
+                          <AbbrText text={dim.reason} />
+                        </div>
                         {!!dim.drill.length && (
                           <div className={drillClass}>
                             {dim.drill.slice(0, 4).map((item) => (
@@ -337,10 +350,14 @@ export function HealthScoreCard({
                   {health.deductions.map((item) => (
                     <li key={item.dimension} className={deductionItemClass}>
                       <div className={deductionHeadClass}>
-                        <strong className={deductionNameClass}>{item.dimensionLabel}</strong>
+                        <strong className={deductionNameClass}>
+                          <AbbrText text={item.dimensionLabel} />
+                        </strong>
                         <span className={deductionValueClass}>-{item.points} 分</span>
                       </div>
-                      <div className={mutedClass}>{item.reason}</div>
+                      <div className={mutedClass}>
+                        <AbbrText text={item.reason} />
+                      </div>
                       {!!item.drill.length && (
                         <div className={drillClass}>
                           {item.drill.slice(0, 3).map((drill) => (
@@ -402,7 +419,9 @@ export function HealthScoreCard({
               <div className={configListClass}>
                 {health.rules.configs.map((item) => (
                   <div key={item.key} className={configRowClass}>
-                    <span className={configLabelClass}>{item.label}</span>
+                    <span className={configLabelClass}>
+                      <AbbrText text={item.label} />
+                    </span>
                     <code className={configValueClass}>
                       {item.key}={JSON.stringify(item.value)}
                     </code>

@@ -1,5 +1,6 @@
 import { Users } from 'lucide-react';
 import EChart from './EChart';
+import { AbbrText, MetricTip } from './MetricTip';
 import { Badge } from './ui';
 import { useChartTokens } from '../lib/chartTokens';
 import { formatDate } from '../lib/format';
@@ -25,6 +26,14 @@ const cardTitleClass = 'text-[12.5px] font-[650] tracking-[-0.01em] text-[color:
 const cardDescClass = 'mt-1 text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
 const cardBodyClass = 'px-[18px] pb-[16px] pt-3';
 const chartClass = 'h-[238px] w-full max-[761px]:h-[196px]';
+/* 图例读数行：色块图标 + 名称 + 读数同排纵向居中，读数跟在对应色块右侧 */
+const legendRowClass = 'mb-[5px] flex flex-wrap items-center justify-end gap-x-[16px] gap-y-[4px]';
+const legendItemClass = 'inline-flex items-center gap-[5px] whitespace-nowrap';
+const legendSwatchClass = 'h-[8px] w-[8px] shrink-0 rounded-[2px]';
+const legendTextClass = 'text-[10px] text-[color:var(--ink-600)]';
+const legendValueClass =
+  'text-[11px] font-[650] tabular-nums text-[color:var(--ink-900)] [font-family:var(--font-display)]';
+const legendNoteClass = 'text-[9.5px] not-italic text-[color:var(--ink-400)]';
 const kpiStrip3Class =
   'grid grid-cols-3 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
 const kpiClass = 'bg-[var(--surface)] px-[13px] py-3';
@@ -96,7 +105,7 @@ function axisOption(tokens: ReturnType<typeof useChartTokens>, labels: string[],
   };
 }
 
-/** EVM 挣值：SPI/CPI/EAC/预计完工 + PV/EV/AC 曲线 + 六项读数 */
+/** EVM 挣值：SPI/CPI/EAC/VAC/预计完工 + PV/EV/AC 曲线（读数并入图例） */
 export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; series: EarnedSeries }) {
   const tokens = useChartTokens();
   const points = series.points;
@@ -105,6 +114,9 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
     animation: false,
     color: [tokens.info, tokens.accent, tokens.warning],
     ...axisOption(tokens, labels, '工时'),
+    // 图例改由 HTML 渲染，读数跟在对应色块右侧；画布内不再为图例留占位
+    legend: { show: false },
+    grid: { left: 44, right: 16, top: 20, bottom: 26 },
     series: [
       {
         name: 'PV 计划价值',
@@ -148,19 +160,37 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
           </div>
           <div className={statRailClass} aria-label="EVM 关键指标">
             <div className={statItemClass}>
-              <span className={statLabelClass}>SPI 进度绩效</span>
+              <span className={statLabelClass}>
+                <MetricTip term="SPI">SPI</MetricTip> 进度绩效
+              </span>
               <strong className={`${statValueClass} ${scoreTone(earned.spi)}`}>{earned.spi ?? '—'}</strong>
             </div>
             <div className={statItemClass}>
-              <span className={statLabelClass}>CPI 成本绩效</span>
+              <span className={statLabelClass}>
+                <MetricTip term="CPI">CPI</MetricTip> 成本绩效
+              </span>
               <strong className={`${statValueClass} ${scoreTone(earned.cpi)}`}>{earned.cpi ?? '—'}</strong>
             </div>
             <div className={statItemClass}>
-              <span className={statLabelClass}>EAC 预计总成本</span>
+              <span className={statLabelClass}>
+                <MetricTip term="EAC">EAC</MetricTip> 预计总成本
+              </span>
               <strong className={`${statValueClass} ${earned.eac > earned.bac ? warningValueClass : ''}`}>
                 {earned.eac}
                 <span className="ml-px text-[10px] font-[500]">h</span>
               </strong>
+            </div>
+            <div className={statItemClass}>
+              <span className={statLabelClass}>
+                <MetricTip term="VAC">VAC</MetricTip> 偏差
+              </span>
+              <strong className={`${statValueClass} ${earned.vac < 0 ? dangerValueClass : ''}`}>
+                {earned.vac}
+                <span className="ml-px text-[10px] font-[500]">h</span>
+              </strong>
+              <span className={statNoteClass}>
+                <AbbrText text="BAC − EAC" />
+              </span>
             </div>
             <div className={statItemClass}>
               <span className={statLabelClass}>预计完工</span>
@@ -180,29 +210,44 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
         <div className={cardBodyClass}>
           {!earned.scoreEnabled ? (
             <div className={scoreNoteClass}>
-              <strong className="font-[650]">PV 尚未达到评分门槛。</strong>
-              <span>当前 PV {earned.pv}h 仅占 BAC 的 {Math.round(earned.pvRatio * 1000) / 10}%，SPI / CPI 仅供参考。</span>
+              <strong className="font-[650]">
+                <MetricTip term="PV">PV</MetricTip> 尚未达到评分门槛。
+              </strong>
+              <span>
+                <AbbrText
+                  text={`当前 PV ${earned.pv}h 仅占 BAC 的 ${Math.round(earned.pvRatio * 1000) / 10}%，SPI / CPI 仅供参考。`}
+                />
+              </span>
             </div>
           ) : null}
-          <EChart className={chartClass} option={option} />
-          {/* BAC / AC / ETC 与下方「执行统计」同值同义，只保留一处，避免两段读数并排重复 */}
-          <div className={kpiStrip3Class}>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>PV 计划价值</span>
-              <strong className={kpiValueClass}>{earned.pv}h</strong>
-              <em className={kpiNoteClass}>占 BAC {Math.round(earned.pvRatio * 1000) / 10}%</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>EV 挣值</span>
-              <strong className={kpiValueClass}>{earned.ev}h</strong>
-              <em className={kpiNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>VAC 偏差</span>
-              <strong className={`${kpiValueClass} ${earned.vac < 0 ? dangerValueClass : ''}`}>{earned.vac}h</strong>
-              <em className={kpiNoteClass}>BAC − EAC</em>
-            </div>
+          {/* 读数并入图例：PV/EV 数值跟在色块右侧；VAC 已并入顶部指标栏；AC 与执行统计同值，只留图例不重复读数 */}
+          <div className={legendRowClass}>
+            <span className={legendItemClass}>
+              <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.info }} />
+              <span className={legendTextClass}>
+                <MetricTip term="PV">PV</MetricTip> 计划价值
+              </span>
+              <strong className={legendValueClass}>{earned.pv}h</strong>
+              <em className={legendNoteClass}>
+                <AbbrText text={`占 BAC ${Math.round(earned.pvRatio * 1000) / 10}%`} />
+              </em>
+            </span>
+            <span className={legendItemClass}>
+              <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.accent }} />
+              <span className={legendTextClass}>
+                <MetricTip term="EV">EV</MetricTip> 挣值
+              </span>
+              <strong className={legendValueClass}>{earned.ev}h</strong>
+              <em className={legendNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
+            </span>
+            <span className={legendItemClass}>
+              <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.warning }} />
+              <span className={legendTextClass}>
+                <MetricTip term="AC">AC</MetricTip> 实际成本
+              </span>
+            </span>
           </div>
+          <EChart className={chartClass} option={option} />
         </div>
       </div>
     </div>
