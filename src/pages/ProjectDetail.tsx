@@ -975,6 +975,19 @@ type AttentionReason = 'overdue' | 'blocked' | 'near';
 /** 关注事项按严重度排序：逾期优先，其次阻塞，最后临近截止 */
 const ATTENTION_REASON_ORDER: Record<AttentionReason, number> = { overdue: 0, blocked: 1, near: 2 };
 
+/**
+ * 任务级告警（逾期 / 阻塞 / 停滞）与「关注事项」同源：概览页只在关注事项逐条呈现，
+ * 「待处理与预警」折叠成一行汇总入口。告警生成、持续天数与升级逻辑不变，其它页面照旧展示。
+ * 估算膨胀等其它任务级规则不在关注事项里出现，仍按原样逐条渲染，避免折叠后丢失信息。
+ */
+const ATTENTION_ALERT_RULES = ['task_overdue', 'task_blocked', 'task_stalled'] as const;
+const ATTENTION_ALERT_RULE_SET: ReadonlySet<string> = new Set(ATTENTION_ALERT_RULES);
+const ATTENTION_ALERT_LABELS: Record<string, string> = {
+  task_overdue: '逾期',
+  task_blocked: '阻塞',
+  task_stalled: '停滞'
+};
+
 /** 关注事项原因标签：时限复用任务表同一徽标，阻塞沿用同一套 danger 图标与 tone */
 function AttentionReasonBadge({ reason }: { reason: AttentionReason }) {
   if (reason !== 'blocked') return <TaskDeadlineBadge state={reason} />;
@@ -1368,6 +1381,25 @@ export default function ProjectDetail() {
   /** 两个概览列表共用同一截断口径：只取前 5 条渲染，计数仍用原始总数 */
   const visibleCurrentTaskRows = currentTaskRows.slice(0, OVERVIEW_LIST_LIMIT);
   const visibleAttentionItems = attentionItems.slice(0, OVERVIEW_LIST_LIMIT);
+  /** 概览页告警取数：任务级（逾期/阻塞/停滞）折叠为汇总行，其余项目级/流程级告警照常逐条展示 */
+  const openAlerts = useMemo(
+    () => (cockpit.data?.alerts ?? []).filter((alert) => alert.status === 'open'),
+    [cockpit.data]
+  );
+  const projectAlerts = useMemo(
+    () => openAlerts.filter((alert) => !ATTENTION_ALERT_RULE_SET.has(alert.ruleCode)),
+    [openAlerts]
+  );
+  const taskAlertParts = useMemo(
+    () =>
+      ATTENTION_ALERT_RULES.map((code) => ({
+        code,
+        label: ATTENTION_ALERT_LABELS[code],
+        count: openAlerts.filter((alert) => alert.ruleCode === code).length
+      })).filter((part) => part.count > 0),
+    [openAlerts]
+  );
+  const taskAlertTotal = taskAlertParts.reduce((sum, part) => sum + part.count, 0);
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   /** 关联需求 = 转立项的主需求 + 合并立项的其它需求，主需求在前 */
@@ -2694,12 +2726,31 @@ export default function ProjectDetail() {
 
         </div>
 
-        {(cockpit.data?.alerts ?? []).some((alert) => alert.status === 'open') && (
+        {(projectAlerts.length > 0 || taskAlertTotal > 0) && (
           <div className="status-alerts relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-[var(--line)] max-[761px]:px-5 max-[561px]:px-4">
             <span className="status-metric-label mb-[9px] block text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]">
               待处理与预警
             </span>
-            <ProjectAlertRows alerts={cockpit.data!.alerts} />
+            {projectAlerts.length > 0 && <ProjectAlertRows alerts={projectAlerts} />}
+            {taskAlertTotal > 0 && (
+              <button
+                type="button"
+                className={`${projectAlerts.length > 0 ? 'mt-[10px] ' : ''}group flex w-full items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[9px] py-[7px] text-left text-[10.5px] leading-[1.5] text-[color:var(--ink-500)] transition-colors hover:border-[var(--accent-200)] hover:bg-[var(--hover-surface)] hover:text-[color:var(--accent-700)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]`}
+                title="任务级告警已在「关注事项」中按负责人逐条跟进"
+                aria-label={`任务级告警 ${taskAlertTotal} 条已并入关注事项，点击查看`}
+                onClick={() => openOverviewList('overview', '.risk-panel')}
+              >
+                <Clock3 size={12} aria-hidden="true" className="shrink-0" />
+                <span className="min-w-0 flex-auto">
+                  任务级告警 {taskAlertTotal} 条（
+                  {taskAlertParts.map((part) => `${part.label} ${part.count}`).join(' · ')}）已并入「关注事项」
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-[2px] font-semibold">
+                  查看
+                  <ArrowRight size={11} aria-hidden="true" />
+                </span>
+              </button>
+            )}
           </div>
         )}
 
