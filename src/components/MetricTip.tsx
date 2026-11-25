@@ -45,9 +45,10 @@ export const METRIC_TIPS: Record<string, { full: string; body: string }> = {
   }
 };
 
-/** 触发词只加虚线下划线，不增加图标或额外行高，避免挤动指标行 */
+/** 触发词只加虚线下划线，不增加图标或额外行高，避免挤动指标行。
+ *  字号/字重/颜色/行高/字距一律继承上下文；下划线固定 1px，避免标题与图例深浅粗细不一。 */
 const triggerClass =
-  'inline cursor-help border-0 bg-transparent p-0 text-inherit underline decoration-dotted decoration-[color:var(--ink-300)] underline-offset-[2px] transition-colors hover:text-[color:var(--ink-800)] hover:decoration-[var(--ink-400)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]';
+  'inline cursor-help border-0 bg-transparent p-0 text-inherit tracking-[inherit] [text-decoration-thickness:1px] underline decoration-dotted decoration-[color:var(--ink-300)] underline-offset-[2px] transition-colors hover:text-[color:var(--ink-800)] hover:decoration-[var(--ink-400)]';
 
 /* 气泡挂到 body：指标常位于 overflow-hidden / overflow-auto 容器内（图表卡、五维表），
    就地绝对定位会被裁剪；固定定位再按视口夹取，窄屏也不会越界。 */

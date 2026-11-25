@@ -236,9 +236,9 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
           <div className={legendRowClass}>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.info }} />
-              <MetricTip term="PV" className={legendTextClass}>
-                PV 计划价值
-              </MetricTip>
+              <span className={legendTextClass}>
+                <MetricTip term="PV">PV 计划价值</MetricTip>
+              </span>
               <strong className={legendValueClass}>{earned.pv}h</strong>
               <em className={legendNoteClass}>
                 <AbbrText text={`占 BAC ${Math.round(earned.pvRatio * 1000) / 10}%`} />
@@ -246,17 +246,17 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.accent }} />
-              <MetricTip term="EV" className={legendTextClass}>
-                EV 挣值
-              </MetricTip>
+              <span className={legendTextClass}>
+                <MetricTip term="EV">EV 挣值</MetricTip>
+              </span>
               <strong className={legendValueClass}>{earned.ev}h</strong>
               <em className={legendNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.warning }} />
-              <MetricTip term="AC" className={legendTextClass}>
-                AC 实际成本
-              </MetricTip>
+              <span className={legendTextClass}>
+                <MetricTip term="AC">AC 实际成本</MetricTip>
+              </span>
             </span>
           </div>
           <EChart
@@ -468,7 +468,7 @@ export function ProjectBurndownBlock({
   const doneCount = leaves.filter((task) => task.progress >= 100 || task.status === 'done').length;
   const remainingTasks = Math.max(0, leaves.length - doneCount);
   const tabClass = (active: boolean) =>
-    `rounded-full px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors ${
+    `rounded-full border-0 px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors ${
       active
         ? 'bg-[var(--surface)] text-[color:var(--ink-900)] shadow-[0_1px_2px_rgba(20,42,31,0.10)]'
         : 'text-[color:var(--ink-500)] hover:text-[color:var(--ink-700)]'
