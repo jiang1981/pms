@@ -12,5 +12,3 @@ data/
 .DS_Store
 # Trae 本地分享包缓存，不进版本库
 .trae-html-share-packages/
-# UI 审计截图仅留本地，不进版本库
-docs/ui-audit/
