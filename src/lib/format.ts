@@ -29,7 +29,8 @@ export function endOfWeek(value: string | Date = new Date()) {
 export function formatDate(value?: string | null, withYear = false) {
   if (!value) return '未设置';
   const date = parseLocalDate(value);
-  return withYear
+  const showYear = withYear || date.getFullYear() !== new Date().getFullYear();
+  return showYear
     ? `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
     : `${date.getMonth() + 1}月${date.getDate()}日`;
 }
@@ -41,18 +42,22 @@ export function formatDateRange(start?: string | null, end?: string | null) {
   return `${formatDate(start)} - ${formatDate(end)}`;
 }
 
+/** 时间统一口径：今年只写「11月25日 14:30」，跨年补年份，避免出现 2026.11.25 / 11/25 等多种写法 */
 export function formatDateTime(value?: string | null) {
   if (!value) return '—';
   const date = new Date(value);
   const pad = (number: number) => String(number).padStart(2, '0');
-  return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const day = `${date.getMonth() + 1}月${date.getDate()}日`;
+  const prefix = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}年`;
+  return `${prefix}${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 紧凑时间（列表行内）：固定不带年份，与 formatDateTime 同一「月日 时:分」写法 */
 export function formatShortDateTime(value?: string | null) {
   if (!value) return '—';
   const date = new Date(value);
   const pad = (number: number) => String(number).padStart(2, '0');
-  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function timeAgo(value?: string | null) {
@@ -80,7 +85,7 @@ export function greeting() {
 export function todayLabel() {
   const date = new Date();
   const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-  return `${date.getMonth() + 1} 月 ${date.getDate()} 日 · ${weekdays[date.getDay()]}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 · ${weekdays[date.getDay()]}`;
 }
 
 export function weekLabel(date: string) {

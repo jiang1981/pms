@@ -173,6 +173,8 @@ type NavEntry = {
   label: string;
   icon: typeof LayoutDashboard;
   end?: boolean;
+  /** 导航缩写 / 黑话的解释，作为 title 与读屏补充说明 */
+  hint?: string;
   /** 任一命中即可显示；不填表示所有角色可见 */
   permissions?: string[];
   /** 挂在该一级项下的次级入口 */
@@ -197,11 +199,12 @@ const primaryNav: NavEntry[] = [
   {
     to: '/daily-reports',
     label: '日报',
+    hint: '每位成员每天提交的工作日报与工时',
     icon: BookOpenText,
     end: true
   },
-  { to: '/issues', label: 'Issue', icon: CircleAlert },
-  { to: '/software', label: '上位机', icon: Cpu },
+  { to: '/issues', label: 'Issue', hint: '缺陷、风险、阻塞与依赖的跟踪清单', icon: CircleAlert },
+  { to: '/software', label: '上位机', hint: '上位机软件版本与评审发布流程', icon: Cpu },
   { to: '/notifications', label: '消息', icon: Bell }
 ];
 
@@ -217,6 +220,7 @@ const teamNavigation: NavEntry[] = [
   {
     to: '/reviews',
     label: '日报审阅',
+    hint: '按项目集中审阅当日日报，处理异常条目',
     icon: ClipboardCheck,
     permissions: ['daily:viewAll', 'project:task']
   }
@@ -260,6 +264,7 @@ function NavItem({
   label,
   icon: Icon,
   end,
+  hint,
   badge,
   dot,
   sub,
@@ -269,13 +274,20 @@ function NavItem({
   label: string;
   icon: typeof LayoutDashboard;
   end?: boolean;
+  hint?: string;
   badge?: number;
   dot?: boolean;
   sub?: boolean;
   stacked?: boolean;
 }) {
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => navItemClass(isActive, !!sub, !!stacked)}>
+    <NavLink
+      to={to}
+      end={end}
+      title={hint ? `${label}：${hint}` : undefined}
+      aria-label={hint ? `${label}，${hint}` : undefined}
+      className={({ isActive }) => navItemClass(isActive, !!sub, !!stacked)}
+    >
       {({ isActive }) => (
         <>
           <Icon size={18} strokeWidth={1.9} className={isActive ? 'text-[#245746]' : undefined} />
@@ -641,11 +653,6 @@ function IdentitySwitcher() {
           <strong className="text-xs font-semibold text-[#e6ede9]">{displayName}</strong>
           <span className="text-[length:var(--text-meta)] text-[#829a8f]">{displayRole}</span>
         </div>
-        {unread > 0 && (
-          <span className="ml-auto grid h-[20px] min-w-[20px] place-items-center rounded-[9px] bg-[#d9bd85] px-[5px] text-[length:var(--text-meta)] font-bold text-[#15221c]">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        )}
         <ChevronUp
           size={15}
           className={`ml-1.5 shrink-0 text-[#728b80] transition-transform duration-[180ms] ${open ? 'rotate-180' : ''}`}
@@ -718,6 +725,16 @@ export default function Layout() {
     setMobileOpen(false);
   }, [location.pathname, identity]);
 
+  // 移动抽屉打开时支持 Esc 关闭，焦点不会停在画布外的菜单项上
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
   const toggleGroup = (key: string) => {
     setOpenedGroups((prev) => {
       const next = new Set(prev);
@@ -754,6 +771,7 @@ export default function Layout() {
             label={item.label}
             icon={item.icon}
             end={item.end}
+            hint={item.hint}
             sub
             badge={item.to === '/notifications' ? unread : undefined}
           />
@@ -772,7 +790,7 @@ export default function Layout() {
       />
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-[var(--sidebar-width)] flex-col overflow-hidden border-y-0 border-r border-l-0 border-solid border-[rgba(255,255,255,0.04)] bg-[#10231d] [background:radial-gradient(circle_at_22%_12%,rgba(91,145,124,0.17),transparent_30%),radial-gradient(circle_at_85%_86%,rgba(199,167,104,0.08),transparent_24%),#10231d] px-[18px] pt-[25px] pb-4 text-[#d6e0db] [@media(max-height:820px)]:pt-[18px] [@media(max-height:820px)]:pb-2.5 [&>*]:relative [&>*]:z-[1] [&>*]:shrink-0 after:pointer-events-none after:absolute after:inset-0 after:bg-[url("data:image/svg+xml,%3Csvg%20viewBox='0%200%20180%20180'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.9'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'%20opacity='.25'/%3E%3C/svg%3E")] after:opacity-15 after:content-[''] max-[901px]:z-[80] max-[901px]:w-[260px] max-[901px]:transition-transform max-[901px]:duration-[250ms] ${
-          mobileOpen ? 'max-[901px]:translate-x-0' : 'max-[901px]:-translate-x-full'
+          mobileOpen ? 'max-[901px]:translate-x-0' : 'max-[901px]:-translate-x-full max-[901px]:invisible'
         } print:hidden!`}
       >
         <div className="flex items-center justify-between px-2">
@@ -782,7 +800,7 @@ export default function Layout() {
               <strong className="[font-family:var(--font-display)] text-[19px] font-bold tracking-[0.08em]">
                 Insight
               </strong>
-              <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
+              <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.22em] text-[#8fa79c]">项目管理平台</span>
             </div>
           </NavLink>
           <button
@@ -815,6 +833,7 @@ export default function Layout() {
                 label={item.label}
                 icon={item.icon}
                 end={item.end}
+                hint={item.hint}
                 badge={item.to === '/notifications' ? unread : undefined}
               />
               {item.children?.map((child) => (
@@ -824,6 +843,7 @@ export default function Layout() {
                   label={child.label}
                   icon={child.icon}
                   end={child.end}
+                  hint={child.hint}
                   sub
                   stacked
                 />
@@ -846,7 +866,7 @@ export default function Layout() {
             <strong className="[font-family:var(--font-display)] text-[16px]! font-bold tracking-[0.08em]">
               Insight
             </strong>
-            <span className="text-[length:var(--text-meta)]! font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
+            <span className="text-[length:var(--text-meta)]! font-semibold tracking-[0.22em] text-[#8fa79c]">项目管理平台</span>
           </div>
         </NavLink>
         <button

@@ -247,7 +247,11 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
               </span>
             </span>
           </div>
-          <EChart className={chartClass} option={option} />
+          <EChart
+            className={chartClass}
+            option={option}
+            ariaLabel={`挣值对比：计划价值 PV ${earned.pv} 工时，挣值 EV ${earned.ev} 工时，实际成本 AC ${earned.ac} 工时，完成 ${Math.round(earned.percentComplete * 1000) / 10}%`}
+          />
         </div>
       </div>
     </div>
@@ -309,7 +313,11 @@ export function ProjectWorkBurndownBlock({
           </div>
         </div>
         <div className={cardBodyClass}>
-          <EChart className={chartClass} option={option} />
+          <EChart
+            className={chartClass}
+            option={option}
+            ariaLabel={`剩余工时燃尽图：当前实际剩余 ${Math.round(metrics.remaining * 10) / 10} 小时，计划按 BAC ${earned.bac} 小时线性下降；已确认进度 ${Math.round(metrics.confirmedProgress * 10) / 10}%，${metrics.total} 个叶子任务中逾期 ${statusStats.overdue} 个、阻塞 ${statusStats.blocked} 个。`}
+          />
           <div className={kpiStrip3Class}>
             <div className={kpiClass}>
               <span className={kpiLabelClass}>剩余工时</span>

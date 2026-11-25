@@ -318,7 +318,7 @@ export default function ReportDetail() {
           <header className="relative border-b border-[var(--line)] bg-[radial-gradient(600px_240px_at_100%_-40%,rgba(194,160,100,0.12),transparent_65%),radial-gradient(460px_200px_at_-10%_0%,rgba(60,138,113,0.08),transparent_70%),linear-gradient(180deg,#fdfdfa,#ffffff)] p-[34px_38px_27px] max-[761px]:p-[26px_20px_21px]">
             <div className="mb-[25px] flex items-center justify-between gap-4 max-[761px]:mb-[19px]">
               <span className="inline-flex items-center gap-2 text-[length:var(--text-meta)] uppercase tracking-[0.16em] text-[color:var(--ink-400)] [font-weight:700] [&_i]:h-px [&_i]:w-[18px] [&_i]:bg-[var(--line-strong)] max-[761px]:text-[length:var(--text-meta)] max-[761px]:tracking-[0.1em]">
-                Insight · PROJECT OS <i /> DAILY REPORT
+                Insight · 项目管理平台 <i /> DAILY REPORT
               </span>
               <ReportStatusBadge status={report.status} />
             </div>
@@ -495,7 +495,7 @@ export default function ReportDetail() {
 
           <footer className="flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[38px] py-[17px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] [&_span]:inline-flex [&_span]:items-center [&_span]:gap-[5px] [&_svg]:text-[color:var(--gold-600)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[5px] max-[761px]:p-[14px_20px]">
             <span>
-              <Sparkles size={13} /> Insight PROJECT OS · 让交付有迹可循
+              <Sparkles size={13} /> Insight · 项目管理平台 · 让交付有迹可循
             </span>
             <span>
               {report.submittedAt

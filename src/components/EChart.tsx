@@ -15,6 +15,11 @@ export interface EChartProps {
   option: EChartsCoreOption;
   className?: string;
   style?: CSSProperties;
+  /**
+   * 图表的可读替代：传入后图表容器成为 role="img" 并带名称；
+   * 外层已有 role="img" + aria-label 的图表保持 aria-hidden，避免嵌套两个 img 角色。
+   */
+  ariaLabel?: string;
   /** 初始化完成后回传实例，供页面做图例联动（highlight / showTip） */
   onReady?: (chart: ECharts) => void;
 }
@@ -24,7 +29,7 @@ export interface EChartProps {
  * option 里带 formatter 函数，无法做深比较，因此用序列化结果作为更新信号；
  * 数值或颜色变化时签名随之变化才会 setOption，避免父组件每次渲染都重建画布。
  */
-export default function EChart({ option, className, style, onReady }: EChartProps) {
+export default function EChart({ option, className, style, ariaLabel, onReady }: EChartProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ECharts | null>(null);
   const readyRef = useRef(onReady);
@@ -52,5 +57,12 @@ export default function EChart({ option, className, style, onReady }: EChartProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 
-  return <div ref={hostRef} className={className} style={style} aria-hidden="true" />;
+  return (
+    <div
+      ref={hostRef}
+      className={className}
+      style={style}
+      {...(ariaLabel ? { role: 'img', 'aria-label': ariaLabel } : { 'aria-hidden': true })}
+    />
+  );
 }
