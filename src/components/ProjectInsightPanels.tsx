@@ -541,14 +541,13 @@ export function ProjectBurndownBlock({
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>剩余工时</span>
                   <strong className={kpiValueClass}>{round1(metrics.remaining)}h</strong>
-                  <em className={kpiNoteClass}>叶子任务 {metrics.total} 个</em>
                 </div>
                 <div className={kpiClass}>
-                  <span className={kpiLabelClass}>逾期任务</span>
-                  <strong className={`${kpiValueClass} ${statusStats.overdue ? dangerValueClass : ''}`}>
-                    {statusStats.overdue}
+                  <span className={kpiLabelClass}>阻塞任务</span>
+                  <strong className={`${kpiValueClass} ${statusStats.blocked ? dangerValueClass : ''}`}>
+                    {statusStats.blocked}
                   </strong>
-                  <em className={kpiNoteClass}>阻塞 {statusStats.blocked}</em>
+                  <em className={kpiNoteClass}>逾期见「关注事项」</em>
                 </div>
               </>
             ) : (
@@ -556,7 +555,6 @@ export function ProjectBurndownBlock({
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>剩余任务</span>
                   <strong className={kpiValueClass}>{remainingTasks} 项</strong>
-                  <em className={kpiNoteClass}>共 {leaves.length} 项</em>
                 </div>
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>已完成</span>
@@ -564,11 +562,11 @@ export function ProjectBurndownBlock({
                   <em className={kpiNoteClass}>有时点 {taskModel?.recordedDone ?? 0} 项</em>
                 </div>
                 <div className={kpiClass}>
-                  <span className={kpiLabelClass}>逾期任务</span>
-                  <strong className={`${kpiValueClass} ${statusStats.overdue ? dangerValueClass : ''}`}>
-                    {statusStats.overdue}
+                  <span className={kpiLabelClass}>阻塞任务</span>
+                  <strong className={`${kpiValueClass} ${statusStats.blocked ? dangerValueClass : ''}`}>
+                    {statusStats.blocked}
                   </strong>
-                  <em className={kpiNoteClass}>阻塞 {statusStats.blocked}</em>
+                  <em className={kpiNoteClass}>逾期见「关注事项」</em>
                 </div>
               </>
             )}

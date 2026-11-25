@@ -247,7 +247,7 @@ interface DistributionSegment {
   color: string;
 }
 
-/** 双环图：外环时间、内环实际；半径按画盘像素折算，5px 环宽与 4px 环间恒定 */
+/** 双环图：外环时间、内环确认进度；半径按画盘像素折算，5px 环宽与 4px 环间恒定 */
 function buildRingOption(
   timeSweep: number,
   actualSweep: number,
@@ -1091,7 +1091,7 @@ export default function ProjectDetail() {
   /** 双环图例联动：hover 与 focus 共同决定高亮的外环/内环；画布悬停写入同一份 hover */
   const [ringHover, setRingHover] = useState<'plan' | 'actual' | null>(null);
   const [ringFocus, setRingFocus] = useState<'plan' | 'actual' | null>(null);
-  /** 浮层文案来源：图例悬停保留原「时间/实际/差值」两行，画布悬停只讲当前环 */
+  /** 浮层文案来源：图例悬停保留原「时间/确认/差值」两行，画布悬停只讲当前环 */
   const [ringTipSource, setRingTipSource] = useState<'legend' | 'canvas'>('legend');
   const [ringTip, setRingTip] = useState<{ x: number; y: number; alignRight: boolean } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -1253,15 +1253,16 @@ export default function ProjectDetail() {
   }
 
   const { taskStats } = project;
-  /** 双环进度：缺失值按 0 处理；超过 100% 仅截断绘制，数字仍照实展示 */
-  const actualProgress = Number.isFinite(project.progress) ? Math.max(0, project.progress) : 0;
+  /** 双环进度统一取「确认」口径，与执行统计的确认进度同源同值；自报进度只在执行统计副行出现。
+   *  缺失值按 0 处理；超过 100% 仅截断绘制，数字仍照实展示 */
+  const confirmedProgress = project.confirmedProgress ?? project.progress;
+  const actualProgress = Number.isFinite(confirmedProgress) ? Math.max(0, confirmedProgress) : 0;
   const timeProgress = Number.isFinite(project.expectedProgress) ? Math.max(0, project.expectedProgress) : 0;
   const hasProgressData = actualProgress > 0 || timeProgress > 0;
   const actualSweep = Math.min(100, actualProgress);
   const timeSweep = Math.min(100, timeProgress);
   const progressOverLimit = actualProgress > 100 || timeProgress > 100;
-  const daysLeftText = project.daysLeft == null ? '—' : project.daysLeft;
-  /** 内环实际进度按健康度取色；暂停/中止/完成优先按状态，避免健康度 neutral 与告警语义冲突 */
+  /** 内环确认进度按健康度取色；暂停/中止/完成优先按状态，避免健康度 neutral 与告警语义冲突 */
   const actualRingTone: DistributionColorKey =
     project.status === 'completed'
       ? 'accent'
@@ -1297,7 +1298,7 @@ export default function ProjectDetail() {
     const row = rowEl.getBoundingClientRect();
     // 浮层贴在图例行右侧，横向不压住任何一行、也不遮双环；按指标块宽度回夹。
     // 浮层固定 168px 宽（与 .status-ring-tip 的 min-width 一致），窄屏空间只够
-    // 让它紧贴行文字右侧时也要保证左缘落在行右缘之后，避免压住「时间/实际」两行。
+    // 让它紧贴行文字右侧时也要保证左缘落在行右缘之后，避免压住「时间/确认」两行。
     const block = progressRef.current?.parentElement?.getBoundingClientRect();
     const rightLimit = block ? block.right - box.left : box.width;
     const maxX = Math.max(0, rightLimit - 168);
@@ -1320,7 +1321,7 @@ export default function ProjectDetail() {
       const half = dialSizeRef.current / 2;
       const distance = Math.hypot(offsetX - half, offsetY - half);
       if (distance < half - 16 || distance > half) return null;
-      // 以环间缝隙为界：外半圈命中时间环，内半圈命中实际环
+      // 以环间缝隙为界：外半圈命中时间环，内半圈命中确认环
       return distance >= half - 8 ? 'plan' : 'actual';
     };
     const activate = (key: 'plan' | 'actual' | null) => {
@@ -2296,13 +2297,13 @@ export default function ProjectDetail() {
                 ref={progressRef}
                 className={`status-progress relative flex items-center gap-[14px]${ringActive ? ` is-${ringActive}-active` : ''}`}
                 role="group"
-                aria-label={`整体进度：时间进度 ${timeProgress}%，实际进度 ${actualProgress}%，剩余 ${daysLeftText} 天`}
+                aria-label={`整体进度：时间进度 ${timeProgress}%，确认进度 ${actualProgress}%`}
               >
                 <div
                   className="status-progress-dial relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:grid [&>strong]:place-items-center [&>strong]:pointer-events-none [&>strong]:text-[var(--ink-900)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[23px] [&>strong]:font-semibold [&>strong]:leading-none [&>strong]:tracking-[-0.01em] [&>strong>em]:ml-px [&>strong>em]:text-[var(--ink-500)] [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic"
                   style={{ width: dialSize, height: dialSize }}
                   role="img"
-                  aria-label={`双环图：外环时间进度 ${timeProgress}%，内环实际进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
+                  aria-label={`双环图：外环时间进度 ${timeProgress}%，内环确认进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
                 >
                   <EChart
                     className="status-progress-chart absolute inset-0"
@@ -2335,7 +2336,7 @@ export default function ProjectDetail() {
                       ) : (
                         <>
                           <span>
-                            实际进度 <b>{actualProgress}%</b>
+                            确认进度 <b>{actualProgress}%</b>
                           </span>
                           <span>
                             {ringDiff < 0
@@ -2349,11 +2350,11 @@ export default function ProjectDetail() {
                     ) : (
                       <>
                         <span>
-                          时间 <b>{timeProgress}%</b> · 实际 <b>{actualProgress}%</b>
+                          时间 <b>{timeProgress}%</b> · 确认 <b>{actualProgress}%</b>
                         </span>
                         <span>
                           差值 {ringDiff > 0 ? '+' : ''}
-                          {ringDiff} 个百分点{ringDiff < 0 ? '（实际落后）' : ringDiff > 0 ? '（实际超前）' : ''}
+                          {ringDiff} 个百分点{ringDiff < 0 ? '（确认落后）' : ringDiff > 0 ? '（确认超前）' : ''}
                         </span>
                       </>
                     )}
@@ -2390,7 +2391,7 @@ export default function ProjectDetail() {
                     type="button"
                     ref={actualRowRef}
                     className={`status-progress-row is-actual min-h-[28px] [&.is-plan.is-active]:bg-[color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-plan.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-actual.is-active]:bg-[color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-actual.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-dim]:opacity-45 focus-visible:outline-2 focus-visible:outline-[var(--info-600)] focus-visible:outline-offset-2${ringActive === 'actual' ? ' is-active' : ''}${ringActive === 'plan' ? ' is-dim' : ''}`}
-                    aria-label={`实际进度 ${actualProgress}%`}
+                    aria-label={`确认进度 ${actualProgress}%`}
                     aria-describedby={ringActive ? 'status-ring-tip' : undefined}
                     onMouseEnter={(event) => {
                       setRingHover('actual');
@@ -2410,9 +2411,8 @@ export default function ProjectDetail() {
                     }}
                   >
                     <i className="is-actual" style={{ background: actualRingColor }} />
-                    实际 <b>{actualProgress}%</b>
+                    确认 <b>{actualProgress}%</b>
                   </button>
-                  <span className="status-progress-extra pl-[14px] text-[var(--ink-500)] text-[11px]">剩余 {daysLeftText} 天</span>
                   {progressOverLimit ? (
                     <span className="status-progress-over pl-[14px] text-[var(--danger-700)] text-[11px]">超 100%，满环绘制</span>
                   ) : null}
