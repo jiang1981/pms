@@ -1,10 +1,20 @@
+import { useMemo, useState } from 'react';
 import { Users } from 'lucide-react';
 import EChart from './EChart';
 import { AbbrText, MetricTip } from './MetricTip';
 import { Badge } from './ui';
 import { useChartTokens } from '../lib/chartTokens';
-import { formatDate } from '../lib/format';
-import type { Alert, EarnedSeries, EarnedValue, ProjectCockpitTeamRow } from '../lib/types';
+import { buildTaskBurndown, burndownOverdue, type TaskBurndownModel } from '../lib/burndown';
+import { parseLocalDate, toDateInput, formatDate } from '../lib/format';
+import type {
+  Alert,
+  EarnedSeries,
+  EarnedValue,
+  Project,
+  ProjectCockpitTeamRow,
+  Task,
+  TaskCompletion
+} from '../lib/types';
 
 /* 本文件由原项目驾驶舱拆出：项目概览页签以驾驶舱为骨架，
    EVM、工时燃尽、预警、团队今日沿用驾驶舱的图表口径与读数。 */
@@ -258,84 +268,317 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
   );
 }
 
-/** 燃尽图：剩余工时实际 / 计划曲线 + 三项读数 */
-export function ProjectWorkBurndownBlock({
+type BurndownMode = 'hours' | 'tasks';
+
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
+/** ECharts 画布不认 CSS 变量，逾期底色需要带透明度，这里把 token 色值转成 rgba */
+function withAlpha(hex: string, alpha: number) {
+  const raw = hex.replace('#', '').trim();
+  const full = raw.length === 3 ? raw.split('').map((char) => char + char).join('') : raw;
+  if (full.length !== 6) return hex;
+  const [r, g, b] = [0, 2, 4].map((start) => parseInt(full.slice(start, start + 2), 16));
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+/** 两种视图共用一套坐标轴、图例语义与 tooltip 结构，只有数据与单位不同 */
+function buildBurnOption({
+  mode,
+  tokens,
+  earned,
+  series,
+  model,
+  overdue
+}: {
+  mode: BurndownMode;
+  tokens: ReturnType<typeof useChartTokens>;
+  earned: EarnedValue;
+  series: EarnedSeries;
+  model: TaskBurndownModel | null;
+  overdue: { from: string; days: number } | null;
+}): Record<string, unknown> {
+  const isHours = mode === 'hours';
+  const unit = isHours ? 'h' : '项';
+  const planColor = tokens.ink;
+  const actualColor = tokens.accent;
+  const dateLabel = (value: string) => value.slice(5).replace('-', '/');
+  const pvByDate = new Map(series.points.map((point) => [point.date, point.pv]));
+  const remainingByDate = new Map(series.points.map((point) => [point.date, point.remaining]));
+  const idealByDate = new Map((model?.ideal ?? []).map(([date, value]) => [date, value]));
+
+  const planData = isHours
+    ? series.points.map((point) => [point.date, Math.max(0, round1(earned.bac - point.pv))])
+    : (model?.ideal ?? []);
+  const actualData = isHours
+    ? series.points.map((point) => [point.date, point.remaining])
+    : model?.hasHistory
+      ? model.actual
+      : [];
+
+  const xStart = isHours ? series.from : model?.planStart ?? series.from;
+  const xEnd = isHours ? series.to : model?.axisEnd ?? series.to;
+  const startTs = parseLocalDate(xStart).getTime();
+  const endTs = parseLocalDate(xEnd).getTime();
+  const overdueFrom = overdue ? Math.max(parseLocalDate(overdue.from).getTime(), startTs) : 0;
+
+  const actualAt = (key: string) => {
+    if (!model) return null;
+    let value = model.total;
+    model.actual.forEach(([date, remaining]) => {
+      if (date <= key) value = remaining;
+    });
+    return value;
+  };
+
+  const seriesList: Record<string, unknown>[] = [
+    {
+      name: '计划',
+      type: 'line',
+      smooth: false,
+      symbol: 'none',
+      data: planData,
+      lineStyle: { color: planColor, width: 1.5, type: 'dashed' },
+      emphasis: { disabled: true },
+      z: 2,
+      markArea:
+        overdue && overdueFrom < endTs
+          ? {
+              silent: true,
+              itemStyle: { color: withAlpha(tokens.danger, 0.08) },
+              data: [[{ xAxis: overdueFrom }, { xAxis: endTs }]]
+            }
+          : undefined
+    }
+  ];
+  if (actualData.length) {
+    seriesList.push({
+      name: '实际',
+      type: 'line',
+      step: isHours ? undefined : 'end',
+      smooth: false,
+      symbol: 'none',
+      connectNulls: isHours,
+      areaStyle: { color: withAlpha(actualColor, 0.07) },
+      data: actualData,
+      lineStyle: { color: actualColor, width: 2 },
+      z: 3
+    });
+  }
+
+  return {
+    animation: false,
+    grid: { left: 34, right: 14, top: 12, bottom: 24 },
+    tooltip: {
+      trigger: 'axis',
+      appendToBody: true,
+      backgroundColor: tokens.surface,
+      borderColor: tokens.lineStrong,
+      borderWidth: 1,
+      padding: [5, 9],
+      textStyle: { color: tokens.ink700, fontSize: 11, lineHeight: 16 },
+      extraCssText: 'border-radius:7px;box-shadow:0 14px 34px rgba(20,42,31,0.12);',
+      axisPointer: { type: 'line', lineStyle: { color: tokens.lineStrong } },
+      formatter: (params: any) => {
+        const rows = Array.isArray(params) ? params : [params];
+        if (!rows.length) return '';
+        const raw = rows[0].axisValue ?? rows[0].value?.[0];
+        const key = typeof raw === 'number' ? toDateInput(new Date(raw)) : String(raw).slice(0, 10);
+        let planValue: number | null = null;
+        let actualValue: number | null = null;
+        if (isHours) {
+          const pv = pvByDate.get(key);
+          planValue = pv === undefined ? null : Math.max(0, round1(earned.bac - pv));
+          actualValue = remainingByDate.get(key) ?? null;
+        } else {
+          planValue = idealByDate.get(key) ?? null;
+          actualValue = model?.hasHistory ? actualAt(key) : null;
+        }
+        const valueLabel = (value: number | null) => (value === null ? '—' : `${round1(value)}${unit}`);
+        const row = (color: string, name: string, value: number | null) =>
+          '<div style="display:flex;align-items:center;gap:6px;white-space:nowrap">' +
+          `<i style="width:7px;height:7px;border-radius:2px;background:${color}"></i>` +
+          `<span>${name}</span>` +
+          `<b style="color:${tokens.ink700};font-weight:600;margin-left:auto">剩余 ${valueLabel(value)}</b>` +
+          '</div>';
+        return (
+          `<div style="margin-bottom:3px;color:${tokens.ink}">${dateLabel(key)}</div>` +
+          row(planColor, '计划', planValue) +
+          row(actualColor, '实际', actualValue)
+        );
+      }
+    },
+    xAxis: {
+      type: 'time',
+      min: startTs,
+      max: endTs,
+      axisLine: { lineStyle: { color: tokens.line } },
+      axisTick: { show: false },
+      splitLine: { show: false },
+      axisLabel: { color: tokens.ink, fontSize: 11, hideOverlap: true, formatter: (value: number) => dateLabel(toDateInput(new Date(value))) }
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      splitNumber: 4,
+      minInterval: isHours ? undefined : 1,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: tokens.ink, fontSize: 11 },
+      splitLine: { lineStyle: { color: tokens.line, type: 'dashed' } }
+    },
+    series: seriesList
+  };
+}
+
+/** 项目燃尽：工时 / 任务件数同一张图切换，计划虚线、实际实线，逾期区间着色并在头部标注 */
+export function ProjectBurndownBlock({
   earned,
   series,
   metrics,
-  statusStats
+  statusStats,
+  leaves,
+  completions,
+  project,
+  today
 }: {
   earned: EarnedValue;
   series: EarnedSeries;
   metrics: { remaining: number; total: number; selfProgress: number; confirmedProgress: number };
   statusStats: { overdue: number; blocked: number };
+  leaves: Task[];
+  completions: TaskCompletion[];
+  project: Project;
+  today: string;
 }) {
   const tokens = useChartTokens();
-  const points = series.points;
-  const labels = points.map((point) => point.date.slice(5));
-  const option: Record<string, unknown> = {
-    animation: false,
-    color: [tokens.danger, tokens.ink],
-    ...axisOption(tokens, labels, '剩余工时'),
-    series: [
-      {
-        name: '实际剩余',
-        type: 'line',
-        smooth: false,
-        symbol: 'none',
-        connectNulls: true,
-        areaStyle: { opacity: 0.08 },
-        data: points.map((point) => point.remaining),
-        lineStyle: { width: 2 }
-      },
-      {
-        name: '计划剩余（BAC-PV）',
-        type: 'line',
-        smooth: false,
-        symbol: 'none',
-        data: points.map((point) => Math.max(0, Math.round((earned.bac - point.pv) * 100) / 100)),
-        lineStyle: { width: 1.5, type: 'dashed' }
-      }
-    ]
-  };
+  const [mode, setMode] = useState<BurndownMode>('hours');
+  const taskModel = useMemo(
+    () => buildTaskBurndown(leaves, completions, project, parseLocalDate(today)),
+    [leaves, completions, project, today]
+  );
+
+  const finished = project.status === 'completed' || project.status === 'aborted';
+  const hoursOverdue = burndownOverdue(series.baselineFinishDate || earned.actualDates.endDate, today, finished);
+  const taskOverdue = taskModel ? burndownOverdue(taskModel.planEnd, today, finished) : null;
+  const overdue = mode === 'hours' ? hoursOverdue : taskOverdue;
+  const option = buildBurnOption({ mode, tokens, earned, series, model: taskModel, overdue });
+
+  const doneCount = leaves.filter((task) => task.progress >= 100 || task.status === 'done').length;
+  const remainingTasks = Math.max(0, leaves.length - doneCount);
+  const tabClass = (active: boolean) =>
+    `rounded-full px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors ${
+      active
+        ? 'bg-[var(--surface)] text-[color:var(--ink-900)] shadow-[0_1px_2px_rgba(20,42,31,0.10)]'
+        : 'text-[color:var(--ink-500)] hover:text-[color:var(--ink-700)]'
+    }`;
 
   return (
     <div className="status-metric-block col-span-full min-w-0">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <span className={`${blockLabelClass} mb-0!`}>燃尽图</span>
-        <span className={blockHintClass}>实际剩余取快照；计划剩余为 BAC 减当日 PV 的线性折算</span>
+        <span className={`${blockLabelClass} mb-0!`}>项目燃尽</span>
+        <span className={blockHintClass}>计划虚线 · 实际实线；工时取日快照，任务件数取完成时点</span>
       </div>
       <div className={chartBoxClass}>
-        <div className={cardHeadClass}>
-          <div>
-            <h3 className={cardTitleClass}>剩余工时燃尽</h3>
-            <p className={cardDescClass}>与驾驶舱同一口径，按任务日快照计算剩余工时。</p>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-[18px] pt-[15px]">
+          <div className="min-w-0">
+            <h3 className={cardTitleClass}>{mode === 'hours' ? '剩余工时燃尽' : '剩余任务燃尽'}</h3>
+            <p className={cardDescClass}>计划为虚线、实际为实线；阴影区为计划终点后的逾期区间。</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {overdue ? (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[var(--danger-50)] px-[7px] py-[2px] text-[length:var(--text-meta)] font-semibold leading-[1.4] text-[color:var(--danger-700)]"
+                aria-label={`已超期 ${overdue.days} 天`}
+              >
+                已超期 {overdue.days} 天
+              </span>
+            ) : null}
+            <div
+              role="group"
+              aria-label="燃尽视图切换"
+              className="inline-flex shrink-0 rounded-full border border-[var(--line)] bg-[var(--surface-soft)] p-[2px]"
+            >
+              <button type="button" aria-pressed={mode === 'hours'} className={tabClass(mode === 'hours')} onClick={() => setMode('hours')}>
+                工时
+              </button>
+              <button type="button" aria-pressed={mode === 'tasks'} className={tabClass(mode === 'tasks')} onClick={() => setMode('tasks')}>
+                任务件数
+              </button>
+            </div>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-x-[14px] gap-y-1 px-[18px] pt-[10px]">
+          <span className={legendItemClass}>
+            <i className="block h-0 w-[14px] shrink-0 border-t-[1.5px] border-dashed" style={{ borderColor: tokens.ink }} />
+            <span className={legendTextClass}>计划</span>
+          </span>
+          <span className={legendItemClass}>
+            <i className="block h-[2px] w-[14px] shrink-0 rounded-full" style={{ background: tokens.accent }} />
+            <span className={legendTextClass}>实际</span>
+          </span>
+        </div>
         <div className={cardBodyClass}>
-          <EChart
-            className={chartClass}
-            option={option}
-            ariaLabel={`剩余工时燃尽图：当前实际剩余 ${Math.round(metrics.remaining * 10) / 10} 小时，计划按 BAC ${earned.bac} 小时线性下降；已确认进度 ${Math.round(metrics.confirmedProgress * 10) / 10}%，${metrics.total} 个叶子任务中逾期 ${statusStats.overdue} 个、阻塞 ${statusStats.blocked} 个。`}
-          />
+          {mode === 'tasks' && !taskModel ? (
+            <div className={`${chartClass} flex items-center justify-center text-[length:var(--text-meta)] text-[color:var(--ink-500)]`}>
+              任务缺少计划日期，暂无燃尽基线
+            </div>
+          ) : (
+            <EChart
+              className={chartClass}
+              option={option}
+              ariaLabel={
+                mode === 'hours'
+                  ? `剩余工时燃尽图：当前实际剩余 ${round1(metrics.remaining)} 小时，计划按 BAC ${earned.bac} 小时线性下降；已确认进度 ${round1(metrics.confirmedProgress)}%，${metrics.total} 个叶子任务中逾期 ${statusStats.overdue} 个、阻塞 ${statusStats.blocked} 个。${
+                      hoursOverdue ? `已超期 ${hoursOverdue.days} 天。` : ''
+                    }`
+                  : `剩余任务燃尽图：共 ${taskModel?.total ?? 0} 项，实际剩余 ${remainingTasks} 项，已完成 ${doneCount} 项，其中 ${taskModel?.recordedDone ?? 0} 项有完成时点；逾期 ${statusStats.overdue} 个。${
+                      taskOverdue ? `已超期 ${taskOverdue.days} 天。` : ''
+                    }`
+              }
+            />
+          )}
           <div className={kpiStrip3Class}>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>剩余工时</span>
-              <strong className={kpiValueClass}>{Math.round(metrics.remaining * 10) / 10}h</strong>
-              <em className={kpiNoteClass}>叶子任务 {metrics.total} 个</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>已确认进度</span>
-              <strong className={kpiValueClass}>{Math.round(metrics.confirmedProgress * 10) / 10}%</strong>
-              <em className={kpiNoteClass}>自报 {Math.round(metrics.selfProgress * 10) / 10}%</em>
-            </div>
-            <div className={kpiClass}>
-              <span className={kpiLabelClass}>逾期任务</span>
-              <strong className={`${kpiValueClass} ${statusStats.overdue ? dangerValueClass : ''}`}>
-                {statusStats.overdue}
-              </strong>
-              <em className={kpiNoteClass}>阻塞 {statusStats.blocked}</em>
-            </div>
+            {mode === 'hours' ? (
+              <>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>剩余工时</span>
+                  <strong className={kpiValueClass}>{round1(metrics.remaining)}h</strong>
+                  <em className={kpiNoteClass}>叶子任务 {metrics.total} 个</em>
+                </div>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>已确认进度</span>
+                  <strong className={kpiValueClass}>{round1(metrics.confirmedProgress)}%</strong>
+                  <em className={kpiNoteClass}>自报 {round1(metrics.selfProgress)}%</em>
+                </div>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>逾期任务</span>
+                  <strong className={`${kpiValueClass} ${statusStats.overdue ? dangerValueClass : ''}`}>
+                    {statusStats.overdue}
+                  </strong>
+                  <em className={kpiNoteClass}>阻塞 {statusStats.blocked}</em>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>剩余任务</span>
+                  <strong className={kpiValueClass}>{remainingTasks} 项</strong>
+                  <em className={kpiNoteClass}>共 {leaves.length} 项</em>
+                </div>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>已完成</span>
+                  <strong className={kpiValueClass}>{doneCount} 项</strong>
+                  <em className={kpiNoteClass}>有时点 {taskModel?.recordedDone ?? 0} 项</em>
+                </div>
+                <div className={kpiClass}>
+                  <span className={kpiLabelClass}>逾期任务</span>
+                  <strong className={`${kpiValueClass} ${statusStats.overdue ? dangerValueClass : ''}`}>
+                    {statusStats.overdue}
+                  </strong>
+                  <em className={kpiNoteClass}>阻塞 {statusStats.blocked}</em>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
