@@ -20,7 +20,7 @@ import {
   listAlerts,
   startAlertScheduler
 } from './alerts.js';
-import { projectEarnedValue, projectSeries } from './earned-value.js';
+import { projectBurnWindow, projectEarnedValue, projectSeries } from './earned-value.js';
 import { lockProjectBaseline } from './baseline.js';
 import {
   baselineChangeFromItem,
@@ -4375,12 +4375,20 @@ app.get(
   '/api/projects/:id/cockpit',
   route((req, res) => {
     assertProjectVisible(req, req.params.id);
-    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    const project = db
+      .prepare(
+        `SELECT p.*, r.expectedDate AS requirementExpectedDate
+         FROM projects p LEFT JOIN requirements r ON r.id = p.requirementId WHERE p.id = ?`
+      )
+      .get(req.params.id);
     if (!project) throw httpError(404, '项目不存在');
     const date = toDateStr();
     const earned = projectEarnedValue(project.id, date);
     const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ? ORDER BY sortOrder, id').all(project.id);
     const leaves = leafTasks(tasks);
+    const taskCompletions = projectTaskCompletions(project.id);
+    const burnWindow = projectBurnWindow(project, leaves, taskCompletions.events, date);
+    const burnSeries = projectSeries(project.id, burnWindow.from, burnWindow.to);
     const pendingAcceptances = db
       .prepare(
         `SELECT a.id, a.taskId, a.applicant, a.appliedAt, a.appliedAt AS appliedDate, t.title AS taskTitle, t.assignee,
@@ -4434,6 +4442,7 @@ app.get(
       metrics: rollupProject(tasks),
       earned,
       series,
+      burnSeries,
       statusStats: {
         total: leaves.length,
         done: leaves.filter((task) => Number(task.confirmedProgress) >= 100).length,
@@ -4442,7 +4451,7 @@ app.get(
           (task) => task.dueDate && task.dueDate < date && Number(task.confirmedProgress) < 100
         ).length
       },
-      taskCompletions: projectTaskCompletions(project.id),
+      taskCompletions,
       pendingAcceptances,
       alerts,
       teamToday

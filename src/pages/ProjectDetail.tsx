@@ -2543,6 +2543,7 @@ export default function ProjectDetail() {
             <ProjectBurndownBlock
               earned={cockpit.data.earned}
               series={cockpit.data.series}
+              burnSeries={cockpit.data.burnSeries}
               metrics={cockpit.data.metrics}
               statusStats={cockpit.data.statusStats}
               leaves={leaves}

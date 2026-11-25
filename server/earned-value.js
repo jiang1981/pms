@@ -284,6 +284,31 @@ export function projectSeries(projectId, from, to) {
   };
 }
 
+/**
+ * 燃尽全周期窗口：
+ * - 起点取叶子任务最早开始、项目开始日、创建日三者最早；
+ * - 终点取计划终点（最晚任务截止/项目结束/需求期望日期）；
+ * - 再延伸到今天或最后一个完成时点（数据末日），已完工/逾期项目也能看到
+ *   计划线落到 0 之后的数据，不会只剩收尾后的零线。
+ */
+export function projectBurnWindow(project, tasks, completions = [], today = toDateStr()) {
+  const starts = tasks.map((task) => task.startDate).filter(Boolean).sort();
+  const dues = tasks.map((task) => task.dueDate).filter(Boolean).sort();
+  const createdDay = project?.createdAt ? String(project.createdAt).slice(0, 10) : '';
+  const from = [starts[0], project?.startDate, createdDay, today].filter(Boolean).sort()[0] || today;
+  const planEnd = [dues[dues.length - 1], project?.endDate, project?.requirementExpectedDate]
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const lastEvent = completions
+    .map((item) => item.date)
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const to = [planEnd, lastEvent, today].filter(Boolean).sort().pop() || from;
+  return { from, to: to < from ? from : to };
+}
+
 /** 快照写入用：只算 PV/EV/AC，不做排程 */
 export function pvEvFor(projectId, date) {
   const tasks = projectLeafTasks(projectId);

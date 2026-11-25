@@ -1961,6 +1961,8 @@ export interface ProjectCockpitData {
   };
   earned: EarnedValue;
   series: EarnedSeries;
+  /** 燃尽全周期序列：与 series 同一口径，范围由项目计划起止推导 */
+  burnSeries: EarnedSeries;
   statusStats: { total: number; done: number; blocked: number; overdue: number };
   taskCompletions: ProjectTaskCompletions;
   pendingAcceptances: ProjectCockpitPendingAcceptance[];
