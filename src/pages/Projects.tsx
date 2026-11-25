@@ -24,6 +24,7 @@ import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
 import ProjectFormModal from '../components/ProjectFormModal';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
+import { Tabs } from '../components/Tabs';
 import {
   Avatar,
   Badge,
@@ -373,10 +374,7 @@ export default function Projects() {
       />
 
       <div className="metric-row">
-        <button
-          className={`metric ${activeTab === 'all' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('all')}
-        >
+        <div className="metric is-static">
           <span className="metric-icon icon-neutral">
             <FileText size={16} />
           </span>
@@ -384,11 +382,9 @@ export default function Projects() {
             <span>全部项目</span>
             <strong>{counts?.all ?? 0}</strong>
           </div>
-        </button>
-        <button
-          className={`metric ${activeTab === 'in_progress' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('in_progress')}
-        >
+          <em>含全部状态</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-info">
             <Clock3 size={16} />
           </span>
@@ -396,24 +392,19 @@ export default function Projects() {
             <span>进行中</span>
             <strong>{counts?.in_progress ?? 0}</strong>
           </div>
-          {riskCount > 0 && <em>{riskCount} 有风险</em>}
-        </button>
-        <button
-          className={`metric ${activeTab === 'planning' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('planning')}
-        >
+          <em>按计划推进</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-warning">
-            <FolderKanban size={16} />
+            <CircleAlert size={16} />
           </span>
           <div>
-            <span>规划中 · 待启动</span>
-            <strong>{counts?.planning ?? 0}</strong>
+            <span>风险项目</span>
+            <strong>{riskCount}</strong>
           </div>
-        </button>
-        <button
-          className={`metric ${activeTab === 'completed' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('completed')}
-        >
+          <em>健康度告警或已暂停</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-success">
             <CheckCircle2 size={16} />
           </span>
@@ -421,22 +412,22 @@ export default function Projects() {
             <span>已完成</span>
             <strong>{counts?.completed ?? 0}</strong>
           </div>
-        </button>
+          <em>终态项目</em>
+        </div>
       </div>
 
       <div className="panel mb-5 flex flex-wrap items-center justify-between gap-[18px] rounded-xl! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
-        <div className="segmented segmented-strip min-w-0 flex-wrap max-[1181px]:gap-y-1">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={`flex-none ${activeTab === tab.key ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.label}
-              <span className="count">{data?.counts[tab.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs
+          variant="segmented"
+          ariaLabel="按项目状态筛选"
+          items={tabs.map((tab) => ({
+            key: tab.key,
+            label: tab.label,
+            count: data?.counts[tab.key] ?? 0
+          }))}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
         <div className="ml-auto flex min-w-0 flex-none items-center gap-2.5 max-[1181px]:ml-0 max-[1181px]:w-full max-[1181px]:max-w-none max-[1181px]:flex-[0_1_auto]">
           <SearchChips
             className="project-search"

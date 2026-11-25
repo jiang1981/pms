@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -27,6 +27,7 @@ import { useSession } from '../lib/session';
 import RequirementForm from '../components/RequirementForm';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
+import { Tabs } from '../components/Tabs';
 import {
   Avatar,
   EmptyState,
@@ -73,22 +74,6 @@ export default function Requirements() {
   const { toast } = useToast();
   const { actor: sessionActor } = useSession();
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
-  const tabsRef = useRef<HTMLDivElement>(null);
-
-  /* 窄屏状态标签横向滚动：切换后把选中项滚入视野 */
-  useEffect(() => {
-    const box = tabsRef.current;
-    const active = box?.querySelector<HTMLElement>('button.active');
-    if (!box || !active) return;
-    const boxRect = box.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    const pad = 8;
-    if (activeRect.left < boxRect.left) {
-      box.scrollBy({ left: activeRect.left - boxRect.left - pad, behavior: 'smooth' });
-    } else if (activeRect.right > boxRect.right) {
-      box.scrollBy({ left: activeRect.right - boxRect.right + pad, behavior: 'smooth' });
-    }
-  }, [activeTab]);
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
@@ -241,10 +226,7 @@ export default function Requirements() {
       />
 
       <div className="metric-row">
-        <button
-          className={`metric ${activeTab === 'all' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('all')}
-        >
+        <div className="metric is-static">
           <span className="metric-icon icon-neutral">
             <FileText size={16} />
           </span>
@@ -252,11 +234,9 @@ export default function Requirements() {
             <span>全部需求</span>
             <strong>{counts?.all ?? 0}</strong>
           </div>
-        </button>
-        <button
-          className={`metric ${activeTab === 'reviewing' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('reviewing')}
-        >
+          <em>需求池总量</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-warning">
             <Clock3 size={16} />
           </span>
@@ -264,12 +244,9 @@ export default function Requirements() {
             <span>评审中</span>
             <strong>{counts?.reviewing ?? 0}</strong>
           </div>
-          <em>需要处理</em>
-        </button>
-        <button
-          className={`metric ${activeTab === 'approved' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('approved')}
-        >
+          <em>等待评审结论</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-success">
             <CheckCircle2 size={16} />
           </span>
@@ -277,11 +254,9 @@ export default function Requirements() {
             <span>待立项</span>
             <strong>{counts?.approved ?? 0}</strong>
           </div>
-        </button>
-        <button
-          className={`metric ${activeTab === 'converted' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('converted')}
-        >
+          <em>评审通过待转化</em>
+        </div>
+        <div className="metric is-static">
           <span className="metric-icon icon-info">
             <FolderKanban size={16} />
           </span>
@@ -289,27 +264,22 @@ export default function Requirements() {
             <span>已转项目</span>
             <strong>{counts?.converted ?? 0}</strong>
           </div>
-        </button>
+          <em>已进入交付</em>
+        </div>
       </div>
 
       <div className="panel mb-4 flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
-        <div
-          ref={tabsRef}
-          className="segmented segmented-strip min-w-0 flex-wrap max-[1181px]:w-full"
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={`px-2.5! ${
-                activeTab === tab.key ? 'active' : ''
-              }`}
-              onClick={() => changeTab(tab.key)}
-            >
-              {tab.label}
-              <span className="count">{(counts as Record<string, number> | undefined)?.[tab.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs
+          variant="segmented"
+          ariaLabel="按需求状态筛选"
+          items={tabs.map((tab) => ({
+            key: tab.key,
+            label: tab.label,
+            count: (counts as Record<string, number> | undefined)?.[tab.key] ?? 0
+          }))}
+          value={activeTab}
+          onChange={changeTab}
+        />
         {/* 关键词以标签内嵌在搜索框内，条件之间取交集；状态分类保留在原位 */}
         <SearchChips
           tokens={searchTokens}

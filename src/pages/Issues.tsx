@@ -20,6 +20,7 @@ import { usePagination } from '../lib/usePagination';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
+import { Tabs } from '../components/Tabs';
 import { Select } from '../components/ui/select';
 import {
   Avatar,
@@ -238,18 +239,17 @@ export default function Issues() {
       </div>
 
       <div className="panel mb-[14px] flex items-center justify-between gap-[18px] rounded-[12px] p-[10px_13px] shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-[10px]">
-        <div className="segmented segmented-strip flex-wrap">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={activeTab === tab.key ? 'active' : ''}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.label}
-              <span className="count">{counts?.[tab.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs
+          variant="segmented"
+          ariaLabel="按 Issue 状态筛选"
+          items={tabs.map((tab) => ({
+            key: tab.key,
+            label: tab.label,
+            count: counts?.[tab.key] ?? 0
+          }))}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
         <div className="flex min-w-0 flex-none flex-wrap items-center gap-2 max-[1181px]:w-full max-[561px]:flex-col max-[561px]:items-stretch">
           <Select
             className="w-[112px] flex-none max-[561px]:w-full"
