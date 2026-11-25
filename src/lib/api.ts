@@ -31,6 +31,7 @@ import type {
   MeasureMethod,
   Project,
   ProjectCockpitData,
+  ProjectDailyReportDay,
   ProjectDetailData,
   ProjectDocument,
   ProjectMetrics,
@@ -210,6 +211,13 @@ export interface DailyReportTempTaskInput {
   planDate: string;
 }
 
+/** 项目级小结与计划：与个人跨项目小结分开填写，避免重复 */
+export interface DailyReportProjectInput {
+  projectId: number;
+  summary?: string;
+  plan?: string;
+}
+
 export interface DailyReportInput {
   reportDate: string;
   summary: string;
@@ -217,6 +225,7 @@ export interface DailyReportInput {
   blockers: string;
   nextPlan: string;
   projectIds: number[];
+  projects?: DailyReportProjectInput[];
   items?: DailyReportItemInput[];
   nonProject?: DailyReportNonProject[];
   planItems?: DailyReportPlanItem[];
@@ -838,6 +847,11 @@ export const api = {
     if (params.to) query.set('to', params.to);
     return request<DailyCoverage>(`/api/daily-reports/coverage?${query.toString()}`);
   },
+  /** 项目日报页签：项目成员某天提交的日报及项目级小结/计划 */
+  getProjectDailyReports: (projectId: number | string, date: string) =>
+    request<ProjectDailyReportDay>(
+      `/api/projects/${projectId}/daily-reports?date=${encodeURIComponent(date)}`
+    ),
 
   getNotifications: (params: { recipient?: string; unread?: boolean; limit?: number } = {}) => {
     const query = new URLSearchParams();

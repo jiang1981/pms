@@ -152,6 +152,10 @@ export default function ReportEditorModal({
   const [draft, setDraft] = useState<DailyReportDraft | null>(null);
   const [draftLoading, setDraftLoading] = useState(false);
   const [form, setForm] = useState({ summary: '', completed: '', blockers: '', nextPlan: '' });
+  // 项目级小结/计划：与个人跨项目小结分开存储，提交时随 projects 一起回写
+  const [projectNotes, setProjectNotes] = useState<
+    Record<number, { summary: string; plan: string }>
+  >({});
   const [formTouched, setFormTouched] = useState(Boolean(id));
   const [items, setItems] = useState<Record<number, StagedItem>>({});
   const [tempTasks, setTempTasks] = useState<TempTaskDraft[]>([]);
@@ -176,7 +180,7 @@ export default function ReportEditorModal({
       let cancelled = false;
       api
         .getDailyReport(id)
-        .then(({ report }) => {
+        .then(({ report, projects: detailSections }) => {
           if (cancelled) return;
           if (report.status === 'submitted') {
             navigate(`/daily-reports/${report.id}`, { replace: true });
@@ -186,6 +190,14 @@ export default function ReportEditorModal({
           setReportId(report.id);
           setReportDate(report.reportDate);
           setProjectIds(report.projectIds);
+          setProjectNotes(
+            Object.fromEntries(
+              detailSections.map((section) => [
+                section.projectId,
+                { summary: section.summary || '', plan: section.plan || '' }
+              ])
+            )
+          );
           setForm({
             summary: report.summary,
             completed: report.completed,
@@ -311,6 +323,22 @@ export default function ReportEditorModal({
       cancelled = true;
     };
   }, [reportDate, projectIds, formTouched, toast]);
+
+  /** 新建日报时用草稿里的项目自动小结做初值；只初始化一次，用户清空后不再回填 */
+  useEffect(() => {
+    if (!draft || loadedExisting.current) return;
+    setProjectNotes((current) => {
+      const next = { ...current };
+      let changed = false;
+      draft.sections.forEach((section) => {
+        if (!next[section.projectId]) {
+          next[section.projectId] = { summary: section.summary, plan: '' };
+          changed = true;
+        }
+      });
+      return changed ? next : current;
+    });
+  }, [draft]);
 
   const sections: DailyReportProjectSection[] = draft?.sections ?? [];
 
@@ -467,6 +495,26 @@ export default function ReportEditorModal({
     setForm((current) => ({ ...current, [key]: value }));
   };
 
+  const updateProjectNote = (
+    projectId: number,
+    key: 'summary' | 'plan',
+    value: string
+  ) => {
+    setFormTouched(true);
+    setShowIssues(false);
+    setProjectNotes((current) => {
+      const previous = current[projectId] || { summary: '', plan: '' };
+      return { ...current, [projectId]: { ...previous, [key]: value } };
+    });
+  };
+
+  /** 至少一个项目写了小结或计划，即可满足提交校验；全局字段不再是必填 */
+  const hasProjectNotes = () =>
+    projectIds.some((projectId) => {
+      const note = projectNotes[projectId];
+      return Boolean(note && (note.summary.trim() || note.plan.trim()));
+    });
+
   const updateTempTask = (key: string, patch: Partial<TempTaskDraft>) => {
     setFormTouched(true);
     setShowIssues(false);
@@ -523,8 +571,20 @@ export default function ReportEditorModal({
         issues.push({ key: `evidence-${item.taskId}`, message: `「${title}」申请完成缺证据`, taskId: item.taskId });
       }
     });
-    if (!form.summary.trim()) issues.push({ key: 'summary', message: '请填写当日进展' });
-    if (!form.nextPlan.trim()) issues.push({ key: 'nextPlan', message: '请填写次日计划' });
+    if (!hasProjectNotes()) {
+      if (!form.summary.trim()) {
+        issues.push({
+          key: 'summary',
+          message: '请填写至少一个项目的小结或计划，或补充个人当日进展'
+        });
+      }
+      if (!form.nextPlan.trim()) {
+        issues.push({
+          key: 'nextPlan',
+          message: '请填写至少一个项目的小结或计划，或补充个人次日计划'
+        });
+      }
+    }
     const invalidTemp = tempTasks.find(
       (row) => row.title.trim() && !(Number(row.estimateHours) > 0)
     );
@@ -566,6 +626,11 @@ export default function ReportEditorModal({
         blockers: form.blockers.trim(),
         nextPlan: form.nextPlan.trim(),
         projectIds,
+        projects: projectIds.map((projectId) => ({
+          projectId,
+          summary: (projectNotes[projectId]?.summary || '').trim(),
+          plan: (projectNotes[projectId]?.plan || '').trim()
+        })),
         tempTasks: tempTasks
           .filter((row) => row.title.trim() && Number(row.estimateHours) > 0)
           .map((row) => ({
@@ -634,8 +699,8 @@ export default function ReportEditorModal({
   const selectedProjects = projects.filter((project) => projectIds.includes(project.id));
   const openProjects = projects.filter((project) => project.status !== 'completed');
   const issues = showIssues ? collectIssues() : [];
-  const summaryError = showIssues && !form.summary.trim();
-  const nextPlanError = showIssues && !form.nextPlan.trim();
+  const summaryError = showIssues && !hasProjectNotes() && !form.summary.trim();
+  const nextPlanError = showIssues && !hasProjectNotes() && !form.nextPlan.trim();
 
   if (loadError) {
     return (
@@ -1249,22 +1314,99 @@ export default function ReportEditorModal({
           <header className={blockHeadClass}>
             <span className={blockNoClass}>02</span>
             <div>
-              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">当日小结</h2>
-              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">整体进展、完成情况与阻塞风险</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">项目小结与计划</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">
+                按项目分别填写当日小结与次日计划；项目日报页签直接取这里的内容
+              </p>
+            </div>
+          </header>
+          <div className={blockBodyClass}>
+            {!selectedProjects.length ? (
+              <div className={scopeEmptyClass}>先选择关联项目，再填写每个项目的小结与计划。</div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {selectedProjects.map((project) => {
+                  const note = projectNotes[project.id] || { summary: '', plan: '' };
+                  const generated = sections.find(
+                    (section) => section.projectId === project.id
+                  )?.summary;
+                  return (
+                    <div
+                      className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-3"
+                      key={project.id}
+                    >
+                      <div className="mb-2 flex flex-wrap items-center gap-[7px]">
+                        <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                          {project.code}
+                        </span>
+                        <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-weight:600]">
+                          {project.name}
+                        </strong>
+                        <span className="text-[10.5px] text-[color:var(--ink-400)]">
+                          整体进度 {project.progress}%
+                        </span>
+                      </div>
+                      <div className="form-grid">
+                        <label className={fieldClass}>
+                          <span>该项目当日小结</span>
+                          <textarea
+                            className="textarea"
+                            rows={3}
+                            value={note.summary}
+                            onChange={(event) =>
+                              updateProjectNote(project.id, 'summary', event.target.value)
+                            }
+                            placeholder="该项目今天推进了什么、完成了什么、有什么风险"
+                          />
+                        </label>
+                        <label className={fieldClass}>
+                          <span>该项目次日计划</span>
+                          <textarea
+                            className="textarea"
+                            rows={3}
+                            value={note.plan}
+                            onChange={(event) =>
+                              updateProjectNote(project.id, 'plan', event.target.value)
+                            }
+                            placeholder="该项目明天优先推进的任务"
+                          />
+                        </label>
+                      </div>
+                      {generated && note.summary === generated && (
+                        <p className="m-0 mt-[6px] text-[10px] leading-[1.5] text-[color:var(--ink-400)]">
+                          小结已按当天点检自动生成，可直接修改；不需要时可清空。
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
+          <header className={blockHeadClass}>
+            <span className={blockNoClass}>03</span>
+            <div>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">个人当日小结（跨项目）</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">
+                项目进展已在上方按项目填写，这里只补充跨项目的整体节奏、完成情况与阻塞风险，避免重复
+              </p>
             </div>
           </header>
           <div className={blockBodyClass}>
             <div className="form-grid">
               <label className={fieldClass}>
-                <span>当日进展</span>
+                <span>个人当日进展</span>
                 <textarea
                   className="textarea"
                   rows={3}
                   value={form.summary}
                   onChange={(event) => updateForm('summary', event.target.value)}
-                  placeholder="今天推进了什么、整体节奏如何"
+                  placeholder="跨项目的整体节奏；只负责一个项目且已写项目小结时可留空"
                 />
-                {summaryError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写当日进展</p>}
+                {summaryError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人当日进展</p>}
               </label>
               <label className={fieldClass}>
                 <span>完成情况</span>
@@ -1292,30 +1434,32 @@ export default function ReportEditorModal({
 
         <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
           <header className={blockHeadClass}>
-            <span className={blockNoClass}>03</span>
+            <span className={blockNoClass}>04</span>
             <div>
-              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">次日计划</h2>
-              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">明天优先推进的关键任务</p>
+              <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">个人次日计划（跨项目）</h2>
+              <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">
+                项目级次日计划已在上方填写，这里只补充跨项目的个人安排
+              </p>
             </div>
           </header>
           <div className={blockBodyClass}>
             <label className={fieldClass}>
-              <span>次日计划</span>
+              <span>个人次日计划</span>
               <textarea
                 className="textarea"
                 rows={3}
                 value={form.nextPlan}
                 onChange={(event) => updateForm('nextPlan', event.target.value)}
-                placeholder="明天优先推进的关键任务"
+                placeholder="跨项目的个人安排；项目计划已写时可留空"
               />
-              {nextPlanError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写次日计划</p>}
+              {nextPlanError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人次日计划</p>}
             </label>
           </div>
         </section>
 
         <section className="border-t border-[var(--line)] [&:first-of-type]:border-t-0">
           <header className={blockHeadClass}>
-            <span className={blockNoClass}>04</span>
+            <span className={blockNoClass}>05</span>
             <div>
               <h2 className="m-0 text-[14px] text-[color:var(--ink-900)]">计划外工作</h2>
               <p className="mt-[3px] text-[11px] leading-[1.6] text-[color:var(--ink-400)]">计划外但需要正式排期的工作；随日报提交后由项目负责人审核</p>

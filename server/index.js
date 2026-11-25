@@ -11,7 +11,8 @@ import {
   listDailyReports,
   localDateOf,
   projectCoverageMap,
-  projectDailyCoverage
+  projectDailyCoverage,
+  projectDailyReports
 } from './daily-report.js';
 import {
   evaluateAlerts,
@@ -6867,12 +6868,56 @@ function normalizeTempTasks(rawItems, projectIds) {
     .slice(0, 10);
 }
 
-function replaceDailyReportProjects(reportId, projectIds) {
-  db.prepare('DELETE FROM dailyReportProjects WHERE reportId = ?').run(reportId);
-  const insert = db.prepare(
-    'INSERT OR IGNORE INTO dailyReportProjects (reportId, projectId) VALUES (?, ?)'
+/**
+ * 保存日报关联项目与项目级小结/计划。
+ * entries: [{ projectId, summary, plan }]；未提供文本的项目沿用库里已有值。
+ */
+function replaceDailyReportProjects(reportId, entries) {
+  const existing = new Map(
+    db
+      .prepare('SELECT projectId, summary, plan FROM dailyReportProjects WHERE reportId = ?')
+      .all(reportId)
+      .map((row) => [row.projectId, row])
   );
-  projectIds.forEach((projectId) => insert.run(reportId, projectId));
+  const normalized = entries.map((entry) => {
+    const previous = existing.get(entry.projectId) || {};
+    return {
+      projectId: entry.projectId,
+      summary: entry.summary !== undefined ? text(entry.summary) : previous.summary || '',
+      plan: entry.plan !== undefined ? text(entry.plan) : previous.plan || ''
+    };
+  });
+  const keep = normalized.map((entry) => entry.projectId);
+  if (keep.length) {
+    db.prepare(
+      `DELETE FROM dailyReportProjects WHERE reportId = ? AND projectId NOT IN (${keep.map(() => '?').join(',')})`
+    ).run(reportId, ...keep);
+  } else {
+    db.prepare('DELETE FROM dailyReportProjects WHERE reportId = ?').run(reportId);
+  }
+  const upsert = db.prepare(
+    `INSERT INTO dailyReportProjects (reportId, projectId, summary, plan)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(reportId, projectId) DO UPDATE SET summary = excluded.summary, plan = excluded.plan`
+  );
+  normalized.forEach((entry) => upsert.run(reportId, entry.projectId, entry.summary, entry.plan));
+}
+
+/** 兼容两种入参：projects[{projectId,summary,plan}] 优先，其次 projectIds[]。 */
+function reportProjectEntries(body, fallbackIds = []) {
+  if (Array.isArray(body?.projects)) {
+    return body.projects
+      .map((item) => ({
+        projectId: Number(item?.projectId),
+        summary: item?.summary,
+        plan: item?.plan
+      }))
+      .filter((item) => Number.isFinite(item.projectId));
+  }
+  const ids = Array.isArray(body?.projectIds)
+    ? body.projectIds.map(Number).filter(Number.isFinite)
+    : fallbackIds;
+  return ids.map((projectId) => ({ projectId }));
 }
 
 function assertDailyReportProjectAccess(req, projectIds) {
@@ -6923,6 +6968,26 @@ app.get(
   })
 );
 
+/** 项目维度单日日报：项目内成员当天提交的日报及项目级小结/计划。 */
+app.get(
+  '/api/projects/:id/daily-reports',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    if (!projectId) throw httpError(400, '项目不存在');
+    assertProjectVisible(req, projectId);
+    const date = parseDateInput(req.query.date, '日报日期') || toDateStr();
+    const data = projectDailyReports(projectId, date);
+    if (!data) throw httpError(404, '项目不存在');
+    // 沿用日报权限口径：非全局 / 非 viewAll / 非项目负责人只看本人内容
+    const canReadAll =
+      hasGlobalScope(req) || can(req.actor, 'daily:viewAll') || isProjectOwner(req, projectId);
+    if (!canReadAll) {
+      data.reports = data.reports.filter((report) => report.author === req.actorName);
+    }
+    res.json({ ...data, canWrite: can(req.actor, 'daily:write') });
+  })
+);
+
 app.post(
   '/api/daily-reports/preview',
   route((req, res) => {
@@ -6953,9 +7018,8 @@ app.post(
     if (existing) {
       throw httpError(409, `该日期已有日报（ID ${existing.id}），请直接编辑`);
     }
-    const projectIds = Array.isArray(body.projectIds)
-      ? body.projectIds.map(Number).filter(Number.isFinite)
-      : [];
+    const projectEntries = reportProjectEntries(body);
+    const projectIds = projectEntries.map((entry) => entry.projectId);
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
     assertDailyReportProjectAccess(req, projectIds);
     const draft = generateDailyDraft({ reportDate, projectIds });
@@ -6992,7 +7056,7 @@ app.post(
         totalHours
       );
     const reportId = Number(result.lastInsertRowid);
-    replaceDailyReportProjects(reportId, projectIds);
+    replaceDailyReportProjects(reportId, projectEntries);
     replaceDailyReportItems(reportId, normalized.items);
     replaceNonProject(reportId, nonProject);
     replacePlanItems(reportId, planItems);
@@ -7038,14 +7102,15 @@ app.patch(
         .get(report.author, reportDate, report.id);
       if (duplicate) throw httpError(409, `该日期已有日报（ID ${duplicate.id}）`);
     }
-    const projectsProvided = Array.isArray(body.projectIds);
+    const projectsProvided = Array.isArray(body.projectIds) || Array.isArray(body.projects);
     const currentProjectIds = db
       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ? ORDER BY projectId')
       .all(report.id)
       .map((row) => row.projectId);
-    const projectIds = projectsProvided
-      ? body.projectIds.map(Number).filter(Number.isFinite)
-      : currentProjectIds;
+    const projectEntries = projectsProvided
+      ? reportProjectEntries(body, currentProjectIds)
+      : currentProjectIds.map((projectId) => ({ projectId }));
+    const projectIds = projectEntries.map((entry) => entry.projectId);
     if (!projectIds.length) throw httpError(400, '请至少选择一个项目');
     if (projectsProvided) assertDailyReportProjectAccess(req, projectIds);
     const itemsProvided = Array.isArray(body.items);
@@ -7088,7 +7153,7 @@ app.patch(
       now,
       report.id
     );
-    if (projectsProvided) replaceDailyReportProjects(report.id, projectIds);
+    if (projectsProvided) replaceDailyReportProjects(report.id, projectEntries);
     if (normalized) replaceDailyReportItems(report.id, normalized.items);
     if (nonProject) replaceNonProject(report.id, nonProject);
     if (planItems) replacePlanItems(report.id, planItems);
@@ -7110,8 +7175,12 @@ app.post(
     if (report.status !== 'draft') {
       return res.json({ report: dailyReportView(report), effects: [], autoCompleted: null });
     }
-    if (!text(report.summary) || !text(report.nextPlan)) {
-      throw httpError(409, '请先填写当日进展和次日计划');
+    const projectNotes = db
+      .prepare('SELECT summary, plan FROM dailyReportProjects WHERE reportId = ?')
+      .all(report.id);
+    const hasProjectNotes = projectNotes.some((row) => text(row.summary) || text(row.plan));
+    if (!hasProjectNotes && (!text(report.summary) || !text(report.nextPlan))) {
+      throw httpError(409, '请至少填写一个项目的小结或计划，或补充个人当日进展与次日计划');
     }
     const projectIds = db
       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')

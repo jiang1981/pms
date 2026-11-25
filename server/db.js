@@ -186,6 +186,8 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     reportId INTEGER NOT NULL REFERENCES dailyReports(id) ON DELETE CASCADE,
     projectId INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    summary TEXT NOT NULL DEFAULT '',
+    plan TEXT NOT NULL DEFAULT '',
     UNIQUE(reportId, projectId)
   );
 
@@ -2187,6 +2189,9 @@ function seedVersionReviewFlow() {
 function migrateDailyReports() {
   ensureColumn('checkins', 'source', "TEXT NOT NULL DEFAULT 'project'");
   ensureColumn('checkins', 'dailyReportId', 'INTEGER');
+  // 项目级小结/计划：历史日报留空，读取时按未填写处理
+  ensureColumn('dailyReportProjects', 'summary', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('dailyReportProjects', 'plan', "TEXT NOT NULL DEFAULT ''");
 
   const hasWeekly = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weeklyReports'")

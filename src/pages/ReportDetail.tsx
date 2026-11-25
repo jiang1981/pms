@@ -85,6 +85,27 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
         <ProgressBar value={section.progress} height={6} />
       </div>
 
+      {(section.summary || section.plan) && (
+        <div className="mt-[13px] grid grid-cols-2 gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] p-[11px_13px] max-[761px]:grid-cols-1">
+          <div>
+            <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              项目当日小结
+            </span>
+            <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
+              {section.summary || '未填写'}
+            </p>
+          </div>
+          <div>
+            <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              项目次日计划
+            </span>
+            <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
+              {section.plan || '未填写'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {section.items.length ? (
         <div className="mt-[15px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
           <h4 className="mb-[9px] flex items-center gap-[5px] text-[10px] text-[color:var(--ink-600)] [font-weight:600] [&_span]:ml-auto [&_span]:inline-flex [&_span]:h-4 [&_span]:min-w-4 [&_span]:items-center [&_span]:justify-center [&_span]:rounded-[4px] [&_span]:bg-[var(--surface-muted)] [&_span]:px-1 [&_span]:text-[8.5px] [&_span]:text-[color:var(--ink-400)] [&_svg]:text-[color:var(--accent-500)]">

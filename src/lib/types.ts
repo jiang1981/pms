@@ -1018,7 +1018,45 @@ export interface DailyReportDetailSection {
   status: ProjectStatus;
   progress: number;
   stats: TaskStats;
+  /** 项目级当日小结；历史日报没有该字段时为空串 */
+  summary: string;
+  /** 项目级次日计划；历史日报没有该字段时为空串 */
+  plan: string;
   items: DailyReportItem[];
+}
+
+/** 项目日报页签：某位成员当天针对本项目的日报摘要 */
+export interface ProjectDailyReportEntry {
+  id: number;
+  author: string;
+  submittedAt: string | null;
+  late: boolean;
+  /** 项目级小结，历史日报为空 */
+  summary: string;
+  /** 项目级次日计划，历史日报为空 */
+  plan: string;
+  /** 个人跨项目小结，用于历史日报回退展示 */
+  globalSummary: string;
+  completed: string;
+  blockers: string;
+  nextPlan: string;
+  totalHours: number;
+  itemCount: number;
+  completedCount: number;
+}
+
+/** 项目维度单日日报：应报/缺报/迟报与当天已提交日报 */
+export interface ProjectDailyReportDay {
+  date: string;
+  projectId: number;
+  projectName: string;
+  projectStatus: ProjectStatus;
+  expected: string[];
+  missing: string[];
+  late: string[];
+  pending: boolean;
+  reports: ProjectDailyReportEntry[];
+  canWrite: boolean;
 }
 
 export interface DailyReportDraft {

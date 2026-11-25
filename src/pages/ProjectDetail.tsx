@@ -112,9 +112,9 @@ import {
 import { useToast } from '../components/Toast';
 import '../components/requirement-flow.css';
 
-type DetailTab = 'overview' | 'tasks' | 'documents' | 'journey';
+type DetailTab = 'overview' | 'tasks' | 'documents' | 'journey' | 'daily';
 
-const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'documents', 'journey'];
+const DETAIL_TABS: DetailTab[] = ['overview', 'tasks', 'documents', 'journey', 'daily'];
 
 /** tab 一律以 ?tab= 为准；旧深链 ?tab=changes 已并入项目历程 */
 function tabFromParam(requested: string | null): DetailTab {
@@ -1249,6 +1249,12 @@ export default function ProjectDetail() {
   /** 页头「项目简介」展开态：默认只占一行，展开后显示完整概述与目标 */
   const [briefOpen, setBriefOpen] = useState(false);
   const briefPanelId = useId();
+  /** 项目日报页签：按日期查看本项目成员当天提交的日报 */
+  const [dailyDate, setDailyDate] = useState(() => toDateInput(new Date()));
+  const dailyReportDay = useApi(
+    () => (tab === 'daily' ? api.getProjectDailyReports(id!, dailyDate) : Promise.resolve(null)),
+    [id, tab, dailyDate]
+  );
 
   const decideTaskAcceptance = async (
     acceptanceId: number,
@@ -1680,6 +1686,19 @@ export default function ProjectDetail() {
   const isProjectManager =
     can('project:settings') && (actor?.dataScope === 'all' || project.owner === actor?.name);
   const isProjectOwner = Boolean(actor?.name) && (actor?.dataScope === 'all' || project.owner === actor?.name);
+
+  /** 项目日报页签：沿用日报权限口径，非全局 / 非日报管理员 / 非项目负责人只能看本人 */
+  const canReadAllReports =
+    Boolean(actor?.name) &&
+    (actor?.dataScope === 'all' || can('daily:viewAll') || project.owner === actor?.name);
+  const todayInput = toDateInput(new Date());
+  const shiftDailyDate = (offset: number) => {
+    const next = parseLocalDate(dailyDate);
+    next.setDate(next.getDate() + offset);
+    const value = toDateInput(next);
+    if (value > todayInput) return;
+    setDailyDate(value);
+  };
 
   /** 流程卡：当前状态区 + 启动确认 / 项目变更统一时间轴 */
   const startupTotal = startup?.total ?? 0;
@@ -2424,7 +2443,8 @@ export default function ProjectDetail() {
           { key: 'overview', label: '项目概览' },
           { key: 'tasks', label: '任务分解', count: taskStats.total },
           { key: 'documents', label: '项目文档', count: documents.length },
-          { key: 'journey', label: '项目历程', count: journeySorted.length }
+          { key: 'journey', label: '项目历程', count: journeySorted.length },
+          { key: 'daily', label: '项目日报' }
         ]}
         value={tab}
         onChange={setTab}
@@ -3681,6 +3701,172 @@ export default function ProjectDetail() {
             events={journeySorted}
             emptyDescription="项目创建、启动确认、项目变更等动作形成留痕后会显示在这里。"
           />
+        </section>
+      )}
+
+      {tab === 'daily' && (
+        <section className="panel">
+          <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
+            <div className="detail-card-head-row">
+              <DetailKicker text="PROJECT DAILY REPORTS" />
+              <div className="detail-card-head-actions [&>.btn]:flex-none">
+                <Badge tone="neutral">{dailyReportDay.data?.reports.length ?? 0} 份</Badge>
+                {can('daily:write') && !isClosed ? (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/daily-reports?editor=new&projectId=${project.id}`)}
+                  >
+                    <ClipboardCheck size={13} /> 去写日报
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="detail-card-head-copy min-w-0 mt-0.5">
+              <h2 className="panel-title">项目日报</h2>
+              <p>按日期查看本项目成员当天提交的日报与项目级小结计划；写日报统一在日报中心完成</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-[26px] py-[13px] max-[761px]:px-5 max-[561px]:px-4">
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => shiftDailyDate(-1)}
+              aria-label="前一天"
+            >
+              <ArrowLeft size={14} />
+            </button>
+            <input
+              className="input max-w-[170px]"
+              type="date"
+              value={dailyDate}
+              max={todayInput}
+              aria-label="日报日期"
+              onChange={(event) => setDailyDate(event.target.value || todayInput)}
+            />
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => shiftDailyDate(1)}
+              disabled={dailyDate >= todayInput}
+              aria-label="后一天"
+            >
+              <ArrowRight size={14} />
+            </button>
+            {dailyDate !== todayInput ? (
+              <button className="btn btn-ghost btn-sm" onClick={() => setDailyDate(todayInput)}>
+                回到今天
+              </button>
+            ) : null}
+            <span className="ml-auto flex flex-wrap items-center gap-[6px_14px] text-[10.5px] text-[color:var(--ink-500)]">
+              <span className="inline-flex items-center gap-[5px]">
+                <CalendarDays size={12} />
+                {formatDate(dailyDate, true)}
+              </span>
+              <span>应报 {dailyReportDay.data?.expected.length ?? 0} 人</span>
+              {dailyReportDay.data?.missing.length ? (
+                <span className="text-[color:var(--warning-700)]">
+                  缺报 {dailyReportDay.data.missing.join('、')}
+                </span>
+              ) : null}
+              {dailyReportDay.data?.late.length ? (
+                <span className="text-[color:var(--danger-600)]">
+                  迟报 {dailyReportDay.data.late.join('、')}
+                </span>
+              ) : null}
+            </span>
+          </div>
+
+          {dailyReportDay.loading && !dailyReportDay.data ? (
+            <LoadingBlock label="正在加载项目日报…" />
+          ) : dailyReportDay.error ? (
+            <ErrorBlock message={dailyReportDay.error} onRetry={dailyReportDay.reload} />
+          ) : dailyReportDay.data?.reports.length ? (
+            <div className="flex flex-col gap-3 p-[18px_26px_22px] max-[761px]:p-[14px_20px] max-[561px]:p-[12px_16px]">
+              {dailyReportDay.data.reports.map((entry) => {
+                const summary = entry.summary || entry.globalSummary;
+                const plan = entry.plan || entry.nextPlan;
+                const fallback = !entry.summary && !entry.plan;
+                return (
+                  <article
+                    key={entry.id}
+                    className="rounded-[11px] border border-[var(--line)] bg-[var(--surface-soft)] p-[15px_16px] max-[561px]:p-[12px_13px]"
+                  >
+                    <header className="flex flex-wrap items-center gap-[8px]">
+                      <Avatar name={entry.author} size={24} />
+                      <strong className="text-[12.5px] text-[color:var(--ink-900)] [font-weight:600]">
+                        {entry.author}
+                      </strong>
+                      {entry.late ? <Badge tone="warning">迟报</Badge> : null}
+                      <span className="inline-flex items-center gap-[5px] text-[10px] text-[color:var(--ink-400)]">
+                        <Clock3 size={12} />
+                        {entry.submittedAt ? `${formatDateTime(entry.submittedAt)} 提交` : '未提交'}
+                      </span>
+                      <span className="ml-auto flex flex-wrap items-center gap-[6px_12px] text-[10px] text-[color:var(--ink-500)]">
+                        <span>{entry.itemCount} 条进展</span>
+                        <span>{entry.completedCount} 项完成</span>
+                        <span>{entry.totalHours}h</span>
+                        <Link
+                          to={`/daily-reports/${entry.id}`}
+                          className="text-[color:var(--accent-700)]"
+                        >
+                          查看日报
+                        </Link>
+                      </span>
+                    </header>
+                    <div className="mt-[11px] grid grid-cols-2 gap-3 max-[761px]:grid-cols-1">
+                      <div>
+                        <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+                          项目当日小结
+                          {fallback ? '（历史日报取自个人小结）' : ''}
+                        </span>
+                        <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
+                          {summary || '未填写'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+                          项目次日计划
+                          {fallback ? '（历史日报取自个人计划）' : ''}
+                        </span>
+                        <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
+                          {plan || '未填写'}
+                        </p>
+                      </div>
+                    </div>
+                    {entry.blockers ? (
+                      <p className="mt-[9px] flex items-start gap-[5px] text-[10px] leading-[1.6] text-[color:var(--warning-700)]">
+                        <AlertTriangle size={12} className="mt-[2px] flex-none" /> {entry.blockers}
+                      </p>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <EmptyState
+              icon={ClipboardCheck}
+              title="当天还没有已提交的项目日报"
+              description={
+                dailyReportDay.data?.missing.length
+                  ? `${dailyReportDay.data.missing.join('、')} 当天尚未提交日报；写日报请前往日报中心。`
+                  : '选择其他日期查看历史日报，或前往日报中心写今天的日报。'
+              }
+              action={
+                can('daily:write') && !isClosed ? (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    onClick={() => navigate(`/daily-reports?editor=new&projectId=${project.id}`)}
+                  >
+                    去写日报
+                  </button>
+                ) : undefined
+              }
+            />
+          )}
+          {dailyReportDay.data && !canReadAllReports ? (
+            <p className="m-0 px-[26px] pb-[16px] text-[10px] text-[color:var(--ink-400)] max-[761px]:px-5">
+              按日报权限只展示本人日报；项目负责人、日报管理员可查看全部成员。
+            </p>
+          ) : null}
         </section>
       )}
 

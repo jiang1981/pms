@@ -339,10 +339,17 @@ export function dailyReportDetail(reportId) {
   const tasks = db.prepare('SELECT * FROM tasks').all();
   const projectMap = new Map(projects.map((project) => [project.id, project]));
   const taskMap = new Map(tasks.map((task) => [task.id, task]));
+  const notes = new Map(
+    db
+      .prepare('SELECT projectId, summary, plan FROM dailyReportProjects WHERE reportId = ?')
+      .all(report.id)
+      .map((row) => [row.projectId, row])
+  );
   const sections = view.projectIds
     .map((projectId) => {
       const project = projectMap.get(projectId);
       if (!project) return null;
+      const note = notes.get(projectId);
       const projectTasks = tasks.filter((task) => task.projectId === projectId);
       const items = view.items
         .filter((item) => item.projectId === projectId)
@@ -356,6 +363,8 @@ export function dailyReportDetail(reportId) {
         name: project.name,
         owner: project.owner,
         status: project.status,
+        summary: note?.summary || '',
+        plan: note?.plan || '',
         progress: projectProgress(projectTasks),
         stats: taskStats(projectTasks),
         items
@@ -512,5 +521,66 @@ export function dailyCoverageSummary(date, projects) {
     lateNames: reports
       .filter((report) => localDateOf(report.submittedAt) > date)
       .map((report) => report.author)
+  };
+}
+
+/** 项目维度单日日报：当天成员提交的日报及其项目级小结/计划。 */
+export function projectDailyReports(projectId, date) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+  if (!project) return null;
+  const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
+  const expected = requiresDailyReport(project)
+    ? expectedReporters(project, tasks, dailyWriterNames())
+    : [];
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.author, r.status, r.submittedAt, r.summary, r.completed, r.blockers, r.nextPlan, r.totalHours,
+              p.summary AS projectSummary, p.plan AS projectPlan
+       FROM dailyReports r
+       JOIN dailyReportProjects p ON p.reportId = r.id
+       WHERE p.projectId = ? AND r.reportDate = ? AND r.status = 'submitted'
+       ORDER BY r.author`
+    )
+    .all(projectId, date);
+  const itemStats = new Map();
+  if (rows.length) {
+    const stats = db
+      .prepare(
+        `SELECT reportId,
+                COUNT(*) AS itemCount,
+                SUM(CASE WHEN progressAfter >= 100 THEN 1 ELSE 0 END) AS completedCount
+         FROM dailyReportItems
+         WHERE reportId IN (${rows.map(() => '?').join(',')}) AND projectId = ?
+         GROUP BY reportId`
+      )
+      .all(...rows.map((row) => row.id), projectId);
+    stats.forEach((row) => itemStats.set(row.reportId, row));
+  }
+  const submittedNames = new Set(rows.map((row) => row.author));
+  const missing = expected.filter((name) => !submittedNames.has(name));
+  return {
+    date,
+    projectId,
+    projectName: project.name,
+    projectStatus: project.status,
+    expected,
+    missing,
+    late: rows.filter((row) => localDateOf(row.submittedAt) > date).map((row) => row.author),
+    pending: date === toDateStr() && missing.length > 0,
+    reports: rows.map((row) => ({
+      id: row.id,
+      author: row.author,
+      submittedAt: row.submittedAt,
+      late: localDateOf(row.submittedAt) > date,
+      summary: row.projectSummary || '',
+      plan: row.projectPlan || '',
+      globalSummary: row.summary,
+      completed: row.completed,
+      blockers: row.blockers,
+      nextPlan: row.nextPlan,
+      totalHours: Number(row.totalHours) || 0,
+      itemCount: Number(itemStats.get(row.id)?.itemCount) || 0,
+      completedCount: Number(itemStats.get(row.id)?.completedCount) || 0
+    }))
   };
 }
