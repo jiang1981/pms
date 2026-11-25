@@ -236,7 +236,7 @@ export function projectEarnedValue(projectId, date = toDateStr()) {
   };
 }
 
-/** 趋势：PV 按基线计划折算，EV/AC 取当日任务快照，燃尽取剩余工时合计 */
+/** 趋势：PV 按基线计划折算，EV/AC 与燃尽均取当日叶子任务快照（父任务只做汇总，避免重复计入） */
 export function projectSeries(projectId, from, to) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
   const tasks = projectLeafTasks(projectId);
@@ -250,6 +250,7 @@ export function projectSeries(projectId, from, to) {
        FROM taskSnapshots ts
        JOIN tasks t ON t.id = ts.taskId
        WHERE t.projectId = ? AND ts.snapshotDate BETWEEN ? AND ?
+         AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
        GROUP BY ts.snapshotDate`
     )
     .all(projectId, from, to);
