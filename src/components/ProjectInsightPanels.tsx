@@ -163,7 +163,9 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
         {/* 区块标签、SPI/CPI/EAC/预计完工 与图卡标题原本分三处重复，合并为一行信息带 */}
         <div className="flex flex-wrap items-start justify-between gap-x-[20px] gap-y-[10px] px-[18px] pt-[14px]">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-[10px] gap-y-1">
-            <h3 className={cardTitleClass}>EVM 挣值 · PV / EV / AC 曲线</h3>
+            <h3 className={cardTitleClass}>
+              <AbbrText text="EVM 挣值 · PV / EV / AC 曲线" />
+            </h3>
             <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--ink-400)]">
               按基线计划日期折算 PV；EV / AC 取任务日快照，未产生快照的日期留空。
             </p>
@@ -234,9 +236,9 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
           <div className={legendRowClass}>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.info }} />
-              <span className={legendTextClass}>
-                <MetricTip term="PV">PV</MetricTip> 计划价值
-              </span>
+              <MetricTip term="PV" className={legendTextClass}>
+                PV 计划价值
+              </MetricTip>
               <strong className={legendValueClass}>{earned.pv}h</strong>
               <em className={legendNoteClass}>
                 <AbbrText text={`占 BAC ${Math.round(earned.pvRatio * 1000) / 10}%`} />
@@ -244,17 +246,17 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.accent }} />
-              <span className={legendTextClass}>
-                <MetricTip term="EV">EV</MetricTip> 挣值
-              </span>
+              <MetricTip term="EV" className={legendTextClass}>
+                EV 挣值
+              </MetricTip>
               <strong className={legendValueClass}>{earned.ev}h</strong>
               <em className={legendNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.warning }} />
-              <span className={legendTextClass}>
-                <MetricTip term="AC">AC</MetricTip> 实际成本
-              </span>
+              <MetricTip term="AC" className={legendTextClass}>
+                AC 实际成本
+              </MetricTip>
             </span>
           </div>
           <EChart
