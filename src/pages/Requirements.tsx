@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
   Clock3,
+  Download,
   FileText,
   FolderKanban,
   GitMerge,
@@ -22,12 +24,15 @@ import type { Requirement, RequirementFlowStep, RequirementStatus } from '../lib
 import { formatDate, timeAgo } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
+import { useSort } from '../lib/useSort';
+import { downloadCsv } from '../lib/export';
 import { MEMBERS, REQUIREMENT_STATUS_META } from '../lib/constants';
 import { useSession } from '../lib/session';
 import RequirementForm from '../components/RequirementForm';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Tabs } from '../components/Tabs';
+import { SortButton } from '../components/SortButton';
 import {
   Avatar,
   EmptyState,
@@ -42,14 +47,24 @@ import { useToast } from '../components/Toast';
 
 type FilterTab = 'all' | RequirementStatus;
 
-/* 需求列表列宽：1180 以下收窄，1120 隐藏提交时间，700 收成「需求 / 状态 / 箭头」，460 再压成两列 */
+type RequirementSort = 'title' | 'proposer' | 'status' | 'createdAt';
+
+const REQUIREMENT_SORTERS: Record<RequirementSort, (a: Requirement, b: Requirement) => number> = {
+  title: (a, b) => a.title.localeCompare(b.title, 'zh'),
+  proposer: (a, b) => a.proposer.localeCompare(b.proposer, 'zh'),
+  status: (a, b) =>
+    (a.displayStatus ?? a.status).localeCompare(b.displayStatus ?? b.status, 'zh'),
+  createdAt: (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
+};
+
+/* 需求列表列宽：首列是勾选（仅评审人可勾），1180 以下收窄，1120 隐藏提交时间，700 收成「选择 / 需求 / 状态 / 箭头」，460 再压三列 */
 const TABLE_HEAD =
-  'box-border grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
+  'box-border grid grid-cols-[26px_minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[26px_minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(5)]:hidden max-[701px]:hidden';
 
 /* 未引入 preflight：border-solid 未声明宽度会落到 UA 的 3px，
    故只在底部保留 1px 分隔线，其余三边显式归零；悬停只改底色，焦点态用内描边 */
 const TABLE_ROW =
-  'group relative grid cursor-pointer grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[22px] py-[17px] outline-none transition-[background,box-shadow] duration-[0.16s] [--row-bar:transparent] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[701px]:gap-2.5 max-[701px]:px-4 max-[461px]:grid-cols-[minmax(0,1fr)_14px]';
+  'group relative grid cursor-pointer grid-cols-[26px_minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[22px] py-[17px] outline-none transition-[background,box-shadow] duration-[0.16s] [--row-bar:transparent] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] focus-within:bg-[var(--hover-surface)] focus-within:[box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1121px]:grid-cols-[26px_minmax(0,1fr)_125px_100px_16px] max-[701px]:grid-cols-[26px_minmax(0,1fr)_auto_14px] max-[701px]:gap-2.5 max-[701px]:px-4 max-[461px]:grid-cols-[26px_minmax(0,1fr)_14px]';
 
 /* 选中态：背景与内描边压过 hover 规则，状态竖条颜色仍由 row-bar-* 决定 */
 const TABLE_ROW_SELECTED =
@@ -73,9 +88,13 @@ export default function Requirements() {
   const { data, loading, error, reload } = useApi(() => api.getRequirements(), []);
   const { toast } = useToast();
   const { actor: sessionActor } = useSession();
-  const [activeTab, setActiveTab] = useState<FilterTab>('all');
-  const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  /** 工作台指标卡带 ?status= 直达；刷新/复制链接仍还原到同一状态页签 */
+  const [activeTab, setActiveTab] = useState<FilterTab>(() => {
+    const status = searchParams.get('status');
+    return status && tabs.some((tab) => tab.key === status) ? (status as FilterTab) : 'all';
+  });
+  const [search, setSearch] = useState('');
   /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
   const keywords = useMemo(
     () =>
@@ -148,7 +167,12 @@ export default function Requirements() {
     });
   }, [data, activeTab, keywords]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${keywords.join('|')}`);
+  const { sorted, sort, toggle } = useSort(filtered, REQUIREMENT_SORTERS);
+  const paging = usePagination(
+    sorted,
+    24,
+    `${activeTab}|${keywords.join('|')}|${sort.key ?? ''}|${sort.dir}`
+  );
 
   // 立项入口由服务端判定：这条需求审批流里提交过结论、且账号有创建项目权限
   const mergeable = (data?.requirements || []).filter(
@@ -163,7 +187,33 @@ export default function Requirements() {
   const changeTab = (tab: FilterTab) => {
     if (selected.length) return;
     setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'all') next.delete('status');
+    else next.set('status', tab);
+    setSearchParams(next);
   };
+
+  const exportCsv = () =>
+    downloadCsv(
+      `需求-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: '编号', value: (item: Requirement) => item.code },
+        { label: '标题', value: (item) => item.title },
+        { label: '提出人', value: (item) => item.proposer },
+        { label: '来源', value: (item) => item.source },
+        {
+          label: '状态',
+          value: (item) =>
+            REQUIREMENT_STATUS_META[item.displayStatus ?? item.status]?.label ??
+            (item.displayStatus ?? item.status)
+        },
+        { label: '优先级', value: (item) => item.priority },
+        { label: '分类', value: (item) => item.category },
+        { label: '期望日期', value: (item) => item.expectedDate ?? '' },
+        { label: '提交时间', value: (item) => item.createdAt.replace('T', ' ').slice(0, 16) }
+      ],
+      sorted
+    );
 
   const changeSearch = (value: string) => {
     if (selected.length) return;
@@ -218,10 +268,16 @@ export default function Requirements() {
         title="需求管理"
         description="收拢来自客户与团队的真实诉求，通过评审让值得做的需求进入交付。"
         actions={
-          <button className="btn btn-primary" onClick={() => setFormOpen(true)}>
-            <Plus size={16} />
-            录入需求
-          </button>
+          <>
+            <button className="btn btn-secondary" onClick={exportCsv} disabled={!sorted.length}>
+              <Download size={15} />
+              导出 CSV
+            </button>
+            <button className="btn btn-primary" onClick={() => setFormOpen(true)}>
+              <Plus size={16} />
+              录入需求
+            </button>
+          </>
         }
       />
 
@@ -234,7 +290,6 @@ export default function Requirements() {
             <span>全部需求</span>
             <strong>{counts?.all ?? 0}</strong>
           </div>
-          <em>需求池总量</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-warning">
@@ -244,7 +299,6 @@ export default function Requirements() {
             <span>评审中</span>
             <strong>{counts?.reviewing ?? 0}</strong>
           </div>
-          <em>等待评审结论</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-success">
@@ -254,7 +308,6 @@ export default function Requirements() {
             <span>待立项</span>
             <strong>{counts?.approved ?? 0}</strong>
           </div>
-          <em>评审通过待转化</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-info">
@@ -264,7 +317,6 @@ export default function Requirements() {
             <span>已转项目</span>
             <strong>{counts?.converted ?? 0}</strong>
           </div>
-          <em>已进入交付</em>
         </div>
       </div>
 
@@ -367,94 +419,152 @@ export default function Requirements() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className={TABLE_HEAD}>
-            <span>需求</span>
-            <span>提出人 / 来源</span>
-            <span>状态</span>
-            <span>提交时间</span>
-            <span />
-          </div>
-          <div className="requirement-list">
-            {paging.items.map((requirement) => (
+          <div role="table" aria-label="需求列表" aria-rowcount={sorted.length}>
+            <div role="row" className={TABLE_HEAD}>
+              <span role="columnheader" aria-label="选择合并立项" />
+              <span role="columnheader" aria-sort={sort.key === 'title' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="需求" active={sort.key === 'title'} dir={sort.dir} onClick={() => toggle('title')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'proposer' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="提出人 / 来源" active={sort.key === 'proposer'} dir={sort.dir} onClick={() => toggle('proposer')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'status' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="状态" active={sort.key === 'status'} dir={sort.dir} onClick={() => toggle('status')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'createdAt' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="提交时间" active={sort.key === 'createdAt'} dir={sort.dir} onClick={() => toggle('createdAt')} />
+              </span>
+              <span role="columnheader" aria-label="查看详情" />
+            </div>
+            <div role="rowgroup" className="requirement-list">
+            {paging.items.map((requirement) => {
+              const extraTags: { key: string; label: string; node: ReactNode }[] = [];
+              if (requirement.status === 'approved') {
+                extraTags.push({
+                  key: 'convertible',
+                  label: '可立项',
+                  node: (
+                    <span className={`${FLAG_TAG} bg-[var(--accent-50)] text-[var(--accent-700)]`}>
+                      <FolderKanban size={10} /> 可立项
+                    </span>
+                  )
+                });
+              }
+              if (requirement.expectedDate) {
+                extraTags.push({
+                  key: 'expected',
+                  label: `期望 ${formatDate(requirement.expectedDate)}`,
+                  node: (
+                    <span className={`${FLAG_TAG} border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] text-[var(--accent-800)]`}>
+                      <Clock3 size={10} /> 期望 {formatDate(requirement.expectedDate)}
+                    </span>
+                  )
+                });
+              }
+              if (requirement.docStored || requirement.docUrl) {
+                extraTags.push({
+                  key: 'doc',
+                  label: '需求文档',
+                  node: (
+                    <span className={`${FLAG_TAG} border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-600)]`}>
+                      <FileText size={10} /> 需求文档
+                    </span>
+                  )
+                });
+              }
+              /* 补充徽标最多展示两枚，其余收进 +N，避免与状态 / 优先级同权重堆满一行 */
+              const visibleExtra = extraTags.slice(0, 2);
+              const hiddenExtra = extraTags.slice(2);
+              return (
               <div
                 key={requirement.id}
                 className={`${TABLE_ROW} row-bar-${
                   REQUIREMENT_STATUS_META[requirement.displayStatus ?? requirement.status].tone
                 } ${selected.includes(requirement.id) ? TABLE_ROW_SELECTED : ''}`}
-                onClick={() => navigate(`/requirements/${requirement.id}`)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') navigate(`/requirements/${requirement.id}`);
-                }}
-                role="link"
-                tabIndex={0}
+                role="row"
               >
-                <div className="min-w-0">
+                <div role="cell" className="relative z-10 flex items-center max-[701px]:items-start max-[701px]:pt-0.5">
                   {requirement.canConvert && (
-                    <label className="mb-1.5 inline-flex cursor-pointer items-center gap-[5px] text-[length:var(--text-meta)] font-semibold text-[var(--ink-500)]" onClick={(event) => event.stopPropagation()}>
-                      <Checkbox
-                        className="m-0"
-                        checked={selected.includes(requirement.id)}
-                        onCheckedChange={() => toggleSelect(requirement.id)}
-                        aria-label={`选择 ${requirement.code} 合并立项`}
-                      />
-                      <span>合并立项</span>
-                    </label>
+                    <Checkbox
+                      className="m-0"
+                      checked={selected.includes(requirement.id)}
+                      onCheckedChange={() => toggleSelect(requirement.id)}
+                      aria-label={`选择 ${requirement.code} 合并立项`}
+                    />
                   )}
+                </div>
+                <div role="cell" className="min-w-0">
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     <span className="requirement-code">{requirement.code}</span>
                     <PriorityBadge priority={requirement.priority} />
                     <span className="tag max-[461px]:hidden!">{requirement.category}</span>
-                    {requirement.status === 'approved' && (
-                      <span className={`${FLAG_TAG} bg-[var(--accent-50)] text-[var(--accent-700)]`}>
-                        <FolderKanban size={10} /> 可立项
+                    {visibleExtra.map((tag) => (
+                      <span key={tag.key} className="contents">
+                        {tag.node}
                       </span>
-                    )}
-                    {requirement.expectedDate && (
+                    ))}
+                    {hiddenExtra.length > 0 && (
                       <span
-                        className={`${FLAG_TAG} border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] text-[var(--accent-800)]`}
+                        className="inline-flex h-[22px] items-center rounded-[4px] bg-[var(--surface-muted)] px-1.5 text-[length:var(--text-meta)] font-medium text-[var(--ink-500)]"
+                        title={hiddenExtra.map((tag) => tag.label).join('、')}
                       >
-                        <Clock3 size={10} /> 期望 {formatDate(requirement.expectedDate)}
-                      </span>
-                    )}
-                    {(requirement.docStored || requirement.docUrl) && (
-                      <span
-                        className={`${FLAG_TAG} border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-600)]`}
-                      >
-                        <FileText size={10} /> 需求文档
+                        +{hiddenExtra.length}
                       </span>
                     )}
                   </div>
-                  <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)]">
-                    {requirement.title}
+                  <h3
+                    className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)]"
+                    title={requirement.title}
+                  >
+                    <Link
+                      to={`/requirements/${requirement.id}`}
+                      className="outline-none after:absolute after:inset-0 after:content-['']"
+                    >
+                      {requirement.title}
+                    </Link>
                   </h3>
-                  <p className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]">
+                  <p
+                    className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]"
+                    title={requirement.description}
+                  >
                     {requirement.description}
                   </p>
                 </div>
-                <div className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
+                <div role="cell" className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
                   <Avatar name={requirement.proposer} size={27} />
                   <div className="flex min-w-0 flex-col gap-px">
                     <strong className="text-[length:var(--text-meta)] font-medium text-[var(--ink-700)]">{requirement.proposer}</strong>
                     <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">{requirement.source}</span>
                   </div>
                 </div>
-                <div className="max-[701px]:self-start max-[701px]:pt-0.5 max-[461px]:col-start-1 max-[461px]:pt-0">
+                <div
+                  role="cell"
+                  className="max-[701px]:self-start max-[701px]:pt-0.5 max-[461px]:col-start-2 max-[461px]:pt-0"
+                >
                   <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
                 </div>
-                <div className="flex flex-col gap-px text-[length:var(--text-meta)] text-[var(--ink-600)] max-[1121px]:hidden">
+                <div role="cell" className="flex flex-col gap-px text-[length:var(--text-meta)] text-[var(--ink-600)] max-[1121px]:hidden">
                   <span>{formatDate(requirement.createdAt.slice(0, 10))}</span>
                   <em className="text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">{timeAgo(requirement.createdAt)}</em>
                 </div>
-                <ChevronRight
-                  size={16}
-                  className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] max-[461px]:col-start-2 max-[461px]:row-start-1"
-                />
+                <div
+                  role="cell"
+                  aria-hidden="true"
+                  className="flex justify-end max-[461px]:col-start-3 max-[461px]:row-start-1"
+                >
+                  <ChevronRight
+                    size={16}
+                    className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)]"
+                  />
+                </div>
               </div>
-            ))}
+              );
+            })}
+            </div>
           </div>
           <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>先评审，再立项，确保每一份投入都有依据</span>
-            <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} flush />
+            <Pager state={paging} unit="项需求" sizes={[24, 48, 0]} flush />
           </div>
         </div>
       )}

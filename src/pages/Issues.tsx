@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  Download,
   Flame,
   FolderKanban,
   Plus,
@@ -17,10 +18,13 @@ import { formatDate } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { usePagination } from '../lib/usePagination';
+import { useSort } from '../lib/useSort';
+import { downloadCsv } from '../lib/export';
 import IssueFormModal from '../components/IssueFormModal';
 import { Pager } from '../components/Pager';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Tabs } from '../components/Tabs';
+import { SortButton } from '../components/SortButton';
 import { Select } from '../components/ui/select';
 import {
   Avatar,
@@ -35,6 +39,15 @@ import {
 
 type FilterTab = 'all' | IssueStatus;
 type TypeFilter = 'all' | IssueType;
+
+type IssueSort = 'title' | 'owner' | 'due' | 'status';
+
+const ISSUE_SORTERS: Record<IssueSort, (a: Issue, b: Issue) => number> = {
+  title: (a, b) => a.title.localeCompare(b.title, 'zh'),
+  owner: (a, b) => a.owner.localeCompare(b.owner, 'zh'),
+  due: (a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31'),
+  status: (a, b) => a.status.localeCompare(b.status, 'zh')
+};
 
 const overdueTagClass =
   'inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]';
@@ -62,13 +75,16 @@ function dueLabel(issue: Issue) {
 export default function Issues() {
   const { data, loading, error, reload } = useApi(() => api.getIssues(), []);
   const { can } = useSession();
-  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTabState] = useState<FilterTab>(() => {
+    const status = searchParams.get('status');
+    return status && tabs.some((tab) => tab.key === status) ? (status as FilterTab) : 'all';
+  });
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const navigate = useNavigate();
   /** 项目详情「查看全部」带 ?project=<id>[&projectName=<名称>] 进入，只保留该项目下的 Issue */
-  const [searchParams, setSearchParams] = useSearchParams();
   const projectFilter = searchParams.get('project');
   const projectFilterId = Number(projectFilter) || null;
   const urlProjectName = searchParams.get('projectName')?.trim() ?? '';
@@ -170,12 +186,40 @@ export default function Issues() {
     });
   }, [data, projectFilter, activeTab, typeFilter, keywords]);
 
+  const { sorted, sort, toggle } = useSort(filtered, ISSUE_SORTERS);
   const paging = usePagination(
-    filtered,
-    6,
-    `${projectFilter ?? ''}|${activeTab}|${typeFilter}|${keywords.join('|')}`
+    sorted,
+    24,
+    `${projectFilter ?? ''}|${activeTab}|${typeFilter}|${keywords.join('|')}|${sort.key ?? ''}|${sort.dir}`
   );
   const hasFilter = !!projectFilter || keywords.length > 0 || typeFilter !== 'all';
+
+  /** 状态页签与 URL 同步，保证从指标卡进入后刷新/复制链接仍停在同一筛选 */
+  const setActiveTab = (tab: FilterTab) => {
+    setActiveTabState(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'all') next.delete('status');
+    else next.set('status', tab);
+    setSearchParams(next, { replace: true });
+  };
+
+  const exportCsv = () =>
+    downloadCsv(
+      `issue-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: '编号', value: (issue: Issue) => issue.code },
+        { label: '标题', value: (issue) => issue.title },
+        { label: '类型', value: (issue) => ISSUE_TYPE_META[issue.type]?.label ?? issue.type },
+        { label: '严重程度', value: (issue) => issue.severity },
+        { label: '状态', value: (issue) => ISSUE_STATUS_META[issue.status]?.label ?? issue.status },
+        { label: '关联项目', value: (issue) => issue.projectName },
+        { label: '负责人', value: (issue) => issue.owner },
+        { label: '提出人', value: (issue) => issue.reporter },
+        { label: '目标日期', value: (issue) => issue.dueDate ?? '' },
+        { label: '剩余/逾期', value: (issue) => dueLabel(issue) }
+      ],
+      sorted
+    );
 
   const counts = data?.counts;
 
@@ -186,12 +230,18 @@ export default function Issues() {
         title="Issue 管理"
         description="把风险、缺陷和阻塞摆到台面上，明确负责人与解决时限，推动每一个问题闭环。"
         actions={
-          can('issue:create') ? (
-            <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
-              <Plus size={16} />
-              登记 Issue
+          <>
+            <button className="btn btn-secondary" onClick={exportCsv} disabled={!sorted.length}>
+              <Download size={15} />
+              导出 CSV
             </button>
-          ) : null
+            {can('issue:create') ? (
+              <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+                <Plus size={16} />
+                登记 Issue
+              </button>
+            ) : null}
+          </>
         }
       />
 
@@ -316,15 +366,24 @@ export default function Issues() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className={`${issueGrid} border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1181px]:[&>*:nth-child(2)]:hidden max-[981px]:[&>*:nth-child(4)]:hidden max-[761px]:hidden`}>
-            <span>Issue</span>
-            <span>关联项目</span>
-            <span>负责人</span>
-            <span>目标日期</span>
-            <span>状态</span>
-            <span />
-          </div>
-          <div>
+          <div role="table" aria-label="Issue 列表" aria-rowcount={sorted.length}>
+            <div role="row" className={`${issueGrid} border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1181px]:[&>*:nth-child(2)]:hidden max-[981px]:[&>*:nth-child(4)]:hidden max-[761px]:hidden`}>
+              <span role="columnheader" aria-sort={sort.key === 'title' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="Issue" active={sort.key === 'title'} dir={sort.dir} onClick={() => toggle('title')} />
+              </span>
+              <span role="columnheader">关联项目</span>
+              <span role="columnheader" aria-sort={sort.key === 'owner' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="负责人" active={sort.key === 'owner'} dir={sort.dir} onClick={() => toggle('owner')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'due' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="目标日期" active={sort.key === 'due'} dir={sort.dir} onClick={() => toggle('due')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'status' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="状态" active={sort.key === 'status'} dir={sort.dir} onClick={() => toggle('status')} />
+              </span>
+              <span role="columnheader" aria-label="查看详情" />
+            </div>
+            <div role="rowgroup">
             {paging.items.map((issue) => {
               const active = issue.status === 'open' || issue.status === 'in_progress';
               return (
@@ -333,24 +392,31 @@ export default function Issues() {
                   className={`group ${issueGrid} cursor-pointer border-b border-[var(--line)] px-[22px] py-[17px] outline-none shadow-[inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] transition-[background,box-shadow] duration-[0.16s] last:border-b-0 hover:bg-[var(--hover-surface)] hover:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] row-bar-${ISSUE_STATUS_META[issue.status].tone} ${
                     issue.isOverdue ? '[--row-bar:var(--danger-500)]!' : ''
                   } max-[1181px]:[&>*:nth-child(2)]:hidden max-[981px]:[&>*:nth-child(4)]:hidden max-[761px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[761px]:gap-[10px] max-[761px]:px-4 max-[761px]:py-[15px] max-[761px]:[&>*:nth-child(3)]:hidden max-[461px]:grid-cols-[minmax(0,1fr)_14px] max-[461px]:[&>*:nth-child(5)]:col-start-1 max-[461px]:[&>*:nth-child(5)]:flex-row max-[461px]:[&>*:nth-child(5)]:items-center max-[461px]:[&>*:nth-child(5)]:pt-0 max-[461px]:[&>*:nth-child(6)]:col-start-2 max-[461px]:[&>*:nth-child(6)]:row-start-1`}
-                  onClick={() => navigate(`/issues/${issue.id}`)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') navigate(`/issues/${issue.id}`);
-                  }}
-                  role="link"
-                  tabIndex={0}
+                  role="row"
                 >
-                  <div className="min-w-0">
+                  <div role="cell" className="min-w-0">
                     <div className="mb-[6px] flex flex-wrap items-center gap-[6px] max-[461px]:[&_.tag]:hidden">
                       <span className="requirement-code">{issue.code}</span>
                       <IssueTypeBadge type={issue.type} />
                       <PriorityBadge priority={issue.severity} />
                       {issue.isOverdue && <span className={overdueTagClass}>已逾期</span>}
                     </div>
-                    <h3 className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold tracking-[-0.005em] text-[color:var(--ink-900)]">{issue.title}</h3>
-                    <p className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-400)]">{issue.description}</p>
+                    <h3
+                      className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold tracking-[-0.005em] text-[color:var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)]"
+                      title={issue.title}
+                    >
+                      <Link to={`/issues/${issue.id}`} className="outline-none after:absolute after:inset-0 after:content-['']">
+                        {issue.title}
+                      </Link>
+                    </h3>
+                    <p
+                      className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-400)]"
+                      title={issue.description}
+                    >
+                      {issue.description}
+                    </p>
                   </div>
-                  <div className="flex min-w-0 flex-col gap-[2px]">
+                  <div role="cell" className="flex min-w-0 flex-col gap-[2px]">
                     {issue.projectId ? (
                       <>
                         <span className="inline-flex items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)] [&_svg]:flex-none [&_svg]:text-[color:var(--ink-400)]">
@@ -363,13 +429,14 @@ export default function Issues() {
                       <span className="text-[length:var(--text-meta)] text-[color:var(--ink-300)]">未关联项目</span>
                     )}
                   </div>
-                  <div className="flex min-w-0 items-center gap-[7px]">
+                  <div role="cell" className="flex min-w-0 items-center gap-[7px]">
                     <Avatar name={issue.owner} size={27} />
                     <div className="flex min-w-0 flex-col gap-px">
                       <strong className="text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)]">{issue.owner}</strong>
                     </div>
                   </div>
                   <div
+                    role="cell"
                     className={`flex flex-col gap-px text-[length:var(--text-meta)] text-[color:var(--ink-600)] ${
                       issue.isOverdue ? 'text-[color:var(--danger-600)] [&_em]:text-[color:var(--danger-600)]' : ''
                     }`}
@@ -377,23 +444,26 @@ export default function Issues() {
                     <span>{issue.dueDate ? formatDate(issue.dueDate) : '未设置'}</span>
                     <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">{dueLabel(issue)}</em>
                   </div>
-                  <div className="flex flex-col items-start gap-1 max-[761px]:self-start max-[761px]:pt-[2px]">
+                  <div role="cell" className="flex flex-col items-start gap-1 max-[761px]:self-start max-[761px]:pt-[2px]">
                     <IssueStatusBadge status={issue.status} />
                     {!active && issue.resolution && (
                       <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">已记录结论</span>
                     )}
                   </div>
-                  <ChevronRight
-                    size={16}
-                    className="text-[color:var(--ink-300)] transition-all duration-150 group-hover:translate-x-[2px] group-hover:text-[color:var(--accent-600)]"
-                  />
+                  <div role="cell" aria-hidden="true" className="flex justify-end">
+                    <ChevronRight
+                      size={16}
+                      className="text-[color:var(--ink-300)] transition-all duration-150 group-hover:translate-x-[2px] group-hover:text-[color:var(--accent-600)]"
+                    />
+                  </div>
                 </div>
               );
             })}
+            </div>
           </div>
           <div className="flex items-center justify-between gap-4 bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-1 max-[761px]:px-4 max-[761px]:py-[11px]">
             <span>问题被看见，才有被解决的可能</span>
-            <Pager state={paging} unit="条 Issue" sizes={[6, 12, 24]} flush />
+            <Pager state={paging} unit="条 Issue" sizes={[24, 48, 0]} flush />
           </div>
         </div>
       )}

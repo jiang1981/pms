@@ -55,7 +55,7 @@ export function Pager<T>({ state, unit, sizes = [], flush = false }: Props<T>) {
           <Select
             compact
             value={String(pageSize)}
-            options={sizes.map((size) => ({ value: String(size), label: String(size) }))}
+            options={sizes.map((size) => ({ value: String(size), label: size === 0 ? '全部' : String(size) }))}
             onChange={(value) => setPageSize(Number(value))}
             ariaLabel="每页条数"
           />

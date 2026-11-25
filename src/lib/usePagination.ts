@@ -12,7 +12,7 @@ export interface Pagination<T> {
   setPageSize: (size: number) => void;
 }
 
-/** 列表前端分页：resetKey 变化（筛选、搜索、切换分组）时回到第一页。 */
+/** 列表前端分页：resetKey 变化（筛选、搜索、排序、切换分组）时回到第一页。pageSize 传 0 表示全部 */
 export function usePagination<T>(
   items: T[],
   defaultPageSize: number,
@@ -21,7 +21,8 @@ export function usePagination<T>(
   const [pageSize, setPageSizeState] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
   const total = items.length;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const effectiveSize = pageSize > 0 ? pageSize : Math.max(1, total);
+  const pageCount = Math.max(1, Math.ceil(total / effectiveSize));
   /** 先按当前页数夹取，避免筛选后当前页超界时渲染出空白页再被 effect 纠正 */
   const currentPage = Math.min(page, pageCount);
 
@@ -44,7 +45,7 @@ export function usePagination<T>(
     setPage(1);
   };
 
-  const start = (currentPage - 1) * pageSize;
+  const start = (currentPage - 1) * effectiveSize;
   return useMemo(
     () => ({
       page: currentPage,
@@ -52,11 +53,11 @@ export function usePagination<T>(
       pageSize,
       total,
       from: total ? start + 1 : 0,
-      to: Math.min(start + pageSize, total),
-      items: items.slice(start, start + pageSize),
+      to: Math.min(start + effectiveSize, total),
+      items: items.slice(start, start + effectiveSize),
       setPage,
       setPageSize
     }),
-    [items, currentPage, pageCount, pageSize, total, start]
+    [items, currentPage, pageCount, pageSize, total, start, effectiveSize]
   );
 }

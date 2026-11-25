@@ -323,12 +323,15 @@ export function ProgressBar({
   value,
   tone = 'accent',
   height = 7,
-  className = ''
+  className = '',
+  label
 }: {
   value: number;
   tone?: 'accent' | 'warning' | 'danger' | 'info';
   height?: number;
   className?: string;
+  /** 进度条的无障碍名称；不传时退化为“完成进度”，避免只有数字没有说明 */
+  label?: string;
 }) {
   const safe = Math.max(0, Math.min(100, value));
   return (
@@ -336,6 +339,7 @@ export function ProgressBar({
       className={`progress-track ${className}`}
       style={{ height }}
       role="progressbar"
+      aria-label={label ?? '完成进度'}
       aria-valuenow={safe}
       aria-valuemin={0}
       aria-valuemax={100}

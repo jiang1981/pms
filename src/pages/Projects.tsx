@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
+  Download,
   FileText,
   FolderKanban,
   FolderPlus,
@@ -20,11 +21,15 @@ import type { Project, Tone } from '../lib/types';
 import { formatDateRange, remainingLabel } from '../lib/format';
 import { useApi } from '../hooks/useApi';
 import { usePagination } from '../lib/usePagination';
+import { useSort } from '../lib/useSort';
+import { downloadCsv } from '../lib/export';
 import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
 import ProjectFormModal from '../components/ProjectFormModal';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Tabs } from '../components/Tabs';
+import { SortButton } from '../components/SortButton';
+import { PROJECT_STATUS_META } from '../lib/constants';
 import {
   Avatar,
   Badge,
@@ -67,6 +72,16 @@ const tabs: { key: ProjectTab; label: string }[] = [
   { key: 'aborted', label: '已中止' },
   { key: 'completed', label: '已完成' }
 ];
+
+type ProjectSort = 'name' | 'owner' | 'due' | 'progress';
+
+/* 排序口径：截止按剩余天数升序（逾期最先），空截止排最后 */
+const PROJECT_SORTERS: Record<ProjectSort, (a: Project, b: Project) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name, 'zh'),
+  owner: (a, b) => a.owner.localeCompare(b.owner, 'zh'),
+  due: (a, b) => (a.daysLeft ?? Number.MAX_SAFE_INTEGER) - (b.daysLeft ?? Number.MAX_SAFE_INTEGER),
+  progress: (a, b) => a.progress - b.progress
+};
 
 function isClosedStatus(status: Project['status']) {
   return status === 'completed' || status === 'aborted';
@@ -136,13 +151,18 @@ function ProjectRow({ project }: { project: Project }) {
   // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
   const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
   const rowBadges = projectRowBadges(project);
+  /* 徽标只保留前两枚异常级，其余收进 +N（title 里给出全量），避免一行七八枚同权重徽标 */
+  const visibleBadges = rowBadges.slice(0, 2);
+  const hiddenBadges = rowBadges.slice(2);
   // ≤900 时进度列（含「已逾期 N 天」）整列隐藏，把同一句逾期信息并回首行，保证窄屏仍有唯一信号
   const overdueInline =
     !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0;
+  const missing = project.dailyCoverage?.missing ?? 0;
+  const late = project.dailyCoverage?.late ?? 0;
 
   return (
-    <Link to={`/projects/${project.id}`} className={`${PROJECT_ROW} ${ROW_BAR[barTone] ?? ''}`}>
-      <div className="min-w-0">
+    <div role="row" className={`${PROJECT_ROW} ${ROW_BAR[barTone] ?? ''}`}>
+      <div role="cell" className="min-w-0">
         <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 overflow-hidden [&>.priority-tag]:flex-none max-[1181px]:gap-x-[5px] max-[461px]:gap-x-1">
           <span className="project-code">{project.code}</span>
           <PriorityBadge priority={project.priority} />
@@ -151,13 +171,21 @@ function ProjectRow({ project }: { project: Project }) {
               <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{project.myRole}</span>
             </span>
           )}
-          {rowBadges.length > 0 && (
+          {visibleBadges.length > 0 && (
             <span className="inline-flex flex-none items-center gap-1.5 [&_.badge-dot]:h-1 [&_.badge-dot]:w-1 max-[461px]:gap-1">
-              {rowBadges.map((badge) => (
+              {visibleBadges.map((badge) => (
                 <Badge key={badge.label} tone={badge.tone} dot className="h-5 rounded-[5px] px-1.5 text-[length:var(--text-meta)] font-semibold">
                   {badge.label}
                 </Badge>
               ))}
+              {hiddenBadges.length > 0 && (
+                <span
+                  className="inline-flex h-5 flex-none items-center rounded-[5px] bg-[var(--surface-muted)] px-1.5 text-[length:var(--text-meta)] font-semibold text-[var(--ink-500)]"
+                  title={hiddenBadges.map((badge) => badge.label).join('、')}
+                >
+                  +{hiddenBadges.length}
+                </span>
+              )}
             </span>
           )}
           {overdueInline && (
@@ -177,50 +205,55 @@ function ProjectRow({ project }: { project: Project }) {
               </span>
             </span>
           )}
-          {!isClosedStatus(project.status) && (project.dailyCoverage?.missing ?? 0) > 0 && (
+          {!isClosedStatus(project.status) && (missing > 0 || late > 0) && (
             <span
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[rgba(190,88,60,0.1)] px-[7px] py-px text-[length:var(--text-meta)] font-semibold text-[var(--danger-600)]"
-              title={`今日应报 ${project.dailyCoverage!.expected} 人，未提交：${project.dailyCoverage!.missingNames.join('、')}`}
+              className="inline-flex min-w-0 flex-none items-center gap-1 whitespace-nowrap text-[length:var(--text-meta)] text-[var(--ink-500)]"
+              title={[
+                missing > 0
+                  ? `今日应报 ${project.dailyCoverage!.expected} 人，未提交：${project.dailyCoverage!.missingNames.join('、')}`
+                  : '',
+                late > 0 ? '今日存在迟报日报' : ''
+              ]
+                .filter(Boolean)
+                .join('；')}
             >
               <Users size={11} />
-              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                今日缺报 {project.dailyCoverage!.missing}
-              </span>
-            </span>
-          )}
-          {!isClosedStatus(project.status) && (project.dailyCoverage?.late ?? 0) > 0 && (
-            <span
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[rgba(176,128,48,0.12)] px-[7px] py-px text-[length:var(--text-meta)] font-semibold text-[var(--gold-700)]"
-              title="今日存在迟报日报"
-            >
-              <Timer size={11} />
-              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                迟报 {project.dailyCoverage!.late}
-              </span>
+              {[missing > 0 ? `缺报 ${missing}` : '', late > 0 ? `迟报 ${late}` : ''].filter(Boolean).join(' · ')}
             </span>
           )}
         </div>
-        <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)] group-focus-visible:text-[var(--accent-700)]">
-          {project.name}
+        <h3
+          className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)] group-focus-within:text-[var(--accent-700)]"
+          title={project.name}
+        >
+          <Link
+            to={`/projects/${project.id}`}
+            className="outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            {project.name}
+          </Link>
         </h3>
-        <p className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]">
+        <p
+          className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]"
+          title={project.description || '暂未填写项目概述'}
+        >
           {project.description || '暂未填写项目概述'}
         </p>
       </div>
 
-      <div className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
+      <div role="cell" className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
         <Avatar name={project.owner} size={27} />
         <strong className="truncate text-[length:var(--text-meta)] font-medium text-[var(--ink-700)]">{project.owner}</strong>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-[5px] max-[901px]:hidden">
+      <div role="cell" className="flex min-w-0 flex-col gap-[5px] max-[901px]:hidden">
         <div className="flex items-baseline justify-between gap-1.5">
           <span className="truncate text-[length:var(--text-meta)] text-[var(--ink-400)]">
             {project.expectedProgress ? `整体进度 · 计划 ${project.expectedProgress}%` : '整体进度'}
           </span>
           <strong className="flex-none text-[length:var(--text-meta)] font-semibold text-[var(--ink-800)]">{project.progress}%</strong>
         </div>
-        <ProgressBar value={project.progress} tone={progressTone} height={5} />
+        <ProgressBar value={project.progress} tone={progressTone} height={5} label={`${project.name} 进度`} />
         <div className="flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-400)]">
           <span className="inline-flex min-w-0 items-center gap-[3px] overflow-hidden text-ellipsis whitespace-nowrap">
             <CalendarDays size={11} />
@@ -239,7 +272,7 @@ function ProjectRow({ project }: { project: Project }) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-[3px] text-[length:var(--text-meta)] text-[var(--ink-500)] max-[1181px]:hidden">
+      <div role="cell" className="flex flex-col gap-[3px] text-[length:var(--text-meta)] text-[var(--ink-500)] max-[1181px]:hidden">
         <span className="inline-flex items-center gap-1">
           <ListChecks size={12} /> {taskStats.done}/{taskStats.total || 0} 任务
         </span>
@@ -255,11 +288,13 @@ function ProjectRow({ project }: { project: Project }) {
         )}
       </div>
 
-      <ChevronRight
-        size={16}
-        className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] group-focus-visible:translate-x-0.5 group-focus-visible:text-[var(--accent-600)]"
-      />
-    </Link>
+      <div role="cell" aria-hidden="true" className="flex justify-end">
+        <ChevronRight
+          size={16}
+          className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] group-focus-within:translate-x-0.5 group-focus-within:text-[var(--accent-600)]"
+        />
+      </div>
+    </div>
   );
 }
 
@@ -302,6 +337,21 @@ export default function Projects() {
     removeLabel: `移除关键词 ${word}`,
     onRemove: () => removeKeyword(word)
   }));
+  /** 工作台指标卡带 ?mine=1 进入：只看我参与的项目，作为可移除的筛选标签展示 */
+  const mineOnly = searchParams.get('mine') === '1';
+  if (mineOnly) {
+    searchTokens.unshift({
+      key: 'mine',
+      label: '我参与的项目',
+      icon: <Users size={11} aria-hidden="true" />,
+      removeLabel: '清除“我参与的项目”筛选',
+      onRemove: () => {
+        const next = new URLSearchParams(searchParams);
+        next.delete('mine');
+        setSearchParams(next);
+      }
+    });
+  }
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -309,6 +359,7 @@ export default function Projects() {
     return data.projects.filter((project) => {
       const statusMatch = activeTab === 'all' || project.status === activeTab;
       if (!statusMatch) return false;
+      if (mineOnly && !project.myRole) return false;
       if (!terms.length) return true;
       const haystack = [project.name, project.code, project.owner, project.description]
         .filter(Boolean)
@@ -316,9 +367,14 @@ export default function Projects() {
         .toLowerCase();
       return terms.every((term) => haystack.includes(term));
     });
-  }, [data, activeTab, keywords]);
+  }, [data, activeTab, keywords, mineOnly]);
 
-  const paging = usePagination(filtered, 6, `${activeTab}|${keywords.join('|')}`);
+  const { sorted, sort, toggle } = useSort(filtered, PROJECT_SORTERS);
+  const paging = usePagination(
+    sorted,
+    24,
+    `${activeTab}|${keywords.join('|')}|${mineOnly}|${sort.key ?? ''}|${sort.dir}`
+  );
 
   const counts = data?.counts;
   // 风险项目：非终态且健康度偏离理想状态（有风险、进度滞后、临近交付、已暂停）
@@ -346,6 +402,26 @@ export default function Projects() {
     setSearchParams(next, { replace: true });
   };
 
+  const exportCsv = () =>
+    downloadCsv(
+      `项目-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: '编号', value: (project: Project) => project.code },
+        { label: '项目名称', value: (project) => project.name },
+        { label: '负责人', value: (project) => project.owner },
+        { label: '状态', value: (project) => PROJECT_STATUS_META[project.status]?.label ?? project.status },
+        { label: '优先级', value: (project) => project.priority },
+        { label: '进度', value: (project) => `${project.progress}%` },
+        { label: '开始日期', value: (project) => project.startDate ?? '' },
+        { label: '截止日期', value: (project) => project.endDate ?? '' },
+        { label: '剩余/逾期', value: (project) => projectTimeLabel(project) },
+        { label: '任务完成', value: (project) => `${project.taskStats.done}/${project.taskStats.total}` },
+        { label: '阻塞任务', value: (project) => project.taskStats.blocked },
+        { label: '逾期任务', value: (project) => project.taskStats.overdue }
+      ],
+      sorted
+    );
+
   /** 创建弹窗由 URL 驱动：/projects/new 会重定向到 ?new=1，刷新或分享链接都能还原 */
   const createOpen = searchParams.get('new') === '1';
   const createRequirementIds = useMemo(() => {
@@ -364,12 +440,18 @@ export default function Projects() {
         title="项目管理"
         description="从需求立项到任务交付，持续看清项目进度、风险与团队节奏。"
         actions={
-          canCreate ? (
-            <button className="btn btn-primary" onClick={openCreate}>
-              <Plus size={16} />
-              创建项目
+          <>
+            <button className="btn btn-secondary" onClick={exportCsv} disabled={!sorted.length}>
+              <Download size={15} />
+              导出 CSV
             </button>
-          ) : undefined
+            {canCreate && (
+              <button className="btn btn-primary" onClick={openCreate}>
+                <Plus size={16} />
+                创建项目
+              </button>
+            )}
+          </>
         }
       />
 
@@ -382,7 +464,6 @@ export default function Projects() {
             <span>全部项目</span>
             <strong>{counts?.all ?? 0}</strong>
           </div>
-          <em>含全部状态</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-info">
@@ -392,7 +473,6 @@ export default function Projects() {
             <span>进行中</span>
             <strong>{counts?.in_progress ?? 0}</strong>
           </div>
-          <em>按计划推进</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-warning">
@@ -402,7 +482,6 @@ export default function Projects() {
             <span>风险项目</span>
             <strong>{riskCount}</strong>
           </div>
-          <em>健康度告警或已暂停</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-success">
@@ -412,7 +491,6 @@ export default function Projects() {
             <span>已完成</span>
             <strong>{counts?.completed ?? 0}</strong>
           </div>
-          <em>终态项目</em>
         </div>
       </div>
 
@@ -476,21 +554,31 @@ export default function Projects() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className={TABLE_HEAD}>
-            <span>项目</span>
-            <span>负责人</span>
-            <span>周期 / 进度</span>
-            <span>任务</span>
-            <span />
-          </div>
-          <div>
-            {paging.items.map((project) => (
-              <ProjectRow key={project.id} project={project} />
-            ))}
+          <div role="table" aria-label="项目列表" aria-rowcount={sorted.length}>
+            <div role="row" className={TABLE_HEAD}>
+              <span role="columnheader" aria-sort={sort.key === 'name' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="项目" active={sort.key === 'name'} dir={sort.dir} onClick={() => toggle('name')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'owner' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="负责人" active={sort.key === 'owner'} dir={sort.dir} onClick={() => toggle('owner')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'due' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="周期 / 进度" active={sort.key === 'due'} dir={sort.dir} onClick={() => toggle('due')} />
+              </span>
+              <span role="columnheader" aria-sort={sort.key === 'progress' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <SortButton label="任务" active={sort.key === 'progress'} dir={sort.dir} onClick={() => toggle('progress')} />
+              </span>
+              <span role="columnheader" aria-label="查看详情" />
+            </div>
+            <div role="rowgroup">
+              {paging.items.map((project) => (
+                <ProjectRow key={project.id} project={project} />
+              ))}
+            </div>
           </div>
           <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>项目进度按叶子任务工时加权自动计算</span>
-            <Pager state={paging} unit="个项目" sizes={[6, 12, 24]} flush />
+            <Pager state={paging} unit="个项目" sizes={[24, 48, 0]} flush />
           </div>
         </div>
       )}
