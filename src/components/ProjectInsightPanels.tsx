@@ -10,49 +10,49 @@ import type { Alert, EarnedSeries, EarnedValue, ProjectCockpitTeamRow } from '..
    EVM、工时燃尽、预警、团队今日沿用驾驶舱的图表口径与读数。 */
 
 const blockLabelClass =
-  'status-metric-label block mb-2 text-[var(--ink-400)] text-[9px] font-semibold tracking-[0.06em]';
-const blockHintClass = 'text-[10px] leading-[1.6] text-[color:var(--ink-400)]';
+  'status-metric-label block mb-2 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]';
+const blockHintClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]';
 const scoreNoteClass =
   'mb-[12px] flex items-start gap-2 rounded-[9px] border-y border-r border-[var(--warning-100)] bg-[var(--warning-50)] px-[13px] py-[10px] text-[11px] leading-[1.7] text-[color:var(--warning-700)] [border-left-color:var(--warning-500)] [border-left-width:3px]';
 const chartBoxClass = 'overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--surface)]';
 const cardHeadClass = 'flex items-start justify-between gap-3 px-[18px] pt-[15px]';
 const statRailClass = 'flex flex-wrap items-start gap-x-[20px] gap-y-[6px] max-[761px]:gap-x-[16px]';
 const statItemClass = 'flex min-w-0 flex-col';
-const statLabelClass = 'text-[9px] leading-[1.5] text-[color:var(--ink-500)]';
+const statLabelClass = 'text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--ink-500)]';
 const statValueClass =
   'text-[15px] font-[650] leading-[1.25] tracking-[-0.03em] text-[color:var(--ink-950)] [font-family:var(--font-display)]';
-const statNoteClass = 'text-[9px] not-italic leading-[1.4] text-[color:var(--ink-400)]';
+const statNoteClass = 'text-[length:var(--text-meta)] not-italic leading-[1.4] text-[color:var(--ink-400)]';
 const cardTitleClass = 'text-[12.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
-const cardDescClass = 'mt-1 text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const cardDescClass = 'mt-1 text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const cardBodyClass = 'px-[18px] pb-[16px] pt-3';
 const chartClass = 'h-[238px] w-full max-[761px]:h-[196px]';
 /* 图例读数行：色块图标 + 名称 + 读数同排纵向居中，读数跟在对应色块右侧 */
 const legendRowClass = 'mb-[5px] flex flex-wrap items-center justify-end gap-x-[16px] gap-y-[4px]';
 const legendItemClass = 'inline-flex items-center gap-[5px] whitespace-nowrap';
 const legendSwatchClass = 'h-[8px] w-[8px] shrink-0 rounded-[2px]';
-const legendTextClass = 'text-[10px] text-[color:var(--ink-600)]';
+const legendTextClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const legendValueClass =
   'text-[11px] font-[650] tabular-nums text-[color:var(--ink-900)] [font-family:var(--font-display)]';
-const legendNoteClass = 'text-[9.5px] not-italic text-[color:var(--ink-400)]';
+const legendNoteClass = 'text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]';
 const kpiStrip3Class =
   'grid grid-cols-3 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
 const kpiClass = 'bg-[var(--surface)] px-[13px] py-3';
-const kpiLabelClass = 'block text-[9.5px] text-[color:var(--ink-500)]';
+const kpiLabelClass = 'block text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const kpiValueClass =
   'mt-[3px] block text-[16px] font-[650] tracking-[-0.03em] text-[color:var(--ink-950)] [font-family:var(--font-display)]';
-const kpiNoteClass = 'mt-[2px] block text-[9px] not-italic text-[color:var(--ink-400)]';
+const kpiNoteClass = 'mt-[2px] block text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]';
 const dangerValueClass = 'text-[color:var(--danger-700)]!';
 const warningValueClass = 'text-[color:var(--warning-700)]!';
 const successValueClass = 'text-[color:var(--accent-600)]!';
 const rowTopClass = 'flex flex-wrap items-center gap-2';
 const rowTopStrongClass = 'text-[12px] font-[650] text-[color:var(--ink-900)]';
-const alertMetaClass = 'mt-[6px] flex flex-wrap gap-3 text-[10.5px] text-[color:var(--ink-500)]';
+const alertMetaClass = 'mt-[6px] flex flex-wrap gap-3 text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const levelPillClass =
-  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[9.5px] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
+  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[length:var(--text-meta)] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
 const levelRedClass = 'bg-[var(--danger-50)] text-[color:var(--danger-700)]';
 const levelYellowClass = 'bg-[var(--warning-50)] text-[color:var(--warning-700)]';
 const teamRowClass = 'flex flex-col gap-[2px] py-[7px] border-b border-[var(--line)] last:border-b-0';
-const teamMetaClass = 'flex flex-wrap gap-[10px] text-[10.5px] text-[color:var(--ink-500)]';
+const teamMetaClass = 'flex flex-wrap gap-[10px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 
 function levelClass(alert: Alert) {
   return alert.level === 'red'
@@ -85,7 +85,7 @@ function axisOption(tokens: ReturnType<typeof useChartTokens>, labels: string[],
       icon: 'roundRect',
       itemWidth: 8,
       itemHeight: 8,
-      textStyle: { color: tokens.ink, fontSize: 10 }
+      textStyle: { color: tokens.ink, fontSize: 11 }
     },
     xAxis: {
       type: 'category',
@@ -93,14 +93,14 @@ function axisOption(tokens: ReturnType<typeof useChartTokens>, labels: string[],
       data: labels,
       axisLine: { lineStyle: { color: tokens.line } },
       axisTick: { show: false },
-      axisLabel: { color: tokens.ink, fontSize: 9, interval: Math.max(0, Math.floor(labels.length / 8) - 1) }
+      axisLabel: { color: tokens.ink, fontSize: 11, interval: Math.max(0, Math.floor(labels.length / 8) - 1) }
     },
     yAxis: {
       type: 'value',
       name: yName,
-      nameTextStyle: { color: tokens.ink, fontSize: 9 },
+      nameTextStyle: { color: tokens.ink, fontSize: 11 },
       splitLine: { lineStyle: { color: tokens.line, type: 'dashed' } },
-      axisLabel: { color: tokens.ink, fontSize: 9 }
+      axisLabel: { color: tokens.ink, fontSize: 11 }
     }
   };
 }
@@ -154,7 +154,7 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
         <div className="flex flex-wrap items-start justify-between gap-x-[20px] gap-y-[10px] px-[18px] pt-[14px]">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-[10px] gap-y-1">
             <h3 className={cardTitleClass}>EVM 挣值 · PV / EV / AC 曲线</h3>
-            <p className="m-0 text-[10px] leading-[1.5] text-[color:var(--ink-400)]">
+            <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--ink-400)]">
               按基线计划日期折算 PV；EV / AC 取任务日快照，未产生快照的日期留空。
             </p>
           </div>
@@ -177,7 +177,7 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
               </span>
               <strong className={`${statValueClass} ${earned.eac > earned.bac ? warningValueClass : ''}`}>
                 {earned.eac}
-                <span className="ml-px text-[10px] font-[500]">h</span>
+                <span className="ml-px text-[length:var(--text-meta)] font-[500]">h</span>
               </strong>
             </div>
             <div className={statItemClass}>
@@ -186,7 +186,7 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
               </span>
               <strong className={`${statValueClass} ${earned.vac < 0 ? dangerValueClass : ''}`}>
                 {earned.vac}
-                <span className="ml-px text-[10px] font-[500]">h</span>
+                <span className="ml-px text-[length:var(--text-meta)] font-[500]">h</span>
               </strong>
               <span className={statNoteClass}>
                 <AbbrText text="BAC − EAC" />

@@ -105,7 +105,7 @@ export default function VersionFormModal({
           </div>
         )}
         {projectLabel && (
-          <p className="mb-[14px] rounded-[9px] border border-[var(--accent-200)] bg-[var(--accent-50)] px-[11px] py-[9px] text-[10px] leading-[1.6] text-[color:var(--accent-800)]">
+          <p className="mb-[14px] rounded-[9px] border border-[var(--accent-200)] bg-[var(--accent-50)] px-[11px] py-[9px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--accent-800)]">
             本次发布由项目「{projectLabel}」的交付发起，提交后需求详情的交付阶段会显示该版本号。
           </p>
         )}

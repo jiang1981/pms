@@ -26,7 +26,7 @@
 
 .change-diff li > span {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -36,7 +36,7 @@
   -webkit-line-clamp: 3;
   overflow: hidden;
   margin: 0;
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.6;
   word-break: break-word;
 }
@@ -57,7 +57,7 @@
   border: 1px dashed var(--line);
   border-radius: 9px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -188,7 +188,7 @@
 
 .change-tl-head .requirement-code,
 .change-tl-head .project-code {
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .change-tl-who {
@@ -196,7 +196,7 @@
   align-items: center;
   gap: 3px;
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: var(--text-meta);
 }
 
 .change-tl-time {
@@ -204,7 +204,7 @@
   align-items: center;
   gap: 3px;
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -212,7 +212,7 @@
 .change-tl-reason {
   margin: 0;
   color: var(--ink-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -222,7 +222,7 @@
   gap: 4px;
   margin: 0;
   color: var(--warning-700);
-  font-size: 9px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }
 
@@ -245,7 +245,7 @@
   gap: 3px;
   padding: 2px 7px;
   border-radius: 5px;
-  font-size: 9px;
+  font-size: var(--text-meta);
   line-height: 1.4;
 }
 
@@ -269,7 +269,7 @@
 
 .change-tl-applied {
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }
 
@@ -283,7 +283,7 @@
   border-radius: 5px;
   background: var(--surface);
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: var(--text-meta);
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -374,7 +374,7 @@
 /* 时间取全站次要信息档：与备注条目的时间同字号同色 */
 .journey-panel .change-tl-timecol .change-tl-time {
   justify-content: flex-end;
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.4;
   transition:
     color var(--hover-dur) ease,
@@ -530,7 +530,7 @@
 
 /* 操作人与时间同档，取全站次要信息字号 */
 .journey-panel .change-tl-who {
-  font-size: 10.5px;
+  font-size: var(--text-meta);
 }
 
 /* 父记录行：整行可点击展开/收起，箭头跟随状态旋转；仅带子内容的记录使用 */
@@ -574,7 +574,7 @@
 .journey-summary {
   margin: 0;
   color: var(--ink-500);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -625,7 +625,7 @@
   /* 与条目卡同一圆角刻度，展开区内部不再出现第二种圆角 */
   border-radius: 9px;
   background: var(--surface-muted);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -653,7 +653,7 @@
   gap: 4px 10px;
   margin: 8px 0 2px;
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 

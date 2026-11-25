@@ -12,12 +12,12 @@ const headActionsClass = 'inline-flex items-center gap-2';
 const summaryGridClass =
   'grid grid-cols-6 gap-3 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2';
 const summaryCardClass =
-  'flex flex-col gap-[6px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-[14px] shadow-[var(--shadow-sm)] [&>em]:text-[9px] [&>em]:not-italic [&>em]:text-[color:var(--ink-400)] [&>span]:text-[10.5px] [&>span]:text-[color:var(--ink-500)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[22px] [&>strong]:font-[650] [&>strong]:leading-none [&>strong]:text-[color:var(--ink-900)]';
+  'flex flex-col gap-[6px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-[14px] shadow-[var(--shadow-sm)] [&>em]:text-[length:var(--text-meta)] [&>em]:not-italic [&>em]:text-[color:var(--ink-400)] [&>span]:text-[length:var(--text-meta)] [&>span]:text-[color:var(--ink-500)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[22px] [&>strong]:font-[650] [&>strong]:leading-none [&>strong]:text-[color:var(--ink-900)]';
 const panelHeadClass =
   'panel-head flex items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
 const panelTitleClass =
   'm-0 [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
-const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const mutedClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 
 function pct(value: number | null | undefined) {
   if (value == null) return '—';

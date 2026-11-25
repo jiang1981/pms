@@ -47,8 +47,8 @@ export function Tabs<K extends string>({
               {item.count !== undefined ? (
                 <span
                   className={cn(
-                    'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[5px] px-[4px]',
-                    'bg-[var(--surface-muted)] text-[9.5px] font-[weight:600] text-[color:var(--ink-400)]',
+                    'inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-[5px] px-[4px]',
+                    'bg-[var(--surface-muted)] text-[length:var(--text-meta)] font-[weight:600] text-[color:var(--ink-500)]',
                     'group-data-[state=active]:bg-[var(--accent-50)] group-data-[state=active]:text-[color:var(--accent-600)]'
                   )}
                 >

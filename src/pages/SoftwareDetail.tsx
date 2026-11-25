@@ -173,7 +173,7 @@ export default function SoftwareDetail() {
             <SoftwareStatusBadge status={software.status} />
             <span className="tag">{software.category}</span>
             {!isRetired && software.licenseExpired && (
-              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[9px] font-semibold text-[color:var(--danger-700)]">
+              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]">
                 授权已过期
               </span>
             )}
@@ -263,7 +263,7 @@ export default function SoftwareDetail() {
                   <strong className="text-[34px] [font-family:var(--font-display)] [font-weight:650] leading-[1.1] tracking-[-0.045em] text-[color:var(--ink-950)] max-[561px]:text-[28px]">
                     v{software.currentVersion}
                   </strong>
-                  <span className="text-[10px] text-[color:var(--ink-500)]">
+                  <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
                     {software.versionCount} 个版本记录
                     {latestVersion ? ` · 最近发布于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
                     {inReview.length ? ` · ${inReview.length} 个在评审` : ''}
@@ -283,19 +283,19 @@ export default function SoftwareDetail() {
               </span>
               <div className="grid grid-cols-4 gap-[10px] max-[781px]:grid-cols-2 max-[561px]:grid-cols-1">
                 <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
-                  <span className="text-[9px] text-[color:var(--ink-400)]">供应商</span>
+                  <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">供应商</span>
                   <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.vendor || '未填写'}</strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
-                  <span className="text-[9px] text-[color:var(--ink-400)]">软件类别</span>
+                  <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">软件类别</span>
                   <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.category}</strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
-                  <span className="text-[9px] text-[color:var(--ink-400)]">授权方式</span>
+                  <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">授权方式</span>
                   <strong className="truncate text-[11px] font-semibold text-[color:var(--ink-800)]">{software.licenseType}</strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[4px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[12px]">
-                  <span className="text-[9px] text-[color:var(--ink-400)]">授权到期日</span>
+                  <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">授权到期日</span>
                   <strong
                     className={`truncate text-[11px] font-semibold ${
                       !isRetired && (software.licenseExpired || software.licenseExpiring)
@@ -420,29 +420,29 @@ export default function SoftwareDetail() {
                         <div className="flex items-center justify-between gap-[14px] max-[561px]:flex-col max-[561px]:items-start max-[561px]:gap-[3px]">
                           <div className="flex min-w-0 items-center gap-[8px]">
                             <strong className="text-[14px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-900)]">v{version.version}</strong>
-                            {isCurrent && <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--accent-700)]">当前版本</span>}
+                            {isCurrent && <span className="inline-flex h-[22px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)]">当前版本</span>}
                             <SoftwareVersionStatusBadge status={version.status} />
                           </div>
-                          <span className="shrink-0 text-[9px] text-[color:var(--ink-400)]">
+                          <span className="shrink-0 text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                             {inFlow
                               ? `计划 ${formatDate(version.releaseDate, true)}`
                               : formatDate(version.releaseDate, true)}
                           </span>
                         </div>
-                        <p className="mt-[5px] whitespace-pre-line text-[10.5px] leading-[1.7] text-[color:var(--ink-500)]">{version.notes || '未填写版本说明'}</p>
+                        <p className="mt-[5px] whitespace-pre-line text-[length:var(--text-meta)] leading-[1.7] text-[color:var(--ink-500)]">{version.notes || '未填写版本说明'}</p>
 
                         {(version.risk || version.rollback) && (
                           <div className="mt-[10px] grid gap-[8px]">
                             {version.risk && (
                               <div className="rounded-[8px] border border-[var(--line)] bg-[rgba(255,255,255,0.72)] px-[10px] py-[8px]">
-                                <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">风险与影响</span>
-                                <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-600)]">{version.risk}</p>
+                                <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">风险与影响</span>
+                                <p className="mt-[2px] text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-600)]">{version.risk}</p>
                               </div>
                             )}
                             {version.rollback && (
                               <div className="rounded-[8px] border border-[var(--line)] bg-[rgba(255,255,255,0.72)] px-[10px] py-[8px]">
-                                <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">回滚方案</span>
-                                <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-600)]">{version.rollback}</p>
+                                <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">回滚方案</span>
+                                <p className="mt-[2px] text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-600)]">{version.rollback}</p>
                               </div>
                             )}
                           </div>
@@ -467,26 +467,26 @@ export default function SoftwareDetail() {
                                     : 'border-l-[var(--warning-500)]'
                               }`}
                             >
-                              <span className="text-[8.5px] font-semibold text-[color:var(--ink-400)]">{version.reviewer || '评审人'} · 评审意见</span>
-                              <p className="mt-[2px] text-[10px] leading-[1.65] text-[color:var(--ink-700)]">{version.reviewNote}</p>
+                              <span className="text-[length:var(--text-meta)] font-semibold text-[color:var(--ink-400)]">{version.reviewer || '评审人'} · 评审意见</span>
+                              <p className="mt-[2px] text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-700)]">{version.reviewNote}</p>
                             </div>
                           )
                         )}
 
                         {history.length > 1 && (
-                          <p className="mt-[7px] text-[9px] text-[color:var(--ink-400)]">
+                          <p className="mt-[7px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                             该版本共有 {history.length} 次评审流程，当前展示最近一次记录。
                           </p>
                         )}
 
                         <div className="mt-[10px] flex flex-wrap items-center justify-between gap-[12px]">
-                          <span className="inline-flex items-center gap-[6px] text-[9px] text-[color:var(--ink-400)]">
+                          <span className="inline-flex items-center gap-[6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                             <Avatar name={version.operator} size={20} />
                             {version.operator} {version.status === 'released' ? '发布' : '提交'}
                           </span>
                           <div className="flex flex-wrap items-center gap-[8px]">
                             {version.status === 'reviewing' && version.review?.activeNode && (
-                              <span className="inline-flex items-center gap-[4px] rounded-full border border-[var(--warning-100)] bg-[var(--warning-50)] px-[8px] py-[3px] text-[9px] font-semibold text-[color:var(--warning-700)]">
+                              <span className="inline-flex items-center gap-[4px] rounded-full border border-[var(--warning-100)] bg-[var(--warning-50)] px-[8px] py-[3px] text-[length:var(--text-meta)] font-semibold text-[color:var(--warning-700)]">
                                 当前节点 · {version.review.activeNode.roleLabel}
                               </span>
                             )}

@@ -10,11 +10,11 @@ import { Avatar, Badge, ProgressBar } from './ui';
  *  需求详情与 Issue 详情复用同一套事实项，导出后三处共用，避免样式漂移。 */
 export const STAGE_GRID =
   'grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,2fr)] gap-x-[14px] gap-y-[11px] max-[761px]:grid-cols-[repeat(2,minmax(0,1fr))]';
-export const STAGE_LABEL = 'block text-[9px] tracking-[0.02em] text-[var(--ink-400)]';
-export const STAGE_FACT = 'flex min-h-[19px] items-center text-[10.5px] font-medium text-[var(--ink-800)]';
-export const STAGE_OWNER = 'inline-flex min-h-[19px] items-center gap-1.5 text-[10.5px] font-medium text-[var(--ink-800)]';
-export const STAGE_ROLE = 'text-[8.5px] not-italic text-[var(--ink-400)]';
-export const STAGE_IDLE = 'flex items-start gap-[7px] text-[10.5px] leading-[1.7] text-[var(--ink-600)]';
+export const STAGE_LABEL = 'block text-[length:var(--text-meta)] tracking-[0.02em] text-[var(--ink-400)]';
+export const STAGE_FACT = 'flex min-h-[19px] items-center text-[length:var(--text-meta)] font-medium text-[var(--ink-800)]';
+export const STAGE_OWNER = 'inline-flex min-h-[19px] items-center gap-1.5 text-[length:var(--text-meta)] font-medium text-[var(--ink-800)]';
+export const STAGE_ROLE = 'text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]';
+export const STAGE_IDLE = 'flex items-start gap-[7px] text-[length:var(--text-meta)] leading-[1.7] text-[var(--ink-600)]';
 export const STAGE_IDLE_ICON = 'mt-[3px] shrink-0 text-[var(--ink-400)]';
 export const STAGE_CELL = 'flex min-w-0 flex-col gap-1';
 
@@ -87,7 +87,7 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
             </span>
             <span className="flex min-h-[19px] items-center gap-2">
               <ProgressBar value={project.progress} height={6} className="min-w-0 flex-[1_1_auto]" />
-              <em className="shrink-0 whitespace-nowrap text-[8.5px] not-italic text-[var(--ink-400)]">
+              <em className="shrink-0 whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">
                 {project.taskStats.done} / {project.taskStats.total} 项
               </em>
             </span>
@@ -98,8 +98,8 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
       {step === 'delivery' && !delivered && (
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[10.5px] font-semibold text-[var(--ink-700)]">交付产出物</span>
-            <em className="text-[9px] not-italic text-[var(--ink-400)]">{artifactCount} 项</em>
+            <span className="text-[length:var(--text-meta)] font-semibold text-[var(--ink-700)]">交付产出物</span>
+            <em className="text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">{artifactCount} 项</em>
           </div>
 
           {artifactCount ? (
@@ -171,7 +171,7 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
             </div>
           ) : (
             <div className="mt-[9px] rounded-[9px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-3">
-              <p className="text-[10.5px] leading-[1.6] text-[var(--ink-600)]">尚未关联上位机版本或文档</p>
+              <p className="text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-600)]">尚未关联上位机版本或文档</p>
               <div className="mt-1.5 flex flex-wrap gap-3">
                 <button type="button" className="link-button" onClick={() => navigate('/software')}>
                   去关联上位机版本
@@ -184,7 +184,7 @@ export default function RequirementStagePanel({ stage, requirement, step }: Prop
           )}
 
           {/* 项目信息降级为一条次要信息行，不再与产出物抢层级；空值不占位 */}
-          <p className="mt-2.5 flex flex-wrap gap-x-3 gap-y-[3px] text-[9px] leading-[1.6] text-[var(--ink-400)]">
+          <p className="mt-2.5 flex flex-wrap gap-x-3 gap-y-[3px] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-400)]">
             {project.startDate && <span>立项 {dayText(project.startDate)}</span>}
             {project.endDate && <span>预计完成 {dayText(project.endDate)}</span>}
             <span>负责人 {project.owner}</span>

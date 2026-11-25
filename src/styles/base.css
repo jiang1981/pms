@@ -10,8 +10,10 @@
   --ink-800: #283830;
   --ink-700: #415148;
   --ink-600: #596a61;
-  --ink-500: #75837c;
-  --ink-400: #97a29c;
+  /* 灰阶文字下限：白底 ≥4.5:1（AA）。400/500 原为 #97a29c(2.64:1) / #75837c(3.97:1)，
+     现压到 5.31:1 / 5.86:1，在 --surface-muted 底上仍 ≥4.6:1 */
+  --ink-500: #56665e;
+  --ink-400: #5f6f67;
   --ink-300: #b4bdb7;
   --line: #e3e6de;
   --line-soft: #e9ece5;
@@ -38,8 +40,9 @@
   --hover-line: var(--accent-200);
   --hover-line-strong: #a9cebd;
   --hover-dur: 0.16s;
-  --gold-700: #8f6d2c;
-  --gold-600: #a9853e;
+  /* 暖金文字档：600 用于白底（4.78:1），700 用于 gold-100 底（5.14:1） */
+  --gold-700: #7d5f26;
+  --gold-600: #8f6d2c;
   --gold-500: #c2a064;
   --gold-100: #f6eedc;
   --danger-700: #a73f3a;
@@ -47,7 +50,7 @@
   --danger-500: #d46259;
   --danger-100: #fae9e6;
   --danger-50: #fcf3f1;
-  --warning-700: #97611f;
+  --warning-700: #915d1b;
   --warning-600: #b67826;
   --warning-500: #cd8c35;
   --warning-100: #f8eddb;
@@ -58,9 +61,23 @@
   --info-100: #e6eff2;
   --info-50: #f2f7f8;
   --sidebar-width: 238px;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', sans-serif;
-  --font-display: 'Avenir Next', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  /* 字体方案：不引入外部字体文件，直接落到各平台的系统 UI 字体 + 中文字体，
+     避免 Inter/Avenir 缺失时中文回退后 8–9.5px 微排版发糊；中文按 PingFang/雅黑/Noto 依次回退 */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', 'Source Han Sans SC', sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', 'Source Han Sans SC', sans-serif;
+  /* 微排版字号下限：全站 8–10.5px 统一收到 11px（中文可读、仍能塞进表头与徽标） */
+  --text-meta: 11px;
+  /* 焦点环：主色深调，白底 ≈7:1；旧 --hover-line 环仅 ≈1.3:1 */
+  --focus-ring: var(--accent-700);
+  /* 按钮色阶：.btn 与 components/ui/button.tsx 共用，避免两套实现各自写十六进制 */
+  --btn-primary-from: #2a735b;
+  --btn-primary-hover-from: #2e7d63;
+  --btn-secondary-hover-line: #c3cbc2;
+  --btn-dark-bg: #172b23;
+  --btn-dark-bg-hover: #203d31;
+  --btn-dark-text: #edf3ef;
   --shadow-sm: 0 1px 2px rgba(22, 40, 31, 0.04);
   --shadow-card: 0 8px 24px rgba(26, 43, 34, 0.045);
   --shadow-lift: 0 16px 40px rgba(20, 42, 31, 0.09);
@@ -131,6 +148,12 @@ a {
   color: inherit;
 }
 
+/* 键盘焦点：统一 2px 主色深调环（白底 ≈7:1），不再依赖低对比的浅色阴影 */
+:where(a, button, [role='button'], [role='link'], [role='tab'], summary):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 ::selection {
   background: rgba(60, 138, 113, 0.22);
   color: var(--ink-950);
@@ -195,7 +218,7 @@ a {
   gap: 8px;
   margin-bottom: 9px;
   color: var(--accent-600);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -265,6 +288,7 @@ a {
   font-size: 11.5px;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   transition: color 0.15s ease;
 }
 
@@ -301,13 +325,13 @@ a {
 
 .btn-primary {
   color: #fff;
-  background: linear-gradient(180deg, #2a735b, var(--accent-700));
+  background: linear-gradient(180deg, var(--btn-primary-from), var(--accent-700));
   border-color: var(--accent-700);
   box-shadow: 0 5px 12px rgba(29, 90, 70, 0.2), inset 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2e7d63, var(--accent-800));
+  background: linear-gradient(180deg, var(--btn-primary-hover-from), var(--accent-800));
   box-shadow: 0 8px 18px rgba(29, 90, 70, 0.24);
 }
 
@@ -320,7 +344,7 @@ a {
 
 .btn-secondary:hover:not(:disabled) {
   color: var(--ink-900);
-  border-color: #c3cbc2;
+  border-color: var(--btn-secondary-hover-line);
   background: var(--surface-soft);
 }
 
@@ -384,13 +408,13 @@ a {
 }
 
 .btn-dark {
-  color: #edf3ef;
-  background: #172b23;
-  border-color: #172b23;
+  color: var(--btn-dark-text);
+  background: var(--btn-dark-bg);
+  border-color: var(--btn-dark-bg);
 }
 
 .btn-dark:hover:not(:disabled) {
-  background: #203d31;
+  background: var(--btn-dark-bg-hover);
 }
 
 .btn-sm {
@@ -483,7 +507,7 @@ a {
 
 .field-hint {
   color: var(--ink-400);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.55;
 }
 
@@ -590,7 +614,7 @@ input[type='number']:disabled {
 
 .input::placeholder,
 .textarea::placeholder {
-  color: var(--ink-300);
+  color: var(--ink-400);
 }
 
 /* 三态层次：默认（可辨）→ hover（略深）→ focus（主色描边 + 3px 浅环） */
@@ -764,7 +788,7 @@ input[type='number']:focus {
   gap: 6px;
   color: var(--accent-600);
   font-family: var(--font-display);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 700;
   letter-spacing: 0.13em;
   line-height: 1.5;
@@ -821,7 +845,7 @@ input[type='number']:focus {
   gap: 5px 9px;
   margin-top: 11px;
   color: var(--ink-500);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.7;
 }
 
@@ -898,14 +922,14 @@ input[type='number']:focus {
   height: 24px;
   padding: 0 9px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: var(--text-meta);
 }
 
 .detail-hero-badges .priority-tag {
   height: 24px;
   padding: 0 8px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 650;
 }
 
@@ -913,7 +937,7 @@ input[type='number']:focus {
   height: 24px;
   padding: 0 9px;
   border-radius: 7px;
-  font-size: 10px;
+  font-size: var(--text-meta);
 }
 
 /* 操作栏：按钮竖排在右栏，逻辑与权限不变，只改容器 */
@@ -987,7 +1011,7 @@ input[type='number']:focus {
   align-items: center;
   color: var(--ink-400);
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.5;
@@ -1023,7 +1047,7 @@ input[type='number']:focus {
 .detail-facts span {
   display: block;
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
@@ -1062,7 +1086,7 @@ input[type='number']:focus {
 .detail-section-head p {
   margin-top: 4px;
   color: var(--ink-400);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -1125,7 +1149,7 @@ input[type='number']:focus {
   border-radius: 5px;
   background: var(--accent-50);
   color: var(--accent-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -1596,14 +1620,14 @@ input[type='number']:focus {
   .health-dim-table td:nth-child(2)::before {
     content: '得分';
     color: var(--ink-500);
-    font-size: 9.5px;
+    font-size: var(--text-meta);
     font-weight: 400;
   }
 
   .health-dim-table td:nth-child(3)::before {
     content: '权重';
     color: var(--ink-400);
-    font-size: 9.5px;
+    font-size: var(--text-meta);
     font-weight: 400;
   }
 

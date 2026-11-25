@@ -41,7 +41,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
       data-slot="table-head"
       className={cn(
         'whitespace-nowrap border-b border-[var(--line)] px-[10px] py-[8px]',
-        'text-left text-[9.5px] font-[weight:600] text-[color:var(--ink-500)]',
+        'text-left text-[length:var(--text-meta)] font-[weight:600] text-[color:var(--ink-600)]',
         className
       )}
       {...props}

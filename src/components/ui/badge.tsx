@@ -8,7 +8,7 @@ import { cn } from '../../lib/utils';
  * 保留 `badge` 类名作为页面级覆盖（如 `.flow-header-badge-row .badge`）的样式锚点。
  */
 const badgeVariants = cva(
-  'inline-flex items-center gap-[5px] h-[23px] rounded-[6px] px-[8px] border text-[10.5px] font-[weight:600] leading-none whitespace-nowrap',
+  'inline-flex items-center gap-[5px] h-[23px] rounded-[6px] px-[8px] border text-[length:var(--text-meta)] font-[weight:600] leading-none whitespace-nowrap',
   {
     variants: {
       tone: {

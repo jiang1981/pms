@@ -36,80 +36,80 @@ const panelSubClass = 'mb-0 mt-[5px] text-[11px] leading-[1.6] text-[color:var(-
 const statsClass = 'mb-4 grid grid-cols-[repeat(auto-fit,minmax(178px,1fr))] gap-3';
 const statClass =
   'flex flex-col gap-[3px] rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)] p-[14px_16px] shadow-[var(--shadow-card)]';
-const statLabelClass = 'text-[9.5px] font-[600] tracking-[0.08em] text-[color:var(--ink-400)]';
+const statLabelClass = 'text-[length:var(--text-meta)] font-[600] tracking-[0.08em] text-[color:var(--ink-400)]';
 const statValueClass = '[font-family:var(--font-display)] text-[22px] text-[color:var(--ink-900)]';
-const statNoteClass = 'not-italic text-[9.5px] text-[color:var(--ink-500)]';
+const statNoteClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 
 const toolbarClass =
   'panel mb-[14px] flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-[10px] shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:px-[10px]';
 const toolbarSegmentedClass =
-  'segmented flex-wrap! bg-transparent! p-0! max-[1181px]:flex-nowrap! max-[1181px]:overflow-x-auto max-[1181px]:pb-[2px] max-[1181px]:[scrollbar-width:none] max-[1181px]:[&::-webkit-scrollbar]:hidden';
+  'segmented segmented-strip flex-wrap!';
 const toolbarRightClass = 'ml-auto flex items-center gap-3 max-[1181px]:ml-0 max-[1181px]:w-full';
 const searchWrapClass =
   'input-icon-wrap min-w-[170px] flex-[0_1_245px] max-[1181px]:w-auto max-[1181px]:min-w-0 max-[1181px]:flex-auto';
 const searchInputClass =
   'input h-[34px]! border-transparent! bg-[var(--surface-soft)]! text-[11px]! focus:border-[var(--accent-500)]! focus:bg-[var(--surface)]!';
 const toolbarHintClass =
-  'inline-flex items-center gap-[6px] text-[10px] text-[color:var(--ink-500)]';
+  'inline-flex items-center gap-[6px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 
 const tableHeadExtrasClass =
-  'bg-[#f7f9f7] px-4 py-[10px] text-[9px] tracking-[0.1em] text-[color:var(--ink-400)]';
+  'bg-[#f7f9f7] px-4 py-[10px] text-[length:var(--text-meta)] tracking-[0.1em] text-[color:var(--ink-400)]';
 const tableCellExtrasClass = 'border-[var(--line)] px-4 py-[11px] align-middle';
 const actionsCellClass =
   'whitespace-nowrap text-right [&_.btn]:ml-[6px] [&_.btn]:align-middle [&_.icon-button]:ml-[6px] [&_.icon-button]:align-middle';
 const disabledRowClass =
   '[&_td]:bg-[#faf9f7] [&_td]:text-[color:var(--ink-400)]';
-const cellMutedClass = 'text-[10.5px] text-[color:var(--ink-400)]';
+const cellMutedClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const userCellClass = 'flex items-center gap-[10px]';
 const userCellMainClass = 'flex flex-col gap-[2px]';
 const userCellTitleClass =
   'flex items-center gap-[7px] text-[12px] font-[600] text-[color:var(--ink-900)]';
-const userCellMetaClass = 'text-[9.5px] text-[color:var(--ink-400)]';
+const userCellMetaClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const selfTagClass =
-  'not-italic rounded-full bg-[#e6efe9] px-[6px] py-px text-[8.5px] font-[600] text-[#2f6b5f]';
+  'not-italic rounded-full bg-[var(--accent-100)] px-[6px] py-px text-[length:var(--text-meta)] font-[600] text-[var(--accent-600)]';
 const extraTagClass =
-  'ml-[6px] inline-block rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] px-[6px] py-[2px] align-middle text-[9px] not-italic tracking-[0.04em] text-[color:var(--accent-700)]';
+  'ml-[6px] inline-block rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] px-[6px] py-[2px] align-middle text-[length:var(--text-meta)] not-italic tracking-[0.04em] text-[color:var(--accent-700)]';
 
 const tableFooterClass =
-  'flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
+  'flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
 const auditFooterClass =
-  'flex items-center justify-end gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
+  'flex items-center justify-end gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[761px]:flex-wrap';
 const auditListClass = 'm-0 list-none px-0 pb-2 pt-[6px]';
 const auditItemClass =
   'grid grid-cols-[92px_minmax(0,1fr)_auto] items-baseline gap-[14px] border-x-0 border-t-0 border-b border-dashed border-[var(--line)] px-5 py-[11px] last:border-b-0 max-[601px]:grid-cols-[minmax(0,1fr)] max-[601px]:items-start max-[601px]:gap-1 max-[601px]:px-[17px]';
 const auditActionClass =
-  'block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[9.5px] font-[600] tracking-[0.06em] text-[#2f6b5f]';
+  'block min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] font-[600] tracking-[0.06em] text-[var(--accent-600)]';
 const auditItemMainClass = 'min-w-0 [overflow-wrap:anywhere]';
 const auditItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
-const auditItemDetailClass = 'mb-0 mt-[3px] text-[10px] leading-[1.6] text-[color:var(--ink-500)]';
+const auditItemDetailClass = 'mb-0 mt-[3px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const auditTimeClass =
-  'justify-self-end whitespace-nowrap text-[9.5px] text-[color:var(--ink-300)] max-[601px]:justify-self-start';
+  'justify-self-end whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-300)] max-[601px]:justify-self-start';
 
 const extraContextClass =
   'mb-3 flex items-center gap-[10px] rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[10px]';
 const extraContextTitleClass = 'block text-[11.5px] text-[color:var(--ink-900)]';
-const extraContextTextClass = 'text-[9.5px] leading-[1.6] text-[color:var(--ink-500)]';
-const extraSummaryClass = 'mr-auto text-[9.5px] tracking-[0.04em] text-[color:var(--ink-500)]';
+const extraContextTextClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
+const extraSummaryClass = 'mr-auto text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--ink-500)]';
 const permissionMatrixClass = 'flex flex-col gap-4';
 const permissionGroupHeadClass = 'flex items-center justify-between gap-3 px-[2px] pb-2';
 const permissionGroupHeadMainClass = 'flex items-baseline gap-[9px]';
 const permissionGroupTitleClass = 'text-[11.5px] font-bold tracking-[0.06em] text-[color:var(--ink-900)]';
-const permissionGroupHintClass = 'text-[10px] text-[color:var(--ink-400)]';
+const permissionGroupHintClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const permissionItemsClass =
-  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[var(--field-bg)] p-[10px]';
 const permissionItemBaseClass =
   'grid grid-cols-[20px_minmax(0,1fr)] items-start gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[9px] text-left transition-[border-color,background,box-shadow] duration-[0.16s] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] disabled:cursor-default disabled:opacity-75';
-const permissionItemOnClass = 'border-[#2f6b5f] bg-[#f1f7f3] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
+const permissionItemOnClass = 'border-[var(--accent-600)] bg-[var(--accent-50)] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
 const permissionItemInheritedClass =
   'border-dashed bg-[var(--surface-muted)] [&_code]:text-[color:var(--accent-700)]';
 const permissionCheckClass =
   'mt-px inline-flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface)] text-white';
-const permissionCheckOnClass = 'border-[#2f6b5f] bg-[#2f6b5f]';
+const permissionCheckOnClass = 'border-[var(--accent-600)] bg-[var(--accent-600)]';
 const permissionItemMainClass = 'flex min-w-0 flex-col gap-[2px]';
 const permissionItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
-const permissionItemHintClass = 'text-[9.5px] leading-[1.55] text-[color:var(--ink-500)]';
+const permissionItemHintClass = 'text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-500)]';
 const permissionCodeClass =
-  'col-start-2 justify-self-start rounded-[5px] bg-[#eef1ec] px-[6px] py-px text-[8.5px] text-[color:var(--ink-400)]';
+  'col-start-2 justify-self-start rounded-[5px] bg-[var(--surface-muted)] px-[6px] py-px text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const confirmClass =
   'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
 
@@ -335,7 +335,7 @@ export default function Users() {
       <div className={toolbarClass}>
         <div className={toolbarSegmentedClass}>
           <button
-            className={roleFilter === 'all' ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''}
+            className={roleFilter === 'all' ? 'active' : ''}
             onClick={() => setRoleFilter('all')}
           >
             全部角色
@@ -345,7 +345,7 @@ export default function Users() {
             <button
               key={role.id}
               className={
-                roleFilter === String(role.id) ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''
+                roleFilter === String(role.id) ? 'active' : ''
               }
               onClick={() => setRoleFilter(String(role.id))}
             >

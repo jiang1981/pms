@@ -37,9 +37,9 @@ const dateNavBtnClass =
   'h-6 min-w-6 cursor-pointer rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-[7px] text-[11px] text-[color:var(--ink-600)] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-45';
 const dateNavCurrentClass = 'border-[var(--accent-200)] bg-[var(--accent-50)] text-[color:var(--accent-700)]';
 const fieldClass =
-  'flex min-w-0 flex-col gap-[6px] [&>span]:text-[11px] [&>span]:[font-weight:600] [&>span]:text-[color:var(--ink-600)] [&_.form-hint]:text-[10.5px]';
+  'flex min-w-0 flex-col gap-[6px] [&>span]:text-[11px] [&>span]:[font-weight:600] [&>span]:text-[color:var(--ink-600)] [&_.form-hint]:text-[length:var(--text-meta)]';
 const scopeEmptyClass =
-  'rounded-[10px] border border-dashed border-[var(--line-strong)] p-5 text-center text-[10.5px] text-[color:var(--ink-400)]';
+  'rounded-[10px] border border-dashed border-[var(--line-strong)] p-5 text-center text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const blockHeadClass = 'flex items-start gap-3 px-5 pb-[10px] pt-4 max-[761px]:px-[14px]';
 const blockBodyClass = 'px-5 pb-5 pt-1 max-[761px]:px-[14px]';
 const blockNoClass =
@@ -748,13 +748,13 @@ export default function ReportEditorModal({
               <strong>{unfilledCount}</strong> 项
             </span>
             {issues.length ? (
-              <span className="inline-flex items-center gap-[5px] text-[10.5px] text-[color:var(--danger-600)]">
+              <span className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--danger-600)]">
                 <CircleAlert size={12} />
                 {issues[0].message}
                 {issues.length > 1 ? `（共 ${issues.length} 项待补充）` : ''}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-[5px] text-[10.5px] text-[color:var(--accent-700)]">
+              <span className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--accent-700)]">
                 <CheckCircle2 size={12} /> 校验通过，可提交
               </span>
             )}
@@ -776,7 +776,7 @@ export default function ReportEditorModal({
         <header className="border-b border-[var(--line)] bg-[var(--surface-soft)] p-[18px_20px] max-[761px]:px-[14px]">
           <div className="flex flex-wrap items-center gap-[14px_28px] max-[761px]:gap-3">
             <div>
-              <span className="mb-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">日报日期</span>
+              <span className="mb-1 block text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--ink-400)]">日报日期</span>
               <strong className="mr-2 text-[17px] text-[color:var(--ink-900)]">{formatDate(reportDate, true)}</strong>
               <span className="text-[11px] text-[color:var(--ink-500)]">{reportDate === today ? '今天' : '历史日报'}</span>
               <div className="ml-[10px] inline-flex items-center gap-1 align-middle">
@@ -807,16 +807,16 @@ export default function ReportEditorModal({
               </div>
             </div>
             <div>
-              <span className="mb-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">填报人</span>
+              <span className="mb-1 block text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--ink-400)]">填报人</span>
               <span className="inline-flex items-center gap-[7px] text-[12.5px] text-[color:var(--ink-800)]">
                 <Avatar name={actor?.name || '我'} size={20} />
                 <strong>{actor?.name || '我'}</strong>
                 {actor?.roleLabel && (
-                  <em className="text-[10.5px] not-italic text-[color:var(--ink-400)]">{actor.roleLabel}</em>
+                  <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">{actor.roleLabel}</em>
                 )}
               </span>
             </div>
-            <div className="ml-auto flex flex-wrap gap-[8px_18px] text-[11.5px] text-[color:var(--ink-500)] [&_.is-warn>strong]:text-[color:var(--warning-700)] [&_strong]:text-[14px] [&_strong]:text-[color:var(--ink-900)] max-[761px]:ml-0 max-[761px]:w-full max-[761px]:justify-between max-[761px]:border-x-0 max-[761px]:border-b-0 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line)] max-[761px]:pt-[10px] max-[481px]:gap-[6px_10px] max-[481px]:text-[10.5px] max-[481px]:[&_strong]:text-[12.5px]">
+            <div className="ml-auto flex flex-wrap gap-[8px_18px] text-[11.5px] text-[color:var(--ink-500)] [&_.is-warn>strong]:text-[color:var(--warning-700)] [&_strong]:text-[14px] [&_strong]:text-[color:var(--ink-900)] max-[761px]:ml-0 max-[761px]:w-full max-[761px]:justify-between max-[761px]:border-x-0 max-[761px]:border-b-0 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line)] max-[761px]:pt-[10px] max-[481px]:gap-[6px_10px] max-[481px]:text-[length:var(--text-meta)] max-[481px]:[&_strong]:text-[12.5px]">
               <span>
                 关联项目 <strong>{projectIds.length}</strong>
               </span>
@@ -834,10 +834,10 @@ export default function ReportEditorModal({
 
           <div className="mt-[14px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
             <div className="flex flex-wrap items-center gap-[7px]">
-              <span className="mr-1 block text-[10.5px] tracking-[0.04em] text-[color:var(--ink-400)]">当天关联项目</span>
+              <span className="mr-1 block text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--ink-400)]">当天关联项目</span>
               {selectedProjects.map((project) => (
                 <span
-                  className="inline-flex items-center gap-[6px] rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] py-1 pl-[9px] pr-[6px] text-[11px] text-[color:var(--ink-600)] [&>span]:text-[10px] [&>span]:tracking-[0.04em] [&>span]:text-[color:var(--accent-700)] [&>span]:[font-family:var(--font-display)] [&_button]:h-[17px] [&_button]:w-[17px] [&_button]:cursor-pointer [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-transparent [&_button]:leading-none [&_button]:text-[color:var(--ink-400)] [&_button:hover]:bg-[var(--surface-muted)] [&_button:hover]:text-[color:var(--danger-600)] [&_strong]:text-[11.5px] [&_strong]:text-[color:var(--ink-800)] [&_strong]:[font-weight:600]"
+                  className="inline-flex items-center gap-[6px] rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] py-1 pl-[9px] pr-[6px] text-[11px] text-[color:var(--ink-600)] [&>span]:text-[length:var(--text-meta)] [&>span]:tracking-[0.04em] [&>span]:text-[color:var(--accent-700)] [&>span]:[font-family:var(--font-display)] [&_button]:h-[17px] [&_button]:w-[17px] [&_button]:cursor-pointer [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-transparent [&_button]:leading-none [&_button]:text-[color:var(--ink-400)] [&_button:hover]:bg-[var(--surface-muted)] [&_button:hover]:text-[color:var(--danger-600)] [&_strong]:text-[11.5px] [&_strong]:text-[color:var(--ink-800)] [&_strong]:[font-weight:600]"
                   key={project.id}
                 >
                   <span>{project.code}</span>
@@ -897,7 +897,7 @@ export default function ReportEditorModal({
                         </span>
                         <span className="flex min-w-0 flex-col gap-[3px]">
                           <span className="flex items-center gap-[6px]">
-                            <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                            <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
                               {project.code}
                             </span>
                             <ProjectStatusBadge status={project.status} />
@@ -905,7 +905,7 @@ export default function ReportEditorModal({
                           <strong className="text-[12px] text-[color:var(--ink-800)] [font-weight:600]">
                             {project.name}
                           </strong>
-                          <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ink-400)]">
+                          <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                             <Avatar name={project.owner} size={13} /> {project.owner} · {project.progress}%
                           </span>
                         </span>
@@ -918,7 +918,7 @@ export default function ReportEditorModal({
             )}
           </div>
           {showIssues && !projectIds.length && (
-            <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">
+            <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--danger-600)]">
               请至少选择一个关联项目
             </p>
           )}
@@ -948,14 +948,14 @@ export default function ReportEditorModal({
                   return (
                     <div key={section.projectId}>
                       <header className="flex items-center gap-2 border-b border-[var(--line-soft)] px-[2px] pb-2 pt-[6px]">
-                        <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                        <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
                           {section.code}
                         </span>
                         <strong className="text-[12.5px] text-[color:var(--ink-800)]">{section.name}</strong>
-                        <span className="inline-flex items-center gap-1 text-[10.5px] text-[color:var(--ink-400)]">
+                        <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                           <Avatar name={section.owner} size={13} /> {section.owner} · 项目 {section.progress}%
                         </span>
-                        <span className="ml-auto text-[10.5px] text-[color:var(--ink-400)]">
+                        <span className="ml-auto text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                           {tasks.filter((task) => items[task.id]).length}/{tasks.length}
                         </span>
                       </header>
@@ -983,7 +983,7 @@ export default function ReportEditorModal({
                                     <strong className="text-[12.5px] leading-[1.45] text-[color:var(--ink-800)] [font-weight:600]">
                                       {task.title}
                                     </strong>
-                                    <span className="flex flex-wrap items-center gap-[6px] text-[10.5px] text-[color:var(--ink-400)] [&_em.is-risk]:bg-[var(--danger-50)] [&_em.is-risk]:text-[color:var(--danger-600)] [&_em.is-warn]:bg-[var(--warning-50)] [&_em.is-warn]:text-[color:var(--warning-700)] [&_em]:rounded-full [&_em]:bg-[var(--surface-muted)] [&_em]:px-[6px] [&_em]:py-[1px] [&_em]:text-[9.5px] [&_em]:not-italic [&_em]:text-[color:var(--ink-500)]">
+                                    <span className="flex flex-wrap items-center gap-[6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] [&_em.is-risk]:bg-[var(--danger-50)] [&_em.is-risk]:text-[color:var(--danger-600)] [&_em.is-warn]:bg-[var(--warning-50)] [&_em.is-warn]:text-[color:var(--warning-700)] [&_em]:rounded-full [&_em]:bg-[var(--surface-muted)] [&_em]:px-[6px] [&_em]:py-[1px] [&_em]:text-[length:var(--text-meta)] [&_em]:not-italic [&_em]:text-[color:var(--ink-500)]">
                                       {section.code} · {section.name}
                                       <em>{task.priority}</em>
                                       <em>{measureMethodLabel(method)}</em>
@@ -993,19 +993,19 @@ export default function ReportEditorModal({
                                   </span>
                                   <span className="flex flex-none items-center gap-4 max-[761px]:order-3 max-[761px]:w-full max-[761px]:justify-between max-[761px]:gap-2 max-[761px]:border-x-0 max-[761px]:border-b-0 max-[761px]:border-t max-[761px]:border-dashed max-[761px]:border-[var(--line-soft)] max-[761px]:pt-[6px] [&>span]:flex [&>span]:flex-col [&>span]:items-end [&>span]:gap-[2px] max-[761px]:[&>span]:items-start">
                                     <span>
-                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">计划</em>
+                                      <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">计划</em>
                                       <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
                                         {task.bacHours ?? 0}h
                                       </strong>
                                     </span>
                                     <span>
-                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">已记</em>
+                                      <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">已记</em>
                                       <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
                                         {task.acHours ?? 0}h
                                       </strong>
                                     </span>
                                     <span>
-                                      <em className="text-[9.5px] not-italic text-[color:var(--ink-400)]">剩余</em>
+                                      <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">剩余</em>
                                       <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-variant-numeric:tabular-nums] [font-weight:600] max-[481px]:text-[12px]">
                                         {task.remainingHours == null ? '—' : `${task.remainingHours}h`}
                                       </strong>
@@ -1013,7 +1013,7 @@ export default function ReportEditorModal({
                                   </span>
                                   {staged && (
                                     <span
-                                      className={`flex-none whitespace-nowrap rounded-full px-[7px] py-[2px] text-[9.5px] max-[761px]:order-2 max-[761px]:ml-auto ${
+                                      className={`flex-none whitespace-nowrap rounded-full px-[7px] py-[2px] text-[length:var(--text-meta)] max-[761px]:order-2 max-[761px]:ml-auto ${
                                         done
                                           ? 'bg-[var(--accent-600)] text-white'
                                           : 'bg-[var(--accent-50)] text-[color:var(--accent-700)]'
@@ -1141,7 +1141,7 @@ export default function ReportEditorModal({
                                       {method === 'checklist' && (
                                         <div className={fieldClass}>
                                           <span>检查项勾选</span>
-                                          <div className="flex flex-col gap-[6px] [&_label.is-checked]:opacity-55 [&_label_em]:ml-auto [&_label_em]:text-[10px] [&_label_em]:not-italic [&_label_em]:text-[color:var(--ink-400)] [&_label]:flex [&_label]:items-center [&_label]:gap-[7px] [&_label]:text-[11.5px] [&_label]:text-[color:var(--ink-600)]">
+                                          <div className="flex flex-col gap-[6px] [&_label.is-checked]:opacity-55 [&_label_em]:ml-auto [&_label_em]:text-[length:var(--text-meta)] [&_label_em]:not-italic [&_label_em]:text-[color:var(--ink-400)] [&_label]:flex [&_label]:items-center [&_label]:gap-[7px] [&_label]:text-[11.5px] [&_label]:text-[color:var(--ink-600)]">
                                             {(task.checklist || []).map((item) => {
                                               const baseChecked = item.checked;
                                               const selected = inline.checkedItemIds.includes(item.id);
@@ -1269,7 +1269,7 @@ export default function ReportEditorModal({
                                     </div>
 
                                     {inlineError && (
-                                      <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">
+                                      <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--danger-600)]">
                                         {inlineError}
                                       </p>
                                     )}
@@ -1336,13 +1336,13 @@ export default function ReportEditorModal({
                       key={project.id}
                     >
                       <div className="mb-2 flex flex-wrap items-center gap-[7px]">
-                        <span className="text-[10px] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+                        <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--accent-700)] [font-family:var(--font-display)]">
                           {project.code}
                         </span>
                         <strong className="text-[12.5px] text-[color:var(--ink-800)] [font-weight:600]">
                           {project.name}
                         </strong>
-                        <span className="text-[10.5px] text-[color:var(--ink-400)]">
+                        <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                           整体进度 {project.progress}%
                         </span>
                       </div>
@@ -1373,7 +1373,7 @@ export default function ReportEditorModal({
                         </label>
                       </div>
                       {generated && note.summary === generated && (
-                        <p className="m-0 mt-[6px] text-[10px] leading-[1.5] text-[color:var(--ink-400)]">
+                        <p className="m-0 mt-[6px] text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--ink-400)]">
                           小结已按当天点检自动生成，可直接修改；不需要时可清空。
                         </p>
                       )}
@@ -1406,7 +1406,7 @@ export default function ReportEditorModal({
                   onChange={(event) => updateForm('summary', event.target.value)}
                   placeholder="跨项目的整体节奏；只负责一个项目且已写项目小结时可留空"
                 />
-                {summaryError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人当日进展</p>}
+                {summaryError && <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人当日进展</p>}
               </label>
               <label className={fieldClass}>
                 <span>完成情况</span>
@@ -1452,7 +1452,7 @@ export default function ReportEditorModal({
                 onChange={(event) => updateForm('nextPlan', event.target.value)}
                 placeholder="跨项目的个人安排；项目计划已写时可留空"
               />
-              {nextPlanError && <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人次日计划</p>}
+              {nextPlanError && <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--danger-600)]">请填写至少一个项目的小结或计划，或补充个人次日计划</p>}
             </label>
           </div>
         </section>
@@ -1512,7 +1512,7 @@ export default function ReportEditorModal({
                       onChange={(event) => updateTempTask(row.key, { estimateHours: event.target.value })}
                     />
                     {showIssues && row.title.trim() && !(Number(row.estimateHours) > 0) && (
-                      <p className="m-0 text-[10.5px] leading-[1.5] text-[color:var(--danger-600)]">需要填写估算工时</p>
+                      <p className="m-0 text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--danger-600)]">需要填写估算工时</p>
                     )}
                   </label>
                   <label className={fieldClass}>

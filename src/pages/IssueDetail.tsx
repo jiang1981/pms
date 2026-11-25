@@ -205,7 +205,7 @@ export default function IssueDetail() {
     ],
     extra: issue.projectId ? (
       <Link
-        className="mt-2 inline-flex items-center gap-[6px] rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-[6px_9px] text-[10px] font-semibold text-[color:var(--accent-700)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]"
+        className="mt-2 inline-flex items-center gap-[6px] rounded-lg border border-[var(--line)] bg-[var(--surface-soft)] p-[6px_9px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]"
         to={`/projects/${issue.projectId}`}
       >
         <FolderKanban size={13} />
@@ -411,7 +411,7 @@ export default function IssueDetail() {
             <PriorityBadge priority={issue.severity} />
             <IssueStatusBadge status={issue.status} />
             {issue.isOverdue && (
-              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[9px] font-semibold text-[color:var(--danger-700)]">
+              <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]">
                 已逾期
               </span>
             )}
@@ -564,7 +564,7 @@ export default function IssueDetail() {
                 <i>/</i>
                 影响评估
               </span>
-              <div className="grid grid-cols-3 gap-[10px] max-[761px]:grid-cols-1 [&>div]:flex [&>div]:min-h-[86px] [&>div]:flex-col [&>div]:gap-[5px] [&>div]:rounded-[10px] [&>div]:border [&>div]:border-[var(--line)] [&>div]:bg-[var(--surface)] [&>div]:p-[12px_13px] [&>div>em]:text-[9.5px] [&>div>em]:not-italic [&>div>em]:leading-[1.5] [&>div>em]:text-[color:var(--ink-400)] [&>div>span:first-child]:text-[9.5px] [&>div>span:first-child]:font-semibold [&>div>span:first-child]:tracking-[0.04em] [&>div>span:first-child]:text-[color:var(--ink-400)] [&>div>strong]:text-[12px] [&>div>strong]:font-semibold [&>div>strong]:text-[color:var(--ink-800)] max-[761px]:[&>div]:min-h-0">
+              <div className="grid grid-cols-3 gap-[10px] max-[761px]:grid-cols-1 [&>div]:flex [&>div]:min-h-[86px] [&>div]:flex-col [&>div]:gap-[5px] [&>div]:rounded-[10px] [&>div]:border [&>div]:border-[var(--line)] [&>div]:bg-[var(--surface)] [&>div]:p-[12px_13px] [&>div>em]:text-[length:var(--text-meta)] [&>div>em]:not-italic [&>div>em]:leading-[1.5] [&>div>em]:text-[color:var(--ink-400)] [&>div>span:first-child]:text-[length:var(--text-meta)] [&>div>span:first-child]:font-semibold [&>div>span:first-child]:tracking-[0.04em] [&>div>span:first-child]:text-[color:var(--ink-400)] [&>div>strong]:text-[12px] [&>div>strong]:font-semibold [&>div>strong]:text-[color:var(--ink-800)] max-[761px]:[&>div]:min-h-0">
                 <div>
                   <span>Issue 类型</span>
                   <strong>{typeMeta.label}</strong>
@@ -604,7 +604,7 @@ export default function IssueDetail() {
                 处理结论
               </span>
               {issue.resolvedAt && (
-                <p className="mb-2 mt-0 text-[10px] leading-[1.6] text-[color:var(--ink-400)]">解决于 {formatDateTime(issue.resolvedAt)}</p>
+                <p className="mb-2 mt-0 text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]">解决于 {formatDateTime(issue.resolvedAt)}</p>
               )}
               {issue.resolution ? (
                 <p className="detail-text pre-line">{issue.resolution}</p>

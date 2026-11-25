@@ -111,12 +111,12 @@ function WorkspaceSwitcher() {
         disabled={!canSwitch}
         title={canSwitch ? '点击切换团队' : `当前归属：${current.teamName}`}
       >
-        <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[linear-gradient(135deg,#38796b,#2f6b5f)] font-[family-name:var(--font-display)] text-sm font-bold text-white">
+        <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[linear-gradient(135deg,var(--accent-500),var(--accent-600))] font-[family-name:var(--font-display)] text-sm font-bold text-white">
           {current.teamName.charAt(0)}
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <strong className="text-xs font-semibold text-[#eef3f0]">{current.teamName}</strong>
-          <span className="text-[10px] text-[#8ea49a]">{current.deptName || '未分配部门'}</span>
+          <span className="text-[length:var(--text-meta)] text-[#8ea49a]">{current.deptName || '未分配部门'}</span>
         </div>
         {canSwitch && <ArrowUpRight size={14} className="ml-auto shrink-0 text-[#71897d]" />}
       </button>
@@ -125,7 +125,7 @@ function WorkspaceSwitcher() {
         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-[10px] border border-solid border-[rgba(255,255,255,0.1)] bg-[#1e2a25] p-2 shadow-[0_8px_24px_rgba(0,0,0,0.3)]">
           <div className="mb-1.5 border-x-0 border-b border-t-0 border-solid border-[rgba(255,255,255,0.06)] px-1.5 pt-1 pb-2.5">
             <strong className="block text-xs font-semibold text-[#eef3f0]">切换工作团队</strong>
-            <span className="mt-0.5 block text-[10px] text-[#8ea49a]">
+            <span className="mt-0.5 block text-[length:var(--text-meta)] text-[#8ea49a]">
               你同时归属 {workspace.teams.length} 个团队，点击切换当前活动团队
             </span>
           </div>
@@ -153,7 +153,7 @@ function WorkspaceSwitcher() {
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <strong className="text-xs font-semibold text-[#eef3f0]">{team.teamName}</strong>
-                  <span className="text-[10px] text-[#8ea49a]">
+                  <span className="text-[length:var(--text-meta)] text-[#8ea49a]">
                     {team.deptName || '未分配部门'}
                     {team.position ? ` · ${team.position}` : ''}
                   </span>
@@ -416,10 +416,10 @@ function IdentitySwitcher() {
             <Avatar name={displayName} size={40} />
             <div className="flex min-w-0 flex-col gap-0.5">
               <strong className="text-sm font-[650] tracking-[-0.02em] text-[#f2f7f4]">{displayName}</strong>
-              <span className="text-[10px] text-[#8fa79c]">{displayRole}</span>
+              <span className="text-[length:var(--text-meta)] text-[#8fa79c]">{displayRole}</span>
             </div>
             <button
-              className="ml-auto grid h-[26px] w-[26px] place-items-center rounded-[8px] border-none bg-[rgba(255,255,255,0.06)] p-0 text-[#a9beb5] hover:bg-[rgba(255,255,255,0.12)] hover:text-[#eef4f0]"
+              className="ml-auto grid h-[26px] w-[26px] place-items-center rounded-[8px] border-none bg-[rgba(255,255,255,0.06)] p-0 text-[#a9beb5] hover:bg-[rgba(255,255,255,0.12)] hover:text-[var(--accent-50)]"
               aria-label="关闭个人信息"
               onClick={() => setOpen(false)}
             >
@@ -429,15 +429,15 @@ function IdentitySwitcher() {
 
           <dl className="m-0 mt-3 grid grid-cols-2 gap-x-3 gap-y-[9px]">
             <div>
-              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">工号</dt>
+              <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">工号</dt>
               <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{profile?.employeeId || '未登记'}</dd>
             </div>
             <div>
-              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">邮箱</dt>
+              <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">邮箱</dt>
               <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{profile?.email || '未登记'}</dd>
             </div>
             <div>
-              <dt className="text-[9px] font-semibold tracking-[0.1em] text-[#7c948a]">权限</dt>
+              <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">权限</dt>
               <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">
                 {actor ? `${actor.permissions.length} 项` : '—'}
               </dd>
@@ -449,7 +449,7 @@ function IdentitySwitcher() {
               {grantedGroups.map((group) => (
                 <span
                   key={group.label}
-                  className="inline-flex items-center gap-1 rounded-[7px] border border-solid border-[rgba(217,189,133,0.28)] bg-[rgba(217,189,133,0.1)] px-[7px] py-[3px] text-[9.5px] font-semibold text-[#dcc79b]"
+                  className="inline-flex items-center gap-1 rounded-[7px] border border-solid border-[rgba(217,189,133,0.28)] bg-[rgba(217,189,133,0.1)] px-[7px] py-[3px] text-[length:var(--text-meta)] font-semibold text-[#dcc79b]"
                 >
                   {group.label} <em className="not-italic text-[#f0e3c4]">{group.count}</em>
                 </span>
@@ -461,8 +461,8 @@ function IdentitySwitcher() {
             <button
               role="tab"
               aria-selected={tab === 'info'}
-              className={`rounded-[7px] border-none py-1.5 text-[10.5px] font-semibold transition-[background,color] duration-[160ms] ${
-                tab === 'info' ? 'bg-[#1f3d35]! text-[#eef4f0]!' : 'bg-transparent text-[#93aa9f]'
+              className={`rounded-[7px] border-none py-1.5 text-[length:var(--text-meta)] font-semibold transition-[background,color] duration-[160ms] ${
+                tab === 'info' ? 'bg-[#1f3d35]! text-[var(--accent-50)]!' : 'bg-transparent text-[#93aa9f]'
               }`}
               onClick={() => setTab('info')}
             >
@@ -471,8 +471,8 @@ function IdentitySwitcher() {
             <button
               role="tab"
               aria-selected={tab === 'switch'}
-              className={`rounded-[7px] border-none py-1.5 text-[10.5px] font-semibold transition-[background,color] duration-[160ms] ${
-                tab === 'switch' ? 'bg-[#1f3d35]! text-[#eef4f0]!' : 'bg-transparent text-[#93aa9f]'
+              className={`rounded-[7px] border-none py-1.5 text-[length:var(--text-meta)] font-semibold transition-[background,color] duration-[160ms] ${
+                tab === 'switch' ? 'bg-[#1f3d35]! text-[var(--accent-50)]!' : 'bg-transparent text-[#93aa9f]'
               }`}
               onClick={() => setTab('switch')}
             >
@@ -484,8 +484,8 @@ function IdentitySwitcher() {
             <div className="flex flex-col gap-[13px]">
               <section>
                 <header className="mb-[7px] flex items-baseline justify-between gap-2">
-                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">待我处理</span>
-                  <em className="text-[9.5px] not-italic text-[#8aa298]">{todoTotal ? `${todoTotal} 项` : '无'}</em>
+                  <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.12em] text-[#c3d4cc]">待我处理</span>
+                  <em className="text-[length:var(--text-meta)] not-italic text-[#8aa298]">{todoTotal ? `${todoTotal} 项` : '无'}</em>
                 </header>
                 {todos.length > 0 ? (
                   <ul className="m-0 flex list-none flex-col gap-[3px] p-0">
@@ -502,7 +502,7 @@ function IdentitySwitcher() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[10px] leading-[1.6] text-[#87a096]">
+                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[length:var(--text-meta)] leading-[1.6] text-[#87a096]">
                     评审、审批、逾期任务都不在你名下。
                   </p>
                 )}
@@ -510,14 +510,14 @@ function IdentitySwitcher() {
 
               <section>
                 <header className="mb-[7px] flex items-baseline justify-between gap-2">
-                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">消息分类</span>
-                  <em className="text-[9.5px] not-italic text-[#8aa298]">{unread ? `${unread} 条未读` : '全部已读'}</em>
+                  <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.12em] text-[#c3d4cc]">消息分类</span>
+                  <em className="text-[length:var(--text-meta)] not-italic text-[#8aa298]">{unread ? `${unread} 条未读` : '全部已读'}</em>
                 </header>
                 <div className="grid grid-cols-2 gap-[5px]">
                   {(inbox?.groups ?? []).map((group) => (
                     <button
                       key={group.key}
-                      className="flex items-center justify-between gap-1.5 rounded-[9px] border border-solid border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] px-[9px] py-[7px] text-[10.5px] text-[#cfdbd5] transition-[background,border-color] duration-[160ms] hover:border-[rgba(217,189,133,0.34)] hover:bg-[rgba(255,255,255,0.08)]"
+                      className="flex items-center justify-between gap-1.5 rounded-[9px] border border-solid border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] px-[9px] py-[7px] text-[length:var(--text-meta)] text-[#cfdbd5] transition-[background,border-color] duration-[160ms] hover:border-[rgba(217,189,133,0.34)] hover:bg-[rgba(255,255,255,0.08)]"
                       onClick={() => go(group.link)}
                     >
                       <span>{group.label}</span>
@@ -529,8 +529,8 @@ function IdentitySwitcher() {
 
               <section>
                 <header className="mb-[7px] flex items-baseline justify-between gap-2">
-                  <span className="text-[10px] font-semibold tracking-[0.12em] text-[#c3d4cc]">最近消息</span>
-                  <em className="text-[9.5px] not-italic text-[#8aa298]">{inbox?.total ?? 0} 条</em>
+                  <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.12em] text-[#c3d4cc]">最近消息</span>
+                  <em className="text-[length:var(--text-meta)] not-italic text-[#8aa298]">{inbox?.total ?? 0} 条</em>
                 </header>
                 {inbox?.latest?.length ? (
                   <ul className="m-0 flex list-none flex-col gap-[3px] p-0">
@@ -546,10 +546,10 @@ function IdentitySwitcher() {
                             } ${notification.read ? '' : 'shadow-[0_0_0_3px_rgba(217,189,133,0.16)]'}`}
                           />
                           <div className="flex min-w-0 flex-col gap-0.5">
-                            <strong className="truncate text-[11px] font-semibold text-[#e6efe9]">
+                            <strong className="truncate text-[11px] font-semibold text-[var(--accent-100)]">
                               {notification.title}
                             </strong>
-                            <em className="text-[9.5px] not-italic text-[#87a096]">
+                            <em className="text-[length:var(--text-meta)] not-italic text-[#87a096]">
                               {notification.kindMeta.label} · {timeAgo(notification.createdAt)}
                             </em>
                           </div>
@@ -558,7 +558,7 @@ function IdentitySwitcher() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[10px] leading-[1.6] text-[#87a096]">
+                  <p className="m-0 rounded-[8px] bg-[rgba(255,255,255,0.035)] px-[9px] py-2 text-[length:var(--text-meta)] leading-[1.6] text-[#87a096]">
                     消息中心还没有属于你的动态。
                   </p>
                 )}
@@ -566,7 +566,7 @@ function IdentitySwitcher() {
 
               <div className="flex flex-wrap gap-1.5 pt-[3px]">
                 <button
-                  className="inline-flex items-center gap-[5px] rounded-[8px] border-none bg-[#d9bd85] px-2.5 py-[7px] text-[10.5px] font-semibold text-[#15221c] no-underline transition-[background,color] duration-[160ms] hover:bg-[#e7cd9b]"
+                  className="inline-flex items-center gap-[5px] rounded-[8px] border-none bg-[#d9bd85] px-2.5 py-[7px] text-[length:var(--text-meta)] font-semibold text-[#15221c] no-underline transition-[background,color] duration-[160ms] hover:bg-[#e7cd9b]"
                   onClick={() => go('/notifications')}
                 >
                   <Bell size={14} />
@@ -574,7 +574,7 @@ function IdentitySwitcher() {
                 </button>
                 {unread > 0 && (
                   <button
-                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[10.5px] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[#eef4f0]!"
+                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[length:var(--text-meta)] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--accent-50)]!"
                     onClick={readAll}
                   >
                     <Check size={14} />
@@ -583,7 +583,7 @@ function IdentitySwitcher() {
                 )}
                 {can('system:role') && (
                   <Link
-                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[10.5px] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[#eef4f0]!"
+                    className="inline-flex items-center gap-[5px] rounded-[8px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-2.5 py-[7px] text-[length:var(--text-meta)] font-semibold text-[#bcd0c7]! no-underline transition-[background,color] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--accent-50)]!"
                     to="/system/roles"
                     onClick={() => setOpen(false)}
                   >
@@ -595,7 +595,7 @@ function IdentitySwitcher() {
             </div>
           ) : (
             <div className="flex flex-col gap-[13px]">
-              <span className="mb-[9px] block text-[9px] font-semibold tracking-[0.14em] text-[#8fa79c]">
+              <span className="mb-[9px] block text-[length:var(--text-meta)] font-semibold tracking-[0.14em] text-[#8fa79c]">
                 切换身份体验权限
               </span>
               <div className={`flex max-h-[min(320px,38vh)] flex-col gap-[3px] overflow-y-auto ${THIN_SCROLL}`}>
@@ -613,7 +613,7 @@ function IdentitySwitcher() {
                     <Avatar name={account.name} size={24} />
                     <div className="flex min-w-0 flex-col gap-px">
                       <strong className="text-[11.5px] font-semibold text-[#eaf1ed]">{account.name}</strong>
-                      <span className="text-[9.5px] text-[#8ea49a]">{account.roleLabel}</span>
+                      <span className="text-[length:var(--text-meta)] text-[#8ea49a]">{account.roleLabel}</span>
                     </div>
                     {account.name === (identity || actor?.name) && (
                       <Check size={15} className="ml-auto shrink-0 text-[#d9bd85]" />
@@ -621,7 +621,7 @@ function IdentitySwitcher() {
                   </button>
                 ))}
               </div>
-              <p className="mt-2.5 text-[9.5px] leading-[1.6] text-[#728b80]">
+              <p className="mt-2.5 text-[length:var(--text-meta)] leading-[1.6] text-[#728b80]">
                 演示环境以身份切换代替登录，权限与工作台内容会随角色变化。
               </p>
             </div>
@@ -639,10 +639,10 @@ function IdentitySwitcher() {
         <Avatar name={displayName} size={36} />
         <div className="flex flex-col gap-0.5">
           <strong className="text-xs font-semibold text-[#e6ede9]">{displayName}</strong>
-          <span className="text-[10px] text-[#829a8f]">{displayRole}</span>
+          <span className="text-[length:var(--text-meta)] text-[#829a8f]">{displayRole}</span>
         </div>
         {unread > 0 && (
-          <span className="ml-auto grid h-[18px] min-w-[18px] place-items-center rounded-[9px] bg-[#d9bd85] px-[5px] text-[10px] font-bold text-[#15221c]">
+          <span className="ml-auto grid h-[20px] min-w-[20px] place-items-center rounded-[9px] bg-[#d9bd85] px-[5px] text-[length:var(--text-meta)] font-bold text-[#15221c]">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
@@ -782,7 +782,7 @@ export default function Layout() {
               <strong className="[font-family:var(--font-display)] text-[19px] font-bold tracking-[0.08em]">
                 Insight
               </strong>
-              <span className="text-[8px] font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
+              <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
             </div>
           </NavLink>
           <button
@@ -799,7 +799,7 @@ export default function Layout() {
         <nav
           className={`-ml-[18px] mr-[-8px] flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto overscroll-contain pl-[18px] pr-2 [@media(max-height:820px)]:gap-0.5 ${THIN_SCROLL}`}
         >
-          <span className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
+          <span className="mb-1.5 px-3 text-[length:var(--text-meta)] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
             工作空间
           </span>
           <NavItem
@@ -846,7 +846,7 @@ export default function Layout() {
             <strong className="[font-family:var(--font-display)] text-[16px]! font-bold tracking-[0.08em]">
               Insight
             </strong>
-            <span className="text-[7px]! font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
+            <span className="text-[length:var(--text-meta)]! font-semibold tracking-[0.22em] text-[#8fa79c]">PROJECT OS</span>
           </div>
         </NavLink>
         <button

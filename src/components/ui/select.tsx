@@ -75,7 +75,7 @@ export function Select<T extends string>({
               'data-[state=open]:border-[var(--accent-500)] data-[state=open]:shadow-[0_0_0_3px_rgba(60,138,113,0.1)]',
               'disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[color:var(--ink-400)]',
               compact
-                ? 'h-[26px] w-auto rounded-[8px] py-0 pl-[9px] pr-[26px] text-[10px]'
+                ? 'h-[26px] w-auto rounded-[8px] py-0 pl-[9px] pr-[26px] text-[length:var(--text-meta)]'
                 : 'h-[39px] py-0 pr-[32px]',
               !compact && (current?.dotTone ? 'pl-[27px]' : 'pl-[13px]'),
               triggerClassName

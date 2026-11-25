@@ -63,7 +63,7 @@
 
 .stage4-mix span {
   color: var(--ink-500);
-  font-size: 10px;
+  font-size: var(--text-meta);
 }
 
 .stage4-mix b {
@@ -74,7 +74,7 @@
 
 .stage4-mix em {
   color: var(--ink-400);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 

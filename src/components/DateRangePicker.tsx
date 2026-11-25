@@ -482,7 +482,7 @@ export default function DateRangePicker({
                 <button
                   key={item.key}
                   type="button"
-                  className="h-6 cursor-pointer rounded-[6px] border-0 bg-[var(--surface-muted)] px-[9px] text-[10.5px] font-medium text-[var(--ink-600)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--accent-50)] hover:text-[var(--accent-700)] focus-visible:shadow-[0_0_0_2px_var(--accent-200)] focus-visible:outline-none"
+                  className="h-6 cursor-pointer rounded-[6px] border-0 bg-[var(--surface-muted)] px-[9px] text-[length:var(--text-meta)] font-medium text-[var(--ink-600)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--accent-50)] hover:text-[var(--accent-700)] focus-visible:shadow-[0_0_0_2px_var(--accent-200)] focus-visible:outline-none"
                   onClick={() => applyShortcut(item)}
                 >
                   {item.label}
@@ -587,7 +587,7 @@ export default function DateRangePicker({
                 <div key={monthLabel(month)} className="min-w-0 flex-[1_1_0]">
                   <div className="grid grid-cols-7 pb-[2px]">
                     {WEEKDAYS.map((weekday) => (
-                      <span key={weekday} className="flex h-6 items-center justify-center text-[10px] font-medium text-[var(--ink-400)]">
+                      <span key={weekday} className="flex h-6 items-center justify-center text-[length:var(--text-meta)] font-medium text-[var(--ink-400)]">
                         {weekday}
                       </span>
                     ))}
@@ -723,7 +723,7 @@ export default function DateRangePicker({
           )}
 
           <div className="mt-2 flex items-center justify-between gap-[10px] border-x-0 border-t border-b-0 border-solid border-[var(--line)] pt-2">
-            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] text-[var(--ink-500)] [font-variant-numeric:tabular-nums]">
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] text-[var(--ink-500)] [font-variant-numeric:tabular-nums]">
               {mode === 'single'
                 ? draftStart
                   ? dateToValue(draftStart)
@@ -737,14 +737,14 @@ export default function DateRangePicker({
             <span className="flex shrink-0 gap-1.5">
               <button
                 type="button"
-                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--line-strong)] bg-[var(--surface)] px-[10px] text-[10.5px] text-[var(--ink-600)] hover:border-[var(--ink-300)] hover:text-[var(--ink-800)]"
+                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--line-strong)] bg-[var(--surface)] px-[10px] text-[length:var(--text-meta)] text-[var(--ink-600)] hover:border-[var(--ink-300)] hover:text-[var(--ink-800)]"
                 onClick={() => commit(null, null)}
               >
                 清空
               </button>
               <button
                 type="button"
-                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--accent-600)] bg-[var(--accent-600)] px-3 text-[10.5px] font-semibold text-white hover:border-[var(--accent-700)] hover:bg-[var(--accent-700)] disabled:cursor-not-allowed disabled:border-[var(--line-strong)] disabled:bg-[var(--surface-muted)] disabled:text-[var(--ink-400)] disabled:hover:border-[var(--line-strong)] disabled:hover:bg-[var(--surface-muted)]"
+                className="h-[26px] cursor-pointer rounded-[6px] border border-solid border-[var(--accent-600)] bg-[var(--accent-600)] px-3 text-[length:var(--text-meta)] font-semibold text-white hover:border-[var(--accent-700)] hover:bg-[var(--accent-700)] disabled:cursor-not-allowed disabled:border-[var(--line-strong)] disabled:bg-[var(--surface-muted)] disabled:text-[var(--ink-400)] disabled:hover:border-[var(--line-strong)] disabled:hover:bg-[var(--surface-muted)]"
                 disabled={!canConfirm}
                 onClick={() => {
                   if (!draftStart) return;

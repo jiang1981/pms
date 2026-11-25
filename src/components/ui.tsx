@@ -53,10 +53,7 @@ export function avatarFontSize(size: number) {
   if (size >= 31) return 14;
   if (size >= 26) return 13;
   if (size >= 22) return 12;
-  if (size >= 20) return 11;
-  if (size >= 16) return 10;
-  if (size >= 13) return 9;
-  return 8;
+  return 11;
 }
 
 /** 相对亮度（WCAG 2.x）：用于按底色自动选择头像文字颜色 */

@@ -13,15 +13,15 @@ import { Select } from '../components/ui/select';
 
 const toolbarClass = 'mb-4 flex flex-wrap items-center gap-[10px]';
 const fieldClass = 'flex flex-col gap-[4px]';
-const fieldLabelClass = 'text-[9.5px] font-medium text-[color:var(--ink-500)]';
+const fieldLabelClass = 'text-[length:var(--text-meta)] font-medium text-[color:var(--ink-500)]';
 const selectTriggerClass = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
 const spacerClass = 'flex-1';
 const countsClass = 'ml-auto flex flex-wrap gap-[6px]';
 const countPillClass =
-  'rounded-[999px] bg-[var(--surface-muted)] px-[8px] py-[3px] text-[9.5px] text-[color:var(--ink-600)]';
+  'rounded-[999px] bg-[var(--surface-muted)] px-[8px] py-[3px] text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const countPillDangerClass = 'bg-[var(--danger-50)]! text-[color:var(--danger-700)]!';
 const countPillWarningClass = 'bg-[var(--warning-50)]! text-[color:var(--warning-700)]!';
-const tagClass = 'rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+const tagClass = 'rounded-[5px] px-[7px] py-[2px] text-[length:var(--text-meta)] font-semibold';
 const tagToneClass: Record<string, string> = {
   danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
   warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
@@ -29,7 +29,7 @@ const tagToneClass: Record<string, string> = {
   neutral: 'bg-[var(--surface-muted)] text-[color:var(--ink-600)]'
 };
 const noteClass =
-  'mt-2 rounded-r-[7px] border-l-2 border-[var(--line-strong)] bg-[var(--surface-soft)] px-[10px] py-[7px] text-[10.5px] leading-[1.6] text-[color:var(--ink-600)]';
+  'mt-2 rounded-r-[7px] border-l-2 border-[var(--line-strong)] bg-[var(--surface-soft)] px-[10px] py-[7px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-600)]';
 const itemClass =
   'grid grid-cols-[26px_minmax(0,1fr)_auto] gap-[10px] border-b border-[var(--line-soft)] px-[18px] py-3 last:border-b-0 max-[761px]:grid-cols-[24px_minmax(0,1fr)]';
 const itemAnomalyClass = 'bg-[linear-gradient(90deg,var(--danger-50),transparent_68%)]';
@@ -38,19 +38,19 @@ const itemActionsClass =
 const itemTitleClass =
   'flex flex-wrap items-center gap-[6px] text-[12px] font-semibold text-[color:var(--ink-900)]';
 const itemMetaClass =
-  'mt-1 flex flex-wrap gap-[10px] text-[10.5px] text-[color:var(--ink-500)]';
+  'mt-1 flex flex-wrap gap-[10px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const reviewHeadClass =
   'flex items-center gap-[10px] border-b border-[var(--line-soft)] bg-[var(--surface-soft)] px-[18px] py-[14px]';
 const reviewToolsClass =
   'flex items-center gap-2 border-b border-[var(--line-soft)] px-[18px] py-[10px]';
 const reviewToolsLabelClass =
-  'inline-flex cursor-pointer items-center gap-[5px] text-[10.5px] text-[color:var(--ink-500)]';
+  'inline-flex cursor-pointer items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const subBlockClass =
   'border-x-0 border-b-0 border-t border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[18px] pb-[14px] pt-[10px]';
 const subRowClass =
   'flex flex-wrap items-center gap-2 py-[5px] text-[12px] text-[color:var(--ink-700)]';
 const subTitleClass =
-  'mb-2 text-[10.5px] font-[650] tracking-[0.02em] text-[color:var(--ink-600)]';
+  'mb-2 text-[length:var(--text-meta)] font-[650] tracking-[0.02em] text-[color:var(--ink-600)]';
 const subGrowClass = 'min-w-[160px] flex-1';
 
 const ANOMALY_ORDER = [
@@ -238,7 +238,7 @@ export default function DailyReview() {
               </>
             ) : null
           ) : (
-            <span className="self-center whitespace-nowrap text-[10.5px] text-[color:var(--ink-500)]">
+            <span className="self-center whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
               {resultLabel(item.reviewResult)} · {item.reviewedBy || '—'}
             </span>
           )}
@@ -256,7 +256,7 @@ export default function DailyReview() {
     return (
       <section className="panel mb-[14px] overflow-hidden" key={group.projectId}>
         <div className={reviewHeadClass}>
-          <span className="tracking-[0.02em] text-[10.5px] text-[color:var(--ink-400)] [font-family:var(--font-display)]">
+          <span className="tracking-[0.02em] text-[length:var(--text-meta)] text-[color:var(--ink-400)] [font-family:var(--font-display)]">
             {group.projectCode}
           </span>
           <h3 className="text-[12.5px] font-[650] text-[color:var(--ink-900)]">{group.projectName}</h3>

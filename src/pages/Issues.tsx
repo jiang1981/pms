@@ -36,7 +36,7 @@ type FilterTab = 'all' | IssueStatus;
 type TypeFilter = 'all' | IssueType;
 
 const overdueTagClass =
-  'inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[9px] font-semibold text-[color:var(--danger-700)]';
+  'inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]';
 
 const issueGrid =
   'grid grid-cols-[minmax(0,1fr)_150px_130px_105px_100px_16px] items-center gap-[18px] max-[1181px]:grid-cols-[minmax(0,1fr)_130px_110px_100px_16px] max-[981px]:grid-cols-[minmax(0,1fr)_120px_100px_16px]';
@@ -237,8 +237,8 @@ export default function Issues() {
         </div>
       </div>
 
-      <div className="panel mb-[14px] flex items-center justify-between gap-[18px] rounded-[12px] p-[10px_13px] shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-[10px] [&_.segmented_button.active]:!bg-[var(--surface-muted)] [&_.segmented_button.active]:!shadow-none [&_.segmented]:!bg-transparent [&_.segmented]:!p-0 [&_.segmented]:flex-wrap [&_.segmented_button]:!h-[31px] [&_.segmented_button]:!px-[10px] max-[1181px]:[&_.segmented]:flex-nowrap max-[1181px]:[&_.segmented]:overflow-x-auto max-[1181px]:[&_.segmented]:pb-[2px]">
-        <div className="segmented">
+      <div className="panel mb-[14px] flex items-center justify-between gap-[18px] rounded-[12px] p-[10px_13px] shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-[10px]">
+        <div className="segmented segmented-strip flex-wrap">
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -316,7 +316,7 @@ export default function Issues() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className={`${issueGrid} border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1181px]:[&>*:nth-child(2)]:hidden max-[981px]:[&>*:nth-child(4)]:hidden max-[761px]:hidden`}>
+          <div className={`${issueGrid} border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1181px]:[&>*:nth-child(2)]:hidden max-[981px]:[&>*:nth-child(4)]:hidden max-[761px]:hidden`}>
             <span>Issue</span>
             <span>关联项目</span>
             <span>负责人</span>
@@ -348,39 +348,39 @@ export default function Issues() {
                       {issue.isOverdue && <span className={overdueTagClass}>已逾期</span>}
                     </div>
                     <h3 className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold tracking-[-0.005em] text-[color:var(--ink-900)]">{issue.title}</h3>
-                    <p className="mt-1 line-clamp-1 text-[10.5px] leading-[1.55] text-[color:var(--ink-400)]">{issue.description}</p>
+                    <p className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-400)]">{issue.description}</p>
                   </div>
                   <div className="flex min-w-0 flex-col gap-[2px]">
                     {issue.projectId ? (
                       <>
-                        <span className="inline-flex items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] font-medium text-[color:var(--ink-700)] [&_svg]:flex-none [&_svg]:text-[color:var(--ink-400)]">
+                        <span className="inline-flex items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)] [&_svg]:flex-none [&_svg]:text-[color:var(--ink-400)]">
                           <FolderKanban size={12} />
                           {issue.projectName}
                         </span>
-                        <em className="text-[9px] not-italic tracking-[0.03em] text-[color:var(--ink-400)] [font-family:var(--font-display)]">{issue.projectCode}</em>
+                        <em className="text-[length:var(--text-meta)] not-italic tracking-[0.03em] text-[color:var(--ink-400)] [font-family:var(--font-display)]">{issue.projectCode}</em>
                       </>
                     ) : (
-                      <span className="text-[10px] text-[color:var(--ink-300)]">未关联项目</span>
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-300)]">未关联项目</span>
                     )}
                   </div>
                   <div className="flex min-w-0 items-center gap-[7px]">
                     <Avatar name={issue.owner} size={27} />
                     <div className="flex min-w-0 flex-col gap-px">
-                      <strong className="text-[10.5px] font-medium text-[color:var(--ink-700)]">{issue.owner}</strong>
+                      <strong className="text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)]">{issue.owner}</strong>
                     </div>
                   </div>
                   <div
-                    className={`flex flex-col gap-px text-[10px] text-[color:var(--ink-600)] ${
+                    className={`flex flex-col gap-px text-[length:var(--text-meta)] text-[color:var(--ink-600)] ${
                       issue.isOverdue ? 'text-[color:var(--danger-600)] [&_em]:text-[color:var(--danger-600)]' : ''
                     }`}
                   >
                     <span>{issue.dueDate ? formatDate(issue.dueDate) : '未设置'}</span>
-                    <em className="text-[9px] not-italic text-[color:var(--ink-400)]">{dueLabel(issue)}</em>
+                    <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">{dueLabel(issue)}</em>
                   </div>
                   <div className="flex flex-col items-start gap-1 max-[761px]:self-start max-[761px]:pt-[2px]">
                     <IssueStatusBadge status={issue.status} />
                     {!active && issue.resolution && (
-                      <span className="text-[8.5px] text-[color:var(--ink-400)]">已记录结论</span>
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">已记录结论</span>
                     )}
                   </div>
                   <ChevronRight
@@ -391,7 +391,7 @@ export default function Issues() {
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-4 bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-1 max-[761px]:px-4 max-[761px]:py-[11px]">
+          <div className="flex items-center justify-between gap-4 bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-1 max-[761px]:px-4 max-[761px]:py-[11px]">
             <span>问题被看见，才有被解决的可能</span>
             <Pager state={paging} unit="条 Issue" sizes={[6, 12, 24]} flush />
           </div>

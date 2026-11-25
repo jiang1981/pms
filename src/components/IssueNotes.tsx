@@ -76,11 +76,11 @@ function IssueNoteCard({
           <Avatar name={note.author} size={14} />
           {note.author}
         </span>
-        <time className="text-[10.5px] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
+        <time className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
         {note.replyCount > 0 && (
           <button
             type="button"
-            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[10.5px] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
+            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
             onClick={onToggle}
           >
             <MessageCircle size={11} />
@@ -121,10 +121,10 @@ function IssueNoteCard({
         <div className="ml-[8px] mt-[12px] flex flex-col gap-[8px] border-l-2 border-[var(--accent-200)] pl-[14px] pt-[10px]">
           {replies.map((r) => (
             <div key={r.id} className="rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[11px] py-[9px]">
-              <header className="mb-[4px] flex items-center gap-[6px] text-[10.5px]">
+              <header className="mb-[4px] flex items-center gap-[6px] text-[length:var(--text-meta)]">
                 <Avatar name={r.author} size={11} />
                 <span className="text-[11px] font-semibold text-[color:var(--ink-800)]">{r.author}</span>
-                <time className="ml-auto text-[10px] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
+                <time className="ml-auto text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
               </header>
               <p className="whitespace-pre-wrap break-words text-[11.5px] leading-[1.5] text-[color:var(--ink-800)]">{renderWithMentions(r.content)}</p>
             </div>
@@ -142,8 +142,8 @@ function IssueNoteCard({
             rows={2}
             disabled={replyBusy}
           />
-          <div className="flex items-center justify-between text-[10px] text-[color:var(--ink-400)]">
-            <span className="text-[10.5px] text-[color:var(--ink-400)]">{draft.length}/500</span>
+          <div className="flex items-center justify-between text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{draft.length}/500</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -160,7 +160,7 @@ function IssueNoteCard({
       {(!open || note.replyCount === 0) && (
         <button
           type="button"
-          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[10.5px] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
+          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
           onClick={onToggle}
         >
           <MessageCircle size={10} />
@@ -282,7 +282,7 @@ export default function IssueNotes({
           <DetailKicker text="ISSUE NOTES" />
           <h2>Issue 备注</h2>
         </div>
-        <span className="mt-[3px] flex-none text-[10px] text-[color:var(--ink-400)]">{notes.length} 条</span>
+        <span className="mt-[3px] flex-none text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{notes.length} 条</span>
       </div>
 
       <div className="relative mb-[12px] border-b border-[var(--line-soft)] pb-[12px]">
@@ -394,7 +394,7 @@ export default function IssueNotes({
               />
             </label>
           </div>
-          <span className={`select-none text-[10.5px] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
+          <span className={`select-none text-[length:var(--text-meta)] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
             {noteInput.length}/500
             {noteAttachments.length > 0 && ` · ${noteAttachments.length} 个附件`}
           </span>

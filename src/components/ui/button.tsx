@@ -28,16 +28,16 @@ const buttonVariants = cva(
       variant: {
         primary: [
           'text-white',
-          'bg-[linear-gradient(180deg,#2a735b,var(--accent-700))]',
+          'bg-[linear-gradient(180deg,var(--btn-primary-from),var(--accent-700))]',
           'border-[var(--accent-700)]',
           'shadow-[0_5px_12px_rgba(29,90,70,0.2),inset_0_1px_rgba(255,255,255,0.12)]',
-          'hover:bg-[linear-gradient(180deg,#2e7d63,var(--accent-800))]',
+          'hover:bg-[linear-gradient(180deg,var(--btn-primary-hover-from),var(--accent-800))]',
           'hover:shadow-[0_8px_18px_rgba(29,90,70,0.24)]'
         ],
         secondary: [
           'text-[color:var(--ink-700)] bg-[var(--surface)]',
           'border-[var(--line-strong)] shadow-[var(--shadow-sm)]',
-          'hover:text-[color:var(--ink-900)] hover:border-[#c3cbc2] hover:bg-[var(--surface-soft)]'
+          'hover:text-[color:var(--ink-900)] hover:border-[var(--btn-secondary-hover-line)] hover:bg-[var(--surface-soft)]'
         ],
         ghost: [
           'text-[color:var(--ink-600)] bg-transparent border-transparent',
@@ -61,8 +61,8 @@ const buttonVariants = cva(
           'focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(212,98,89,0.22)]'
         ],
         dark: [
-          'text-[#edf3ef] bg-[#172b23] border-[#172b23]',
-          'hover:bg-[#203d31]'
+          'text-[color:var(--btn-dark-text)] bg-[var(--btn-dark-bg)] border-[var(--btn-dark-bg)]',
+          'hover:bg-[var(--btn-dark-bg-hover)]'
         ]
       },
       size: {

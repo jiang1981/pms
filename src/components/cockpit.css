@@ -73,7 +73,7 @@
   border-radius: 999px;
   background: var(--surface);
   color: var(--ink-600);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   cursor: pointer;
   transition: border-color 0.16s ease, color 0.16s ease;
 }
@@ -157,7 +157,7 @@
 }
 
 .cockpit-rate span {
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   letter-spacing: 0.06em;
   color: var(--ink-400);
   font-weight: 600;
@@ -172,7 +172,7 @@
 
 .cockpit-subtitle {
   margin: 16px 0 4px;
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   letter-spacing: 0.08em;
   font-weight: 700;
   color: var(--ink-400);
@@ -220,7 +220,7 @@
 }
 
 .cockpit-donut-center span {
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   color: var(--ink-400);
 }
 
@@ -265,7 +265,7 @@
 }
 
 .cockpit-bar-wrap em {
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-style: normal;
   color: var(--ink-400);
 }
@@ -296,7 +296,7 @@
 }
 
 .cockpit-metrics span {
-  font-size: 9px;
+  font-size: var(--text-meta);
   letter-spacing: 0.05em;
   font-weight: 600;
   color: var(--ink-400);
@@ -338,7 +338,7 @@
 }
 
 .cockpit-stalled em {
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-style: normal;
   color: var(--danger-600);
 }
@@ -389,13 +389,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   color: var(--ink-500);
 }
 
 .cockpit-project-meta em {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-style: normal;
   color: var(--ink-600);
 }
@@ -436,7 +436,7 @@
 }
 
 .cockpit-hotspots em {
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-style: normal;
   color: var(--ink-500);
   white-space: nowrap;
@@ -490,7 +490,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 10px;
+  font-size: var(--text-meta);
   color: var(--ink-400);
 }
 
@@ -518,7 +518,7 @@
 
 .cockpit-approval p {
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--ink-500);
 }
@@ -530,7 +530,7 @@
   padding: 4px 9px;
   border-radius: 999px;
   background: var(--surface-muted);
-  font-size: 10px;
+  font-size: var(--text-meta);
   color: var(--ink-600);
 }
 
@@ -569,7 +569,7 @@
   flex-shrink: 0;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-style: normal;
   font-weight: 700;
 }
@@ -589,13 +589,13 @@
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   color: var(--ink-500);
 }
 
 .cockpit-risk-meta em {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-style: normal;
   color: var(--ink-600);
 }
@@ -606,7 +606,7 @@
   border-left: 2px solid var(--warning-500);
   border-radius: 0 8px 8px 0;
   background: var(--warning-50);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   color: var(--ink-600);
 }

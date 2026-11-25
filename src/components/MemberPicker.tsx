@@ -396,7 +396,7 @@ export function MemberPicker({
                     </span>
                     {secondary && (
                       <span
-                        className="min-w-0 flex-[1_1_auto] overflow-hidden text-right text-ellipsis whitespace-nowrap text-[10px] leading-[20px] text-[var(--ink-500)]"
+                        className="min-w-0 flex-[1_1_auto] overflow-hidden text-right text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] leading-[20px] text-[var(--ink-500)]"
                         title={secondary}
                       >
                         {secondary}
@@ -451,7 +451,7 @@ export function MemberPicker({
                   {member.name}
                 </span>
                 {isPrimary && (
-                  <b className="ml-[2px] rounded-[3px] bg-[var(--accent-500)] px-[5px] text-[9px] font-medium leading-[14px] text-white">
+                  <b className="ml-[2px] rounded-[3px] bg-[var(--accent-500)] px-[5px] text-[length:var(--text-meta)] font-medium leading-[14px] text-white">
                     主责
                   </b>
                 )}
@@ -485,7 +485,7 @@ export function MemberPicker({
             </span>
           )}
           {isFull && !disabled && (
-            <span className="shrink-0 whitespace-nowrap text-[10.5px] text-[var(--ink-400)]">
+            <span className="shrink-0 whitespace-nowrap text-[length:var(--text-meta)] text-[var(--ink-400)]">
               已选满 {max} 位
             </span>
           )}

@@ -16,7 +16,7 @@ const summaryGridClass =
   'grid grid-cols-6 gap-3 max-[1181px]:grid-cols-3 max-[721px]:grid-cols-2';
 const summaryCardClass =
   'flex flex-col gap-[6px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-[14px] shadow-[var(--shadow-sm)]';
-const summaryLabelClass = 'text-[10.5px] text-[color:var(--ink-500)]';
+const summaryLabelClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const summaryValueClass =
   '[font-family:var(--font-display)] text-[22px] font-[650] leading-none';
 const summaryValueToneClass: Record<string, string> = {
@@ -25,12 +25,12 @@ const summaryValueToneClass: Record<string, string> = {
   warning: 'text-[color:var(--warning-700)]',
   success: 'text-[color:var(--accent-600)]'
 };
-const summaryHintClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const summaryHintClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const panelHeadClass =
   'panel-head flex items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
 const panelTitleClass =
   'm-0 [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
-const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const mutedClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const matrixClass = 'flex flex-col';
 const rowBaseClass =
   'border-b border-[var(--line-soft)] border-l-[3px] border-l-transparent last:border-b-0';
@@ -57,18 +57,18 @@ const rowScoreLifecycleClass =
 const rowTitleClass = 'flex min-w-0 flex-col gap-[3px] max-[981px]:[grid-area:title]';
 const rowTitleNameClass =
   'overflow-hidden text-ellipsis whitespace-nowrap text-[12.5px] font-[650] text-[color:var(--ink-900)]';
-const rowTitleMetaClass = 'not-italic text-[10px] text-[color:var(--ink-500)]';
+const rowTitleMetaClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const rowDimsClass =
   'flex flex-wrap gap-[5px] max-[981px]:[grid-area:dims] max-[421px]:hidden';
 const rowDimClass =
-  'whitespace-nowrap rounded-[6px] border border-[var(--line)] bg-[var(--surface-soft)] px-[7px] py-[2px] not-italic text-[9.5px] text-[color:var(--ink-600)]';
+  'whitespace-nowrap rounded-[6px] border border-[var(--line)] bg-[var(--surface-soft)] px-[7px] py-[2px] not-italic text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const rowDimDisabledClass = 'border-dashed text-[color:var(--ink-300)]';
 const rowFlagsClass =
   'flex flex-wrap gap-[5px] max-[981px]:justify-end max-[981px]:[grid-area:flags]';
 const rowProgressClass = 'flex items-center gap-2 max-[1181px]:hidden';
-const rowProgressValueClass = 'not-italic text-[10px] text-[color:var(--ink-500)]';
+const rowProgressValueClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const rowMetaClass =
-  'flex flex-wrap items-center gap-3 px-5 pb-[13px] pl-[100px] text-[10px] text-[color:var(--ink-500)] max-[1181px]:pl-[90px] max-[981px]:pl-5 max-[721px]:pb-3 max-[721px]:pl-[14px] max-[721px]:pr-[14px]';
+  'flex flex-wrap items-center gap-3 px-5 pb-[13px] pl-[100px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[1181px]:pl-[90px] max-[981px]:pl-5 max-[721px]:pb-3 max-[721px]:pl-[14px] max-[721px]:pr-[14px]';
 const rowNoteClass = 'text-[color:var(--ink-600)]';
 const rowNoteMissingClass = 'text-[color:var(--danger-700)]';
 const rowLinkClass =
@@ -77,7 +77,7 @@ const rowExpandClass = 'px-5 pb-4 max-[721px]:px-[14px] max-[721px]:pb-[14px]';
 
 const heatLegendClass = 'flex flex-wrap gap-[10px] px-5 pt-3';
 const heatKeyBaseClass =
-  "inline-flex items-center gap-[5px] text-[9.5px] text-[color:var(--ink-500)] before:h-[10px] before:w-[10px] before:rounded-[3px] before:border before:content-['']";
+  "inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] before:h-[10px] before:w-[10px] before:rounded-[3px] before:border before:content-['']";
 const heatKeySwatch: Record<string, string> = {
   idle: 'before:border-[var(--line-strong)] before:bg-[var(--surface-muted)]',
   normal: 'before:border-[var(--accent-200)] before:bg-[var(--accent-100)]',
@@ -101,18 +101,18 @@ const heatCellClass =
 const heatCellActiveClass =
   'border-[var(--accent-500)] shadow-[0_0_0_2px_var(--accent-100)] hover:border-[var(--accent-500)]';
 const heatCellValueClass = 'text-[11px] font-[650]';
-const heatCellMetaClass = 'whitespace-nowrap text-[8.5px] opacity-80';
-const heatCellEstimateClass = 'not-italic text-[8px] opacity-75';
+const heatCellMetaClass = 'whitespace-nowrap text-[length:var(--text-meta)] opacity-80';
+const heatCellEstimateClass = 'not-italic text-[length:var(--text-meta)] opacity-75';
 const heatTotalClass =
-  'inline-flex min-w-[46px] justify-center rounded-[6px] px-[7px] py-[3px] text-[10.5px] font-[650]';
-const heatTotalMetaClass = 'mt-[2px] block text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+  'inline-flex min-w-[46px] justify-center rounded-[6px] px-[7px] py-[3px] text-[length:var(--text-meta)] font-[650]';
+const heatTotalMetaClass = 'mt-[2px] block text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const heatDetailClass =
   'mx-5 mb-4 rounded-[11px] border border-[var(--line)] bg-[var(--surface-soft)] px-[15px] py-[13px]';
 const heatDetailTitleClass =
   'mb-[9px] mt-0 flex flex-wrap items-baseline gap-[10px] text-[11.5px] font-[650] text-[color:var(--ink-800)]';
 const memberBarsClass = 'flex flex-col gap-[7px]';
 const memberBarRowClass =
-  'grid grid-cols-[88px_minmax(0,1fr)_40px] items-center gap-[9px] text-[10px] text-[color:var(--ink-500)]';
+  'grid grid-cols-[88px_minmax(0,1fr)_40px] items-center gap-[9px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const heatBarClass = 'h-[9px] rounded-[5px]';
 const memberBarValueClass = 'text-right not-italic';
 const twoColClass =
@@ -125,19 +125,19 @@ const effortSegToneClass: Record<string, string> = {
   nonProject: 'bg-[var(--info-500)]',
   unplanned: 'bg-[var(--warning-500)]'
 };
-const effortLegendClass = 'mt-[9px] flex flex-wrap gap-3 text-[10px] text-[color:var(--ink-500)]';
+const effortLegendClass = 'mt-[9px] flex flex-wrap gap-3 text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const effortTotalValueClass = 'ml-auto font-[650] text-[color:var(--ink-800)]';
 const qualitySummaryClass =
   'grid grid-cols-2 gap-[10px] px-5 pb-1 pt-[14px] max-[721px]:grid-cols-1';
 const qualityCardClass =
   'flex flex-col gap-[3px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[13px] py-[11px]';
-const qualityLabelClass = 'text-[9.5px] text-[color:var(--ink-500)]';
+const qualityLabelClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const qualityValueClass =
   '[font-family:var(--font-display)] text-[19px] font-[650] text-[color:var(--ink-900)]';
-const qualityHintClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const qualityHintClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const qualityOverdueClass = 'mx-5 mb-4 mt-1 flex list-none flex-col gap-[5px] p-0';
 const qualityOverdueItemClass =
-  'flex items-center justify-between gap-[10px] rounded-[7px] bg-[var(--danger-50)] px-[9px] py-[6px] text-[10px]';
+  'flex items-center justify-between gap-[10px] rounded-[7px] bg-[var(--danger-50)] px-[9px] py-[6px] text-[length:var(--text-meta)]';
 const qualityOverdueLinkClass = 'text-[color:var(--danger-700)] no-underline';
 const qualityOverdueMetaClass = 'whitespace-nowrap text-[color:var(--ink-500)]';
 const changesGridClass =
@@ -145,10 +145,10 @@ const changesGridClass =
 const changesTitleClass = 'mb-2 mt-0 text-[11px] font-[650] text-[color:var(--ink-700)]';
 const riskListClass = 'm-0 flex list-none flex-col gap-[5px] p-0';
 const riskItemClass =
-  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[9px] py-[7px] text-[10px]';
+  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[9px] py-[7px] text-[length:var(--text-meta)]';
 const riskLinkClass =
   'min-w-[100px] flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink-700)] no-underline hover:text-[color:var(--accent-700)] hover:underline';
-const riskMetaClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const riskMetaClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const effortTableClass =
   'mb-[14px] [&_td]:px-[20px] [&_td]:py-[6px] [&_th]:px-[20px] [&_th]:py-[6px]';
 

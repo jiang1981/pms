@@ -37,7 +37,7 @@ const backLinkClass =
   'inline-flex items-center gap-[5px] text-[11px] font-medium text-[color:var(--ink-500)] no-underline transition-colors duration-150 hover:text-[color:var(--accent-700)]';
 
 const sectionHeadClass =
-  'mb-4 flex items-start gap-[13px] [&_h2]:[font-family:var(--font-display)] [&_h2]:text-[17px] [&_h2]:[font-weight:650] [&_h2]:tracking-[-0.025em] [&_h2]:text-[color:var(--ink-950)] [&_p]:mt-[3px] [&_p]:text-[9.5px] [&_p]:text-[color:var(--ink-400)] max-[481px]:[&_h2]:text-[15.5px]';
+  'mb-4 flex items-start gap-[13px] [&_h2]:[font-family:var(--font-display)] [&_h2]:text-[17px] [&_h2]:[font-weight:650] [&_h2]:tracking-[-0.025em] [&_h2]:text-[color:var(--ink-950)] [&_p]:mt-[3px] [&_p]:text-[length:var(--text-meta)] [&_p]:text-[color:var(--ink-400)] max-[481px]:[&_h2]:text-[15.5px]';
 
 function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
   const taskItems = section.items.filter((item) => item.taskId);
@@ -47,7 +47,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
     <section className="rounded-[13px] border border-[var(--line)] bg-[var(--surface-soft)] p-[19px_20px] print:break-inside-avoid max-[761px]:p-[15px]">
       <header className="flex items-center justify-between gap-4 max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[6px]">
         <div className="flex min-w-0 flex-wrap items-center gap-[9px]">
-          <span className="text-[9px] tracking-[0.04em] text-[color:var(--ink-400)] [font-family:var(--font-display)] [font-weight:600]">
+          <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[color:var(--ink-400)] [font-family:var(--font-display)] [font-weight:600]">
             {section.code}
           </span>
           <Link
@@ -64,14 +64,14 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
           </Link>
           <ProjectStatusBadge status={section.status} />
         </div>
-        <span className="inline-flex flex-none items-center gap-[5px] text-[10px] text-[color:var(--ink-500)]">
+        <span className="inline-flex flex-none items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
           <Avatar name={section.owner} size={22} />
           {section.owner}
         </span>
       </header>
 
       <div className="mt-[13px]">
-        <div className="mb-[6px] flex flex-wrap items-baseline gap-[10px] text-[9.5px] text-[color:var(--ink-400)]">
+        <div className="mb-[6px] flex flex-wrap items-baseline gap-[10px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
           <span className="text-[15px] tracking-[-0.03em] text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:650]">
             {section.progress}%
           </span>
@@ -88,7 +88,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
       {(section.summary || section.plan) && (
         <div className="mt-[13px] grid grid-cols-2 gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] p-[11px_13px] max-[761px]:grid-cols-1">
           <div>
-            <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+            <span className="text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
               项目当日小结
             </span>
             <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
@@ -96,7 +96,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
             </p>
           </div>
           <div>
-            <span className="text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+            <span className="text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
               项目次日计划
             </span>
             <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.75] text-[color:var(--ink-700)]">
@@ -108,7 +108,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
 
       {section.items.length ? (
         <div className="mt-[15px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
-          <h4 className="mb-[9px] flex items-center gap-[5px] text-[10px] text-[color:var(--ink-600)] [font-weight:600] [&_span]:ml-auto [&_span]:inline-flex [&_span]:h-4 [&_span]:min-w-4 [&_span]:items-center [&_span]:justify-center [&_span]:rounded-[4px] [&_span]:bg-[var(--surface-muted)] [&_span]:px-1 [&_span]:text-[8.5px] [&_span]:text-[color:var(--ink-400)] [&_svg]:text-[color:var(--accent-500)]">
+          <h4 className="mb-[9px] flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-600)] [font-weight:600] [&_span]:ml-auto [&_span]:inline-flex [&_span]:h-4 [&_span]:min-w-4 [&_span]:items-center [&_span]:justify-center [&_span]:rounded-[4px] [&_span]:bg-[var(--surface-muted)] [&_span]:px-1 [&_span]:text-[length:var(--text-meta)] [&_span]:text-[color:var(--ink-400)] [&_svg]:text-[color:var(--accent-500)]">
             <ClipboardCheck size={13} /> 当日任务进展
             <span>{section.items.length} 条</span>
           </h4>
@@ -122,15 +122,15 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
                 }`}
                 key={item.id}
               >
-                <div className="flex flex-wrap items-center gap-[9px] [&_em]:ml-auto [&_em]:text-[8.5px] [&_em]:not-italic [&_em]:text-[color:var(--ink-300)] [&_strong]:text-[10.5px] [&_strong]:text-[color:var(--ink-800)] [&_strong]:[font-weight:600] max-[761px]:[&_em]:ml-0 max-[761px]:[&_em]:w-full">
+                <div className="flex flex-wrap items-center gap-[9px] [&_em]:ml-auto [&_em]:text-[length:var(--text-meta)] [&_em]:not-italic [&_em]:text-[color:var(--ink-300)] [&_strong]:text-[length:var(--text-meta)] [&_strong]:text-[color:var(--ink-800)] [&_strong]:[font-weight:600] max-[761px]:[&_em]:ml-0 max-[761px]:[&_em]:w-full">
                   <strong>{item.taskTitle}</strong>
                   {item.taskId ? (
-                    <span className="text-[9.5px] tracking-normal text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:650] [&_i]:not-italic [&_i]:text-[color:var(--ink-300)]">
+                    <span className="text-[length:var(--text-meta)] tracking-normal text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:650] [&_i]:not-italic [&_i]:text-[color:var(--ink-300)]">
                       自报 {item.progressBefore}% <i>→</i> {item.progressAfter}%
                       {item.hours ? ` · ${item.hours}h` : ''}
                     </span>
                   ) : (
-                    <span className="text-[9.5px] text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:650]">
+                    <span className="text-[length:var(--text-meta)] text-[color:var(--accent-700)] [font-family:var(--font-display)] [font-weight:650]">
                       项目级进展
                     </span>
                   )}
@@ -145,24 +145,24 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
                   </em>
                 </div>
                 {item.note && (
-                  <p className="mt-1 whitespace-pre-line text-[10px] leading-[1.65] text-[color:var(--ink-600)]">
+                  <p className="mt-1 whitespace-pre-line text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-600)]">
                     {item.note}
                   </p>
                 )}
                 {item.remainingAfter != null && (
-                  <p className="mt-1 whitespace-pre-line text-[10px] leading-[1.65] text-[color:var(--ink-600)]">
+                  <p className="mt-1 whitespace-pre-line text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-600)]">
                     剩余工时 {item.remainingBefore ?? '—'}h → {item.remainingAfter}h
                     {item.remainingIncreaseReason ? `（上调原因：${item.remainingIncreaseReason}）` : ''}
                   </p>
                 )}
                 {(item.blockReason || item.blocker) && (
-                  <p className="mt-[5px] flex items-center gap-[5px] text-[9.5px] text-[color:var(--danger-600)]">
+                  <p className="mt-[5px] flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--danger-600)]">
                     <CircleAlert size={12} /> {item.blockParty ? `${item.blockParty}：` : ''}
                     {item.blockReason || item.blocker}
                   </p>
                 )}
                 {item.evidence?.length ? (
-                  <p className="mt-1 whitespace-pre-line text-[10px] leading-[1.65] text-[color:var(--ink-600)]">
+                  <p className="mt-1 whitespace-pre-line text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-600)]">
                     证据：
                     {item.evidence.map((evidence) => (
                       <a
@@ -182,7 +182,7 @@ function ProjectBlock({ section }: { section: DailyReportDetailSection }) {
           </div>
         </div>
       ) : (
-        <p className="py-[7px] text-[9.5px] text-[color:var(--ink-300)]">
+        <p className="py-[7px] text-[length:var(--text-meta)] text-[color:var(--ink-300)]">
           该日报未填写项目任务进展。
         </p>
       )}
@@ -296,7 +296,7 @@ export default function ReportDetail() {
             </>
           ) : (
             <>
-              <span className="mr-1 inline-flex items-center gap-[5px] text-[10.5px] font-semibold text-[color:var(--accent-600)]">
+              <span className="mr-1 inline-flex items-center gap-[5px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-600)]">
                 <CheckCircle2 size={14} /> 已提交{report.late ? ' · 迟报' : ''}
               </span>
               <button className="btn btn-secondary btn-sm" onClick={() => window.print()}>
@@ -317,18 +317,18 @@ export default function ReportDetail() {
         <article className="relative overflow-hidden rounded-[18px] border border-[var(--line)] bg-[var(--surface)] shadow-[0_14px_44px_rgba(25,43,33,0.07)] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-[linear-gradient(90deg,var(--accent-800),var(--accent-500)_42%,var(--gold-500))] print:border-0 print:shadow-none max-[901px]:shadow-[var(--shadow-card)]">
           <header className="relative border-b border-[var(--line)] bg-[radial-gradient(600px_240px_at_100%_-40%,rgba(194,160,100,0.12),transparent_65%),radial-gradient(460px_200px_at_-10%_0%,rgba(60,138,113,0.08),transparent_70%),linear-gradient(180deg,#fdfdfa,#ffffff)] p-[34px_38px_27px] max-[761px]:p-[26px_20px_21px]">
             <div className="mb-[25px] flex items-center justify-between gap-4 max-[761px]:mb-[19px]">
-              <span className="inline-flex items-center gap-2 text-[9px] uppercase tracking-[0.16em] text-[color:var(--ink-400)] [font-weight:700] [&_i]:h-px [&_i]:w-[18px] [&_i]:bg-[var(--line-strong)] max-[761px]:text-[8px] max-[761px]:tracking-[0.1em]">
+              <span className="inline-flex items-center gap-2 text-[length:var(--text-meta)] uppercase tracking-[0.16em] text-[color:var(--ink-400)] [font-weight:700] [&_i]:h-px [&_i]:w-[18px] [&_i]:bg-[var(--line-strong)] max-[761px]:text-[length:var(--text-meta)] max-[761px]:tracking-[0.1em]">
                 Insight · PROJECT OS <i /> DAILY REPORT
               </span>
               <ReportStatusBadge status={report.status} />
             </div>
-            <span className="mb-[7px] inline-block text-[10px] tracking-[0.08em] text-[color:var(--accent-600)] [font-weight:700]">
+            <span className="mb-[7px] inline-block text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--accent-600)] [font-weight:700]">
               {formatDate(report.reportDate, true)}
             </span>
             <h1 className="max-w-[760px] text-[clamp(24px,2.4vw,31px)] leading-[1.28] tracking-[-0.04em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650]">
               {formatDate(report.reportDate, true)} · {report.author}的日报
             </h1>
-            <div className="mt-[18px] flex flex-wrap items-center gap-[14px_18px] text-[10px] text-[color:var(--ink-500)] [&>span]:inline-flex [&>span]:items-center [&>span]:gap-[5px]">
+            <div className="mt-[18px] flex flex-wrap items-center gap-[14px_18px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] [&>span]:inline-flex [&>span]:items-center [&>span]:gap-[5px]">
               <span>
                 <CalendarDays size={13} />
                 报告日期 {formatDate(report.reportDate, true)}
@@ -352,37 +352,37 @@ export default function ReportDetail() {
 
           <div className="mx-[38px] mb-[6px] mt-5 grid grid-cols-5 rounded-[12px] border border-[var(--line)] bg-[var(--surface-soft)] [&>div]:flex [&>div]:flex-col [&>div]:gap-[5px] [&>div]:border-r [&>div]:border-[var(--line)] [&>div]:p-[16px_18px] [&>div:last-child]:border-r-0 [&>div>strong]:text-[21px] [&>div>strong]:tracking-[-0.04em] [&>div>strong]:text-[color:var(--ink-950)] [&>div>strong]:[font-family:var(--font-display)] [&>div>strong]:[font-weight:650] max-[761px]:mx-5 max-[761px]:mb-1 max-[761px]:mt-4 max-[761px]:grid-cols-3 max-[761px]:[&>div]:border-b max-[761px]:[&>div]:p-[12px_14px] max-[761px]:[&>div:nth-child(3)]:border-r-0 max-[761px]:[&>div:nth-child(4)]:border-b-0 max-[761px]:[&>div:nth-child(5)]:border-b-0 max-[481px]:grid-cols-2 max-[481px]:[&>div:nth-child(3)]:border-r max-[481px]:[&>div:nth-child(4)]:border-r-0">
             <div>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <Layers size={12} /> 覆盖项目
               </span>
               <strong>{sections.length}</strong>
             </div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <ClipboardCheck size={12} /> 任务进展
               </span>
               <strong>{taskItems.length}</strong>
             </div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <CheckCircle2 size={12} /> 本次完成
               </span>
               <strong>{completedCount}</strong>
             </div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <Clock3 size={12} /> 当日工时
               </span>
               <strong>{report.totalHours ?? 0}h</strong>
             </div>
             <div>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <TrendingUp size={12} /> 平均项目进度
               </span>
               <strong>{averageProgress}%</strong>
             </div>
             <div className={riskCount ? '[&>strong]:!text-[color:var(--danger-600)]' : ''}>
-              <span className="inline-flex items-center gap-1 text-[9px] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
+              <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-weight:600]">
                 <CircleAlert size={12} /> 风险项
               </span>
               <strong>{riskCount}</strong>
@@ -392,7 +392,7 @@ export default function ReportDetail() {
           <div className="px-[38px] pb-3 pt-2 max-[761px]:px-5 max-[761px]:pb-2 max-[761px]:pt-1">
             <section className="border-b border-[var(--line)] py-[25px] print:break-inside-avoid max-[761px]:py-[21px]">
               <header className={sectionHeadClass}>
-                <span className="pt-1 text-[9.5px] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
+                <span className="pt-1 text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
                   01
                 </span>
                 <div>
@@ -407,7 +407,7 @@ export default function ReportDetail() {
 
             <section className="border-b border-[var(--line)] py-[25px] print:break-inside-avoid max-[761px]:py-[21px]">
               <header className={sectionHeadClass}>
-                <span className="pt-1 text-[9.5px] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
+                <span className="pt-1 text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
                   02
                 </span>
                 <div>
@@ -423,7 +423,7 @@ export default function ReportDetail() {
                   ))}
                 </div>
               ) : (
-                <div className="flex items-center gap-3 rounded-[11px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-[17px] text-[color:var(--ink-400)] [&_.btn]:ml-auto [&_p]:mt-[2px] [&_p]:text-[10px] [&_p]:text-[color:var(--ink-400)] [&_strong]:text-[11px] [&_strong]:text-[color:var(--ink-700)] max-[761px]:flex-wrap max-[761px]:items-start max-[761px]:[&_.btn]:ml-0">
+                <div className="flex items-center gap-3 rounded-[11px] border border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-[17px] text-[color:var(--ink-400)] [&_.btn]:ml-auto [&_p]:mt-[2px] [&_p]:text-[length:var(--text-meta)] [&_p]:text-[color:var(--ink-400)] [&_strong]:text-[11px] [&_strong]:text-[color:var(--ink-700)] max-[761px]:flex-wrap max-[761px]:items-start max-[761px]:[&_.btn]:ml-0">
                   <FolderKanban size={20} />
                   <div>
                     <strong>这份日报还没有关联项目</strong>
@@ -443,7 +443,7 @@ export default function ReportDetail() {
 
             <section className="border-b border-[var(--line)] py-[25px] print:break-inside-avoid max-[761px]:py-[21px]">
               <header className={sectionHeadClass}>
-                <span className="pt-1 text-[9.5px] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
+                <span className="pt-1 text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
                   03
                 </span>
                 <div>
@@ -458,7 +458,7 @@ export default function ReportDetail() {
 
             <section className="border-b border-[var(--line)] py-[25px] print:break-inside-avoid max-[761px]:py-[21px]">
               <header className={sectionHeadClass}>
-                <span className="pt-1 text-[9.5px] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
+                <span className="pt-1 text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
                   04
                 </span>
                 <div>
@@ -479,7 +479,7 @@ export default function ReportDetail() {
 
             <section className="py-[25px] print:break-inside-avoid max-[761px]:py-[21px]">
               <header className={sectionHeadClass}>
-                <span className="pt-1 text-[9.5px] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
+                <span className="pt-1 text-[length:var(--text-meta)] tracking-[0.08em] text-[color:var(--gold-600)] [font-family:var(--font-display)] [font-weight:700]">
                   05
                 </span>
                 <div>
@@ -493,7 +493,7 @@ export default function ReportDetail() {
             </section>
           </div>
 
-          <footer className="flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[38px] py-[17px] text-[9px] text-[color:var(--ink-400)] [&_span]:inline-flex [&_span]:items-center [&_span]:gap-[5px] [&_svg]:text-[color:var(--gold-600)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[5px] max-[761px]:p-[14px_20px]">
+          <footer className="flex items-center justify-between gap-4 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[38px] py-[17px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] [&_span]:inline-flex [&_span]:items-center [&_span]:gap-[5px] [&_svg]:text-[color:var(--gold-600)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[5px] max-[761px]:p-[14px_20px]">
             <span>
               <Sparkles size={13} /> Insight PROJECT OS · 让交付有迹可循
             </span>
@@ -521,13 +521,13 @@ export default function ReportDetail() {
                     to={`/projects/${section.projectId}`}
                     className="grid grid-cols-[minmax(0,1fr)_auto] gap-[3px_8px] px-[17px] py-[10px] no-underline transition-colors hover:bg-[var(--surface-soft)]"
                   >
-                    <span className="col-start-1 text-[8.5px] tracking-[0.03em] text-[color:var(--ink-400)] [font-family:var(--font-display)] [font-weight:600]">
+                    <span className="col-start-1 text-[length:var(--text-meta)] tracking-[0.03em] text-[color:var(--ink-400)] [font-family:var(--font-display)] [font-weight:600]">
                       {section.code}
                     </span>
-                    <strong className="col-start-1 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] text-[color:var(--ink-800)] [font-weight:600]">
+                    <strong className="col-start-1 overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-800)] [font-weight:600]">
                       {section.name}
                     </strong>
-                    <span className="col-start-1 flex items-center gap-[7px] [&_.progress-track]:max-w-[120px] [&_em]:text-[8.5px] [&_em]:not-italic [&_em]:text-[color:var(--ink-400)]">
+                    <span className="col-start-1 flex items-center gap-[7px] [&_.progress-track]:max-w-[120px] [&_em]:text-[length:var(--text-meta)] [&_em]:not-italic [&_em]:text-[color:var(--ink-400)]">
                       <ProgressBar value={section.progress} height={4} />
                       <em>{section.progress}%</em>
                     </span>

@@ -120,7 +120,7 @@ function CriteriaList({ value }: { value: string }) {
     <ol className="m-0 flex list-none flex-col gap-[9px] p-0">
       {lines.map((line, index) => (
         <li key={`${line}-${index}`} className="flex items-start gap-[10px]">
-          <span className="mt-[1px] inline-flex h-[20px] w-[20px] flex-none items-center justify-center rounded-[6px] bg-[var(--accent-50)] text-[9px] font-semibold text-[color:var(--accent-700)] [font-family:var(--font-display)]">
+          <span className="mt-[1px] inline-flex h-[20px] w-[20px] flex-none items-center justify-center rounded-[6px] bg-[var(--accent-50)] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)] [font-family:var(--font-display)]">
             {index + 1}
           </span>
           <p className="text-[12px] leading-[1.8] text-[color:var(--ink-700)] max-[761px]:leading-[1.7]">{line}</p>
@@ -250,11 +250,11 @@ function NoteCardWithReplies({
           <Avatar name={note.author} size={14} />
           {note.author}
         </span>
-        <time className="text-[10.5px] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
+        <time className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{formatDateTime(note.createdAt)}</time>
         {note.replyCount > 0 && (
           <button
             type="button"
-            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[10.5px] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
+            className="ml-auto inline-flex cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] py-[2px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] transition-[background-color,color] hover:bg-[var(--surface-muted)] hover:text-[color:var(--accent-600)]"
             onClick={onToggle}
           >
             <MessageCircle size={11} />
@@ -298,10 +298,10 @@ function NoteCardWithReplies({
         <div className="ml-[8px] mt-[12px] flex flex-col gap-[8px] border-l-2 border-[var(--accent-200)] pl-[14px] pt-[10px]">
           {replies.map((r) => (
             <div key={r.id} className="rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-soft)] px-[11px] py-[9px]">
-              <header className="mb-[4px] flex items-center gap-[6px] text-[10.5px]">
+              <header className="mb-[4px] flex items-center gap-[6px] text-[length:var(--text-meta)]">
                 <Avatar name={r.author} size={11} />
                 <span className="text-[11px] font-semibold text-[color:var(--ink-800)]">{r.author}</span>
-                <time className="ml-auto text-[10px] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
+                <time className="ml-auto text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{formatDateTime(r.createdAt)}</time>
               </header>
               <p className="whitespace-pre-wrap break-words text-[11.5px] leading-[1.5] text-[color:var(--ink-800)]">
                 {renderWithMentions(r.content, r.mentionedNames)}
@@ -322,8 +322,8 @@ function NoteCardWithReplies({
             rows={2}
             disabled={replyBusy}
           />
-          <div className="flex items-center justify-between text-[10px] text-[color:var(--ink-400)]">
-            <span className="text-[10.5px] text-[color:var(--ink-400)]">{draft.length}/500</span>
+          <div className="flex items-center justify-between text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{draft.length}/500</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -340,7 +340,7 @@ function NoteCardWithReplies({
       {(!open || note.replyCount === 0) && (
         <button
           type="button"
-          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[10.5px] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
+          className="mt-[10px] inline-flex cursor-pointer items-center gap-[4px] rounded-[12px] border border-[var(--line-soft)] bg-transparent px-[8px] py-[3px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] transition-[border-color,color,background-color] hover:border-[var(--accent-500)] hover:bg-[color-mix(in_srgb,var(--accent-500)_6%,transparent)] hover:text-[color:var(--accent-600)]"
           onClick={onToggle}
         >
           <MessageCircle size={10} />
@@ -1016,7 +1016,7 @@ export default function RequirementDetail() {
             )}
           </div>
           {activeChange && (
-            <div className="mt-[10px] inline-flex items-center gap-[5px] rounded-full border border-[var(--warning-200)] bg-[var(--warning-50)] px-[10px] py-[4px] text-[10px] leading-[1.5] text-[color:var(--warning-700)] [&>svg]:shrink-0 [&>svg]:text-[color:var(--warning-500)]">
+            <div className="mt-[10px] inline-flex items-center gap-[5px] rounded-full border border-[var(--warning-200)] bg-[var(--warning-50)] px-[10px] py-[4px] text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--warning-700)] [&>svg]:shrink-0 [&>svg]:text-[color:var(--warning-500)]">
               <CircleDot size={11} />
               变更 <strong>{activeChange.code}</strong> 评审中，以下为变更预览内容
             </div>
@@ -1142,7 +1142,7 @@ export default function RequirementDetail() {
                   <strong className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[color:var(--ink-900)]">
                     {displayed.docName}
                   </strong>
-                  <em className="not-italic text-[10px] text-[color:var(--ink-400)]">
+                  <em className="not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                     {formatDocSize(displayed.docSize)}
                   </em>
                   <Download size={13} />
@@ -1158,7 +1158,7 @@ export default function RequirementDetail() {
                   <strong className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[color:var(--ink-900)]">
                     {docLinkLabel(displayed.docUrl)}
                   </strong>
-                  <em className="not-italic text-[10px] text-[color:var(--ink-400)]">在线文档</em>
+                  <em className="not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]">在线文档</em>
                 </a>
               ) : (
                 <p className="not-italic text-[11.5px] leading-[1.7] text-[color:var(--ink-500)]">
@@ -1361,7 +1361,7 @@ export default function RequirementDetail() {
                               <Avatar name={changeToShow!.applicant} size={16} /> {changeToShow!.applicant} 发起
                             </span>
                           </div>
-                          <p className="m-0 text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
+                          <p className="m-0 text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]">
                             {activeChange
                               ? `本次评审内容共 ${changeToShow!.diff.length} 项 · 按节点顺序审批，最后一个节点通过后新内容才写回需求`
                               : `本次评审内容共 ${changeToShow!.diff.length} 项 · ${changeToShow!.statusLabel}，以下为节点审批留痕`}
@@ -1381,7 +1381,7 @@ export default function RequirementDetail() {
                           )}
                         </div>
                       ) : (
-                        <p className="mb-[11px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
+                        <p className="mb-[11px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]">
                           按审批流定义的节点顺序提交结论，任意节点驳回即结束流程
                         </p>
                       )}
@@ -1402,7 +1402,7 @@ export default function RequirementDetail() {
                         }
                       />
                       {reviewTip && (
-                        <p className="mt-[11px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[10px] text-[10px] leading-[1.6] text-[color:var(--ink-400)]">
+                        <p className="mt-[11px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[10px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]">
                           {reviewTip}
                         </p>
                       )}
@@ -1438,7 +1438,7 @@ export default function RequirementDetail() {
                 <DetailKicker text="REVIEW NOTES" />
                 <h2>需求备注</h2>
               </div>
-              <span className="mt-[3px] flex-none text-[10px] text-[color:var(--ink-400)]">{notes.length} 条</span>
+              <span className="mt-[3px] flex-none text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{notes.length} 条</span>
             </div>
 
             {can('requirement:create') && (
@@ -1561,7 +1561,7 @@ export default function RequirementDetail() {
                       />
                     </label>
                   </div>
-                  <span className={`select-none text-[10.5px] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
+                  <span className={`select-none text-[length:var(--text-meta)] ${noteInput.length >= 450 ? 'text-[color:var(--warning)]' : 'text-[color:var(--ink-400)]'}`}>
                     {noteInput.length}/500
                     {noteAttachments.length > 0 && ` · ${noteAttachments.length} 个附件`}
                   </span>

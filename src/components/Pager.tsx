@@ -25,7 +25,7 @@ function pageSlots(page: number, pageCount: number): (number | 'gap')[] {
 }
 
 const BTN_CLASS =
-  'inline-flex h-[25px] min-w-[25px] cursor-pointer items-center justify-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[5px] py-0 text-[10px] text-[color:var(--ink-600)] transition-[border-color,background-color,color] duration-[160ms] hover:border-[var(--accent-500)] hover:text-[color:var(--accent-800)] disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex h-[25px] min-w-[25px] cursor-pointer items-center justify-center rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[5px] py-0 text-[length:var(--text-meta)] text-[color:var(--ink-600)] transition-[border-color,background-color,color] duration-[160ms] hover:border-[var(--accent-500)] hover:text-[color:var(--accent-800)] disabled:cursor-not-allowed disabled:opacity-40';
 
 export function Pager<T>({ state, unit, sizes = [], flush = false }: Props<T>) {
   const { total, page, pageCount, pageSize, from, to, setPage, setPageSize } = state;
@@ -35,7 +35,7 @@ export function Pager<T>({ state, unit, sizes = [], flush = false }: Props<T>) {
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-end gap-[12px] text-[9.5px] text-[color:var(--ink-500)]',
+        'flex flex-wrap items-center justify-end gap-[12px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]',
         'max-[760px]:justify-start max-[760px]:gap-[8px]',
         flush ? 'border-t-0 bg-transparent p-0' : 'border-t border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[12px]'
       )}

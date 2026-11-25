@@ -31,8 +31,8 @@ const scoreToneClass: Record<string, string> = {
   red: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]'
 };
 const headlineClass = 'flex flex-wrap items-center gap-[6px]';
-const mutedClass = 'text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
-const subClass = 'mt-[5px] text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]';
+const mutedClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
+const subClass = 'mt-[5px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 /* 等级行按逻辑块换行：块内 nowrap，窄屏最多断成「当日计算…」/「→ 暂生效…」两行，不会碎成单字 */
 const levelLineClass = 'group/tip relative inline-flex flex-wrap items-center gap-x-[4px] gap-y-[2px]';
 const levelChunkClass = 'inline-flex items-center gap-[3px] whitespace-nowrap';
@@ -48,16 +48,16 @@ const levelTipButtonClass =
   'inline-flex h-[15px] w-[15px] items-center justify-center rounded-full border-0 bg-transparent p-0 text-[color:var(--ink-400)] transition-colors hover:text-[color:var(--ink-600)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]';
 /* 气泡从图标向左展开：图标恒在行尾，向左扩展不会越过视口右缘；whitespace-normal 抵消外层 nowrap，保证气泡内文字换行 */
 const levelTipBubbleClass =
-  'pointer-events-none absolute right-0 top-[calc(100%+6px)] z-30 w-[272px] max-w-[calc(100vw-130px)] whitespace-normal rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[10px] font-normal leading-[1.6] text-[color:var(--ink-600)] opacity-0 shadow-[var(--shadow-card)] transition-opacity duration-150 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100';
+  'pointer-events-none absolute right-0 top-[calc(100%+6px)] z-30 w-[272px] max-w-[calc(100vw-130px)] whitespace-normal rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[length:var(--text-meta)] font-normal leading-[1.6] text-[color:var(--ink-600)] opacity-0 shadow-[var(--shadow-card)] transition-opacity duration-150 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100';
 const dimStripClass =
   'grid grid-cols-5 gap-2 px-[18px] pb-[14px] max-[721px]:grid-cols-2';
 const dimChipClass =
   'flex flex-col gap-[2px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]';
 const dimChipDisabledClass = 'border-dashed opacity-[0.72]';
-const dimLabelClass = 'text-[9.5px] text-[color:var(--ink-500)]';
+const dimLabelClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const dimValueClass =
   '[font-family:var(--font-display)] text-[15px] font-[650] text-[color:var(--ink-900)]';
-const dimWeightClass = 'not-italic text-[9px] text-[color:var(--ink-400)]';
+const dimWeightClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const detailClass =
   'flex flex-col gap-4 border-t border-[var(--line)] px-[18px] pb-[18px] pt-4';
 const detailTitleClass = 'mb-2 text-[11px] font-[650] text-[color:var(--ink-700)]';
@@ -72,25 +72,25 @@ const scoreColClass = 'w-[64px] whitespace-nowrap text-right tabular-nums';
 const scoreValueClass =
   '[font-family:var(--font-display)] text-[12px] font-[650] tabular-nums text-[color:var(--ink-900)]';
 const weightColClass = 'w-[60px] whitespace-nowrap text-right tabular-nums';
-const weightValueClass = 'text-[10px] tabular-nums text-[color:var(--ink-500)]';
+const weightValueClass = 'text-[length:var(--text-meta)] tabular-nums text-[color:var(--ink-500)]';
 const drillClass = 'mt-[5px] flex flex-wrap gap-[6px]';
 const drillLinkClass =
-  'rounded-[5px] border border-[var(--line)] bg-[var(--surface-soft)] px-[6px] py-px text-[9.5px] text-[color:var(--accent-600)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]';
+  'rounded-[5px] border border-[var(--line)] bg-[var(--surface-soft)] px-[6px] py-px text-[length:var(--text-meta)] text-[color:var(--accent-600)] no-underline hover:border-[var(--accent-200)] hover:bg-[var(--accent-50)]';
 const deductionsClass = 'm-0 flex list-none flex-col gap-2 p-0 [counter-reset:deduction]';
 /* 序号独占左侧一列，正文全部从第二列起排：不再用 float，避免说明与引用标签绕着圆点错行 */
 const deductionItemClass =
-  'grid grid-cols-[17px_minmax(0,1fr)] gap-x-2 gap-y-[5px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[11px] py-[9px] [counter-increment:deduction] before:col-start-1 before:row-start-1 before:inline-flex before:h-[17px] before:w-[17px] before:items-center before:justify-center before:rounded-full before:bg-[var(--danger-50)] before:text-[9px] before:font-[650] before:text-[color:var(--danger-700)] before:content-[counter(deduction)] [&>*]:col-start-2';
+  'grid grid-cols-[17px_minmax(0,1fr)] gap-x-2 gap-y-[5px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[11px] py-[9px] [counter-increment:deduction] before:col-start-1 before:row-start-1 before:inline-flex before:h-[17px] before:w-[17px] before:items-center before:justify-center before:rounded-full before:bg-[var(--danger-50)] before:text-[length:var(--text-meta)] before:font-[650] before:text-[color:var(--danger-700)] before:content-[counter(deduction)] [&>*]:col-start-2';
 const deductionHeadClass = 'flex items-center justify-between gap-2';
 const deductionNameClass = 'text-[11px] text-[color:var(--ink-800)]';
 const deductionValueClass =
-  'shrink-0 whitespace-nowrap text-[10px] font-[600] text-[color:var(--danger-700)]';
+  'shrink-0 whitespace-nowrap text-[length:var(--text-meta)] font-[600] text-[color:var(--danger-700)]';
 const rulesClass = 'm-0 flex list-none flex-col gap-[6px] p-0';
 const ruleItemClass =
-  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2 text-[10px] text-[color:var(--ink-600)]';
+  'flex flex-wrap items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2 text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const ruleItemRedClass = 'border-[var(--danger-100)] bg-[var(--danger-50)]';
 const ruleItemYellowClass = 'border-[var(--warning-100)] bg-[var(--warning-50)]';
 const ruleDetailClass = 'min-w-[120px] flex-1 not-italic text-[color:var(--ink-500)]';
-const ruleLinkClass = 'text-[10px] text-[color:var(--accent-600)]';
+const ruleLinkClass = 'text-[length:var(--text-meta)] text-[color:var(--accent-600)]';
 const trendClass = 'flex h-[92px] items-end gap-[5px] px-[2px] pt-[6px]';
 const trendBarClass =
   'relative min-w-3 flex-1 rounded-t-[4px] opacity-[0.85]';
@@ -100,20 +100,20 @@ const trendBarTone: Record<string, string> = {
   red: 'border border-[var(--danger-500)] bg-[var(--danger-100)]'
 };
 const trendValueClass =
-  'absolute -top-[14px] left-1/2 -translate-x-1/2 whitespace-nowrap text-[8.5px] text-[color:var(--ink-500)]';
+  'absolute -top-[14px] left-1/2 -translate-x-1/2 whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const noteLineClass = 'mt-[10px]';
 const configListClass = 'flex max-h-[150px] flex-col gap-1 overflow-auto';
 const configRowClass =
   'flex items-baseline justify-between gap-[10px] rounded-[6px] bg-[var(--surface-soft)] px-[7px] py-1';
-const configLabelClass = 'whitespace-nowrap text-[9.5px] text-[color:var(--ink-600)]';
+const configLabelClass = 'whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const configValueClass =
-  'text-right text-[9px] text-[color:var(--ink-500)] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace]';
+  'text-right text-[length:var(--text-meta)] text-[color:var(--ink-500)] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace]';
 const noteFormClass =
   'grid grid-cols-2 gap-x-[14px] gap-y-[10px] rounded-[11px] border border-[var(--warning-100)] bg-[var(--warning-50)] p-[14px] max-[981px]:grid-cols-1';
 const noteFormTitleClass =
   'col-span-full m-0 text-[11px] font-[650] text-[color:var(--warning-700)]';
 const noteFieldClass = 'flex flex-col gap-[5px]';
-const noteFieldLabelClass = 'text-[9.5px] text-[color:var(--ink-600)]';
+const noteFieldLabelClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-600)]';
 const noteTextareaClass =
   'min-h-[58px] resize-y rounded-[8px]! px-[9px]! py-[7px]! text-[11px]! leading-[1.6]';
 const noteActionsClass = 'col-span-full flex items-center justify-between gap-3';

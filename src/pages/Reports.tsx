@@ -185,7 +185,7 @@ export default function Reports() {
       >
         <span className="absolute bottom-[26px] left-0 top-[26px] w-[3px] rounded-r-[4px] bg-[linear-gradient(180deg,var(--gold-500),transparent_85%)] opacity-80" />
         <div className="relative z-[1] min-w-0">
-          <span className="mb-[10px] inline-flex items-center gap-[6px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--gold-500)]">
+          <span className="mb-[10px] inline-flex items-center gap-[6px] text-[length:var(--text-meta)] font-bold uppercase tracking-[0.08em] text-[color:var(--gold-600)]">
             <CalendarDays size={12} /> {dateTitle(new Date().toISOString().slice(0, 10))}
           </span>
           <div className="flex flex-wrap items-center gap-[10px]">
@@ -198,7 +198,7 @@ export default function Reports() {
             </h2>
             {current && <ReportStatusBadge status={current.status} />}
             {current?.late && (
-              <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+              <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[length:var(--text-meta)] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
                 迟报
               </span>
             )}
@@ -208,7 +208,7 @@ export default function Reports() {
               ? current.summary || '已创建草稿，补充任务进展后提交即可同步项目进度。'
               : '写一份日报，把今天的任务进展、完成情况、阻塞风险和次日计划记录到项目上。'}
           </p>
-          <div className="mt-[13px] flex flex-wrap items-center gap-[15px] text-[10.5px] text-[rgba(226,239,231,0.6)] [&_.avatar]:shadow-none">
+          <div className="mt-[13px] flex flex-wrap items-center gap-[15px] text-[length:var(--text-meta)] text-[rgba(226,239,231,0.6)] [&_.avatar]:shadow-none">
             <span className="inline-flex items-center gap-[5px]">
               <Avatar name={current?.author || '陈晨'} size={20} />
               {current?.author || '我'}
@@ -231,25 +231,25 @@ export default function Reports() {
                 <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
                   {current.projectIds.length}
                 </strong>
-                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">项目</span>
+                <span className="text-[length:var(--text-meta)] text-[rgba(226,239,231,0.55)]">项目</span>
               </div>
               <div className="flex flex-col gap-[1px] text-center">
                 <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
                   {current.itemCount}
                 </strong>
-                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">任务进展</span>
+                <span className="text-[length:var(--text-meta)] text-[rgba(226,239,231,0.55)]">任务进展</span>
               </div>
               <div className="flex flex-col gap-[1px] text-center">
                 <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
                   {current.completedCount}
                 </strong>
-                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">完成项</span>
+                <span className="text-[length:var(--text-meta)] text-[rgba(226,239,231,0.55)]">完成项</span>
               </div>
               <div className="flex flex-col gap-[1px] text-center">
                 <strong className="text-[19px] tracking-[-0.03em] text-white [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[17px]">
                   {current.averageProgress || 0}%
                 </strong>
-                <span className="text-[9px] text-[rgba(226,239,231,0.55)]">平均进度</span>
+                <span className="text-[length:var(--text-meta)] text-[rgba(226,239,231,0.55)]">平均进度</span>
               </div>
             </div>
           )}
@@ -273,12 +273,12 @@ export default function Reports() {
             <CheckCircle2 size={17} />
           </span>
           <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">今日已提交</span>
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[481px]:text-[length:var(--text-meta)]">今日已提交</span>
             <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
               {coverage?.submitted ?? 0}
             </strong>
           </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
             应报 {coverage?.expected ?? 0} 人
           </em>
         </div>
@@ -287,12 +287,12 @@ export default function Reports() {
             <FileText size={17} />
           </span>
           <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">草稿</span>
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[481px]:text-[length:var(--text-meta)]">草稿</span>
             <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
               {counts?.draft ?? 0}
             </strong>
           </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
             待提交
           </em>
         </div>
@@ -301,7 +301,7 @@ export default function Reports() {
             <Clock3 size={17} />
           </span>
           <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[481px]:text-[length:var(--text-meta)]">
               {coverage?.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '缺报'}
             </span>
             <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
@@ -310,7 +310,7 @@ export default function Reports() {
                 : coverage?.missing ?? 0}
             </strong>
           </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
             {coverage?.missingNames.length ? `${coverage.missingNames.length} 人未交` : '覆盖完整'}
           </em>
         </div>
@@ -319,19 +319,19 @@ export default function Reports() {
             <AlertTriangle size={17} />
           </span>
           <div className="flex min-w-0 flex-col gap-[1px]">
-            <span className="text-[10px] text-[color:var(--ink-500)] max-[481px]:text-[9px]">迟报</span>
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[481px]:text-[length:var(--text-meta)]">迟报</span>
             <strong className="text-[22px] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)] [font-weight:650] max-[481px]:text-[19px]">
               {coverage?.late ?? 0}
             </strong>
           </div>
-          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[8.5px] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
+          <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
             当日 24:00 后提交
           </em>
         </div>
       </div>
 
       {coverage && coverage.missingNames.length > 0 && (
-        <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[10.5px] text-[color:var(--ink-500)] max-[901px]:items-start">
+        <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[901px]:items-start">
           <span className="inline-flex items-center gap-[5px] font-semibold text-[color:var(--ink-700)]">
             <Users size={13} />
             {coverage.date === new Date().toISOString().slice(0, 10) ? '今日待提交' : '本日缺报'}
@@ -339,7 +339,7 @@ export default function Reports() {
           <div className="flex flex-wrap gap-[6px]">
             {coverage.missingNames.map((name) => (
               <span
-                className="inline-flex items-center gap-[4px] rounded-[999px] border border-[var(--line)] bg-[var(--surface)] pb-[2px] pl-[3px] pr-[8px] pt-[2px] text-[9.5px]"
+                className="inline-flex items-center gap-[4px] rounded-[999px] border border-[var(--line)] bg-[var(--surface)] pb-[2px] pl-[3px] pr-[8px] pt-[2px] text-[length:var(--text-meta)]"
                 key={name}
               >
                 <Avatar name={name} size={18} /> {name}
@@ -347,7 +347,7 @@ export default function Reports() {
             ))}
           </div>
           {coverage.lateNames.length > 0 && (
-            <em className="ml-auto text-[9.5px] not-italic text-[color:var(--danger-600,#b64b32)] max-[901px]:ml-0">
+            <em className="ml-auto text-[length:var(--text-meta)] not-italic text-[color:var(--danger-600,#b64b32)] max-[901px]:ml-0">
               迟报：{coverage.lateNames.join('、')}
             </em>
           )}
@@ -355,7 +355,7 @@ export default function Reports() {
       )}
 
       <div className="panel mb-[14px] flex flex-wrap items-center gap-x-[18px] gap-y-[9px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)]">
-        <div className="segmented flex-wrap !bg-transparent !p-0">
+        <div className="segmented segmented-strip flex-wrap">
           {(
             [
               ['all', `全部 ${counts?.all ?? 0}`],
@@ -365,7 +365,7 @@ export default function Reports() {
           ).map(([value, label]) => (
             <button
               key={value}
-              className={tab === value ? 'active !bg-[var(--surface-muted)] !shadow-none' : ''}
+              className={tab === value ? 'active' : ''}
               onClick={() => setTab(value)}
             >
               {label}
@@ -449,7 +449,7 @@ export default function Reports() {
                   />
                 ) : null}
                 <h3 className="m-0 text-[13px] [font-weight:650] text-[color:var(--ink-900)]">{group.label}</h3>
-                <span className="ml-auto whitespace-nowrap text-[10px] text-[color:var(--ink-400)]">
+                <span className="ml-auto whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                   {group.sub ? `${group.sub} · ` : ''}
                   {group.reports.length} 份
                 </span>
@@ -474,8 +474,8 @@ export default function Reports() {
                   >
                     <div className="grid content-start gap-[2px]">
                       <strong className="text-[11.5px] text-[color:var(--ink-900)]">{shortDate(report.reportDate)}</strong>
-                      <span className="text-[10px] text-[color:var(--ink-400)]">{weekdayOf(report.reportDate)}</span>
-                      <span className="text-[10px] text-[color:var(--ink-400)]">{report.author}</span>
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{weekdayOf(report.reportDate)}</span>
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">{report.author}</span>
                     </div>
                     <div className="min-w-0">
                       <h4 className="m-0 text-[12.5px] font-semibold text-[color:var(--ink-800)]">
@@ -488,14 +488,14 @@ export default function Reports() {
                       <div className="mt-[7px] flex flex-wrap gap-[5px]">
                         {projectNames(report, projectMap).slice(0, 3).map((name) => (
                           <span
-                            className="inline-flex items-center gap-[5px] rounded-[999px] border border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[9.5px] [font-weight:550] text-[color:var(--ink-600)] before:h-[5px] before:w-[5px] before:rounded-full before:bg-[var(--ink-300)] before:content-['']"
+                            className="inline-flex items-center gap-[5px] rounded-[999px] border border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[length:var(--text-meta)] [font-weight:550] text-[color:var(--ink-600)] before:h-[5px] before:w-[5px] before:rounded-full before:bg-[var(--ink-300)] before:content-['']"
                             key={name}
                           >
                             {name}
                           </span>
                         ))}
                         {report.projectIds.length > 3 && (
-                          <span className="inline-flex items-center gap-[5px] rounded-[999px] border border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[9.5px] [font-weight:550] text-[color:var(--ink-400)] before:hidden">
+                          <span className="inline-flex items-center gap-[5px] rounded-[999px] border border-dashed border-[var(--line)] bg-[var(--surface-soft)] px-[8px] py-[2px] text-[length:var(--text-meta)] [font-weight:550] text-[color:var(--ink-400)] before:hidden">
                             +{report.projectIds.length - 3}
                           </span>
                         )}
@@ -506,7 +506,7 @@ export default function Reports() {
                       <div className="flex items-center justify-between gap-[8px]">
                         <ReportStatusBadge status={report.status} />
                         {report.late && (
-                          <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+                          <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[length:var(--text-meta)] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
                             迟报
                           </span>
                         )}
@@ -526,7 +526,7 @@ export default function Reports() {
               </div>
             </section>
           ))}
-          <div className="flex items-center justify-between gap-[16px] border-t border-[var(--line)] bg-[var(--surface-soft)] px-[20px] py-[13px] text-[10px] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[4px]">
+          <div className="flex items-center justify-between gap-[16px] border-t border-[var(--line)] bg-[var(--surface-soft)] px-[20px] py-[13px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[761px]:flex-col max-[761px]:items-start max-[761px]:gap-[4px]">
             <span className="inline-flex items-center gap-[5px]">
               <TrendingUp size={12} /> 提交日报会把任务进展写回项目，项目进度、健康度与燃尽图随之更新
             </span>

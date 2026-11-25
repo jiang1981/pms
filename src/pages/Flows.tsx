@@ -25,54 +25,53 @@ const headerActionsClass = 'flex flex-wrap gap-2';
 const toolbarClass =
   'panel mb-[14px] flex items-center gap-[18px] rounded-[12px]! px-[13px] py-[10px] shadow-[var(--shadow-sm)]!';
 const toolbarSegmentedClass =
-  'segmented flex-wrap! bg-transparent! p-0!';
+  'segmented segmented-strip flex-wrap!';
 const tabButtonClass = 'gap-[7px]!';
-const tabActiveClass = 'bg-[var(--surface-muted)]! shadow-none!';
 const flowModifiedClass =
-  'rounded-full bg-[#f4ead6] px-[6px] py-px text-[8.5px] not-italic font-[600] text-[#8a6a2c]';
+  'rounded-full bg-[var(--gold-100)] px-[6px] py-px text-[length:var(--text-meta)] not-italic font-[600] text-[var(--gold-700)]';
 const summaryClass =
   'panel mb-[18px] grid grid-cols-[260px_minmax(0,1fr)_auto] items-center gap-[18px] px-5 py-4 max-[1181px]:grid-cols-1';
 const summaryTitleClass =
   'm-0 [font-family:var(--font-display)] text-[14px] text-[color:var(--ink-900)]';
-const summaryDescClass = 'mb-0 mt-[5px] text-[10px] leading-[1.6] text-[color:var(--ink-500)]';
+const summaryDescClass = 'mb-0 mt-[5px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const chainColClass = 'min-w-0';
 const chainClass =
   'flex flex-nowrap items-center gap-[5px] overflow-x-auto pb-1 [scrollbar-width:thin]';
 const chainStepClass = 'inline-flex shrink-0 items-center gap-[5px]';
-const chainArrowClass = 'text-[#a8b8ad]';
+const chainArrowClass = 'text-[var(--ink-300)]';
 const chainNodeClass =
-  'inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border border-[#d3ded5] bg-[#f4f8f5] py-[5px] pl-[6px] pr-[11px] text-[10.5px] font-[600] text-[color:var(--ink-800)]';
+  'inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] py-[5px] pl-[6px] pr-[11px] text-[length:var(--text-meta)] font-[600] text-[color:var(--ink-800)]';
 const chainNodeRunningClass = 'border-[#e2c88f] bg-[#fbf5e8]';
 const chainIndexClass =
-  'inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-[#2f6b5f] text-[9px] text-white';
-const chainIndexRunningClass = 'bg-[#b08a3e]';
-const chainRunningClass = 'not-italic text-[8.5px] text-[#8a6a2c]';
+  'inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-[var(--accent-600)] text-[length:var(--text-meta)] text-white';
+const chainIndexRunningClass = 'bg-[var(--gold-600)]';
+const chainRunningClass = 'not-italic text-[length:var(--text-meta)] text-[var(--gold-700)]';
 const readonlyClass =
-  'panel mb-4 flex items-center gap-[9px] px-4 py-[13px] text-[11px] text-[color:var(--ink-600)] [&_svg]:text-[#b08a3e]';
+  'panel mb-4 flex items-center gap-[9px] px-4 py-[13px] text-[11px] text-[color:var(--ink-600)] [&_svg]:text-[var(--gold-600)]';
 const stepsClass = 'flex flex-col gap-[14px]';
 const stepClass = 'p-[16px_18px_18px]';
 const stepHeadClass = 'flex items-start gap-3 border-b border-[var(--line)] pb-[14px]';
 const sequenceClass =
-  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[#eef4f0] [font-family:var(--font-display)] text-[13px] font-bold text-[#2f6b5f]';
+  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-50)] [font-family:var(--font-display)] text-[13px] font-bold text-[var(--accent-600)]';
 const stepTitleClass = 'flex min-w-0 flex-1 flex-col gap-1';
 const labelInputClass =
-  'input border-0! bg-transparent! pl-0! [font-family:var(--font-display)] text-[14px]! font-bold text-[color:var(--ink-900)]! shadow-none! focus:rounded-none! focus:border-b! focus:border-[#cfdcd3]! focus:bg-transparent! focus:shadow-none!';
-const stepMetaClass = 'pl-px text-[9.5px] text-[color:var(--ink-400)]';
+  'input border-0! bg-transparent! pl-0! [font-family:var(--font-display)] text-[14px]! font-bold text-[color:var(--ink-900)]! shadow-none! focus:rounded-none! focus:border-b! focus:border-[var(--accent-200)]! focus:bg-transparent! focus:shadow-none!';
+const stepMetaClass = 'pl-px text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const stepToolsClass = 'flex shrink-0 items-center gap-[6px]';
 const defaultsClass = 'grid gap-[7px]';
-const defaultsNoteClass = 'm-0 text-[9.5px] text-[color:var(--ink-400)]';
+const defaultsNoteClass = 'm-0 text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const switchesClass =
-  'mt-1 flex flex-wrap items-center gap-4 rounded-[11px] border border-[var(--line)] bg-[#fbfcfa] px-[13px] py-[11px]';
+  'mt-1 flex flex-wrap items-center gap-4 rounded-[11px] border border-[var(--line)] bg-[var(--field-bg)] px-[13px] py-[11px]';
 const switchClass =
-  'inline-flex cursor-pointer items-center gap-2 text-[10.5px] text-[color:var(--ink-700)] has-[button:disabled]:cursor-default has-[button:disabled]:opacity-60';
-const runningClass = 'ml-auto inline-flex items-center gap-[5px] text-[9.5px] text-[#8a6a2c]';
+  'inline-flex cursor-pointer items-center gap-2 text-[length:var(--text-meta)] text-[color:var(--ink-700)] has-[button:disabled]:cursor-default has-[button:disabled]:opacity-60';
+const runningClass = 'ml-auto inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[var(--gold-700)]';
 const checklistClass = 'mt-[14px]';
 const checklistHeadClass =
   'flex items-center gap-2 text-[color:var(--ink-900)] [&_.btn]:ml-auto';
 const checklistTitleClass = 'text-[11px] font-bold tracking-[0.05em]';
-const checklistHintClass = 'text-[9.5px] text-[color:var(--ink-400)]';
+const checklistHintClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const checklistRowClass = 'mt-2 flex items-center gap-2';
-const checklistEmptyClass = 'mb-0 mt-[9px] text-[10px] text-[color:var(--ink-400)]';
+const checklistEmptyClass = 'mb-0 mt-[9px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const flowAddClass = 'self-start';
 const confirmClass =
   'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
@@ -248,9 +247,7 @@ export default function Flows() {
           {flows.map((item) => (
             <button
               key={item.key}
-              className={`${tabButtonClass} ${
-                item.key === flow.key ? `active ${tabActiveClass}` : ''
-              }`}
+              className={`${tabButtonClass} ${item.key === flow.key ? 'active' : ''}`}
               onClick={() => setActiveKey(item.key)}
             >
               {item.label}

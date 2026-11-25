@@ -866,7 +866,7 @@ export default function ProjectFormModal({
           </span>
           <span className="flex min-w-0 flex-col gap-0.5">
             <strong className="whitespace-nowrap text-[11.5px] font-[650] text-inherit">1 项目信息</strong>
-            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] not-italic text-[var(--ink-400)]">
+            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">
               名称、负责人与交付周期
             </em>
           </span>
@@ -893,7 +893,7 @@ export default function ProjectFormModal({
           </span>
           <span className="flex min-w-0 flex-col gap-0.5">
             <strong className="whitespace-nowrap text-[11.5px] font-[650] text-inherit">2 任务分解</strong>
-            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] not-italic text-[var(--ink-400)]">
+            <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">
               任务层级、责任人与计划时间
             </em>
           </span>
@@ -912,11 +912,11 @@ export default function ProjectFormModal({
                 <ul className="m-0 mt-1.5 flex list-none flex-col gap-[5px]">
                   {requirements.map((item, index) => (
                     <li className="flex min-w-0 items-center gap-2" key={item.id}>
-                      <strong className="flex-none text-[10.5px] text-[var(--accent-700)]">{item.code}</strong>
+                      <strong className="flex-none text-[length:var(--text-meta)] text-[var(--accent-700)]">{item.code}</strong>
                       <p className="m-0 min-w-0 flex-auto overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-[var(--ink-800)]">
                         {item.title}
                       </p>
-                      <em className="flex-none whitespace-nowrap text-[9.5px] font-semibold not-italic text-[var(--accent-700)]">
+                      <em className="flex-none whitespace-nowrap text-[length:var(--text-meta)] font-semibold not-italic text-[var(--accent-700)]">
                         {index === 0 ? '主需求' : REQUIREMENT_STATUS_META[item.status]?.label ?? '评审通过'}
                         {item.expectedDate ? ` · 期望 ${formatDate(item.expectedDate)}` : ''}
                       </em>
@@ -1023,19 +1023,19 @@ export default function ProjectFormModal({
             <>
               <div className="mb-[18px] grid grid-cols-2 gap-x-4 gap-y-3 rounded-[11px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[15px] py-[13px] max-[761px]:grid-cols-1">
                 <div className="flex min-w-0 flex-col gap-[3px]">
-                  <span className="text-[10px] text-[var(--ink-400)]">项目名称</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">项目名称</span>
                   <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {form.name.trim() || '未填写'}
                   </strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[3px]">
-                  <span className="text-[10px] text-[var(--ink-400)]">项目负责人</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">项目负责人</span>
                   <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {form.owner || '未选择'}
                   </strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[3px]">
-                  <span className="text-[10px] text-[var(--ink-400)]">计划周期</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">计划周期</span>
                   <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {isValidDate(form.startDate) && isValidDate(form.endDate)
                       ? `${formatDate(form.startDate)} – ${formatDate(form.endDate)}（${days} 天）`
@@ -1043,7 +1043,7 @@ export default function ProjectFormModal({
                   </strong>
                 </div>
                 <div className="flex min-w-0 flex-col gap-[3px]">
-                  <span className="text-[10px] text-[var(--ink-400)]">优先级 / 关联需求</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">优先级 / 关联需求</span>
                   <strong className="text-[11.5px] font-semibold text-[var(--ink-900)] [overflow-wrap:anywhere]">
                     {form.priority}
                     {requirements.length ? ` · ${requirements.length} 条需求` : ' · 未关联需求'}

@@ -292,7 +292,7 @@ export function SoftwarePicker({
                     >
                       {item ? item.name : '不指定'}
                     </span>
-                    <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[1.5] text-[var(--ink-500)]">
+                    <span className="overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] leading-[1.5] text-[var(--ink-500)]">
                       {item ? `${item.code} · ${item.versions.length} 个版本` : '不关联工控软件'}
                     </span>
                   </span>

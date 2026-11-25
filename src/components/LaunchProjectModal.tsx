@@ -73,30 +73,30 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
         <div className="grid gap-3">
           <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
             <div className="grid gap-[3px] rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2">
-              <span className="text-[9px] tracking-[0.04em] text-[var(--ink-500)]">项目周期</span>
+              <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[var(--ink-500)]">项目周期</span>
               <strong className="text-[11.5px] text-[var(--ink-900)]">
                 {formatDateRange(project.startDate, project.endDate)}
               </strong>
             </div>
             <div className="grid gap-[3px] rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2">
-              <span className="text-[9px] tracking-[0.04em] text-[var(--ink-500)]">任务条目</span>
+              <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[var(--ink-500)]">任务条目</span>
               <strong className="text-[11.5px] text-[var(--ink-900)]">{check.taskCount} 项</strong>
             </div>
             <div className="grid gap-[3px] rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-2">
-              <span className="text-[9px] tracking-[0.04em] text-[var(--ink-500)]">当前完成</span>
+              <span className="text-[length:var(--text-meta)] tracking-[0.04em] text-[var(--ink-500)]">当前完成</span>
               <strong className="text-[11.5px] text-[var(--ink-900)]">{project.progress}%</strong>
             </div>
           </div>
 
           {check.errors.length > 0 ? (
             <section className="grid gap-1.5 rounded-[10px] border border-solid border-[var(--danger-100)] bg-[var(--danger-50)] px-3 py-2.5">
-              <header className="flex items-center gap-1.5 text-[10.5px] text-[var(--danger-700)]">
+              <header className="flex items-center gap-1.5 text-[length:var(--text-meta)] text-[var(--danger-700)]">
                 <ShieldAlert size={14} />
                 <strong>需要先修正 {check.errors.length} 个问题</strong>
               </header>
               <ul className="m-0 grid gap-1 pl-4">
                 {check.errors.map((item) => (
-                  <li className="text-[10px] leading-[1.55] text-[var(--ink-700)]" key={item}>
+                  <li className="text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-700)]" key={item}>
                     {item}
                   </li>
                 ))}
@@ -106,8 +106,8 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
             <section className="grid grid-cols-[auto_1fr] items-start gap-1.5 rounded-[10px] border border-solid border-[var(--accent-100)] bg-[var(--accent-50)] px-3 py-2.5 text-[var(--accent-700)]">
               <CheckCircle2 size={14} />
               <div className="grid gap-[2px]">
-                <strong className="text-[10.5px]">日期检测通过</strong>
-                <span className="text-[9.5px] leading-[1.55] text-[var(--ink-600)]">
+                <strong className="text-[length:var(--text-meta)]">日期检测通过</strong>
+                <span className="text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-600)]">
                   项目与任务周期衔接合理，可以发起启动确认并通知任务责任人。
                 </span>
               </div>
@@ -116,13 +116,13 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
 
           {check.warnings.length > 0 ? (
             <section className="grid gap-1.5 rounded-[10px] border border-solid border-[var(--warning-100)] bg-[var(--warning-50)] px-3 py-2.5">
-              <header className="flex items-center gap-1.5 text-[10.5px] text-[var(--warning-700)]">
+              <header className="flex items-center gap-1.5 text-[length:var(--text-meta)] text-[var(--warning-700)]">
                 <AlertTriangle size={14} />
                 <strong>{check.warnings.length} 条提醒（不影响启动）</strong>
               </header>
               <ul className="m-0 grid gap-1 pl-4">
                 {check.warnings.map((item) => (
-                  <li className="text-[10px] leading-[1.55] text-[var(--ink-700)]" key={item}>
+                  <li className="text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-700)]" key={item}>
                     {item}
                   </li>
                 ))}
@@ -130,7 +130,7 @@ export default function LaunchProjectModal({ project, onClose, onLaunched }: Pro
             </section>
           ) : null}
 
-          <p className="m-0 flex items-start gap-1.5 text-[9.5px] leading-[1.55] text-[var(--ink-500)]">
+          <p className="m-0 flex items-start gap-1.5 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-500)]">
             <ShieldOff size={13} />
             发起后项目仍处于「规划中」，全部任务责任人确认后才会进入「进行中」；期间责任人可修改自己负责任务的内容与时间。
           </p>

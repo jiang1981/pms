@@ -41,55 +41,55 @@ const layoutClass =
 const roleListClass = 'flex max-h-[640px] flex-col overflow-y-auto p-2';
 const roleEntryBaseClass =
   'relative mt-[3px] grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[11px] border border-transparent bg-transparent px-3 pb-3 pt-[11px] text-left transition-[background,border-color] duration-[0.16s] hover:bg-[var(--hover-surface)]';
-const roleEntryActiveClass = 'border-[#cfdcd3] bg-[#f2f7f3] shadow-[inset_3px_0_0_#2f6b5f]';
+const roleEntryActiveClass = 'border-[var(--accent-200)] bg-[var(--accent-50)] shadow-[inset_3px_0_0_var(--accent-600)]';
 const roleEntryMainClass = 'flex min-w-0 flex-col gap-[3px]';
 const roleEntryTitleClass = 'text-[12.5px] font-[600] text-[color:var(--ink-900)]';
-const roleEntryMetaClass = 'text-[9.5px] tracking-[0.02em] text-[color:var(--ink-500)]';
+const roleEntryMetaClass = 'text-[length:var(--text-meta)] tracking-[0.02em] text-[color:var(--ink-500)]';
 const roleScopeClass =
-  'col-span-full w-fit rounded-full bg-[#eef1ec] px-[7px] py-[2px] text-[8.5px] font-[600] tracking-[0.08em] text-[color:var(--ink-500)]';
-const roleScopeSystemClass = 'bg-[#e6efe9] text-[#2f6b5f]';
-const roleScopeCustomClass = 'bg-[#f6eedd] text-[#8a6a2c]';
+  'col-span-full w-fit rounded-full bg-[var(--surface-muted)] px-[7px] py-[2px] text-[length:var(--text-meta)] font-[600] tracking-[0.08em] text-[color:var(--ink-500)]';
+const roleScopeSystemClass = 'bg-[var(--accent-100)] text-[var(--accent-600)]';
+const roleScopeCustomClass = 'bg-[var(--gold-100)] text-[var(--gold-700)]';
 const roleDetailPanelClass = 'px-5 pb-[22px] pt-0';
 const roleDetailActionsClass = 'flex items-center gap-2';
 
 const permissionItemShapeClass =
   'items-start gap-[9px] rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[9px] text-left transition-[border-color,background,box-shadow] duration-[0.16s] enabled:hover:border-[var(--hover-line)] enabled:hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] disabled:cursor-default disabled:opacity-75';
 const permissionItemBaseClass = `grid grid-cols-[20px_minmax(0,1fr)] ${permissionItemShapeClass}`;
-const permissionItemOnClass = 'border-[#2f6b5f] bg-[#f1f7f3] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
+const permissionItemOnClass = 'border-[var(--accent-600)] bg-[var(--accent-50)] shadow-[0_2px_8px_rgba(47,107,95,0.1)]';
 const permissionCheckClass =
   'mt-px inline-flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border border-[var(--line-strong)] bg-[var(--surface)] text-white';
-const permissionCheckOnClass = 'border-[#2f6b5f] bg-[#2f6b5f]';
+const permissionCheckOnClass = 'border-[var(--accent-600)] bg-[var(--accent-600)]';
 const permissionItemMainClass = 'flex min-w-0 flex-col gap-[2px]';
 const permissionItemTitleClass = 'text-[11.5px] font-[600] text-[color:var(--ink-900)]';
-const permissionItemHintClass = 'text-[9.5px] leading-[1.55] text-[color:var(--ink-500)]';
+const permissionItemHintClass = 'text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-500)]';
 const permissionCodeClass =
-  'col-start-2 justify-self-start rounded-[5px] bg-[#eef1ec] px-[6px] py-px text-[8.5px] text-[color:var(--ink-400)]';
+  'col-start-2 justify-self-start rounded-[5px] bg-[var(--surface-muted)] px-[6px] py-px text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 
 const permissionMatrixClass = 'flex flex-col gap-4';
 const permissionGroupHeadClass = 'flex items-center justify-between gap-3 px-[2px] pb-2';
 const permissionGroupHeadMainClass = 'flex items-baseline gap-[9px]';
 const permissionGroupTitleClass = 'text-[11.5px] font-bold tracking-[0.06em] text-[color:var(--ink-900)]';
-const permissionGroupHintClass = 'text-[10px] text-[color:var(--ink-400)]';
+const permissionGroupHintClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const permissionItemsClass =
-  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+  'grid grid-cols-[repeat(auto-fill,minmax(268px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[var(--field-bg)] p-[10px]';
 
 const dataScopeOptionsClass =
-  'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[#fbfcfa] p-[10px]';
+  'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2 rounded-xl border border-[var(--line)] bg-[var(--field-bg)] p-[10px]';
 const dataScopeCardClass = `grid grid-cols-[20px_minmax(0,1fr)_auto] ${permissionItemShapeClass}`;
-const dataScopeImpactClass = 'not-italic text-[9.5px] text-[#2f6b5f]';
-const dataScopeImpactOnClass = 'text-[#245a4f]';
-const dataScopeWarnClass = 'mx-[2px] mb-0 mt-2 text-[10px] text-[#8a6a2c]';
+const dataScopeImpactClass = 'not-italic text-[length:var(--text-meta)] text-[var(--accent-600)]';
+const dataScopeImpactOnClass = 'text-[var(--accent-800)]';
+const dataScopeWarnClass = 'mx-[2px] mb-0 mt-2 text-[length:var(--text-meta)] text-[var(--gold-700)]';
 
 const roleMembersClass =
-  'mt-5 rounded-xl border border-[var(--line)] bg-[#fbfcfa] px-4 py-[15px]';
+  'mt-5 rounded-xl border border-[var(--line)] bg-[var(--field-bg)] px-4 py-[15px]';
 const roleMembersHeaderClass = 'flex items-center gap-2 text-[color:var(--ink-900)]';
 const roleMembersTitleClass = 'text-[11.5px] font-bold tracking-[0.05em]';
-const roleMembersCountClass = 'ml-auto text-[9.5px] text-[color:var(--ink-400)]';
+const roleMembersCountClass = 'ml-auto text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const roleMemberChipsClass = 'mt-3 flex flex-wrap gap-[7px]';
 const memberChipClass =
-  'inline-flex items-center gap-[5px] rounded-full border border-[var(--line)] bg-[var(--surface)] px-[10px] py-1 text-[10.5px] text-[color:var(--ink-800)]';
+  'inline-flex items-center gap-[5px] rounded-full border border-[var(--line)] bg-[var(--surface)] px-[10px] py-1 text-[length:var(--text-meta)] text-[color:var(--ink-800)]';
 const memberChipDisabledClass = 'border-dashed bg-[#f4f2f0] text-[color:var(--ink-400)]';
-const roleMemberEmptyClass = 'mb-0 mt-[10px] text-[10.5px] leading-[1.65] text-[color:var(--ink-500)]';
+const roleMemberEmptyClass = 'mb-0 mt-[10px] text-[length:var(--text-meta)] leading-[1.65] text-[color:var(--ink-500)]';
 const confirmClass =
   'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
 

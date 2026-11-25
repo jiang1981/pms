@@ -188,33 +188,33 @@ export default function ReviewDecisionModal({
 
         <div className="mb-[14px] grid grid-cols-3 gap-[8px] max-[761px]:grid-cols-1">
           <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
-            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">流程发起人</span>
-            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">
+            <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">流程发起人</span>
+            <strong className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--ink-800)]">
               <Avatar name={review.initiator} size={20} />
               {review.initiator}
             </strong>
           </div>
           <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
-            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">本节点评审人</span>
-            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">{node.reviewers.join(' / ')}</strong>
+            <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">本节点评审人</span>
+            <strong className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--ink-800)]">{node.reviewers.join(' / ')}</strong>
           </div>
           <div className="grid gap-[4px] rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[9px]">
-            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">已通过节点</span>
-            <strong className="inline-flex items-center gap-[5px] text-[10.5px] [font-weight:650] text-[color:var(--ink-800)]">
+            <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[color:var(--ink-400)]">已通过节点</span>
+            <strong className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--ink-800)]">
               {review.decidedCount - (node.decision === 'pending' ? 0 : 1)}/{review.nodeCount - 1}
             </strong>
           </div>
         </div>
 
         <div className="mb-[14px] grid gap-[5px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-[12px]">
-          <span className="text-[9.5px] [font-weight:650] text-[color:var(--ink-500)]">需确认的内容</span>
+          <span className="text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--ink-500)]">需确认的内容</span>
           {node.roleChecklist.map((item) => {
             const checked = confirmed.includes(item);
             return (
               <button
                 type="button"
                 key={item}
-                className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[9px] py-[7px] text-left text-[10px] leading-[1.6] text-[color:var(--ink-600)] transition-[border-color,background,color] duration-[140ms] ease-[ease] hover:border-[var(--accent-200)] ${
+                className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[9px] py-[7px] text-left text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-600)] transition-[border-color,background,color] duration-[140ms] ease-[ease] hover:border-[var(--accent-200)] ${
                   checked
                     ? '!border-[var(--accent-500)] !bg-[var(--accent-50)] !text-[color:var(--accent-900)]'
                     : ''
@@ -285,14 +285,14 @@ export default function ReviewDecisionModal({
               <div className="col-span-full grid gap-[10px] rounded-[10px] border border-[var(--warning-100)] bg-[var(--warning-50)] p-[12px]">
                 {node.evidence.attachmentRequired && (
                   <div className="grid gap-[7px]">
-                    <span className="text-[9.5px] [font-weight:650] text-[color:var(--danger-600)] after:content-['_*']">
+                    <span className="text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--danger-600)] after:content-['_*']">
                       {node.evidence.attachmentRequired}
                     </span>
                     {attachment ? (
                       <div className="flex items-center gap-[8px] rounded-[8px] border border-[var(--accent-200)] bg-[var(--surface)] px-[10px] py-[8px] text-[color:var(--accent-700)]">
                         <FileUp size={14} />
-                        <strong className="min-w-0 truncate text-[10.5px] font-semibold text-[color:var(--ink-900)]">{attachment.name}</strong>
-                        <em className="ml-auto text-[9px] not-italic text-[color:var(--ink-400)]">{(attachment.size / 1024).toFixed(0)} KB</em>
+                        <strong className="min-w-0 truncate text-[length:var(--text-meta)] font-semibold text-[color:var(--ink-900)]">{attachment.name}</strong>
+                        <em className="ml-auto text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">{(attachment.size / 1024).toFixed(0)} KB</em>
                         <button
                           type="button"
                           className="icon-button"
@@ -308,12 +308,12 @@ export default function ReviewDecisionModal({
                     ) : (
                       <input
                         ref={fileRef}
-                        className="input !bg-[var(--surface)] !px-[8px] !py-[6px] !text-[10px] [&::file-selector-button]:mr-[9px] [&::file-selector-button]:h-[24px] [&::file-selector-button]:cursor-pointer [&::file-selector-button]:rounded-[6px] [&::file-selector-button]:border [&::file-selector-button]:border-[var(--line-strong)] [&::file-selector-button]:bg-[var(--surface-soft)] [&::file-selector-button]:px-[10px] [&::file-selector-button]:text-[10px] [&::file-selector-button]:font-semibold [&::file-selector-button]:text-[color:var(--ink-700)] hover:[&::file-selector-button]:border-[var(--accent-500)] hover:[&::file-selector-button]:text-[color:var(--accent-800)]"
+                        className="input !bg-[var(--surface)] !px-[8px] !py-[6px] !text-[length:var(--text-meta)] [&::file-selector-button]:mr-[9px] [&::file-selector-button]:h-[24px] [&::file-selector-button]:cursor-pointer [&::file-selector-button]:rounded-[6px] [&::file-selector-button]:border [&::file-selector-button]:border-[var(--line-strong)] [&::file-selector-button]:bg-[var(--surface-soft)] [&::file-selector-button]:px-[10px] [&::file-selector-button]:text-[length:var(--text-meta)] [&::file-selector-button]:font-semibold [&::file-selector-button]:text-[color:var(--ink-700)] hover:[&::file-selector-button]:border-[var(--accent-500)] hover:[&::file-selector-button]:text-[color:var(--accent-800)]"
                         type="file"
                         onChange={(event) => handleFile(event.target.files?.[0])}
                       />
                     )}
-                    <p className="text-[8.5px] text-[color:var(--ink-400)]">
+                    <p className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                       支持 pdf / doc / xls / png / zip 等格式，单个文件不超过 10MB。
                     </p>
                   </div>
@@ -321,7 +321,7 @@ export default function ReviewDecisionModal({
 
                 {trialFields.length > 0 && (
                   <div className="grid gap-[7px]">
-                    <span className={`text-[9.5px] [font-weight:650] ${node.evidence.trial === 'required' ? "text-[color:var(--danger-600)] after:content-['_*']" : 'text-[color:var(--ink-500)]'}`}>
+                    <span className={`text-[length:var(--text-meta)] [font-weight:650] ${node.evidence.trial === 'required' ? "text-[color:var(--danger-600)] after:content-['_*']" : 'text-[color:var(--ink-500)]'}`}>
                       试流结论
                     </span>
                     <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[10px] rounded-[9px] border border-[var(--line)] bg-[var(--surface)] p-[10px]">

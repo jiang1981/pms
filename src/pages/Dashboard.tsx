@@ -95,8 +95,8 @@ const ALERT_ACTION_META: Record<AlertHandleAction, { label: string; title: strin
 };
 
 const ALERT_LEVEL_CLASS =
-  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[9.5px] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
-const ALERT_TAG_CLASS = 'inline-flex items-center rounded-[5px] px-[7px] py-[2px] text-[9.5px] font-semibold';
+  "inline-flex items-center gap-[5px] rounded-[999px] px-[8px] py-[2px] text-[length:var(--text-meta)] font-[650] before:block before:h-[6px] before:w-[6px] before:rounded-full before:bg-current before:content-['']";
+const ALERT_TAG_CLASS = 'inline-flex items-center rounded-[5px] px-[7px] py-[2px] text-[length:var(--text-meta)] font-semibold';
 const ALERT_TAG_TONE: Record<string, string> = {
   danger: 'bg-[var(--danger-50)] text-[color:var(--danger-700)]',
   warning: 'bg-[var(--warning-50)] text-[color:var(--warning-700)]',
@@ -107,7 +107,7 @@ const ALERT_ROW = 'border-b border-[var(--line)] px-5 py-3 last:border-b-0 max-[
 const ALERT_TOP = 'flex flex-wrap items-center gap-2';
 const ALERT_TITLE = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
 const ALERT_DETAIL = 'mb-0 mt-[6px] line-clamp-2 text-[11px] leading-[1.6] text-[color:var(--ink-600)]';
-const ALERT_META = 'mt-[5px] text-[10px] text-[color:var(--ink-400)]';
+const ALERT_META = 'mt-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const ALERT_ACTIONS = 'mt-2 flex flex-wrap gap-[6px]';
 const ALERT_NOTE =
   'min-h-[68px] w-full resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
@@ -121,14 +121,14 @@ type ChangeDialogState =
 const CHANGE_ROW = 'border-b border-[var(--line)] px-5 py-3 last:border-b-0 max-[761px]:px-[15px]';
 const CHANGE_TOP = 'flex flex-wrap items-center gap-2';
 const CHANGE_TITLE = 'text-[12.5px] font-[650] text-[color:var(--ink-900)]';
-const CHANGE_META = 'mt-[5px] flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-[color:var(--ink-500)]';
+const CHANGE_META = 'mt-[5px] flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const CHANGE_IMPACT =
   'mt-[5px] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-[color:var(--ink-700)]';
 const CHANGE_ACTIONS = 'mt-2 flex flex-wrap gap-[6px]';
 const CHANGE_NOTE =
   'min-h-[68px] w-full resize-y rounded-[8px]! px-[10px] py-[8px]! text-[12px]! leading-[1.6]';
 const CHANGE_FIELD = 'flex flex-col gap-[4px]';
-const CHANGE_FIELD_LABEL = 'text-[10px] font-medium text-[color:var(--ink-500)]';
+const CHANGE_FIELD_LABEL = 'text-[length:var(--text-meta)] font-medium text-[color:var(--ink-500)]';
 const CHANGE_SELECT = 'h-[34px]! rounded-[8px]! pl-[10px]! text-[12px]!';
 const CHANGE_FORM = 'grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[10px] pt-1';
 
@@ -376,7 +376,7 @@ function MyTasksPanel({
                   {TASK_STATUS_META[task.status]?.label ?? '待开始'}
                 </Badge>
               </div>
-              <div className="flex min-w-0 items-center gap-2.5 text-[9.5px] text-[var(--ink-400)]">
+              <div className="flex min-w-0 items-center gap-2.5 text-[length:var(--text-meta)] text-[var(--ink-400)]">
                 <span className="min-w-0 flex-1 truncate">{task.projectName || '未关联项目'}</span>
                 <span className="flex-none whitespace-nowrap">
                   {task.dueDate ? `应于 ${formatDate(task.dueDate)}` : '未设置截止'}
@@ -391,7 +391,7 @@ function MyTasksPanel({
       )}
       {overdue > 0 ? (
         <div
-          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9.5px] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
+          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
         >
           <span className="text-danger">已逾期 {overdue} 条</span>
           <span>逾期任务单独计数，不计入本周 / 本月</span>
@@ -835,7 +835,7 @@ export default function Dashboard() {
                 className={`${LIST_HOVER} flex items-center gap-5 px-[22px] py-[15px] no-underline max-[761px]:px-[17px] max-[761px]:py-[13px]`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="mb-[5px] flex flex-wrap items-center gap-[7px] text-[9.5px] text-[var(--ink-400)]">
+                  <div className="mb-[5px] flex flex-wrap items-center gap-[7px] text-[length:var(--text-meta)] text-[var(--ink-400)]">
                     <PriorityBadge priority={requirement.priority} />
                     <span>{requirement.code}</span>
                     <span className="h-0.5 w-0.5 rounded-full bg-[var(--ink-300)]" />
@@ -844,11 +844,11 @@ export default function Dashboard() {
                     <span>{timeAgo(requirement.createdAt)}</span>
                   </div>
                   <h3 className="mb-1 text-[13px] font-semibold text-[var(--ink-900)]">{requirement.title}</h3>
-                  <p className="max-w-[560px] overflow-hidden text-[10.5px] leading-[1.55] text-[var(--ink-400)] truncate">
+                  <p className="max-w-[560px] overflow-hidden text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)] truncate">
                     {requirement.description}
                   </p>
                 </div>
-                <div className="flex flex-none items-center gap-2 text-[10.5px] text-[var(--ink-500)] max-[761px]:hidden">
+                <div className="flex flex-none items-center gap-2 text-[length:var(--text-meta)] text-[var(--ink-500)] max-[761px]:hidden">
                   <Avatar name={requirement.proposer} size={26} />
                   <span>{requirement.proposer}</span>
                   <span className="link-button">
@@ -889,7 +889,7 @@ export default function Dashboard() {
               >
                 <div>
                   <div className="mb-[5px] flex flex-wrap items-center gap-1.5">
-                    <span className="max-w-full flex-none overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-display)] text-[9.5px] font-semibold tracking-[0.035em] text-[var(--ink-400)]">
+                    <span className="max-w-full flex-none overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-display)] text-[length:var(--text-meta)] font-semibold tracking-[0.035em] text-[var(--ink-400)]">
                       {project.code}
                     </span>
                     <PriorityBadge priority={project.priority} />
@@ -897,7 +897,7 @@ export default function Dashboard() {
                     {project.myRole ? <Badge tone="neutral">{project.myRole}</Badge> : null}
                   </div>
                   <h3 className="mb-[7px] text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-900)]">{project.name}</h3>
-                  <div className="flex flex-wrap items-center gap-[11px] text-[10.5px] text-[var(--ink-500)]">
+                  <div className="flex flex-wrap items-center gap-[11px] text-[length:var(--text-meta)] text-[var(--ink-500)]">
                     <span className="owner-chip">
                       <Avatar name={project.owner} size={21} />
                       {project.owner}
@@ -915,7 +915,7 @@ export default function Dashboard() {
                     <strong className="font-[family-name:var(--font-display)] text-[14px] font-[650] text-[var(--ink-900)]">
                       {project.progress}%
                     </strong>
-                    <span className="text-[9.5px] text-[var(--ink-400)]">
+                    <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">
                       {project.taskStats.total
                         ? `${project.taskStats.total - project.taskStats.done} 项剩余`
                         : '待拆解任务'}
@@ -932,7 +932,7 @@ export default function Dashboard() {
                     }
                     height={6}
                   />
-                  <div className="mt-[7px] flex items-center gap-1 text-[9.5px] text-[var(--ink-400)]">
+                  <div className="mt-[7px] flex items-center gap-1 text-[length:var(--text-meta)] text-[var(--ink-400)]">
                     <Timer size={11} />
                     {project.daysLeft === null
                       ? '未设置截止'
@@ -951,7 +951,7 @@ export default function Dashboard() {
         </div>
         {dueSoon.length > 0 && (
           <div className={`${PANEL_FOOTER} flex flex-wrap items-center gap-x-[18px] gap-y-2.5`}>
-            <span className="inline-flex flex-none items-center gap-[5px] text-[10px] font-semibold text-[var(--ink-500)]">
+            <span className="inline-flex flex-none items-center gap-[5px] text-[length:var(--text-meta)] font-semibold text-[var(--ink-500)]">
               <CalendarClock size={13} /> 临期任务
             </span>
             <div className="flex min-w-0 items-center gap-2.5 overflow-hidden max-[761px]:w-full max-[761px]:flex-col max-[761px]:items-stretch">
@@ -959,7 +959,7 @@ export default function Dashboard() {
                 <button
                   key={task.id}
                   onClick={() => navigate(`/projects/${task.projectId}`)}
-                  className="flex min-w-0 max-w-[250px] items-center gap-[7px] rounded-md border border-solid border-[var(--line)] bg-[var(--surface)] px-2 py-[5px] text-[9.5px] text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-700)] max-[761px]:max-w-none"
+                  className="flex min-w-0 max-w-[250px] items-center gap-[7px] rounded-md border border-solid border-[var(--line)] bg-[var(--surface)] px-2 py-[5px] text-[length:var(--text-meta)] text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-700)] max-[761px]:max-w-none"
                 >
                   <span className="truncate">{task.title}</span>
                   <em className="flex-none not-italic text-[var(--ink-400)]">{formatDate(task.dueDate)}</em>
@@ -1001,14 +1001,14 @@ export default function Dashboard() {
                 <PriorityBadge priority={issue.severity} />
                 <div className="min-w-0 flex-1">
                   <strong className="block truncate text-xs font-semibold text-[var(--ink-800)]">{issue.title}</strong>
-                  <span className="mt-[3px] block text-[9.5px] text-[var(--ink-400)]">
+                  <span className="mt-[3px] block text-[length:var(--text-meta)] text-[var(--ink-400)]">
                     {issue.projectName || '未关联项目'} · {issue.owner} · {issue.statusMeta.label}
                   </span>
                 </div>
                 {issue.isOverdue ? (
-                  <em className="mt-0.5 flex-none text-[9px] font-semibold not-italic text-[var(--danger-600)]">已逾期</em>
+                  <em className="mt-0.5 flex-none text-[length:var(--text-meta)] font-semibold not-italic text-[var(--danger-600)]">已逾期</em>
                 ) : (
-                  <em className="mt-0.5 flex-none text-[9px] not-italic text-[var(--ink-400)]">
+                  <em className="mt-0.5 flex-none text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">
                     {formatDate(issue.dueDate)}
                   </em>
                 )}
@@ -1017,7 +1017,7 @@ export default function Dashboard() {
           </div>
         )}
         <div
-          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9.5px] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
+          className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
         >
           <span>
             {stats.criticalIssues > 0 ? `${stats.criticalIssues} 个 P0 需要立刻处理` : '暂无 P0 紧急问题'}
@@ -1050,7 +1050,7 @@ export default function Dashboard() {
               <h3 className="text-[13.5px] font-[650] leading-[1.45] tracking-[-0.01em] text-[var(--ink-900)]">
                 {formatDate(currentDayReport.reportDate, true)} · {currentDayReport.author}的日报
                 {currentDayReport.late && (
-                  <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[9px] font-[650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
+                  <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[length:var(--text-meta)] font-[650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
                     迟报
                   </span>
                 )}
@@ -1063,19 +1063,19 @@ export default function Dashboard() {
                   <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
                     {currentDayReport.itemCount}
                   </strong>
-                  <span className="text-[9.5px] text-[var(--ink-400)]">任务进展</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">任务进展</span>
                 </div>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
                     {currentDayReport.completedCount}
                   </strong>
-                  <span className="text-[9.5px] text-[var(--ink-400)]">完成项</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">完成项</span>
                 </div>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <strong className="font-[family-name:var(--font-display)] text-[17px] font-[650] tracking-[-0.03em] text-[var(--ink-950)] max-[481px]:text-[15px]">
                     {currentDayReport.averageProgress || 0}%
                   </strong>
-                  <span className="text-[9.5px] text-[var(--ink-400)]">平均进度</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">平均进度</span>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -1225,7 +1225,7 @@ export default function Dashboard() {
                 <span className={`${ALERT_TAG_CLASS} ${ALERT_TAG_TONE.info}`}>
                   {row.projectCode} {row.projectName}
                 </span>
-                <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                <span className="ml-auto text-[length:var(--text-meta)] text-[var(--ink-400)]">
                   提交于 {formatDateTime(row.appliedAt)}
                 </span>
               </div>
@@ -1279,7 +1279,7 @@ export default function Dashboard() {
                         ? '日报剩余上调'
                         : '手工申请'}
                   </span>
-                  <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                  <span className="ml-auto text-[length:var(--text-meta)] text-[var(--ink-400)]">
                     提交于 {formatDateTime(row.appliedAt)}
                   </span>
                 </div>
@@ -1408,7 +1408,7 @@ export default function Dashboard() {
                     {alert.projectCode} {alert.projectName}
                   </span>
                 ) : null}
-                <span className="ml-auto text-[10px] text-[var(--ink-400)]">
+                <span className="ml-auto text-[length:var(--text-meta)] text-[var(--ink-400)]">
                   触发于 {formatDateTime(alert.firstAt)}
                 </span>
               </div>
@@ -1516,12 +1516,12 @@ export default function Dashboard() {
                   key={member.name}
                 >
                   <Avatar name={member.name} size={25} />
-                  <span className="text-[10.5px] font-medium text-[var(--ink-700)]">{member.name}</span>
-                  <span className="text-[9px] text-[var(--ink-400)]">{roleOf(member.name)}</span>
+                  <span className="text-[length:var(--text-meta)] font-medium text-[var(--ink-700)]">{member.name}</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">{roleOf(member.name)}</span>
                   <span className="ml-auto font-[family-name:var(--font-display)] text-[11px] font-semibold text-[var(--ink-700)]">
                     {member.openTasks}
                     {member.blockedTasks > 0 && (
-                      <em className="ml-[5px] font-[family-name:var(--font-sans)] text-[8px] font-medium not-italic text-[var(--danger-600)]">
+                      <em className="ml-[5px] font-[family-name:var(--font-sans)] text-[length:var(--text-meta)] font-medium not-italic text-[var(--danger-600)]">
                         {member.blockedTasks} 阻塞
                       </em>
                     )}
@@ -1530,7 +1530,7 @@ export default function Dashboard() {
               ))}
             </div>
             <div
-              className={`${PANEL_FOOTER} flex items-center justify-between text-[9.5px] text-[var(--ink-400)] max-[761px]:mx-[17px]`}
+              className={`${PANEL_FOOTER} flex items-center justify-between text-[length:var(--text-meta)] text-[var(--ink-400)] max-[761px]:mx-[17px]`}
             >
               <AvatarGroup names={data.teamLoad.map((member) => member.name)} limit={4} />
               <span>{roleOf(actor?.name)}视角</span>

@@ -27,28 +27,28 @@ const teamCardTitleClass =
 const teamCardDescClass = 'mb-0 mt-[5px] text-[11px] leading-[1.6] text-[color:var(--ink-500)]';
 const cardActionsClass = 'flex flex-none items-center gap-1';
 const cardMetaClass =
-  'flex flex-wrap items-center gap-x-[14px] gap-y-2 rounded-[10px] bg-[var(--surface-muted)] px-3 py-[10px] text-[11px] text-[color:var(--ink-500)] @max-[460px]:text-[10.5px]';
+  'flex flex-wrap items-center gap-x-[14px] gap-y-2 rounded-[10px] bg-[var(--surface-muted)] px-3 py-[10px] text-[11px] text-[color:var(--ink-500)] @max-[460px]:text-[length:var(--text-meta)]';
 const leadChipClass = 'inline-flex items-center gap-[6px] text-[color:var(--ink-700)]';
 const addBtnClass =
-  'inline-flex cursor-pointer items-center gap-[5px] rounded-full border border-dashed border-[#cfdcd3] bg-[var(--surface)] px-[10px] py-[5px] text-[11px] text-[#2f6b5f] transition-[background,border-color] duration-[0.16s] ease-[ease] hover:border-[var(--accent-500)] hover:bg-[var(--hover-surface)]';
+  'inline-flex cursor-pointer items-center gap-[5px] rounded-full border border-dashed border-[var(--accent-200)] bg-[var(--surface)] px-[10px] py-[5px] text-[11px] text-[var(--accent-600)] transition-[background,border-color] duration-[0.16s] ease-[ease] hover:border-[var(--accent-500)] hover:bg-[var(--hover-surface)]';
 const deptListClass = 'mb-[18px] flex flex-col gap-6';
 const deptBlockClass = 'flex flex-col gap-3';
 const deptHeadClass =
   'flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] pb-[10px]';
 const deptTitleClass =
-  'm-0 flex items-center gap-[7px] [font-family:var(--font-display)] text-[15.5px] font-bold text-[color:var(--ink-900)] [&_svg]:text-[#2f6b5f]';
+  'm-0 flex items-center gap-[7px] [font-family:var(--font-display)] text-[15.5px] font-bold text-[color:var(--ink-900)] [&_svg]:text-[var(--accent-600)]';
 const deptDescClass = 'mb-0 mt-[5px] text-[11.5px] leading-[1.6] text-[color:var(--ink-500)]';
 const deptMetaClass = 'flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-[color:var(--ink-500)]';
 const memberListClass = 'flex flex-col gap-[2px]';
 const memberRowClass =
   'grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-[10px] border-b border-[var(--line)] px-[6px] py-[9px] last:border-b-0 @max-[460px]:grid-cols-[auto_minmax(0,1fr)_auto]';
 const memberMainClass =
-  'flex min-w-0 flex-col gap-[2px] [&>span]:text-[10px] [&>span]:text-[color:var(--ink-500)] [&>strong]:flex [&>strong]:items-center [&>strong]:gap-[6px] [&>strong]:text-[12.5px] [&>strong]:font-semibold [&>strong]:text-[color:var(--ink-900)]';
-const meBadgeClass = 'not-italic rounded-full bg-[#e6efe9] px-[6px] py-px text-[8.5px] font-semibold text-[#2f6b5f]';
+  'flex min-w-0 flex-col gap-[2px] [&>span]:text-[length:var(--text-meta)] [&>span]:text-[color:var(--ink-500)] [&>strong]:flex [&>strong]:items-center [&>strong]:gap-[6px] [&>strong]:text-[12.5px] [&>strong]:font-semibold [&>strong]:text-[color:var(--ink-900)]';
+const meBadgeClass = 'not-italic rounded-full bg-[var(--accent-100)] px-[6px] py-px text-[length:var(--text-meta)] font-semibold text-[var(--accent-600)]';
 const positionBaseClass =
   'inline-flex min-w-[96px] items-center justify-end gap-[6px] rounded-lg border border-transparent bg-transparent px-2 py-1 text-right text-[11px] text-[color:var(--ink-700)] @max-[460px]:col-[2/-1] @max-[460px]:row-start-2 @max-[460px]:min-w-0 @max-[460px]:justify-start @max-[460px]:pl-0 @max-[460px]:text-left';
 const positionEditableClass =
-  'cursor-pointer text-[#2f6b5f] [&_svg]:opacity-0 [&_svg]:transition-opacity [&_svg]:duration-[0.16s] hover:border-[var(--hover-line)] hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] hover:[&_svg]:opacity-100';
+  'cursor-pointer text-[var(--accent-600)] [&_svg]:opacity-0 [&_svg]:transition-opacity [&_svg]:duration-[0.16s] hover:border-[var(--hover-line)] hover:bg-[linear-gradient(var(--hover-wash),var(--hover-wash))] hover:[&_svg]:opacity-100';
 const positionEditClass = 'inline-flex @max-[460px]:col-[2/-1] @max-[460px]:row-start-2';
 const removeBtnClass =
   'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] border border-transparent bg-transparent text-[color:var(--ink-300)] transition-[color,background] duration-[0.16s] hover:bg-[#fbeeec] hover:text-[color:var(--danger-500)] @max-[460px]:col-start-3 @max-[460px]:row-start-1';

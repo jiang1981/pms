@@ -43,7 +43,7 @@ type FilterTab = 'all' | RequirementStatus;
 
 /* 需求列表列宽：1180 以下收窄，1120 隐藏提交时间，700 收成「需求 / 状态 / 箭头」，460 再压成两列 */
 const TABLE_HEAD =
-  'box-border grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
+  'box-border grid grid-cols-[minmax(0,1fr)_145px_110px_105px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[var(--ink-400)] max-[1121px]:grid-cols-[minmax(0,1fr)_125px_100px_16px] max-[1121px]:[&>span:nth-child(4)]:hidden max-[701px]:hidden';
 
 /* 未引入 preflight：border-solid 未声明宽度会落到 UA 的 3px，
    故只在底部保留 1px 分隔线，其余三边显式归零；悬停只改底色，焦点态用内描边 */
@@ -55,7 +55,7 @@ const TABLE_ROW_SELECTED =
   'bg-[var(--accent-100)]! [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_var(--accent-200)]!';
 
 const FLAG_TAG =
-  'inline-flex h-[19px] items-center gap-[3px] rounded-[4px] px-1.5 text-[8.5px] font-medium';
+  'inline-flex h-[22px] items-center gap-[3px] rounded-[4px] px-1.5 text-[length:var(--text-meta)] font-medium';
 
 const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部需求' },
@@ -295,13 +295,13 @@ export default function Requirements() {
       <div className="panel mb-4 flex items-center justify-between gap-[18px] rounded-[12px]! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
         <div
           ref={tabsRef}
-          className="segmented min-w-0 flex-nowrap overflow-x-auto bg-transparent! p-0! [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[1181px]:w-full"
+          className="segmented segmented-strip min-w-0 flex-wrap max-[1181px]:w-full"
         >
           {tabs.map((tab) => (
             <button
               key={tab.key}
               className={`px-2.5! ${
-                activeTab === tab.key ? 'active bg-[var(--surface-muted)]! shadow-none!' : ''
+                activeTab === tab.key ? 'active' : ''
               }`}
               onClick={() => changeTab(tab.key)}
             >
@@ -322,7 +322,7 @@ export default function Requirements() {
       </div>
 
       {mergeable.length > 1 ? (
-        <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[10px] text-[var(--ink-500)] [&>svg]:flex-none [&>svg]:text-[var(--accent-600)]">
+        <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[length:var(--text-meta)] text-[var(--ink-500)] [&>svg]:flex-none [&>svg]:text-[var(--accent-600)]">
           <GitMerge size={13} />
           同一批「待立项」需求可以勾选后合并立项，合并结果由第一个发起转化的账号确定；只有在某条需求的审批链上给出过结论的人才能勾选它。
         </p>
@@ -339,7 +339,7 @@ export default function Requirements() {
               {selectedList.map((requirement, index) => (
                 <button
                   key={requirement.id}
-                  className="inline-flex h-[22px] cursor-pointer items-center gap-1 rounded-[5px] border border-solid border-[var(--accent-200)] bg-[var(--surface)] px-[7px] py-0 text-[9.5px] font-semibold text-[var(--accent-800)] hover:border-[var(--danger-500)] hover:text-[var(--danger-600)]"
+                  className="inline-flex h-[22px] cursor-pointer items-center gap-1 rounded-[5px] border border-solid border-[var(--accent-200)] bg-[var(--surface)] px-[7px] py-0 text-[length:var(--text-meta)] font-semibold text-[var(--accent-800)] hover:border-[var(--danger-500)] hover:text-[var(--danger-600)]"
                   onClick={() => toggleSelect(requirement.id)}
                   title="取消选择"
                 >
@@ -420,7 +420,7 @@ export default function Requirements() {
               >
                 <div className="min-w-0">
                   {requirement.canConvert && (
-                    <label className="mb-1.5 inline-flex cursor-pointer items-center gap-[5px] text-[9.5px] font-semibold text-[var(--ink-500)]" onClick={(event) => event.stopPropagation()}>
+                    <label className="mb-1.5 inline-flex cursor-pointer items-center gap-[5px] text-[length:var(--text-meta)] font-semibold text-[var(--ink-500)]" onClick={(event) => event.stopPropagation()}>
                       <Checkbox
                         className="m-0"
                         checked={selected.includes(requirement.id)}
@@ -457,23 +457,23 @@ export default function Requirements() {
                   <h3 className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)]">
                     {requirement.title}
                   </h3>
-                  <p className="mt-1 line-clamp-1 text-[10.5px] leading-[1.55] text-[var(--ink-400)]">
+                  <p className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]">
                     {requirement.description}
                   </p>
                 </div>
                 <div className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
                   <Avatar name={requirement.proposer} size={27} />
                   <div className="flex min-w-0 flex-col gap-px">
-                    <strong className="text-[10.5px] font-medium text-[var(--ink-700)]">{requirement.proposer}</strong>
-                    <span className="text-[9px] text-[var(--ink-400)]">{requirement.source}</span>
+                    <strong className="text-[length:var(--text-meta)] font-medium text-[var(--ink-700)]">{requirement.proposer}</strong>
+                    <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">{requirement.source}</span>
                   </div>
                 </div>
                 <div className="max-[701px]:self-start max-[701px]:pt-0.5 max-[461px]:col-start-1 max-[461px]:pt-0">
                   <RequirementStatusBadge status={requirement.displayStatus ?? requirement.status} />
                 </div>
-                <div className="flex flex-col gap-px text-[10px] text-[var(--ink-600)] max-[1121px]:hidden">
+                <div className="flex flex-col gap-px text-[length:var(--text-meta)] text-[var(--ink-600)] max-[1121px]:hidden">
                   <span>{formatDate(requirement.createdAt.slice(0, 10))}</span>
-                  <em className="text-[9px] not-italic text-[var(--ink-400)]">{timeAgo(requirement.createdAt)}</em>
+                  <em className="text-[length:var(--text-meta)] not-italic text-[var(--ink-400)]">{timeAgo(requirement.createdAt)}</em>
                 </div>
                 <ChevronRight
                   size={16}
@@ -482,7 +482,7 @@ export default function Requirements() {
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[9.5px] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
+          <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[761px]:flex-wrap max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
             <span>先评审，再立项，确保每一份投入都有依据</span>
             <Pager state={paging} unit="项需求" sizes={[6, 12, 24]} flush />
           </div>

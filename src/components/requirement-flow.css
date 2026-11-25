@@ -10,7 +10,7 @@
 
 .req-flow-brief span {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -18,7 +18,7 @@
 .req-flow-brief p {
   margin-top: 3px;
   color: var(--ink-700);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.65;
 }
 
@@ -32,7 +32,7 @@
 
 .req-flow-brief-meta span {
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -78,7 +78,7 @@
   border-radius: 50%;
   background: var(--accent-50);
   color: var(--accent-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 700;
 }
 
@@ -97,7 +97,7 @@
 .req-flow-step-title p {
   margin-top: 3px;
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -114,7 +114,7 @@
   border-radius: 6px;
   background: var(--warning-50);
   color: var(--warning-700);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -124,7 +124,7 @@
 
 .req-flow-no-candidate {
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .req-flow-notify {
@@ -140,7 +140,7 @@
   align-items: center;
   gap: 7px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .req-flow-notify-head strong {
@@ -152,7 +152,7 @@
 .req-flow-notify-head span {
   margin-left: auto;
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
 }
 
 .req-flow-summary {
@@ -167,7 +167,7 @@
 
 .req-flow-summary-label {
   color: var(--accent-700);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -180,7 +180,7 @@
 
 .req-flow-summary p {
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -248,7 +248,7 @@
   border-radius: 50%;
   background: var(--surface);
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 700;
 }
 
@@ -305,7 +305,7 @@
   border-radius: 5px;
   background: var(--warning-50);
   color: var(--warning-700);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -322,7 +322,7 @@
   align-items: center;
   gap: 4px;
   color: var(--ink-600);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .req-node-action {
@@ -341,7 +341,7 @@
 .req-node-skip,
 .req-node-note {
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -352,7 +352,7 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .req-node-wait > span {
@@ -393,7 +393,7 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -402,7 +402,7 @@
   border: 0;
   background: none;
   color: var(--accent-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   line-height: 1.6;
   text-decoration: underline;
@@ -436,7 +436,7 @@
   gap: 2px 10px;
   padding: 2px 0;
   color: var(--ink-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }
 
@@ -451,7 +451,7 @@
 
 .req-node-confirm-name em {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-style: normal;
   white-space: nowrap;
 }
@@ -468,13 +468,13 @@
   align-items: center;
   gap: 6px;
   color: var(--ink-700);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
 .req-node-decided em {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-style: normal;
   font-weight: 500;
 }
@@ -493,7 +493,7 @@
   border-radius: 6px;
   background: var(--accent-50);
   color: var(--accent-700);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -505,7 +505,7 @@
   padding-top: 9px;
   border-top: 1px dashed var(--line);
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
 }
 
 .req-flow-cc-person {
@@ -513,7 +513,7 @@
   align-items: center;
   gap: 4px;
   color: var(--ink-600);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 .req-decision-context {
@@ -528,7 +528,7 @@
 
 .req-decision-context span {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -536,7 +536,7 @@
 .req-decision-context p {
   margin-top: 3px;
   color: var(--ink-700);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.65;
 }
 
@@ -544,7 +544,7 @@
   padding-top: 8px;
   border-top: 1px dashed var(--line);
   color: var(--accent-700) !important;
-  font-size: 9.5px !important;
+  font-size: var(--text-meta) !important;
 }
 
 .req-decision-body {
@@ -578,7 +578,7 @@
   border-radius: 8px;
   background: var(--surface-soft);
   color: var(--ink-600);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.55;
   text-align: left;
   cursor: pointer;
@@ -619,7 +619,7 @@
   gap: 8px;
   padding-top: 4px;
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -640,13 +640,13 @@
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--ink-600);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
 .req-review-chain em {
   color: var(--ink-300);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 
@@ -675,13 +675,13 @@
 
 .req-review-progress-top em {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 
 .req-review-progress p {
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -700,7 +700,7 @@
 .input.requirement-doc-file {
   padding: 6px 8px;
   background: var(--surface);
-  font-size: 10px;
+  font-size: var(--text-meta);
 }
 
 .input.requirement-doc-file::file-selector-button {
@@ -711,7 +711,7 @@
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--ink-700);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 600;
   cursor: pointer;
 }
@@ -736,7 +736,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ink-900);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -745,7 +745,7 @@
 .requirement-doc-row em {
   margin-left: auto;
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 
@@ -755,7 +755,7 @@
 
 .requirement-doc-hint {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }
 
@@ -772,7 +772,7 @@
 
 .req-change-context span {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -795,7 +795,7 @@
 
 .req-change-context-meta span {
   color: var(--ink-500);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -829,7 +829,7 @@
 .req-change-section-hint {
   margin: -4px 0 0;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -844,7 +844,7 @@
 .req-change-summary p {
   margin: 0;
   color: var(--ink-500);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.65;
 }
 
@@ -853,7 +853,7 @@
   align-items: center;
   gap: 3px;
   color: var(--accent-700);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -880,7 +880,7 @@
 .req-change-records-head p {
   margin: 4px 0 0;
   color: var(--ink-400);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -894,7 +894,7 @@
   border-radius: 9px;
   background: var(--surface);
   color: var(--warning-700);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.65;
 }
 
@@ -910,7 +910,7 @@
 
 .req-change-notice {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -950,20 +950,20 @@
 
 .req-remind-target strong {
   color: var(--ink-800);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 500;
 }
 
 .req-remind-target em {
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 
 .req-remind-wait {
   margin-top: 8px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.65;
 }
 
@@ -999,14 +999,14 @@
 }
 
 .req-remind-channel strong {
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   font-weight: 500;
 }
 
 .req-remind-channel em {
   margin-left: auto;
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-style: normal;
 }
 
@@ -1024,7 +1024,7 @@
 .req-remind-channel em.todo {
   padding: 1px 6px;
   border: 1px solid var(--line);
-  font-size: 8px;
+  font-size: var(--text-meta);
   border-radius: 999px;
 }
 
@@ -1088,7 +1088,7 @@
 .req-form-flow-hint {
   margin: 0;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -1122,7 +1122,7 @@
 .req-change-hint {
   margin: -2px 0 0;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -1147,7 +1147,7 @@
   gap: 8px;
   cursor: pointer;
   color: var(--ink-700);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   font-weight: 550;
   user-select: none;
 }
@@ -1159,13 +1159,13 @@
   border-radius: 5px;
   background: var(--surface-soft);
   color: var(--ink-500);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
 .req-change-original {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-style: normal;
   margin-left: auto;
   max-width: 40%;
@@ -1201,7 +1201,7 @@
 .req-change-diff-count {
   margin: 0;
   color: var(--accent-700);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   line-height: 1.6;
 }
 
@@ -1241,7 +1241,7 @@
   margin-bottom: 9px;
   color: var(--accent-600);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;

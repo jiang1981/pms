@@ -190,7 +190,7 @@ export default function Software() {
             <Cpu size={16} />
           </span>
           <div>
-            <span className="max-[561px]:!text-[9px]">软件资产</span>
+            <span className="max-[561px]:!text-[length:var(--text-meta)]">软件资产</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.all ?? 0}</strong>
           </div>
           <em className="max-[561px]:!hidden">{counts?.published ?? 0} 套已发布</em>
@@ -200,7 +200,7 @@ export default function Software() {
             <Clock3 size={16} />
           </span>
           <div>
-            <span className="max-[561px]:!text-[9px]">待发布</span>
+            <span className="max-[561px]:!text-[length:var(--text-meta)]">待发布</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.pending ?? 0}</strong>
           </div>
           <em className="max-[561px]:!hidden">{counts?.trial ?? 0} 套试运行中</em>
@@ -210,7 +210,7 @@ export default function Software() {
             <GitBranch size={16} />
           </span>
           <div>
-            <span className="max-[561px]:!text-[9px]">版本待评审</span>
+            <span className="max-[561px]:!text-[length:var(--text-meta)]">版本待评审</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.reviewPending ?? 0}</strong>
           </div>
           <em className="max-[561px]:!hidden">
@@ -224,7 +224,7 @@ export default function Software() {
             <ShieldAlert size={16} />
           </span>
           <div>
-            <span className="max-[561px]:!text-[9px]">授权临期</span>
+            <span className="max-[561px]:!text-[length:var(--text-meta)]">授权临期</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.licenseAlerts ?? 0}</strong>
           </div>
           <em className="max-[561px]:!hidden">
@@ -234,12 +234,12 @@ export default function Software() {
       </div>
 
       <div className="panel mb-[14px] flex items-center justify-between gap-[18px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)] max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-[10px]">
-        <div className="segmented flex-wrap !bg-transparent !p-0 [scrollbar-width:none] max-[1181px]:flex-nowrap max-[1181px]:overflow-x-auto max-[1181px]:pb-[2px] [&::-webkit-scrollbar]:hidden">
+        <div className="segmented segmented-strip flex-wrap">
           {tabs.map((tab) => (
             <button
               key={tab.key}
               className={`!px-[10px] ${
-                activeTab === tab.key ? 'active !bg-[var(--surface-muted)] !shadow-none' : ''
+                activeTab === tab.key ? 'active' : ''
               }`}
               onClick={() => setActiveTab(tab.key)}
             >
@@ -306,7 +306,7 @@ export default function Software() {
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] items-center gap-[18px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[9.5px] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:hidden">
+          <div className="grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] items-center gap-[18px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:hidden">
             <span>软件</span>
             <span>当前版本</span>
             <span>授权状态</span>
@@ -337,17 +337,17 @@ export default function Software() {
                       <span className="requirement-code">{software.code}</span>
                       <span className="tag">{software.category}</span>
                       {software.reviewCount > 0 && (
-                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--accent-700)]">
+                        <span className="inline-flex h-[22px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)]">
                           {software.reviewCount} 个版本在评审
                         </span>
                       )}
                       {tone === 'danger' && (
-                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--danger-700)]">
+                        <span className="inline-flex h-[22px] items-center rounded-[4px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]">
                           授权已过期
                         </span>
                       )}
                       {tone === 'warning' && (
-                        <span className="inline-flex h-[19px] items-center rounded-[4px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-[6px] text-[8.5px] font-semibold text-[color:var(--warning-700)]">
+                        <span className="inline-flex h-[22px] items-center rounded-[4px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--warning-700)]">
                           授权临期
                         </span>
                       )}
@@ -359,7 +359,7 @@ export default function Software() {
                     >
                       {software.name}
                     </h3>
-                    <p className="mt-[4px] truncate text-[10.5px] leading-[1.55] text-[color:var(--ink-400)]">
+                    <p className="mt-[4px] truncate text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-400)]">
                       {software.vendor || '供应商未填写'}
                       {software.description ? ` · ${software.description}` : ''}
                     </p>
@@ -368,16 +368,16 @@ export default function Software() {
                     <strong className="text-[13px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-800)]">
                       v{software.currentVersion}
                     </strong>
-                    <em className="text-[9px] not-italic text-[color:var(--ink-400)]">
+                    <em className="text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]">
                       {software.versionCount} 条版本记录
                     </em>
                   </div>
                   <div className="flex min-w-0 flex-col gap-[2px] max-[781px]:hidden">
-                    <span className="text-[10px] text-[color:var(--ink-600)]">
+                    <span className="text-[length:var(--text-meta)] text-[color:var(--ink-600)]">
                       {software.licenseType}
                     </span>
                     <em
-                      className={`truncate text-[9px] not-italic ${
+                      className={`truncate text-[length:var(--text-meta)] not-italic ${
                         tone === 'danger'
                           ? 'font-semibold text-[color:var(--danger-600)]'
                           : tone === 'warning'
@@ -389,7 +389,7 @@ export default function Software() {
                     </em>
                   </div>
                   <div className="min-w-0 max-[1241px]:hidden">
-                    <span className="inline-flex max-w-full items-center gap-[4px] overflow-hidden text-ellipsis whitespace-nowrap text-[10px] text-[color:var(--ink-500)] [&_svg]:shrink-0 [&_svg]:text-[color:var(--ink-300)]">
+                    <span className="inline-flex max-w-full items-center gap-[4px] overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-500)] [&_svg]:shrink-0 [&_svg]:text-[color:var(--ink-300)]">
                       <MapPin size={11} />
                       {software.location || '未设置'}
                     </span>
@@ -397,10 +397,10 @@ export default function Software() {
                   <div className="flex min-w-0 items-center gap-[7px] max-[1061px]:hidden">
                     <Avatar name={software.owner} size={26} />
                     <div className="flex min-w-0 flex-col gap-[1px]">
-                      <strong className="text-[10.5px] font-medium text-[color:var(--ink-700)]">
+                      <strong className="text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)]">
                         {software.owner}
                       </strong>
-                      <span className="text-[9px] text-[color:var(--ink-400)]">
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                         {SOFTWARE_STATUS_META[software.status].label}
                       </span>
                     </div>
@@ -416,7 +416,7 @@ export default function Software() {
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-[16px] bg-[var(--surface-soft)] px-[22px] py-[12px] text-[9.5px] text-[color:var(--ink-400)] max-[781px]:flex-col max-[781px]:items-start max-[781px]:gap-[4px] max-[781px]:px-[16px] max-[781px]:py-[11px] max-[761px]:flex-wrap">
+          <div className="flex items-center justify-between gap-[16px] bg-[var(--surface-soft)] px-[22px] py-[12px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[781px]:flex-col max-[781px]:items-start max-[781px]:gap-[4px] max-[781px]:px-[16px] max-[781px]:py-[11px] max-[761px]:flex-wrap">
             <span>新版本先提交评审，评审通过后再发布到现场</span>
             <Pager state={paging} unit="套软件" sizes={[6, 12, 24]} flush />
           </div>

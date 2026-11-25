@@ -34,7 +34,7 @@
   background: var(--surface-muted);
   color: var(--ink-500);
   border: 2px solid var(--surface);
-  font-size: 9px;
+  font-size: var(--text-meta);
 }
 
 /* ---------- Badges ---------- */
@@ -46,11 +46,11 @@
   align-items: center;
   justify-content: center;
   min-width: 29px;
-  height: 20px;
+  height: 22px;
   padding: 0 6px;
   border-radius: 5px;
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 700;
   letter-spacing: 0.03em;
 }
@@ -89,7 +89,7 @@
   border-radius: 5px;
   background: var(--surface-muted);
   color: var(--ink-500);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 500;
 }
 
@@ -112,7 +112,7 @@
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-500);
-  font-size: 10px;
+  font-size: var(--text-meta);
   line-height: 1.4;
 }
 
@@ -205,7 +205,7 @@
 
 .progress-ring-center span {
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 500;
 }
 
@@ -398,19 +398,38 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
+  min-width: 19px;
+  height: 19px;
   padding: 0 4px;
   border-radius: 5px;
   background: rgba(31, 50, 40, 0.055);
   color: var(--ink-400);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
 .segmented button.active .count {
   background: var(--accent-50);
   color: var(--accent-600);
+}
+
+/* 页头筛选条：同一组件的扁平形态。容器透明、无内衬，选中态用浅灰块，
+   取代各页面自写的 bg-transparent!/p-0! 与 !bg 覆盖，全站只保留一套分段控件规格 */
+.segmented.segmented-strip {
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+}
+
+.segmented.segmented-strip button {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+}
+
+.segmented.segmented-strip button.active {
+  background: var(--surface-muted);
+  box-shadow: none;
 }
 
 /* ---------- Meta row ---------- */
@@ -452,7 +471,7 @@
   border-radius: 999px;
   background: var(--accent-50);
   color: var(--accent-800);
-  font-size: 9px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.2px;
 }
@@ -462,7 +481,7 @@
   align-items: center;
   gap: 4px;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
 }
 
 /* ---------- Pager ---------- */
@@ -507,8 +526,19 @@
 .hover-row:hover,
 .hover-row:focus-visible {
   background: var(--hover-surface);
+}
+
+.hover-row:hover {
   box-shadow:
     inset 0 0 0 1px var(--hover-line),
+    inset 4px 0 0 var(--row-bar, transparent);
+}
+
+/* 键盘焦点用主色深调内描边（白底 ≈7:1），旧的浅色 --hover-line 环只有 ≈1.3:1 */
+.hover-row:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px var(--focus-ring),
     inset 4px 0 0 var(--row-bar, transparent);
 }
 
@@ -525,6 +555,11 @@
   background-image: linear-gradient(var(--hover-wash), var(--hover-wash));
 }
 
+.hover-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* 整块级：可点击的大块区域，无左侧状态条 */
 .hover-block {
   transition:
@@ -535,6 +570,12 @@
 .hover-block:hover,
 .hover-block:focus-visible {
   background: var(--hover-surface);
+  box-shadow: inset 0 0 0 1px var(--hover-line);
+}
+
+.hover-block:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
   box-shadow: inset 0 0 0 1px var(--hover-line);
 }
 
@@ -583,7 +624,7 @@
 .resource-row-title {
   overflow: hidden;
   color: var(--ink-800);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   font-weight: 500;
   line-height: 1.5;
   text-overflow: ellipsis;
@@ -593,7 +634,7 @@
 .resource-row-meta {
   overflow: hidden;
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-style: normal;
   line-height: 1.5;
   text-overflow: ellipsis;
@@ -612,7 +653,7 @@
   overflow: hidden;
   max-width: 96px;
   color: var(--ink-800);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   font-weight: 500;
   line-height: 1.5;
   text-overflow: ellipsis;
@@ -643,7 +684,7 @@
 .resource-row-date {
   flex: 0 0 auto;
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-style: normal;
   line-height: 1.5;
   white-space: nowrap;
@@ -725,7 +766,7 @@
   padding: 0;
   background: none;
   color: var(--ink-400);
-  font-size: 8.5px;
+  font-size: var(--text-meta);
   font-weight: 400;
 }
 
@@ -778,7 +819,7 @@
 
 .metric > div span {
   color: var(--ink-500);
-  font-size: 10px;
+  font-size: var(--text-meta);
 }
 
 .metric > div strong {
@@ -798,7 +839,7 @@
   border-radius: 4px;
   color: var(--warning-700);
   background: var(--warning-100);
-  font-size: 8px;
+  font-size: var(--text-meta);
   font-style: normal;
   font-weight: 500;
 }
@@ -808,7 +849,7 @@
   margin-left: 2px;
   color: var(--ink-400);
   font-family: var(--font-sans);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -820,7 +861,7 @@
   border-radius: 0;
   background: none;
   color: var(--ink-400);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 500;
   line-height: 1.5;
   white-space: normal;
@@ -862,7 +903,7 @@
   }
 
   .metric > div span {
-    font-size: 9px;
+    font-size: var(--text-meta);
   }
 
   .metric em {
@@ -906,7 +947,7 @@
   overflow: hidden;
   color: var(--ink-400);
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.035em;
   text-overflow: ellipsis;
@@ -917,7 +958,7 @@
 .requirement-code {
   color: var(--ink-400);
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.035em;
 }
@@ -925,7 +966,7 @@
 /* ---------- 表单字段错误提示：跨页面共用 ---------- */
 .form-field .field-error {
   color: var(--danger-600);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
   line-height: 1.5;
 }
 

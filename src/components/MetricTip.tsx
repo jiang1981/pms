@@ -52,7 +52,7 @@ const triggerClass =
 /* 气泡挂到 body：指标常位于 overflow-hidden / overflow-auto 容器内（图表卡、五维表），
    就地绝对定位会被裁剪；固定定位再按视口夹取，窄屏也不会越界。 */
 const bubbleClass =
-  'pointer-events-none fixed z-[80] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[10px] font-normal leading-[1.6] whitespace-normal text-[color:var(--ink-600)] shadow-[var(--shadow-card)]';
+  'pointer-events-none fixed z-[80] rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[length:var(--text-meta)] font-normal leading-[1.6] whitespace-normal text-[color:var(--ink-600)] shadow-[var(--shadow-card)]';
 
 const bubbleTitleClass = 'mb-[2px] block font-[650] text-[color:var(--ink-800)]';
 

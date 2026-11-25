@@ -16,7 +16,7 @@ const SHELL =
   'relative flex min-h-[34px] cursor-text flex-wrap content-center items-center gap-x-1.5 gap-y-1 rounded-[9px] border border-solid border-transparent bg-[var(--surface-soft)] py-1 pr-2.5 pl-9 transition-[border-color,box-shadow,background] duration-[180ms] focus-within:border-[var(--accent-500)] focus-within:bg-[var(--surface)] focus-within:shadow-[0_0_0_3px_rgba(60,138,113,0.1)] max-[1181px]:w-auto max-[1181px]:flex-auto';
 
 const TOKEN =
-  'inline-flex h-[22px] max-w-full flex-[0_1_auto] items-center gap-[5px] whitespace-nowrap rounded-[6px] bg-[var(--accent-50)] pr-[3px] pl-[7px] text-[10px] font-semibold leading-none text-[var(--accent-700)]';
+  'inline-flex h-[22px] max-w-full flex-[0_1_auto] items-center gap-[5px] whitespace-nowrap rounded-[6px] bg-[var(--accent-50)] pr-[3px] pl-[7px] text-[length:var(--text-meta)] font-semibold leading-none text-[var(--accent-700)]';
 
 const TOKEN_REMOVE =
   "relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 leading-none text-[var(--ink-400)] transition-[color,background] duration-[120ms] after:absolute after:-inset-1 after:rounded-full after:content-[''] hover:bg-[var(--danger-50)] hover:text-[var(--danger-700)] focus-visible:[outline-color:var(--danger-700)] focus-visible:bg-[var(--danger-50)] focus-visible:text-[var(--danger-700)] focus-visible:outline-2 focus-visible:outline-offset-1";

@@ -112,9 +112,9 @@ export default function ProjectChangeFlowModal({
       )}
 
       <div className="grid gap-1 mt-3 px-3 py-[11px] border border-dashed border-[var(--line-strong)] rounded-[10px] bg-[var(--surface-soft)]">
-        <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">{brief.title}</span>
+        <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[var(--ink-400)]">{brief.title}</span>
         <strong className="text-[11px] font-[650] leading-[1.6] text-[var(--ink-900)]">{brief.meta}</strong>
-        <p className="text-[9.5px] leading-[1.65] text-[var(--ink-500)]">{brief.description}</p>
+        <p className="text-[length:var(--text-meta)] leading-[1.65] text-[var(--ink-500)]">{brief.description}</p>
       </div>
 
       <RequirementFlowConfig

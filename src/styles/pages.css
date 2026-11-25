@@ -33,7 +33,7 @@
 
 .linked-requirement span {
   color: var(--accent-600);
-  font-size: 10px;
+  font-size: var(--text-meta);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -79,7 +79,7 @@
 .date-pair > span {
   flex: 0 0 auto;
   color: var(--ink-400);
-  font-size: 10.5px;
+  font-size: var(--text-meta);
 }
 
 /* ---------- 404 ---------- */

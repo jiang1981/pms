@@ -106,20 +106,20 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
 
         <div className="grid gap-2 mb-3.5 px-[13px] py-3 border border-solid border-[var(--line)] rounded-[10px] bg-[var(--surface-soft)]">
           <div className="grid gap-1">
-            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更原因</span>
-            <p className="mt-[3px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{change.reason}</p>
+            <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更原因</span>
+            <p className="mt-[3px] text-[length:var(--text-meta)] leading-[1.65] text-[var(--ink-700)]">{change.reason}</p>
           </div>
           {change.impact && (
             <div className="grid gap-1">
-              <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">影响评估</span>
-              <p className="mt-[3px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{change.impact}</p>
+              <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[var(--ink-400)]">影响评估</span>
+              <p className="mt-[3px] text-[length:var(--text-meta)] leading-[1.65] text-[var(--ink-700)]">{change.impact}</p>
             </div>
           )}
           <div className="grid gap-1 pt-2 border-x-0 border-b-0 border-t border-dashed border-[var(--line)]">
-            <span className="text-[8.5px] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更内容 {change.items.length} 条</span>
+            <span className="text-[length:var(--text-meta)] font-semibold tracking-[0.06em] text-[var(--ink-400)]">变更内容 {change.items.length} 条</span>
             {change.items.map((item) => (
               <p
-                className="grid grid-cols-[auto_minmax(0,1fr)] gap-[7px] mt-[3px] text-[9.5px] leading-[1.65] text-[var(--ink-600)] max-[761px]:grid-cols-1"
+                className="grid grid-cols-[auto_minmax(0,1fr)] gap-[7px] mt-[3px] text-[length:var(--text-meta)] leading-[1.65] text-[var(--ink-600)] max-[761px]:grid-cols-1"
                 key={item.id}
               >
                 <em className="not-italic font-[650] text-[var(--accent-700)]">{item.typeLabel}</em>
@@ -127,7 +127,7 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
               </p>
             ))}
           </div>
-          <p className="mt-[3px] border-y-0 border-l-2 border-r-0 border-solid border-[var(--warning-100)] rounded-r-[7px] bg-[var(--warning-50)] px-[10px] py-[7px] text-[10.5px] leading-[1.65] text-[var(--ink-700)]">{node.roleDuty}</p>
+          <p className="mt-[3px] border-y-0 border-l-2 border-r-0 border-solid border-[var(--warning-100)] rounded-r-[7px] bg-[var(--warning-50)] px-[10px] py-[7px] text-[length:var(--text-meta)] leading-[1.65] text-[var(--ink-700)]">{node.roleDuty}</p>
         </div>
 
         <div className="grid gap-3 mb-3.5">
@@ -180,7 +180,7 @@ export default function ChangeDecisionModal({ open, onClose, change, node, onDec
             />
           </label>
 
-          <div className="flex items-center gap-2 px-[11px] py-[9px] border border-solid border-[var(--line)] rounded-[9px] bg-[var(--surface-soft)] text-[9.5px] leading-[1.6] text-[var(--ink-500)]">
+          <div className="flex items-center gap-2 px-[11px] py-[9px] border border-solid border-[var(--line)] rounded-[9px] bg-[var(--surface-soft)] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-500)]">
             <Avatar name={reviewer} size={24} />
             <span>
               以「{node.roleLabel}」节点身份提交；
