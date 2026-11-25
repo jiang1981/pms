@@ -10,3 +10,5 @@ data/
 *.db-journal
 *.log
 .DS_Store
+# Trae 本地分享包缓存，不进版本库
+.trae-html-share-packages/
