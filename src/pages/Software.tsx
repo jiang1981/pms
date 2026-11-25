@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronRight,
   Clock3,
@@ -305,15 +305,18 @@ export default function Software() {
           />
         </div>
       ) : (
-        <div className="panel overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] items-center gap-[18px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:hidden">
-            <span>软件</span>
-            <span>当前版本</span>
-            <span>授权状态</span>
-            <span className="max-[1241px]:hidden">部署位置</span>
-            <span className="max-[1061px]:hidden">负责人</span>
-            <span>发布状态</span>
-            <span />
+        <div className="panel overflow-hidden" role="table" aria-label="软件清单" aria-rowcount={paging.items.length}>
+          <div
+            className="grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] items-center gap-[18px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[color:var(--ink-400)] max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:hidden"
+            role="row"
+          >
+            <span role="columnheader">软件</span>
+            <span role="columnheader">当前版本</span>
+            <span role="columnheader">授权状态</span>
+            <span role="columnheader" className="max-[1241px]:hidden">部署位置</span>
+            <span role="columnheader" className="max-[1061px]:hidden">负责人</span>
+            <span role="columnheader">发布状态</span>
+            <span role="columnheader" aria-label="查看详情" />
           </div>
           <div>
             {paging.items.map((software) => {
@@ -322,17 +325,12 @@ export default function Software() {
               return (
                 <div
                   key={software.id}
-                  className={`group grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] cursor-pointer items-center gap-[18px] border-b border-[var(--line)] px-[22px] py-[17px] outline-none shadow-[inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] transition-[background,box-shadow] duration-[160ms] ease-[ease] last:border-b-0 hover:bg-[var(--hover-surface)] hover:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] row-bar-${SOFTWARE_STATUS_META[software.status].tone} ${
+                  className={`group relative grid grid-cols-[minmax(0,1fr)_105px_140px_155px_110px_95px_16px] cursor-pointer items-center gap-[18px] border-b border-[var(--line)] px-[22px] py-[17px] outline-none shadow-[inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] transition-[background,box-shadow] duration-[160ms] ease-[ease] last:border-b-0 hover:bg-[var(--hover-surface)] hover:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-within:bg-[var(--hover-surface)] focus-within:shadow-[inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] row-bar-${SOFTWARE_STATUS_META[software.status].tone} ${
                     retired ? 'bg-[#fbfbf9]' : ''
                   } max-[1241px]:grid-cols-[minmax(0,1fr)_105px_140px_110px_95px_16px] max-[1061px]:grid-cols-[minmax(0,1fr)_100px_135px_90px_16px] max-[781px]:grid-cols-[minmax(0,1fr)_auto_14px] max-[781px]:gap-[10px] max-[781px]:px-[16px] max-[781px]:py-[15px] max-[461px]:grid-cols-[minmax(0,1fr)_14px]`}
-                  onClick={() => navigate(`/software/${software.id}`)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') navigate(`/software/${software.id}`);
-                  }}
-                  role="link"
-                  tabIndex={0}
+                  role="row"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0" role="cell">
                     <div className="mb-[6px] flex flex-wrap items-center gap-[6px]">
                       <span className="requirement-code">{software.code}</span>
                       <span className="tag">{software.category}</span>
@@ -353,18 +351,24 @@ export default function Software() {
                       )}
                     </div>
                     <h3
+                      title={software.name}
                       className={`truncate text-[13px] font-semibold tracking-[-0.005em] ${
                         retired ? 'text-[color:var(--ink-500)]' : 'text-[color:var(--ink-900)]'
                       }`}
                     >
-                      {software.name}
+                      <Link
+                        to={`/software/${software.id}`}
+                        className="outline-none after:absolute after:inset-0 after:content-['']"
+                      >
+                        {software.name}
+                      </Link>
                     </h3>
                     <p className="mt-[4px] truncate text-[length:var(--text-meta)] leading-[1.55] text-[color:var(--ink-400)]">
                       {software.vendor || '供应商未填写'}
                       {software.description ? ` · ${software.description}` : ''}
                     </p>
                   </div>
-                  <div className="flex flex-col gap-[2px] max-[781px]:hidden">
+                  <div className="flex flex-col gap-[2px] max-[781px]:hidden" role="cell">
                     <strong className="text-[13px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-800)]">
                       v{software.currentVersion}
                     </strong>
@@ -372,7 +376,7 @@ export default function Software() {
                       {software.versionCount} 条版本记录
                     </em>
                   </div>
-                  <div className="flex min-w-0 flex-col gap-[2px] max-[781px]:hidden">
+                  <div className="flex min-w-0 flex-col gap-[2px] max-[781px]:hidden" role="cell">
                     <span className="text-[length:var(--text-meta)] text-[color:var(--ink-600)]">
                       {software.licenseType}
                     </span>
@@ -388,13 +392,13 @@ export default function Software() {
                       {licenseLabel(software)}
                     </em>
                   </div>
-                  <div className="min-w-0 max-[1241px]:hidden">
+                  <div className="min-w-0 max-[1241px]:hidden" role="cell">
                     <span className="inline-flex max-w-full items-center gap-[4px] overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] text-[color:var(--ink-500)] [&_svg]:shrink-0 [&_svg]:text-[color:var(--ink-300)]">
                       <MapPin size={11} />
                       {software.location || '未设置'}
                     </span>
                   </div>
-                  <div className="flex min-w-0 items-center gap-[7px] max-[1061px]:hidden">
+                  <div className="flex min-w-0 items-center gap-[7px] max-[1061px]:hidden" role="cell">
                     <Avatar name={software.owner} size={26} />
                     <div className="flex min-w-0 flex-col gap-[1px]">
                       <strong className="text-[length:var(--text-meta)] font-medium text-[color:var(--ink-700)]">
@@ -405,13 +409,22 @@ export default function Software() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex max-[781px]:self-start max-[781px]:pt-[2px] max-[461px]:col-start-1 max-[461px]:!pt-0">
+                  <div
+                    className="flex max-[781px]:self-start max-[781px]:pt-[2px] max-[461px]:col-start-1 max-[461px]:!pt-0"
+                    role="cell"
+                  >
                     <SoftwareStatusBadge status={software.status} />
                   </div>
-                  <ChevronRight
-                    size={16}
-                    className="text-[color:var(--ink-300)] transition-[transform,color] duration-[160ms] ease-[ease] group-hover:translate-x-[2px] group-hover:text-[color:var(--accent-600)] max-[461px]:col-start-2 max-[461px]:row-start-1"
-                  />
+                  <span
+                    role="cell"
+                    aria-hidden="true"
+                    className="flex max-[461px]:col-start-2 max-[461px]:row-start-1"
+                  >
+                    <ChevronRight
+                      size={16}
+                      className="text-[color:var(--ink-300)] transition-[transform,color] duration-[160ms] ease-[ease] group-hover:translate-x-[2px] group-hover:text-[color:var(--accent-600)]"
+                    />
+                  </span>
                 </div>
               );
             })}
