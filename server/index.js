@@ -42,6 +42,7 @@ import {
   createAcceptance,
   decideAcceptance,
   getConfig,
+  projectTaskCompletions,
   recomputeProject,
   recomputeTask,
   remainingOf,
@@ -4441,6 +4442,7 @@ app.get(
           (task) => task.dueDate && task.dueDate < date && Number(task.confirmedProgress) < 100
         ).length
       },
+      taskCompletions: projectTaskCompletions(project.id),
       pendingAcceptances,
       alerts,
       teamToday

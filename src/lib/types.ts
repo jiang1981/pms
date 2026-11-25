@@ -1905,6 +1905,24 @@ export interface EarnedSeries {
   points: EarnedSeriesPoint[];
 }
 
+export type TaskCompletionSource = 'auditStatus' | 'auditAcceptance' | 'acceptance' | 'snapshot' | 'checkin';
+
+/** 叶子任务完成时点：审计/验收优先，快照与日报点检兜底 */
+export interface TaskCompletion {
+  taskId: number;
+  date: string;
+  source: TaskCompletionSource;
+}
+
+export interface ProjectTaskCompletions {
+  total: number;
+  done: number;
+  dated: number;
+  undated: number;
+  events: TaskCompletion[];
+  sources: Partial<Record<TaskCompletionSource, number>>;
+}
+
 export interface ProjectCockpitPendingAcceptance {
   id: number;
   taskId: number;
@@ -1944,6 +1962,7 @@ export interface ProjectCockpitData {
   earned: EarnedValue;
   series: EarnedSeries;
   statusStats: { total: number; done: number; blocked: number; overdue: number };
+  taskCompletions: ProjectTaskCompletions;
   pendingAcceptances: ProjectCockpitPendingAcceptance[];
   alerts: Alert[];
   teamToday: ProjectCockpitTeamRow[];

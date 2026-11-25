@@ -181,6 +181,107 @@ export function rollupProject(tasks) {
   };
 }
 
+/**
+ * 任务完成时点：优先取状态变更/验收审批审计，其次验收记录、日快照状态，最后用日报点检兜底。
+ * 每条来源都按项目全量叶子任务聚合，不再受“最近 N 条点检”截断影响。
+ */
+export function projectTaskCompletions(projectId) {
+  const leaves = db
+    .prepare(
+      `SELECT t.id, t.progress, t.status
+       FROM tasks t
+       WHERE t.projectId = ? AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)`
+    )
+    .all(projectId);
+  if (!leaves.length) {
+    return { total: 0, done: 0, dated: 0, undated: 0, events: [], sources: {} };
+  }
+
+  const collect = (rows) => {
+    const map = new Map();
+    rows.forEach((row) => {
+      const date = row.date ? toDateStr(new Date(row.date)) : null;
+      if (date && !map.has(row.taskId)) map.set(row.taskId, date);
+    });
+    return map;
+  };
+
+  const auditStatus = collect(
+    db
+      .prepare(
+        `SELECT w.entityId AS taskId, MIN(w.createdAt) AS date
+         FROM workAuditLogs w JOIN tasks t ON t.id = w.entityId
+         WHERE t.projectId = ? AND w.entity = 'task' AND w.field = 'status' AND w.newValue = 'done'
+           AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+         GROUP BY w.entityId`
+      )
+      .all(projectId)
+  );
+  const auditAcceptance = collect(
+    db
+      .prepare(
+        `SELECT w.entityId AS taskId, MIN(w.createdAt) AS date
+         FROM workAuditLogs w JOIN tasks t ON t.id = w.entityId
+         WHERE t.projectId = ? AND w.entity = 'task' AND w.field = 'acceptanceStatus' AND w.newValue = 'approved'
+           AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+         GROUP BY w.entityId`
+      )
+      .all(projectId)
+  );
+  const acceptance = collect(
+    db
+      .prepare(
+        `SELECT a.taskId, MIN(a.reviewedAt) AS date
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE t.projectId = ? AND a.result = 'approved' AND a.reviewedAt IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+         GROUP BY a.taskId`
+      )
+      .all(projectId)
+  );
+  const snapshot = collect(
+    db
+      .prepare(
+        `SELECT s.taskId, MIN(s.snapshotDate) AS date
+         FROM taskSnapshots s JOIN tasks t ON t.id = s.taskId
+         WHERE t.projectId = ? AND s.status = 'done'
+           AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+         GROUP BY s.taskId`
+      )
+      .all(projectId)
+  );
+  const checkin = collect(
+    db
+      .prepare(
+        `SELECT c.taskId, MIN(c.createdAt) AS date
+         FROM checkins c JOIN tasks t ON t.id = c.taskId
+         WHERE t.projectId = ? AND c.progress = 100
+           AND NOT EXISTS (SELECT 1 FROM tasks c2 WHERE c2.parentId = t.id)
+         GROUP BY c.taskId`
+      )
+      .all(projectId)
+  );
+
+  const events = [];
+  const sources = { auditStatus: 0, auditAcceptance: 0, acceptance: 0, snapshot: 0, checkin: 0 };
+  leaves.forEach((task) => {
+    const hit =
+      (auditStatus.has(task.id) && ['auditStatus', auditStatus.get(task.id)]) ||
+      (auditAcceptance.has(task.id) && ['auditAcceptance', auditAcceptance.get(task.id)]) ||
+      (acceptance.has(task.id) && ['acceptance', acceptance.get(task.id)]) ||
+      (snapshot.has(task.id) && ['snapshot', snapshot.get(task.id)]) ||
+      (checkin.has(task.id) && ['checkin', checkin.get(task.id)]) ||
+      null;
+    if (!hit) return;
+    sources[hit[0]] += 1;
+    events.push({ taskId: task.id, date: hit[1], source: hit[0] });
+  });
+
+  const done = leaves.filter((task) => Number(task.progress) >= 100).length;
+  events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.taskId - b.taskId));
+  return { total: leaves.length, done, dated: events.length, undated: Math.max(0, done - events.length), events, sources };
+}
+
 export function auditWork(entity, entityId, field, oldValue, newValue, operator, reason = '') {
   db.prepare(
     `INSERT INTO workAuditLogs (entity, entityId, field, oldValue, newValue, operator, reason, createdAt)

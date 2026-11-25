@@ -72,6 +72,7 @@ import type {
   ProjectStatus,
   RequirementReviewNode,
   Task,
+  TaskCompletion,
   TaskStatus,
   Tone
 } from '../lib/types';
@@ -354,13 +355,13 @@ interface BurndownModel {
  * 任务燃尽口径（基于现有留痕能力，不外推）：
  * - 剩余量按叶子任务计数，与卡片内任务分布、进度同口径；
  * - 理想线：计划起点（最早任务开始日/项目开始日/创建日）线性降到计划终点（最晚任务截止日/项目结束日）；
- * - 实际线：只认进度留痕中首次 progress=100 的创建日期，逐日阶梯扣减；
- *   直接改状态完成、没有进度留痕的任务无法定位完成时点，不编造日期，只在说明里标注数量。
+ * - 实际线：按后端解析的完成时点（状态/验收审计优先，快照、日报点检兜底）逐日阶梯扣减；
+ *   完全查不到时点的已完成任务不编造日期，只在说明里标注数量。
  * 无叶子任务或完全没有日期基线时返回 null，由调用方给空态。
  */
 function buildBurndown(
   leaves: Task[],
-  checkins: Checkin[],
+  completions: TaskCompletion[],
   project: Project,
   today: Date
 ): BurndownModel | null {
@@ -385,9 +386,9 @@ function buildBurndown(
   const todayKey = toDateInput(today);
   const leafIds = new Set(leaves.map((task) => task.id));
   const completedOn = new Map<number, string>();
-  checkins.forEach((checkin) => {
-    if (checkin.progress !== 100 || !leafIds.has(checkin.taskId) || completedOn.has(checkin.taskId)) return;
-    completedOn.set(checkin.taskId, toDateInput(new Date(checkin.createdAt)));
+  completions.forEach((item) => {
+    if (!leafIds.has(item.taskId) || !item.date || completedOn.has(item.taskId)) return;
+    completedOn.set(item.taskId, item.date);
   });
   const events = Array.from(completedOn.values())
     .map((date) => (date < planStart ? planStart : date))
@@ -1322,10 +1323,11 @@ export default function ProjectDetail() {
     date.setHours(0, 0, 0, 0);
     return date;
   }, []);
-  /** 任务燃尽：数据来自任务叶子节点 + 日报写回留痕，无留痕时不画实际线 */
+  /** 任务燃尽：完成时点来自后端审计/验收解析，日报点检仅兜底 */
   const burndown = useMemo(
-    () => (project ? buildBurndown(leaves, data?.checkins ?? [], project, todayStart) : null),
-    [project, leaves, data?.checkins, todayStart]
+    () =>
+      project ? buildBurndown(leaves, cockpit.data?.taskCompletions.events ?? [], project, todayStart) : null,
+    [project, leaves, cockpit.data?.taskCompletions, todayStart]
   );
   const burndownOption = useMemo(
     () => (burndown ? buildBurndownOption(burndown, chartTokens) : null),
