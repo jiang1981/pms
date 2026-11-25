@@ -464,7 +464,7 @@ export function ProjectBurndownBlock({
   const doneCount = leaves.filter((task) => task.progress >= 100 || task.status === 'done').length;
   const remainingTasks = Math.max(0, leaves.length - doneCount);
   const tabClass = (active: boolean) =>
-    `rounded-full border-0 px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors ${
+    `relative rounded-full border-0 px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors after:absolute after:inset-x-0 after:-inset-y-[2px] after:content-[''] ${
       active
         ? 'bg-[var(--surface)] text-[color:var(--ink-900)] shadow-[0_1px_2px_rgba(20,42,31,0.10)]'
         : 'text-[color:var(--ink-500)] hover:text-[color:var(--ink-700)]'
