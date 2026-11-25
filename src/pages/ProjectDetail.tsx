@@ -844,6 +844,10 @@ function TaskRow({
   const canCheckin = isLeaf && canCheckinPermission && (isActorAssignee || isProjectOwner);
   const canAddChild = !isChild && (isActorAssignee || isProjectOwner) && (isLeaf ? task.progress === 0 : true);
   const editDisabled = editLocked ?? locked;
+  /** 父任务汇总为已完成时自身进度可能仍是 0；进度列以汇总状态为准，避免「0% + 已完成」同格矛盾 */
+  const aggregateStatus = aggregateTaskStatus(task);
+  const confirmedPct = task.confirmedProgress ?? task.progress;
+  const displayPct = aggregateStatus === 'done' ? 100 : confirmedPct;
   return (
     <div
       className={`task-row relative grid grid-cols-[minmax(0,1fr)_88px_116px_88px_108px] gap-3 items-center pr-5 pt-[14px] pb-[14px] pl-[calc(20px+var(--task-depth)*var(--task-indent))] border-b border-[var(--line)] transition-colors duration-150 [--task-depth:0] [--task-indent:20px] [--task-pad-y:14px] max-[1251px]:grid-cols-[minmax(0,1fr)_84px_112px_88px_108px] max-[1181px]:grid-cols-[minmax(0,1fr)_76px_108px_88px_104px] max-[901px]:grid-cols-[minmax(0,1fr)_128px_88px_104px] max-[761px]:grid-cols-[minmax(0,1fr)_auto] max-[761px]:gap-x-3 max-[761px]:gap-y-[10px] max-[761px]:pr-4 max-[761px]:pl-[calc(16px+var(--task-depth)*var(--task-indent))] max-[761px]:pt-[13px] max-[761px]:pb-[13px] hover:bg-[var(--hover-surface)] [&.task-row-located]:bg-[var(--accent-50)] [&.task-row-located]:shadow-[inset_3px_0_0_var(--accent-500)] ${isChild ? 'task-child-row [--task-depth:1] [--task-rail-left:30px] [--task-rail-w:10px] [&_.task-state-icon]:w-4 [&_.task-state-icon]:h-4 [&_.task-state-icon]:mt-0.5 max-[761px]:[--task-indent:16px] max-[761px]:[--task-rail-left:26px] max-[761px]:[--task-rail-w:6px]' : 'task-root-row bg-[var(--surface-muted)]'}`}
@@ -852,7 +856,7 @@ function TaskRow({
     >
       <div className="task-info-cell flex items-start gap-[9px] min-w-0 max-[901px]:col-start-1 max-[761px]:col-span-full">
         {isChild && <span className="task-tree-branch absolute top-0 bottom-0 left-[var(--task-rail-left)] w-[var(--task-rail-w)] border-l border-[var(--line-strong)] after:absolute after:top-[calc(var(--task-pad-y)+10px)] after:left-0 after:h-px after:w-full after:bg-[var(--line-strong)] after:content-['']" />}
-        <span className={`task-state-icon inline-flex items-center justify-center w-[19px] h-[19px] shrink-0 mt-px border border-[var(--line-strong)] rounded-full bg-[var(--surface)] text-[var(--ink-300)] [&.active]:text-[var(--info-600)] [&.active]:border-[var(--info-100)] [&.active]:bg-[var(--info-50)] [&.done]:text-[var(--accent-600)] [&.done]:border-[var(--accent-100)] [&.done]:bg-[var(--accent-50)] [&.blocked]:text-[var(--danger-600)] [&.blocked]:border-[var(--danger-100)] [&.blocked]:bg-[var(--danger-50)] ${task.progress >= 100 ? 'done' : task.blocked ? 'blocked' : task.progress > 0 ? 'active' : ''}`}>
+        <span className={`task-state-icon inline-flex items-center justify-center w-[19px] h-[19px] shrink-0 mt-px border border-[var(--line-strong)] rounded-full bg-[var(--surface)] text-[var(--ink-300)] [&.active]:text-[var(--info-600)] [&.active]:border-[var(--info-100)] [&.active]:bg-[var(--info-50)] [&.done]:text-[var(--accent-600)] [&.done]:border-[var(--accent-100)] [&.done]:bg-[var(--accent-50)] [&.blocked]:text-[var(--danger-600)] [&.blocked]:border-[var(--danger-100)] [&.blocked]:bg-[var(--danger-50)] ${aggregateStatus === 'done' ? 'done' : task.blocked ? 'blocked' : task.progress > 0 ? 'active' : ''}`}>
           {taskStateIcon(task)}
         </span>
         <div className="task-info-copy min-w-0 flex-1">
@@ -915,23 +919,25 @@ function TaskRow({
       </div>
       <div className="task-progress-cell min-w-0 max-[901px]:col-start-2 max-[901px]:block max-[761px]:col-start-1 max-[761px]:row-start-2 max-[761px]:flex max-[761px]:items-center max-[761px]:gap-2">
         <div className="task-progress-number flex items-center justify-between gap-1.5 mb-1 [&>span]:text-[var(--ink-700)] [&>span]:[font-family:var(--font-display)] [&>span]:text-[length:var(--text-meta)] [&>span]:font-semibold [&_.badge]:h-[22px]! [&_.badge]:px-1! [&_.badge]:text-[length:var(--text-meta)]! max-[761px]:w-auto max-[761px]:shrink-0 max-[761px]:m-0 max-[761px]:justify-start">
-          <span>{task.confirmedProgress ?? task.progress}%</span>
-          <span className="task-sub-count pl-2 border-l border-[var(--line)] text-[var(--ink-500)]" title="自报进度 / 确认进度">
-            自报 {task.selfProgress ?? task.progress}%
-          </span>
-          <TaskStatusBadge status={aggregateTaskStatus(task)} />
+          <span>{displayPct}%</span>
+          {aggregateStatus !== 'done' ? (
+            <span className="task-sub-count pl-2 border-l border-[var(--line)] text-[var(--ink-500)]" title="自报进度 / 确认进度">
+              自报 {task.selfProgress ?? task.progress}%
+            </span>
+          ) : null}
+          <TaskStatusBadge status={aggregateStatus} />
         </div>
         <ProgressBar
-          value={task.confirmedProgress ?? task.progress}
+          value={displayPct}
           height={5}
-          tone={task.blocked ? 'danger' : (task.confirmedProgress ?? task.progress) >= 100 ? 'accent' : 'info'}
+          tone={task.blocked ? 'danger' : displayPct >= 100 ? 'accent' : 'info'}
         />
       </div>
       <div className={`task-due-cell flex flex-col gap-0.5 text-[var(--ink-500)] text-[length:var(--text-meta)] [&.is-overdue]:text-[var(--danger-600)] max-[761px]:hidden ${isLeaf && deadline === 'overdue' ? 'is-overdue' : ''}`}>
         <span>{task.dueDate ? formatDate(task.dueDate) : '未设置'}</span>
         <TaskDeadlineBadge state={isLeaf ? deadline : null} />
       </div>
-      <div className="task-actions-cell flex items-center justify-end gap-0.5 max-[901px]:col-start-4 max-[901px]:row-start-1 max-[761px]:col-start-2 max-[761px]:row-start-2 [&_.icon-button]:w-6! [&_.icon-button]:h-6! [&_.icon-button]:rounded-[6px]! [&_.icon-button]:text-[var(--ink-500)]! [&_.icon-button:disabled]:text-[var(--ink-300)]! [&_.icon-button:disabled]:bg-transparent! [&_.icon-button:disabled]:cursor-not-allowed!">
+      <div className="task-actions-cell flex items-center justify-end gap-0.5 max-[901px]:col-start-4 max-[901px]:row-start-1 max-[761px]:col-start-2 max-[761px]:row-start-2 [&_.icon-button]:w-6! [&_.icon-button]:h-6! [&_.icon-button]:shrink-0! [&_.icon-button]:rounded-[6px]! [&_.icon-button]:text-[var(--ink-500)]! [&_.icon-button:disabled]:text-[var(--ink-300)]! [&_.icon-button:disabled]:bg-transparent! [&_.icon-button:disabled]:cursor-not-allowed!">
         {isLeaf && (canCheckin ? (
           <button
             className="task-checkin-btn task-action-btn inline-flex items-center justify-center gap-[3px] h-6 px-1 border border-[var(--line)] rounded-[6px] bg-[var(--surface)] text-[var(--ink-500)] text-[length:var(--text-meta)] font-semibold leading-none whitespace-nowrap transition hover:enabled:bg-[var(--surface-muted)] hover:enabled:border-[var(--line-strong)] hover:enabled:text-[var(--ink-900)] active:enabled:bg-[var(--surface-muted)] active:enabled:translate-y-px disabled:opacity-[0.55] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
@@ -2177,7 +2183,7 @@ export default function ProjectDetail() {
                 )}
                 <button
                   type="button"
-                  className="inline-flex shrink-0 items-center gap-[3px] h-5 px-[7px] border border-[var(--hero-line-strong)] rounded-[6px] bg-[rgba(255,255,255,0.06)] text-[length:var(--text-meta)] font-medium text-[color:var(--hero-cream)] transition-colors hover:border-[rgba(255,255,255,0.34)] hover:bg-[rgba(255,255,255,0.14)] hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-[3px] h-8 px-[9px] border border-[var(--hero-line-strong)] rounded-[6px] bg-[rgba(255,255,255,0.06)] text-[length:var(--text-meta)] font-medium text-[color:var(--hero-cream)] transition-colors hover:border-[rgba(255,255,255,0.34)] hover:bg-[rgba(255,255,255,0.14)] hover:text-white"
                   aria-expanded={briefOpen}
                   aria-controls={briefPanelId}
                   onClick={() => setBriefOpen((previous) => !previous)}
@@ -2357,7 +2363,7 @@ export default function ProjectDetail() {
                   <button
                     type="button"
                     ref={planRowRef}
-                    className={`status-progress-row is-plan [&.is-plan.is-active]:bg-[color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-plan.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-actual.is-active]:bg-[color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-actual.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-dim]:opacity-45 focus-visible:outline-2 focus-visible:outline-[var(--info-600)] focus-visible:outline-offset-2${ringActive === 'plan' ? ' is-active' : ''}${ringActive === 'actual' ? ' is-dim' : ''}`}
+                    className={`status-progress-row is-plan min-h-[28px] [&.is-plan.is-active]:bg-[color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-plan.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-actual.is-active]:bg-[color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-actual.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-dim]:opacity-45 focus-visible:outline-2 focus-visible:outline-[var(--info-600)] focus-visible:outline-offset-2${ringActive === 'plan' ? ' is-active' : ''}${ringActive === 'actual' ? ' is-dim' : ''}`}
                     aria-label={`时间进度 ${timeProgress}%`}
                     aria-describedby={ringActive ? 'status-ring-tip' : undefined}
                     onMouseEnter={(event) => {
@@ -2383,7 +2389,7 @@ export default function ProjectDetail() {
                   <button
                     type="button"
                     ref={actualRowRef}
-                    className={`status-progress-row is-actual [&.is-plan.is-active]:bg-[color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-plan.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-actual.is-active]:bg-[color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-actual.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-dim]:opacity-45 focus-visible:outline-2 focus-visible:outline-[var(--info-600)] focus-visible:outline-offset-2${ringActive === 'actual' ? ' is-active' : ''}${ringActive === 'plan' ? ' is-dim' : ''}`}
+                    className={`status-progress-row is-actual min-h-[28px] [&.is-plan.is-active]:bg-[color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-plan.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--info-600)_9%,transparent)] [&.is-actual.is-active]:bg-[color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-actual.is-active]:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent-600)_9%,transparent)] [&.is-dim]:opacity-45 focus-visible:outline-2 focus-visible:outline-[var(--info-600)] focus-visible:outline-offset-2${ringActive === 'actual' ? ' is-active' : ''}${ringActive === 'plan' ? ' is-dim' : ''}`}
                     aria-label={`实际进度 ${actualProgress}%`}
                     aria-describedby={ringActive ? 'status-ring-tip' : undefined}
                     onMouseEnter={(event) => {
@@ -2453,7 +2459,7 @@ export default function ProjectDetail() {
                     <button
                       key={segment.key}
                       type="button"
-                      className={`status-legend-row is-${segment.key} [--slice:var(--ink-500)] flex items-center gap-1.5 w-full min-w-0 pl-[5px] pr-[3px] py-0 border-0 border-l-2 border-l-transparent rounded bg-transparent text-inherit [font:inherit] leading-[inherit] text-left cursor-pointer transition-[background,border-color] duration-150 hover:border-l-[var(--slice)] hover:bg-[var(--surface-soft)] [&.is-active]:border-l-[var(--slice)] [&.is-active]:bg-[var(--surface-soft)] focus-visible:outline-2 focus-visible:outline-[var(--slice)] focus-visible:outline-offset-1 [&.is-done]:[--slice:var(--accent-600)] [&.is-progress]:[--slice:var(--warning-600)] [&.is-overdue]:[--slice:var(--danger-600)] [&.is-todo]:[--slice:var(--ink-500)] [&>i]:w-2 [&>i]:h-2 [&>i]:shrink-0 [&>i]:rounded-[2px] [&>i]:bg-[var(--slice)] [&>span]:overflow-hidden [&>span]:min-w-0 [&>span]:truncate [&>b]:min-w-[14px] [&>b]:text-[var(--ink-700)] [&>b]:text-[11.5px] [&>b]:font-[650] [&>b]:[font-variant-numeric:tabular-nums] [&>em]:ml-auto [&>em]:min-w-[40px] [&>em]:text-[var(--ink-600)] [&>em]:text-[11.5px] [&>em]:not-italic [&>em]:font-medium [&>em]:[font-variant-numeric:tabular-nums] [&>em]:text-right${activeSlice === segment.key ? ' is-active' : ''}`}
+                      className={`status-legend-row is-${segment.key} min-h-[28px] [--slice:var(--ink-500)] flex items-center gap-1.5 w-full min-w-0 pl-[5px] pr-[3px] py-0 border-0 border-l-2 border-l-transparent rounded bg-transparent text-inherit [font:inherit] leading-[inherit] text-left cursor-pointer transition-[background,border-color] duration-150 hover:border-l-[var(--slice)] hover:bg-[var(--surface-soft)] [&.is-active]:border-l-[var(--slice)] [&.is-active]:bg-[var(--surface-soft)] focus-visible:outline-2 focus-visible:outline-[var(--slice)] focus-visible:outline-offset-1 [&.is-done]:[--slice:var(--accent-600)] [&.is-progress]:[--slice:var(--warning-600)] [&.is-overdue]:[--slice:var(--danger-600)] [&.is-todo]:[--slice:var(--ink-500)] [&>i]:w-2 [&>i]:h-2 [&>i]:shrink-0 [&>i]:rounded-[2px] [&>i]:bg-[var(--slice)] [&>span]:overflow-hidden [&>span]:min-w-0 [&>span]:truncate [&>b]:min-w-[14px] [&>b]:text-[var(--ink-700)] [&>b]:text-[11.5px] [&>b]:font-[650] [&>b]:[font-variant-numeric:tabular-nums] [&>em]:ml-auto [&>em]:min-w-[40px] [&>em]:text-[var(--ink-600)] [&>em]:text-[11.5px] [&>em]:not-italic [&>em]:font-medium [&>em]:[font-variant-numeric:tabular-nums] [&>em]:text-right${activeSlice === segment.key ? ' is-active' : ''}`}
                       aria-label={`${segment.label} ${segment.count} 项，占 ${distributionPercents[index]}%，点击在任务分解中定位`}
                       onMouseEnter={() => highlightSlice(segment)}
                       onMouseLeave={clearSlice}
@@ -3166,10 +3172,10 @@ export default function ProjectDetail() {
                         canCheckin={canCheckin}
                         onCheckin={openTaskDailyReport}
                         onLocateTask={locateTaskInTree}
-                        className="risk-row relative flex items-start gap-[9px] w-full px-2 py-[10px] border border-transparent rounded-lg bg-transparent text-left no-underline transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>div]:min-w-0 [&>div]:flex-1 [&_strong]:block [&_strong]:text-[var(--ink-800)] [&_strong]:text-[11.5px] [&_strong]:font-semibold [&_strong]:leading-[1.4] [&_p]:mt-0.5 [&_p]:overflow-hidden [&_p]:text-[var(--ink-500)] [&_p]:text-[length:var(--text-meta)] [&_p]:leading-[1.55] [&_p]:[display:-webkit-box] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&>div>span]:block [&>div>span]:mt-[3px] [&>div>span]:text-[var(--ink-400)] [&>div>span]:text-[length:var(--text-meta)] [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]"
+                        className="risk-row relative flex items-start gap-[9px] w-full px-2 py-[10px] border border-transparent rounded-lg bg-transparent text-left no-underline transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>div]:min-w-0 [&>div]:flex-1 [&_strong]:[display:-webkit-box] [&_strong]:[-webkit-box-orient:vertical] [&_strong]:[-webkit-line-clamp:2] [&_strong]:overflow-hidden [&_strong]:text-[var(--ink-800)] [&_strong]:text-[11.5px] [&_strong]:font-semibold [&_strong]:leading-[1.4] [&_p]:mt-0.5 [&_p]:overflow-hidden [&_p]:text-[var(--ink-500)] [&_p]:text-[length:var(--text-meta)] [&_p]:leading-[1.55] [&_p]:[display:-webkit-box] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&>div>span]:block [&>div>span]:mt-[3px] [&>div>span]:text-[var(--ink-400)] [&>div>span]:text-[length:var(--text-meta)] [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]"
                       >
                         <div>
-                          <strong>{task.title}</strong>
+                          <strong title={task.title}>{task.title}</strong>
                           {task.blocker ? (
                             <p className="risk-reason flex items-center gap-[5px] min-w-0 mt-1">
                               <span className="risk-blocker overflow-hidden min-w-0 truncate">{task.blocker}</span>
@@ -3232,8 +3238,8 @@ export default function ProjectDetail() {
                       className="proj-issue-row relative flex items-start gap-[9px] px-2 py-[10px] border border-transparent rounded-lg no-underline transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]"
                     >
                       <PriorityBadge priority={issue.severity} />
-                      <div className="proj-issue-main min-w-0 flex-1 [&>strong]:block [&>strong]:max-w-full [&>strong]:overflow-hidden [&>strong]:text-[var(--ink-800)] [&>strong]:text-[11.5px] [&>strong]:font-semibold [&>strong]:leading-[1.4] [&>strong]:truncate [&>span]:flex [&>span]:flex-wrap [&>span]:items-center [&>span]:gap-x-1.5 [&>span]:gap-y-[5px] [&>span]:mt-1 [&>span]:text-[var(--ink-400)] [&>span]:text-[length:var(--text-meta)]">
-                        <strong>{issue.title}</strong>
+                      <div className="proj-issue-main min-w-0 flex-1 [&>strong]:[display:-webkit-box] [&>strong]:max-w-full [&>strong]:overflow-hidden [&>strong]:[-webkit-box-orient:vertical] [&>strong]:[-webkit-line-clamp:2] [&>strong]:text-[var(--ink-800)] [&>strong]:text-[11.5px] [&>strong]:font-semibold [&>strong]:leading-[1.4] [&>span]:flex [&>span]:flex-wrap [&>span]:items-center [&>span]:gap-x-1.5 [&>span]:gap-y-[5px] [&>span]:mt-1 [&>span]:text-[var(--ink-400)] [&>span]:text-[length:var(--text-meta)]">
+                        <strong title={issue.title}>{issue.title}</strong>
                         <span className="proj-issue-meta [&_.owner-chip]:text-[length:var(--text-meta)]!">
                           <IssueTypeBadge type={issue.type} />
                           <TaskOwnersChip task={{ assignee: issue.owner }} />
@@ -3371,7 +3377,7 @@ export default function ProjectDetail() {
                   <ListTree size={13} /> {taskStats.total} 项可执行任务 · {taskStats.done} 项已完成
                 </span>
                 {structureLocked && isProjectOwner && (
-                  <button className="link-button" onClick={requestChange}>
+                  <button className="link-button inline-flex min-h-6 items-center" onClick={requestChange}>
                     <GitCompareArrows size={12} /> 发起变更调整任务分解
                   </button>
                 )}

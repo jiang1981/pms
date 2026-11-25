@@ -1341,6 +1341,11 @@ input[type='number']:focus {
     bottom: auto;
     font-size: 60px;
   }
+
+  /* 项目详情窄屏：水印 top:69px 会与标题共享同一条垂直带（实测重叠 47%），直接隐藏 */
+  .project-title-card .title-watermark {
+    display: none;
+  }
 }
 
 @media (max-width: 480px) {

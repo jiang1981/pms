@@ -2,7 +2,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-bottom: 19px;
+  /* 命中区补到 24px 高：上下各 4px 透明内边距，外边距反向抵消，视觉位置不变 */
+  min-height: 24px;
+  padding: 4px 0;
+  margin-top: -4px;
+  margin-bottom: 15px;
   color: var(--ink-600);
   font-size: var(--text-meta);
   font-weight: 500;

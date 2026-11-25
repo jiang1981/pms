@@ -43,9 +43,9 @@ const levelToneTextClass: Record<string, string> = {
   red: 'text-[color:var(--danger-700)]'
 };
 const levelArrowClass = 'shrink-0 text-[color:var(--ink-400)]';
-const levelTipClass = 'relative inline-flex items-center';
+const levelTipClass = 'group/tip relative inline-flex items-center';
 const levelTipButtonClass =
-  'inline-flex h-[15px] w-[15px] items-center justify-center rounded-full border-0 bg-transparent p-0 text-[color:var(--ink-400)] transition-colors hover:text-[color:var(--ink-600)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]';
+  'relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-0 bg-transparent p-0 text-[color:var(--ink-400)] transition-colors hover:text-[color:var(--ink-600)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]';
 /* 气泡从图标向左展开：图标恒在行尾，向左扩展不会越过视口右缘；whitespace-normal 抵消外层 nowrap，保证气泡内文字换行 */
 const levelTipBubbleClass =
   'pointer-events-none absolute right-0 top-[calc(100%+6px)] z-30 w-[272px] max-w-[calc(100vw-130px)] whitespace-normal rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-[10px] py-[7px] text-left text-[length:var(--text-meta)] font-normal leading-[1.6] text-[color:var(--ink-600)] opacity-0 shadow-[var(--shadow-card)] transition-opacity duration-150 group-hover/tip:opacity-100 group-focus-within/tip:opacity-100';
