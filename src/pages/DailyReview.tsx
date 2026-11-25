@@ -88,6 +88,7 @@ export default function DailyReview() {
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [selected, setSelected] = useState<number[]>([]);
   const [dialog, setDialog] = useState<{ ids: number[]; action: ReviewAction } | null>(null);
+  const [confirmBatch, setConfirmBatch] = useState<{ ids: number[]; scope: string } | null>(null);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -115,14 +116,16 @@ export default function DailyReview() {
     setBusy(true);
     try {
       await api.decideReviewItems({ itemIds: ids, action, comment: text });
+      const remaining = Math.max(0, (summary?.pending ?? ids.length) - ids.length);
       toast(
         action === 'through'
-          ? `已通过 ${ids.length} 条`
+          ? `已通过 ${ids.length} 条，剩余 ${remaining} 条待审`
           : action === 'comment'
             ? `已评论 ${ids.length} 条`
             : `已要求修改 ${ids.length} 条，日报退回草稿`
       );
       setDialog(null);
+      setConfirmBatch(null);
       setComment('');
       setSelected([]);
       reload();
@@ -135,6 +138,19 @@ export default function DailyReview() {
 
   const toggleSelect = (id: number) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+
+  /** 单条通过直接生效；两条及以上先确认，避免一次误点批量通过整批日报 */
+  const requestThrough = (ids: number[], scope: string) => {
+    if (!ids.length) {
+      toast('请先选择条目', 'error');
+      return;
+    }
+    if (ids.length === 1) {
+      void decide(ids, 'through');
+      return;
+    }
+    setConfirmBatch({ ids, scope });
   };
 
   const normalItems = (group: ReviewBoardGroup) => group.items.filter((item) => !item.isAnomaly);
@@ -292,7 +308,7 @@ export default function DailyReview() {
               <button
                 className="btn btn-secondary btn-sm"
                 disabled={busy}
-                onClick={() => decide([...pendingNormal.map((item) => item.id)], 'through')}
+                onClick={() => requestThrough(pendingNormal.map((item) => item.id), `${group.projectName} 正常条目`)}
               >
                 <ClipboardCheck size={13} />
                 正常条目全部通过
@@ -324,7 +340,7 @@ export default function DailyReview() {
                     <button
                       className="btn btn-primary btn-sm"
                       disabled={busy || groupSelected.length === 0}
-                      onClick={() => decide(groupSelected, 'through')}
+                      onClick={() => requestThrough(groupSelected, `${group.projectName} 已选条目`)}
                     >
                       批量通过选中（{groupSelected.length}）
                     </button>
@@ -430,7 +446,7 @@ export default function DailyReview() {
           <button
             className="btn btn-ghost btn-sm"
             disabled={busy || selected.length === 0}
-            onClick={() => decide(selected, 'through')}
+            onClick={() => requestThrough(selected, '跨项目已选条目')}
           >
             批量通过选中
           </button>
@@ -441,8 +457,8 @@ export default function DailyReview() {
         <div className="panel">
           <LoadingBlock label="正在汇总当日日报…" />
         </div>
-      ) : error || !data ? (
-        <ErrorBlock message={error || '暂无数据'} onRetry={reload} />
+      ) : error ? (
+        <ErrorBlock message={error} onRetry={reload} />
       ) : groups.length === 0 ? (
         <div className="panel">
           <EmptyState
@@ -487,6 +503,40 @@ export default function DailyReview() {
           onChange={(event) => setComment(event.target.value)}
           placeholder={dialog?.action === 'request_change' ? '说明需要修改的内容（必填）' : '填写审阅意见'}
         />
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmBatch)}
+        onClose={() => {
+          if (!busy) setConfirmBatch(null);
+        }}
+        title="确认批量通过"
+        subtitle="批量结论提交后立即生效并通知填报人。"
+        width={480}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setConfirmBatch(null)} disabled={busy}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => confirmBatch && decide(confirmBatch.ids, 'through')}
+            >
+              {busy && <Spinner size={14} />}
+              确认通过 {confirmBatch?.ids.length ?? 0} 条
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-2 text-[12px] leading-[1.7] text-[color:var(--ink-700)]">
+          <p className="m-0">
+            范围：{confirmBatch?.scope}，共 <strong>{confirmBatch?.ids.length ?? 0}</strong> 条。
+          </p>
+          <p className="m-0">
+            异常条目不会被这组操作选中；如果尚未逐条核对，建议先用「展开正常条目」检查再提交。
+          </p>
+        </div>
       </Modal>
     </div>
   );

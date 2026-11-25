@@ -174,7 +174,7 @@ const APPROVAL_KIND_LABEL: Record<string, string> = {
   software: '版本评审'
 };
 
-/** 工作台待办分组：无内容默认折叠，标题始终显示真实数量 */
+/** 工作台待办分组：默认收起，仅“今天先做”覆盖的前 3 条在首屏直接可见 */
 function WorkbenchGroup({
   index,
   id,
@@ -182,6 +182,7 @@ function WorkbenchGroup({
   count,
   emptyHint,
   action,
+  defaultOpen = false,
   children
 }: {
   index: number;
@@ -190,10 +191,12 @@ function WorkbenchGroup({
   count: number;
   emptyHint: string;
   action?: React.ReactNode;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState<boolean | null>(null);
-  const expanded = open ?? count > 0;
+  const expanded = open ?? defaultOpen;
+  const panelId = `wb-group-${index}`;
   return (
     <section className="panel overflow-hidden p-0" id={id}>
       <div className="flex w-full items-center gap-2.5 px-5 py-3.5 hover:bg-[var(--surface-soft)] max-[761px]:px-[15px] max-[761px]:py-3">
@@ -201,23 +204,16 @@ function WorkbenchGroup({
           type="button"
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent text-left"
           aria-expanded={expanded}
+          aria-controls={panelId}
+          aria-label={`${expanded ? '收起' : '展开'}${title}，共 ${count} 项`}
           onClick={() => setOpen(!expanded)}
         >
           <span className="inline-flex h-5 w-5 flex-none items-center justify-center rounded-full border border-solid border-[var(--line)] bg-[var(--surface-soft)] text-[11px] font-semibold text-[var(--ink-500)]">
             {index}
           </span>
           <span className="text-sm font-semibold text-[var(--ink-900)]">{title}</span>
-        </button>
-        {action}
-        <button
-          type="button"
-          className="ml-auto flex cursor-pointer items-center gap-2 border-0 bg-transparent"
-          aria-expanded={expanded}
-          aria-label={expanded ? `收起${title}` : `展开${title}`}
-          onClick={() => setOpen(!expanded)}
-        >
           <span
-            className={`min-w-[22px] rounded-full px-[7px] py-px text-center text-xs font-semibold ${
+            className={`ml-auto min-w-[22px] rounded-full px-[7px] py-px text-center text-xs font-semibold ${
               count > 0
                 ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
                 : 'bg-[var(--surface-soft)] text-[var(--ink-400)]'
@@ -232,9 +228,10 @@ function WorkbenchGroup({
             }`}
           />
         </button>
+        {action}
       </div>
       {expanded ? (
-        <div className="border-x-0 border-b-0 border-t border-solid border-[var(--line)]">
+        <div id={panelId} className="border-x-0 border-b-0 border-t border-solid border-[var(--line)]">
           {count > 0 ? children : <p className="m-0 px-5 py-4 text-xs text-[var(--ink-400)]">{emptyHint}</p>}
         </div>
       ) : null}
@@ -393,8 +390,7 @@ function MyTasksPanel({
         <div
           className={`${PANEL_FOOTER} flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[481px]:flex-col max-[481px]:items-start`}
         >
-          <span className="text-danger">已逾期 {overdue} 条</span>
-          <span>逾期任务单独计数，不计入本周 / 本月</span>
+          <span className="text-[var(--ink-400)]">逾期任务单独计数，不计入本周 / 本月</span>
         </div>
       ) : null}
     </section>
@@ -444,11 +440,11 @@ function buildStatCards(
       : data.canViewAllProjects === false
         ? '你负责或参与的项目按期推进'
         : `本周写回 ${stats.weeklyCheckins} 条进度`,
-    my?.overdueTasks ? 'red' : 'accent', '/projects');
+    my?.overdueTasks ? 'red' : 'accent', '/projects?mine=1');
   const requirementReviews = my?.requirementReviews ?? 0;
   if (can('requirement:review') && requirementReviews > 0) {
     push('review', Inbox, '待我评审需求', requirementReviews, '项',
-      `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements');
+      `全局 ${stats.reviewingRequirements} 项评审中 · ${stats.approvedRequirements} 项待立项`, 'gold', '/requirements?status=reviewing');
   }
   if (can('software:review') && reviewVersions > 0) {
     push('version', Cpu, '待我评审版本', reviewVersions, '个',
@@ -456,7 +452,7 @@ function buildStatCards(
   }
   push('verify', ClipboardCheck, '待回归验证', my?.pendingVerification ?? 0, '项',
     my?.bugs ? `${my.bugs} 个缺陷指派给你` : `已给出解决说明的 ${stats.resolvedIssues} 项等你确认`,
-    my?.pendingVerification ? 'blue' : 'accent', '/issues');
+    my?.pendingVerification ? 'blue' : 'accent', '/issues?status=resolved');
   return cards;
 }
 
@@ -812,6 +808,47 @@ export default function Dashboard() {
   const pendingTodoCount =
     overdueCount + approvalCount + pendingChangeCount + assignedIssues.length + verifyIssues.length;
 
+  /** 首屏只放“今天先做”3 条：先逾期、再阻塞、最后待审批 / 新分派，其余收进下方折叠组 */
+  const todayFirst = [
+    ...overdueIssues.map((issue) => ({
+      key: `overdue-issue-${issue.id}`,
+      kind: '逾期 Issue',
+      title: issue.title,
+      meta: `${issue.code} · ${issue.projectName || '未关联项目'} · ${issue.severity}`,
+      to: `/issues/${issue.id}`
+    })),
+    ...overdueTasks.map((task) => ({
+      key: `overdue-task-${task.id}`,
+      kind: '逾期任务',
+      title: task.title,
+      meta: `${[task.projectCode, task.wbs].filter(Boolean).join(' · ') || '未关联项目'} · 截止 ${task.dueDate ? formatDate(task.dueDate) : '未设置'}`,
+      to: `/projects/${task.projectId}`
+    })),
+    ...(mine?.tasks ?? [])
+      .filter((task) => task.blocked && !task.isOverdue)
+      .map((task) => ({
+        key: `blocked-task-${task.id}`,
+        kind: '阻塞任务',
+        title: task.title,
+        meta: `${[task.projectCode, task.wbs].filter(Boolean).join(' · ') || '未关联项目'} · 等待解除阻塞`,
+        to: `/projects/${task.projectId}`
+      })),
+    ...approvalRows.map((item) => ({
+      key: `approval-${item.id}`,
+      kind: APPROVAL_KIND_LABEL[item.kind] || '待审批',
+      title: item.title,
+      meta: `${item.code} · ${item.applicant} · 已等待 ${item.waitingDays} 天`,
+      to: item.link
+    })),
+    ...assignedIssues.map((issue) => ({
+      key: `assigned-${issue.id}`,
+      kind: '分派给我',
+      title: issue.title,
+      meta: `${issue.code} · ${issue.projectName || '未关联项目'} · ${issue.severity}`,
+      to: `/issues/${issue.id}`
+    }))
+  ].slice(0, 3);
+
   const sections: Record<string, () => React.ReactNode> = {
     requirement: () => (
       <section className="panel" key="requirement">
@@ -1141,7 +1178,7 @@ export default function Dashboard() {
 
       <div className={`metric-row${metricCols} mb-[18px]!`}>{statsCards}</div>
 
-      <div className="mb-5 flex flex-col gap-2.5 max-[761px]:gap-2" aria-label="我的待办">
+      <div role="region" aria-label="我的待办" className="mb-5 flex flex-col gap-2.5 max-[761px]:gap-2">
         {pendingTodoCount === 0 && (
           <div className="panel flex items-center gap-3 px-5 py-4 max-[761px]:flex-wrap max-[761px]:px-[15px] max-[761px]:py-3.5">
             <CheckCircle2 size={18} className="flex-none text-[var(--accent-600)]" />
@@ -1163,11 +1200,42 @@ export default function Dashboard() {
           </div>
         )}
 
+        {todayFirst.length > 0 && (
+          <section className="panel overflow-hidden p-0" aria-labelledby="today-first-title">
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title" id="today-first-title">
+                  今天先做
+                </h2>
+                <p>逾期优先，其次阻塞，最后审批与新分派；这里只列 3 条，其余在下方折叠组。</p>
+              </div>
+              <span className="text-[length:var(--text-meta)] text-[var(--ink-500)]">
+                共 {pendingTodoCount} 项待办
+              </span>
+            </div>
+            <div className="panel-list flex flex-col">
+              {todayFirst.map((item) => (
+                <button key={item.key} type="button" className={WB_ROW} onClick={() => navigate(item.to)}>
+                  <span className={WB_KIND}>{item.kind}</span>
+                  <div className={WB_MAIN}>
+                    <strong className={WB_MAIN_STRONG} title={item.title}>
+                      {item.title}
+                    </strong>
+                    <span className={WB_MAIN_SPAN}>{item.meta}</span>
+                  </div>
+                  <ChevronRight size={15} className={WB_CHEVRON} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <WorkbenchGroup
           index={1}
           title="已超时 / 即将超时"
           count={overdueCount}
           emptyHint="没有超时的任务或 Issue。"
+          defaultOpen
         >
           {overdueIssues.map((issue) => (
             <WorkbenchIssueRow

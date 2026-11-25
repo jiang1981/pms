@@ -4,7 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowRight,
+  CalendarDays,
   CircleAlert,
+  Download,
   Gauge,
   Inbox,
   Layers,
@@ -20,6 +22,7 @@ import {
   assigneeSummary
 } from '../lib/constants';
 import { formatDate } from '../lib/format';
+import { downloadCsv } from '../lib/export';
 import { Tabs } from './Tabs';
 import type {
   ApprovalResult,
@@ -237,8 +240,71 @@ export function ManagementCockpit({
   const navigate = useNavigate();
   const { requirements, projects, tasks, issues, reports, software, delivery } = data;
 
+  /* 顶部先给结论与统计范围，五张图再按「项目 / 需求 / 质量」分组展开 */
+  const headline = [
+    projects.overdueProjects > 0 ? `${projects.overdueProjects} 个项目逾期` : '',
+    issues.critical > 0 ? `${issues.critical} 个严重 Issue` : '',
+    tasks.overdue > 0 ? `${tasks.overdue} 项任务逾期` : '',
+    reports.missing.length > 0 ? `${reports.missing.length} 人今日未交日报` : ''
+  ].filter(Boolean);
+  const periodStart = reports.series[0]?.date ?? reports.date;
+
+  const exportSummary = () =>
+    downloadCsv(
+      `团队驾驶舱-${reports.date}.csv`,
+      [
+        { label: '指标', value: (row: { metric: string; value: string | number }) => row.metric },
+        { label: '数值', value: (row) => row.value }
+      ],
+      [
+        { metric: '统计范围', value: `${periodStart} 至 ${reports.date}` },
+        { metric: '项目完成率', value: `${projects.completionRate}%` },
+        { metric: '在途 / 全部项目', value: `${projects.open}/${projects.total}` },
+        { metric: '逾期项目', value: projects.overdueProjects },
+        { metric: '项目平均进度', value: `${projects.averageProgress}%` },
+        { metric: '任务完成率', value: `${tasks.completionRate}%` },
+        { metric: '逾期任务', value: tasks.overdue },
+        { metric: '阻塞任务', value: tasks.blocked },
+        { metric: '未分配任务', value: tasks.unassigned },
+        { metric: '未关闭 Issue', value: issues.active },
+        { metric: '严重 Issue', value: issues.critical },
+        { metric: '逾期 Issue', value: issues.overdue },
+        { metric: '本周新增 Issue', value: issues.newThisWeek },
+        { metric: '本周解决 Issue', value: issues.resolvedThisWeek },
+        { metric: '今日已交 / 应交日报', value: `${reports.submitted}/${reports.writers}` },
+        { metric: '今日未交日报人数', value: reports.missing.length },
+        { metric: '日报覆盖率', value: `${reports.coverage}%` },
+        { metric: '软件版本总数', value: software.total },
+        { metric: '许可告警', value: software.licenseAlerts },
+        { metric: '本周写回', value: delivery.weekCheckins },
+        { metric: '本周完成任务', value: delivery.weekCompleted },
+        { metric: '活跃作者', value: delivery.activeAuthors }
+      ]
+    );
+
   return (
     <>
+    <section className="panel mb-5 flex flex-wrap items-start justify-between gap-4 px-5 py-4 max-[761px]:px-[15px] max-[761px]:py-3.5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-500)]">
+          <span className="inline-flex items-center gap-1">
+            <CalendarDays size={12} aria-hidden="true" />
+            统计范围 {formatDate(periodStart)} — {formatDate(reports.date)}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>日报与 Issue 按近 7 天，其余为当前快照</span>
+        </div>
+        <p className="mt-1.5 text-[13px] font-semibold leading-[1.6] text-[var(--ink-900)]">
+          {headline.length
+            ? `本期结论：优先处理${headline.join('、')}。`
+            : '本期结论：团队整体按节奏推进，未出现逾期项目与严重 Issue。'}
+        </p>
+      </div>
+      <button className="btn btn-secondary" onClick={exportSummary}>
+        <Download size={15} />
+        导出 CSV
+      </button>
+    </section>
     <div className="cockpit-section">
       <h2 className="cockpit-section-title">健康与负荷</h2>
       <div className="cockpit-band">
