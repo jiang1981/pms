@@ -172,6 +172,12 @@ export function HealthScoreCard({
   /* 防抖天数取自后端规则配置，文案里的「需连续 N 个工作日」与计算一致 */
   const stabilizeWorkdays = health.rules.stabilizeWorkdays || 2;
   const stabilizeTip = `健康度每日重算：「当日计算」是今天按五维数据算出的等级，「生效」是页面实际采用的等级。等级变化要连续 ${stabilizeWorkdays} 个工作日保持才切换，避免单日波动让颜色反复；今天刚变化、还没满 ${stabilizeWorkdays} 天时两者会不一致。`;
+  /** 合并后的可信度 chip 说明：把「当日计算 / 已生效 / 缺偏差说明」收进一个入口，状态行只保留两枚 chip */
+  const trustTip = `${stabilizeTip} 当日计算 ${formatScore(health.score)} 分（${LEVEL_LABEL[health.rawLevel]}）${
+    health.level === health.rawLevel ? '，当前等级已生效。' : `，页面暂按 ${LEVEL_LABEL[health.level]} 生效。`
+  }${health.dataLow ? ' 数据完整度不足，分数仅供参考。' : ''}${
+    health.notesMissing ? ' 当前缺偏差说明，请在偏差说明中补充。' : ''
+  }`;
 
   async function saveNote() {
     setSaving(true);
@@ -198,54 +204,25 @@ export function HealthScoreCard({
             <div className={headlineClass}>
               <Badge tone={LEVEL_TONE[health.level]} dot>
                 {health.label}
+                {!health.lifecycle && health.level !== health.rawLevel ? ' · 暂生效' : ''}
               </Badge>
-              <span className={levelLineClass}>
-                {health.lifecycle ? (
-                  <span className={`${levelChunkClass} ${mutedClass}`}>生命周期状态，不参与五维评分</span>
-                ) : (
-                  <>
-                    <span className={levelChunkClass}>
-                      <span className={mutedClass}>当日计算</span>
-                      <b className={`${levelValueClass} ${levelToneTextClass[health.rawLevel] || ''}`}>
-                        {LEVEL_LABEL[health.rawLevel]}
-                      </b>
-                      <span className={mutedClass}>（{formatScore(health.score)} 分）</span>
+              {health.lifecycle ? (
+                <span className={`${levelChunkClass} ${mutedClass}`}>生命周期状态，不参与五维评分</span>
+              ) : health.dataLow || health.notesMissing ? (
+                <span className="inline-flex items-center gap-1">
+                  <Badge tone={health.dataLow ? 'warning' : 'danger'}>
+                    {health.dataLow ? '数据可信度低' : '缺偏差说明'}
+                  </Badge>
+                  <span className={levelTipClass}>
+                    <button type="button" className={levelTipButtonClass} aria-label={trustTip}>
+                      <Info size={11} aria-hidden="true" />
+                    </button>
+                    <span role="tooltip" aria-hidden="true" className={levelTipBubbleClass}>
+                      {trustTip}
                     </span>
-                    {health.level === health.rawLevel ? (
-                      <span className={levelChunkClass}>
-                        <span className={mutedClass}>已生效</span>
-                        <span className={levelTipClass}>
-                          <button type="button" className={levelTipButtonClass} aria-label={stabilizeTip}>
-                            <Info size={11} aria-hidden="true" />
-                          </button>
-                          <span role="tooltip" aria-hidden="true" className={levelTipBubbleClass}>
-                            {stabilizeTip}
-                          </span>
-                        </span>
-                      </span>
-                    ) : (
-                      <span className={levelChunkClass}>
-                        <ArrowRight size={11} aria-hidden="true" className={levelArrowClass} />
-                        <span className={mutedClass}>暂生效</span>
-                        <b className={`${levelValueClass} ${levelToneTextClass[health.level] || ''}`}>
-                          {LEVEL_LABEL[health.level]}
-                        </b>
-                        <span className={mutedClass}>（需连续 {stabilizeWorkdays} 个工作日）</span>
-                        <span className={levelTipClass}>
-                          <button type="button" className={levelTipButtonClass} aria-label={stabilizeTip}>
-                            <Info size={11} aria-hidden="true" />
-                          </button>
-                          <span role="tooltip" aria-hidden="true" className={levelTipBubbleClass}>
-                            {stabilizeTip}
-                          </span>
-                        </span>
-                      </span>
-                    )}
-                  </>
-                )}
-              </span>
-              {health.dataLow && <Badge tone="warning">数据可信度低</Badge>}
-              {health.notesMissing && <Badge tone="danger">缺偏差说明</Badge>}
+                  </span>
+                </span>
+              ) : null}
             </div>
             <div className={subClass}>
               {health.lifecycle ? (

@@ -2484,28 +2484,41 @@ export default function ProjectDetail() {
 
           <div className="status-metric-block status-execution col-span-full min-w-0">
             <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">执行统计</span>
-            <div className="status-exec-grid grid grid-cols-5 gap-[10px] max-[1181px]:grid-cols-3 max-[761px]:grid-cols-1">
+            <div className="status-exec-grid grid grid-cols-4 gap-[10px] max-[1181px]:grid-cols-2 max-[761px]:grid-cols-1">
               {[
                 { label: 'BAC 总工时', value: `${project.bacHours ?? 0}h` },
                 { label: '已发生 AC', value: `${project.acHours ?? 0}h` },
                 {
-                  label: '剩余工时',
-                  value: `${project.remainingHours ?? 0}h`,
-                  note: cockpit.data ? `关键路径 ${cockpit.data.earned.criticalRemainingHours}h` : undefined
+                  label: '自报进度',
+                  value: `${project.selfProgress ?? 0}%`,
+                  sub: true,
+                  note: '执行人填报，未经确认，仅作参考'
                 },
-                { label: '自报进度', value: `${project.selfProgress ?? 0}%` },
-                { label: '确认进度', value: `${project.confirmedProgress ?? project.progress}%`, accent: true }
+                {
+                  label: '确认进度',
+                  value: `${project.confirmedProgress ?? project.progress}%`,
+                  accent: true,
+                  note: '唯一进度口径'
+                }
               ].map((item) => (
                 <div
                   key={item.label}
-                  className={`work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] [&>span]:text-[11px] [&>span]:text-[var(--ink-500)] [&>strong]:text-[18px] [&>strong]:text-[var(--ink-900)] [&>strong]:[font-variant-numeric:tabular-nums] ${
+                  className={`work-metric flex flex-col gap-1 px-3 py-[10px] rounded-[10px] [&>span]:text-[11px] [&>span]:text-[var(--ink-500)] ${
                     item.accent
                       ? 'border border-[var(--accent-200)]! bg-[var(--accent-50)]!'
                       : 'border border-[var(--line)] bg-[var(--surface-soft)]'
                   }`}
                 >
                   <span>{item.label}</span>
-                  <strong>{item.value}</strong>
+                  <strong
+                    className={
+                      item.sub
+                        ? 'text-[13px] font-semibold text-[var(--ink-500)] [font-variant-numeric:tabular-nums]'
+                        : 'text-[18px] font-semibold text-[var(--ink-900)] [font-variant-numeric:tabular-nums]'
+                    }
+                  >
+                    {item.value}
+                  </strong>
                   {'note' in item && item.note ? (
                     <em className="text-[length:var(--text-meta)] not-italic leading-[1.4] text-[var(--ink-400)]">{item.note}</em>
                   ) : null}

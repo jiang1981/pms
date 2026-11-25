@@ -46,6 +46,8 @@ const legendValueClass =
 const legendNoteClass = 'text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]';
 const kpiStrip3Class =
   'grid grid-cols-3 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
+const kpiStrip2Class =
+  'grid grid-cols-2 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
 const kpiClass = 'bg-[var(--surface)] px-[13px] py-3';
 const kpiLabelClass = 'block text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const kpiValueClass =
@@ -232,25 +234,19 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
               </span>
             </div>
           ) : null}
-          {/* 读数并入图例：PV/EV 数值跟在色块右侧；VAC 已并入顶部指标栏；AC 与执行统计同值，只留图例不重复读数 */}
+          {/* 图例只表达曲线身份（色块 + 名称），读数统一由执行统计承担，避免同值重复 */}
           <div className={legendRowClass}>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.info }} />
               <span className={legendTextClass}>
                 <MetricTip term="PV">PV 计划价值</MetricTip>
               </span>
-              <strong className={legendValueClass}>{earned.pv}h</strong>
-              <em className={legendNoteClass}>
-                <AbbrText text={`占 BAC ${Math.round(earned.pvRatio * 1000) / 10}%`} />
-              </em>
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.accent }} />
               <span className={legendTextClass}>
                 <MetricTip term="EV">EV 挣值</MetricTip>
               </span>
-              <strong className={legendValueClass}>{earned.ev}h</strong>
-              <em className={legendNoteClass}>完成 {Math.round(earned.percentComplete * 1000) / 10}%</em>
             </span>
             <span className={legendItemClass}>
               <i aria-hidden="true" className={legendSwatchClass} style={{ backgroundColor: tokens.warning }} />
@@ -539,18 +535,13 @@ export function ProjectBurndownBlock({
               }
             />
           )}
-          <div className={kpiStrip3Class}>
+          <div className={mode === 'hours' ? kpiStrip2Class : kpiStrip3Class}>
             {mode === 'hours' ? (
               <>
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>剩余工时</span>
                   <strong className={kpiValueClass}>{round1(metrics.remaining)}h</strong>
                   <em className={kpiNoteClass}>叶子任务 {metrics.total} 个</em>
-                </div>
-                <div className={kpiClass}>
-                  <span className={kpiLabelClass}>已确认进度</span>
-                  <strong className={kpiValueClass}>{round1(metrics.confirmedProgress)}%</strong>
-                  <em className={kpiNoteClass}>自报 {round1(metrics.selfProgress)}%</em>
                 </div>
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>逾期任务</span>
