@@ -126,33 +126,7 @@ function tabFromParam(requested: string | null): DetailTab {
 const OVERVIEW_LIST_LIMIT = 5;
 
 /**
- * 状态卡内部「当前任务」清单的页脚：真实总数 + 截断提示 + 查看全部。
- * 概览五张卡已取消 footer，入口统一上移到卡头，因此这里只服务状态卡，不再接受展开态。
- */
-function CurrentTasksFooter({ total, onClick }: { total: number; onClick: () => void }) {
-  if (!total) return null;
-  const truncated = total > OVERVIEW_LIST_LIMIT;
-  return (
-    <div className="overview-list-footer relative flex flex-nowrap items-center justify-between gap-[10px] mt-1 px-[var(--overview-list-inset)] pt-3 pb-4 text-[var(--ink-400)] text-[length:var(--text-meta)] leading-[1.5] whitespace-nowrap before:absolute before:top-0 before:right-[var(--overview-list-inset)] before:left-[var(--overview-list-inset)] before:border-t before:border-[var(--line)] before:pointer-events-none before:content-[''] [&>.section-link]:h-6! [&>.section-link]:shrink-0 [&>.section-link]:whitespace-nowrap max-[761px]:px-[var(--overview-list-inset)] max-[761px]:pt-[10px] max-[761px]:pb-[14px] max-[561px]:px-[var(--overview-list-inset)] max-[561px]:pt-[9px] max-[561px]:pb-[13px] max-[561px]:text-[length:var(--text-meta)]">
-      <span className="overview-list-count inline-flex items-center gap-[2px] min-w-0 min-h-6 overflow-hidden whitespace-nowrap">
-        共 {total} 项
-        {truncated ? (
-          <span className="overview-list-count-hint opacity-[0.82]"> · 显示前 {OVERVIEW_LIST_LIMIT} 条</span>
-        ) : null}
-      </span>
-      {truncated ? (
-        <button type="button" className="section-link" onClick={onClick}>
-          查看全部 <ArrowRight size={13} />
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * 概览里的任务行：当前任务与关注事项共用同一套排版，交互由 interactive 开关决定。
- * - interactive（关注事项）：整行是按钮，有写日报权限→打开日报弹窗，无权限→定位任务树；行尾 chevron。
- * - 非 interactive（当前任务）：行本身不可点，右侧独立动作按钮由调用方提供，无 chevron。
+ * 概览里的任务行：关注事项整行是按钮，有写日报权限→打开日报弹窗，无权限→定位任务树；行尾 chevron。
  */
 function OverviewTaskRow({
   task,
@@ -732,20 +706,7 @@ function deadlineStateOf(task: Task, todayStart: Date): DeadlineState {
   return null;
 }
 
-/**
- * 当前任务判定：叶子任务的计划区间是否覆盖今天（开始 ≤ 今天 ≤ 截止，含两端，按本地日期比较）。
- * 只有开始日期视为无终点、只有截止日期视为无起点；两者都缺视为没有计划区间，不纳入。
- * 截止早于今天即已逾期，不再出现在此区块。
- */
-function planCoversToday(task: Task, todayStart: Date) {
-  if (!task.startDate && !task.dueDate) return false;
-  const today = todayStart.getTime();
-  if (task.startDate && parseLocalDate(task.startDate).getTime() > today) return false;
-  if (task.dueDate && parseLocalDate(task.dueDate).getTime() < today) return false;
-  return true;
-}
-
-/** 时限标记：已逾期 danger / 临近截止 warning，任务表与当前任务区块共用同一组件 */
+/** 时限标记：已逾期 danger / 临近截止 warning，任务表与关注事项共用同一组件 */
 function TaskDeadlineBadge({ state }: { state?: DeadlineState }) {
   if (state === 'overdue') {
     return (
@@ -1158,25 +1119,7 @@ export default function ProjectDetail() {
         ),
     [leaves, deadlineStates]
   );
-  /**
-   * 当前任务：全项目各阶段的叶子任务，按计划区间是否覆盖今天取数；已完成的不属于当前任务。
-   * 排序按截止日期升序，无截止日期的排最后，同日期保持任务树顺序。
-   */
-  const currentTasks = useMemo(() => {
-    const dueTime = (task: Task) =>
-      task.dueDate ? parseLocalDate(task.dueDate).getTime() : Number.POSITIVE_INFINITY;
-    return leaves
-      .filter((task) => task.progress < 100 && planCoversToday(task, todayStart))
-      .map((task, index) => ({ task, index }))
-      .sort((a, b) => dueTime(a.task) - dueTime(b.task) || a.index - b.index)
-      .map(({ task }) => task);
-  }, [leaves, todayStart]);
-  const currentTaskRows = useMemo(
-    () => currentTasks.map((task) => ({ task, deadline: deadlineStates.get(task.id) })),
-    [currentTasks, deadlineStates]
-  );
-  /** 两个概览列表共用同一截断口径：只取前 5 条渲染，计数仍用原始总数 */
-  const visibleCurrentTaskRows = currentTaskRows.slice(0, OVERVIEW_LIST_LIMIT);
+  /** 关注事项只取前 5 条渲染，计数仍用原始总数 */
   const visibleAttentionItems = attentionItems.slice(0, OVERVIEW_LIST_LIMIT);
   /** 概览页告警取数：任务级（逾期/阻塞/停滞）折叠为汇总行，其余项目级/流程级告警照常逐条展示 */
   const openAlerts = useMemo(
@@ -1429,21 +1372,10 @@ export default function ProjectDetail() {
       })
     );
   };
-  /** 风险条目全部由 deadlineStates 派生：逾期/临近截止与任务表标记同源，阻塞与 Issue 复用现有字段 */
+  /** 风险口径全部由 deadlineStates 派生：逾期/临近截止与任务表标记同源，阻塞与 Issue 复用现有字段 */
   const nearDueCount = nearDueTasks.length;
   const overdueCount = leaves.filter((task) => deadlineStates.get(task.id) === 'overdue').length;
   const blockedCount = leaves.filter((task) => task.blocked && task.progress < 100).length;
-  /** 风险条目按语义分档：逾期 / 阻塞 = danger，未关闭 Issue / 临近截止 = warning（与任务表同一口径） */
-  const allRiskItems: { key: string; label: string; count: number; icon: typeof Clock3; tone: Tone }[] = [
-    { key: 'overdue', label: '逾期任务', count: overdueCount, icon: Clock3, tone: 'danger' },
-    { key: 'blocked', label: '阻塞任务', count: blockedCount, icon: Ban, tone: 'danger' },
-    { key: 'issue', label: '未关闭 Issue', count: openIssues.length, icon: AlertTriangle, tone: 'warning' },
-    { key: 'nearDue', label: '临近截止', count: nearDueCount, icon: Timer, tone: 'warning' }
-  ];
-  const riskItems = allRiskItems.filter((item) => item.count > 0);
-  /** 右侧只放 3 条，其余合并为「另 N 项」，避免页头被风险列表撑高 */
-  const visibleRiskItems = riskItems.slice(0, 3);
-  const riskOverflow = riskItems.length - visibleRiskItems.length;
   /** 逾期/阻塞/临近截止跳到任务分解；Issue 回概览并滚动到 Issue 区块 */
   const jumpFromRisk = (key: string) => {
     if (key !== 'issue') {
@@ -1525,9 +1457,111 @@ export default function ProjectDetail() {
   );
   const changeReviewing = subState === 'change_reviewing';
   const hasReviewingChange = Boolean(project.changeReviewing) || Boolean(activeChange);
-  /** 当前任务：仅进行中且无在途审批时展示；审批中/规划中/已完成/已中止都不渲染 */
-  const showCurrentTasks =
-    project.status === 'in_progress' && !startupConfirming && !changeReviewing && !hasReviewingChange;
+  /** 概览内滚动定位：锚点都在当前页签，不切页签 */
+  const scrollOverviewTo = (selector: string) => {
+    document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  /**
+   * 首屏「今日需你处理」：只复用已加载数据，按「启动/审批 > 验收 > 逾期 > 阻塞 > 临期 > Issue > 缺报」排序。
+   * 每项的落点：审批/启动回本页阶段卡，验收回本页验收区，任务类切任务页签定位分组，Issue 回本页 Issue 卡，缺报回日报覆盖卡。
+   */
+  const pmActionItems: {
+    key: string;
+    label: string;
+    hint: string;
+    count: number;
+    tone: 'danger' | 'warning' | 'accent' | 'neutral';
+    icon: typeof Clock3;
+    onClick: () => void;
+  }[] = [];
+  if (needsStartupConfirm) {
+    pmActionItems.push({
+      key: 'startup',
+      label: '启动确认',
+      hint: '你的任务内容与日期待确认',
+      count: 1,
+      tone: 'accent',
+      icon: ClipboardCheck,
+      onClick: () => scrollOverviewTo('.flow-current')
+    });
+  }
+  if (canDecideChange && activeChange && activeChange.nodeCount > activeChange.decidedCount) {
+    pmActionItems.push({
+      key: 'change',
+      label: '变更审批',
+      hint: `${activeChange.code} · 当前节点等你决策`,
+      count: activeChange.nodeCount - activeChange.decidedCount,
+      tone: 'warning',
+      icon: GitCompareArrows,
+      onClick: () => scrollOverviewTo('.flow-current')
+    });
+  }
+  if (isProjectManager && (data.pendingAcceptances ?? []).length) {
+    pmActionItems.push({
+      key: 'acceptance',
+      label: '待验收',
+      hint: '任务已提交验收，等你确认',
+      count: (data.pendingAcceptances ?? []).length,
+      tone: 'accent',
+      icon: ClipboardCheck,
+      onClick: () => scrollOverviewTo('.status-acceptances')
+    });
+  }
+  if (overdueCount) {
+    pmActionItems.push({
+      key: 'overdue',
+      label: '逾期任务',
+      hint: '已过截止日期，需要重排或升级',
+      count: overdueCount,
+      tone: 'danger',
+      icon: Clock3,
+      onClick: () => jumpFromRisk('overdue')
+    });
+  }
+  if (blockedCount) {
+    pmActionItems.push({
+      key: 'blocked',
+      label: '阻塞任务',
+      hint: '有明确阻塞原因，需要协调',
+      count: blockedCount,
+      tone: 'danger',
+      icon: Ban,
+      onClick: () => jumpFromRisk('blocked')
+    });
+  }
+  if (nearDueCount) {
+    pmActionItems.push({
+      key: 'nearDue',
+      label: '临近截止',
+      hint: '7 天内到期，确认是否能交付',
+      count: nearDueCount,
+      tone: 'warning',
+      icon: Timer,
+      onClick: () => jumpFromRisk('nearDue')
+    });
+  }
+  if (openIssues.length) {
+    pmActionItems.push({
+      key: 'issue',
+      label: '未关闭 Issue',
+      hint: '风险 / 缺陷 / 外部依赖未闭环',
+      count: openIssues.length,
+      tone: 'warning',
+      icon: AlertTriangle,
+      onClick: () => jumpFromRisk('issue')
+    });
+  }
+  if (isProjectManager && data.dailyCoverage.summary.missingToday) {
+    pmActionItems.push({
+      key: 'daily',
+      label: '今日缺报',
+      hint: '应报人今天还没提交日报',
+      count: data.dailyCoverage.summary.missingToday,
+      tone: 'neutral',
+      icon: ClipboardCheck,
+      onClick: () => scrollOverviewTo('.daily-coverage-panel')
+    });
+  }
   /**
    * 状态徽标只保留一个非常规流程态（启动确认中 / 变更审批中 / 规划中 / 已暂停 / 已中止 / 已完成），
    * 基础态「进行中」由标题水印表达，不再与子状态用「 · 」拼成一条；健康度由独立徽标表达。
@@ -2244,6 +2278,70 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      {/* 首屏第一块：早会前 30 秒要看的「今天必须我处理」清单，只复用已加载数据 */}
+      <section className="panel mb-[18px] min-w-0" aria-labelledby="pm-action-title">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-[var(--overview-list-inset)] pt-[14px] pb-[10px]">
+          <div className="min-w-0">
+            <span className="status-metric-label block mb-1 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
+              TODAY
+            </span>
+            <h2 id="pm-action-title" className="panel-title m-0 text-[15px]">
+              {isProjectManager ? '今日需你处理' : '今日待跟进'}
+            </h2>
+          </div>
+          <span className="text-[length:var(--text-meta)] leading-[1.5] text-[var(--ink-400)]">
+            {pmActionItems.length ? `共 ${pmActionItems.length} 类` : '无需处理'}
+          </span>
+        </div>
+        {pmActionItems.length ? (
+          <ul className="m-0 grid list-none grid-cols-3 gap-[10px] px-[var(--overview-list-inset)] pb-[16px] max-[1181px]:grid-cols-2 max-[761px]:grid-cols-1 max-[761px]:pb-[14px]">
+            {pmActionItems.map((item) => {
+              const Icon = item.icon;
+              const toneClass =
+                item.tone === 'danger'
+                  ? 'bg-[var(--danger-50)] text-[color:var(--danger-700)]'
+                  : item.tone === 'warning'
+                    ? 'bg-[var(--warning-50)] text-[color:var(--warning-700)]'
+                    : item.tone === 'accent'
+                      ? 'bg-[var(--accent-50)] text-[color:var(--accent-700)]'
+                      : 'bg-[var(--surface-soft)] text-[color:var(--ink-600)]';
+              return (
+                <li key={item.key} className="min-w-0">
+                  <button
+                    type="button"
+                    className="flex w-full min-h-[60px] items-center gap-[10px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[10px] text-left transition-colors hover:border-[var(--accent-200)] hover:bg-[var(--hover-surface)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]"
+                    title={`${item.label}：${item.hint}`}
+                    onClick={item.onClick}
+                  >
+                    <span
+                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] ${toneClass}`}
+                      aria-hidden="true"
+                    >
+                      <Icon size={14} />
+                    </span>
+                    <span className="flex min-w-0 flex-auto flex-col gap-[2px]">
+                      <strong className="text-[12px] font-semibold leading-[1.4] text-[var(--ink-800)]">{item.label}</strong>
+                      <em className="overflow-hidden text-ellipsis whitespace-nowrap text-[length:var(--text-meta)] not-italic leading-[1.4] text-[var(--ink-500)]">
+                        {item.hint}
+                      </em>
+                    </span>
+                    <strong className="shrink-0 [font-family:var(--font-display)] text-[17px] font-[650] tabular-nums text-[var(--ink-900)]">
+                      {item.count}
+                    </strong>
+                    <ChevronRight size={14} className="shrink-0 text-[var(--ink-400)]" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="m-0 flex items-center gap-2 px-[var(--overview-list-inset)] pb-[16px] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-500)]">
+            <ShieldCheck size={13} className="shrink-0 text-[color:var(--accent-600)]" aria-hidden="true" />
+            今天没有必须由你处理的事项，保持当前节奏即可。
+          </p>
+        )}
+      </section>
+
       <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
         <div className="project-status-strip relative flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] px-[var(--overview-list-inset)] pt-[14px] pb-[12px] max-[761px]:px-5 max-[561px]:px-4">
           <div className="project-status-strip-health min-w-0">
@@ -2261,30 +2359,6 @@ export default function ProjectDetail() {
               <h2 className="panel-title m-0">当前状态</h2>
             )}
           </div>
-            {visibleRiskItems.length > 0 ? (
-              <ul className="flow-risk-list m-0 flex min-w-0 list-none flex-wrap items-center gap-[6px] p-0" aria-label="项目风险条目">
-                {visibleRiskItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.key} className="min-w-0">
-                      <button
-                        type="button"
-                        className={`flow-risk-item is-${item.tone} [--risk-border:var(--danger-100)] [--risk-bg:var(--danger-50)] [--risk-fg:var(--danger-700)] [--risk-hover-border:var(--danger-500)] [--risk-hover-bg:var(--danger-100)] relative flex items-center gap-1.5 min-w-0 h-5 px-[7px] border border-[var(--risk-border)] after:absolute after:inset-x-0 after:-inset-y-[3px] after:content-[''] rounded-[6px] bg-[var(--risk-bg)] text-[var(--risk-fg)] text-[length:var(--text-meta)] leading-none text-left transition-[background,border-color] duration-150 hover:border-[var(--risk-hover-border)] hover:bg-[var(--risk-hover-bg)] focus-visible:outline-2 focus-visible:outline-[var(--risk-hover-border)] focus-visible:outline-offset-1 [&>svg]:shrink-0 [&>span]:overflow-hidden [&>span]:flex-auto [&>span]:min-w-0 [&>span]:truncate [&>strong]:ml-auto [&>strong]:shrink-0 [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[length:var(--text-meta)] [&>strong]:font-[650] [&>strong]:[font-variant-numeric:tabular-nums] [&.is-warning]:[--risk-border:var(--warning-100)] [&.is-warning]:[--risk-bg:var(--warning-50)] [&.is-warning]:[--risk-fg:var(--warning-700)] [&.is-warning]:[--risk-hover-border:var(--warning-500)] [&.is-warning]:[--risk-hover-bg:var(--warning-100)]`}
-                        title={`${item.label} ${item.count} 项，点击查看`}
-                        onClick={() => jumpFromRisk(item.key)}
-                      >
-                        <Icon size={12} aria-hidden="true" />
-                        <span>{item.label}</span>
-                        <strong>{item.count}</strong>
-                      </button>
-                    </li>
-                  );
-                })}
-                {riskOverflow > 0 ? (
-                  <li className="flow-risk-more pl-0.5 text-[var(--ink-400)] text-[length:var(--text-meta)] leading-[1.4]">另 {riskOverflow} 项</li>
-                ) : null}
-              </ul>
-            ) : null}
         </div>
 
         <div className="status-metrics relative grid grid-cols-2 items-center gap-[22px] px-[var(--overview-list-inset)] py-[14px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden max-[761px]:grid-cols-1 max-[761px]:gap-4 max-[761px]:py-[15px]">
@@ -2421,70 +2495,9 @@ export default function ProjectDetail() {
             )}
           </div>
 
-          <div className="status-metric-block">
-            <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">任务分布</span>
-            {taskStats.total === 0 ? (
-              <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">暂无任务数据</p>
-            ) : (
-              <div className="status-distribution relative flex items-center gap-4 min-w-0">
-                <div
-                  className="status-donut relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:flex [&>strong]:flex-col [&>strong]:items-center [&>strong]:justify-center [&>strong]:gap-px [&>strong]:pointer-events-none [&>strong]:text-white [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[20px] [&>strong]:font-[650] [&>strong]:leading-[1.05] [&>strong]:tracking-[-0.01em] [&>strong]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)] [&>strong>em]:text-white/90 [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic [&>strong>em]:font-medium [&>strong>em]:tracking-[0.02em] [&>strong>em]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)]"
-                  style={{ width: dialSize, height: dialSize }}
-                  role="img"
-                  aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
-                >
-                  <EChart
-                    className="status-donut-chart absolute inset-0"
-                    option={distributionOption}
-                    onReady={(chart) => {
-                      pieChartRef.current = chart;
-                      chart.on('mouseover', (params) => {
-                        const key = sliceKeysRef.current[params.dataIndex];
-                        if (key) setActiveSlice(key);
-                      });
-                      chart.on('globalout', () => setActiveSlice(null));
-                      chart.on('click', (params) => {
-                        const key = sliceKeysRef.current[params.dataIndex];
-                        if (key) jumpRef.current(key);
-                      });
-                    }}
-                  />
-                  <strong aria-hidden="true">
-                    {taskStats.total}
-                    <em>任务总数</em>
-                  </strong>
-                </div>
-                <div className="status-legend flex min-w-0 flex-col gap-1 text-[var(--ink-600)] text-[11.5px] leading-[18px]">
-                  {distributionSegments.map((segment, index) => (
-                    <button
-                      key={segment.key}
-                      type="button"
-                      className={`status-legend-row is-${segment.key} min-h-[28px] [--slice:var(--ink-500)] flex items-center gap-1.5 w-full min-w-0 pl-[5px] pr-[3px] py-0 border-0 border-l-2 border-l-transparent rounded bg-transparent text-inherit [font:inherit] leading-[inherit] text-left cursor-pointer transition-[background,border-color] duration-150 hover:border-l-[var(--slice)] hover:bg-[var(--surface-soft)] [&.is-active]:border-l-[var(--slice)] [&.is-active]:bg-[var(--surface-soft)] focus-visible:outline-2 focus-visible:outline-[var(--slice)] focus-visible:outline-offset-1 [&.is-done]:[--slice:var(--accent-600)] [&.is-progress]:[--slice:var(--warning-600)] [&.is-overdue]:[--slice:var(--danger-600)] [&.is-todo]:[--slice:var(--ink-500)] [&>i]:w-2 [&>i]:h-2 [&>i]:shrink-0 [&>i]:rounded-[2px] [&>i]:bg-[var(--slice)] [&>span]:overflow-hidden [&>span]:min-w-0 [&>span]:truncate [&>b]:min-w-[14px] [&>b]:text-[var(--ink-700)] [&>b]:text-[11.5px] [&>b]:font-[650] [&>b]:[font-variant-numeric:tabular-nums] [&>em]:ml-auto [&>em]:min-w-[40px] [&>em]:text-[var(--ink-600)] [&>em]:text-[11.5px] [&>em]:not-italic [&>em]:font-medium [&>em]:[font-variant-numeric:tabular-nums] [&>em]:text-right${activeSlice === segment.key ? ' is-active' : ''}`}
-                      aria-label={`${segment.label} ${segment.count} 项，占 ${distributionPercents[index]}%，点击在任务分解中定位`}
-                      onMouseEnter={() => highlightSlice(segment)}
-                      onMouseLeave={clearSlice}
-                      onFocus={() => highlightSlice(segment)}
-                      onBlur={clearSlice}
-                      onClick={() => jumpToTaskGroup(segment.key)}
-                    >
-                      <i className={`is-${segment.key}`} />
-                      <span>{segment.label}</span>
-                      <b>{segment.count}</b>
-                      <em>{distributionPercents[index]}%</em>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {cockpit.data ? (
-            <ProjectEvmBlock earned={cockpit.data.earned} series={cockpit.data.series} />
-          ) : null}
-
-          <div className="status-metric-block status-execution col-span-full min-w-0">
+          <div className="status-metric-block status-execution min-w-0">
             <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">执行统计</span>
-            <div className="status-exec-grid grid grid-cols-4 gap-[10px] max-[1181px]:grid-cols-2 max-[761px]:grid-cols-1">
+            <div className="status-exec-grid grid grid-cols-2 gap-[10px] max-[561px]:grid-cols-1">
               {[
                 { label: 'BAC 总工时', value: `${project.bacHours ?? 0}h` },
                 { label: '已发生 AC', value: `${project.acHours ?? 0}h` },
@@ -2538,20 +2551,6 @@ export default function ProjectDetail() {
               )}
             </p>
           </div>
-
-          {cockpit.data ? (
-            <ProjectBurndownBlock
-              earned={cockpit.data.earned}
-              series={cockpit.data.series}
-              burnSeries={cockpit.data.burnSeries}
-              metrics={cockpit.data.metrics}
-              statusStats={cockpit.data.statusStats}
-              leaves={leaves}
-              completions={cockpit.data.taskCompletions.events}
-              project={project}
-              today={cockpit.data.date}
-            />
-          ) : null}
 
         </div>
 
@@ -2801,83 +2800,22 @@ export default function ProjectDetail() {
         )}
       </section>
 
-      {showCurrentTasks && currentTasks.length ? (
-        <section className="project-overview-secondary mb-[18px] min-w-0">
-          <div className="panel min-w-0 overflow-hidden">
-            <div className="status-current-tasks relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] last:after:hidden [&_.overview-list-footer]:[--overview-list-inset:0] [&_.overview-list-footer]:mt-2 [&_.overview-list-footer]:px-0 [&_.overview-list-footer]:pt-[10px] [&_.overview-list-footer]:pb-0">
-              <div className="status-current-head flex items-baseline justify-between gap-2">
-                <span className="status-metric-label block mb-[7px] text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">当前任务</span>
-              </div>
-              <ul className="status-current-list flex flex-col gap-[2px] m-0 p-0 list-none [&>.status-current-item:last-child_.status-current-row]:after:hidden">
-                {visibleCurrentTaskRows.map(({ task, deadline }) => {
-                  // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
-                  const canCheckin = canCheckinTask(task);
-                  const content = (
-                    <>
-                      <div className="status-current-main flex items-center flex-wrap gap-1.5 flex-auto min-w-0 max-[761px]:basis-full">
-                        <span className="status-current-wbs shrink-0 text-[var(--ink-400)] [font-family:var(--font-display)] text-[length:var(--text-meta)]">{task.wbs}</span>
-                        <strong className="status-current-title overflow-hidden min-w-0 text-[var(--ink-800)] text-[length:var(--text-meta)] font-semibold whitespace-nowrap truncate" title={task.title}>
-                          {task.title}
-                        </strong>
-                        <span className="status-current-owner shrink-0 [&_.owner-chip]:text-[length:var(--text-meta)]!">
-                          <TaskOwnersChip task={task} />
-                        </span>
-                        {deadline ? (
-                          <span className="status-current-flags inline-flex items-center flex-wrap gap-1 shrink-0">
-                            <TaskDeadlineBadge state={deadline} />
-                            {deadline === 'overdue' ? (
-                              <span className="status-current-due shrink-0 text-[var(--danger-600)] text-[length:var(--text-meta)]">
-                                {task.dueDate ? `${formatDate(task.dueDate)} 截止` : '截止日期未设'}
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="status-current-progress flex items-center gap-2 shrink-0 max-[761px]:flex-auto max-[761px]:min-w-0 max-[761px]:w-auto">
-                        <span className="status-current-percent min-w-[30px] text-[var(--ink-800)] [font-family:var(--font-display)] text-[length:var(--text-meta)] font-[650] [font-variant-numeric:tabular-nums] text-right">{task.progress}%</span>
-                        <span className="status-current-bar block w-16 max-[761px]:w-auto max-[761px]:flex-1">
-                          <ProgressBar
-                            value={task.progress}
-                            height={4}
-                            tone={task.blocked ? 'danger' : 'info'}
-                          />
-                        </span>
-                      </div>
-                    </>
-                  );
-                  return (
-                    <li key={task.id} className="status-current-item">
-                      <OverviewTaskRow
-                        task={task}
-                        canCheckin={canCheckin}
-                        onCheckin={openTaskDailyReport}
-                        onLocateTask={locateTaskInTree}
-                        className="status-current-row relative flex items-center gap-3 w-full min-h-[79px] px-[var(--list-row-inset)] py-[11px] border border-transparent rounded-lg bg-transparent text-inherit [font:inherit] text-left cursor-default after:absolute after:right-[var(--list-row-inset)] after:bottom-[-1px] after:left-[var(--list-row-inset)] after:border-x-0 after:border-t after:border-b-0 after:border-dashed after:border-[color-mix(in_srgb,var(--line)_70%,transparent)] after:pointer-events-none after:content-[''] max-[761px]:flex-wrap max-[761px]:gap-1 max-[761px]:py-[10px]"
-                        interactive={false}
-                      >
-                        {content}
-                        {/* 行本身不可点：有权限给「写日报」，无权限给「查看任务」定位到任务树 */}
-                        <button
-                          type="button"
-                          className={`btn btn-sm status-current-action shrink-0 ${
-                            canCheckin ? 'btn-secondary' : 'btn-ghost'
-                          }`}
-                          aria-label={canCheckin ? `写日报：${task.title}` : `查看任务：${task.title}`}
-                          title={canCheckin ? `在日报中填报：${task.title}` : `查看任务：${task.title}`}
-                          onClick={() => (canCheckin ? openTaskDailyReport(task) : locateTaskInTree(task.id))}
-                        >
-                          {canCheckin ? '写日报' : '查看任务'}
-                        </button>
-                      </OverviewTaskRow>
-                    </li>
-                  );
-                })}
-              </ul>
-              <CurrentTasksFooter
-                total={currentTasks.length}
-                onClick={() => openOverviewList('tasks', '.task-tree-panel')}
-              />
-            </div>
+      {/* 第二屏：周会/汇报的判断依据；EVM 与燃尽共用同一分析面板，排在首屏结论之后 */}
+      {cockpit.data ? (
+        <section className="panel project-analysis mb-[18px] min-w-0">
+          <div className="flex flex-col gap-[22px] px-[var(--overview-list-inset)] py-4">
+            <ProjectEvmBlock earned={cockpit.data.earned} series={cockpit.data.series} />
+            <ProjectBurndownBlock
+              earned={cockpit.data.earned}
+              series={cockpit.data.series}
+              burnSeries={cockpit.data.burnSeries}
+              metrics={cockpit.data.metrics}
+              statusStats={cockpit.data.statusStats}
+              leaves={leaves}
+              completions={cockpit.data.taskCompletions.events}
+              project={project}
+              today={cockpit.data.date}
+            />
           </div>
         </section>
       ) : null}
@@ -3297,7 +3235,77 @@ export default function ProjectDetail() {
       )}
 
       {tab === 'tasks' && (
-        <section className="panel task-tree-panel overflow-hidden">
+        <>
+          {/* 任务分布从概览下沉到任务页签：概览只留结论，分布进入任务上下文 */}
+          <section className="panel mb-[18px] min-w-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-[14px] pb-[10px] max-[561px]:px-4">
+              <div className="min-w-0">
+                <span className="status-metric-label block mb-1 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
+                  DISTRIBUTION
+                </span>
+                <h2 className="panel-title m-0 text-[15px]">任务状态分布</h2>
+              </div>
+              <span className="text-[length:var(--text-meta)] leading-[1.5] text-[var(--ink-500)]">
+                共 {taskStats.total} 项 · 点击图例定位分组
+              </span>
+            </div>
+            <div className="status-metric-block px-5 pb-4 max-[561px]:px-4">
+              {taskStats.total === 0 ? (
+                <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">暂无任务数据</p>
+              ) : (
+                <div className="status-distribution relative flex items-center gap-4 min-w-0">
+                  <div
+                    className="status-donut relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:flex [&>strong]:flex-col [&>strong]:items-center [&>strong]:justify-center [&>strong]:gap-px [&>strong]:pointer-events-none [&>strong]:text-white [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[20px] [&>strong]:font-[650] [&>strong]:leading-[1.05] [&>strong]:tracking-[-0.01em] [&>strong]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)] [&>strong>em]:text-white/90 [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic [&>strong>em]:font-medium [&>strong>em]:tracking-[0.02em] [&>strong>em]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)]"
+                    style={{ width: dialSize, height: dialSize }}
+                    role="img"
+                    aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
+                  >
+                    <EChart
+                      className="status-donut-chart absolute inset-0"
+                      option={distributionOption}
+                      onReady={(chart) => {
+                        pieChartRef.current = chart;
+                        chart.on('mouseover', (params) => {
+                          const key = sliceKeysRef.current[params.dataIndex];
+                          if (key) setActiveSlice(key);
+                        });
+                        chart.on('globalout', () => setActiveSlice(null));
+                        chart.on('click', (params) => {
+                          const key = sliceKeysRef.current[params.dataIndex];
+                          if (key) jumpRef.current(key);
+                        });
+                      }}
+                    />
+                    <strong aria-hidden="true">
+                      {taskStats.total}
+                      <em>任务总数</em>
+                    </strong>
+                  </div>
+                  <div className="status-legend flex min-w-0 flex-col gap-1 text-[var(--ink-600)] text-[11.5px] leading-[18px]">
+                    {distributionSegments.map((segment, index) => (
+                      <button
+                        key={segment.key}
+                        type="button"
+                        className={`status-legend-row is-${segment.key} min-h-[28px] [--slice:var(--ink-500)] flex items-center gap-1.5 w-full min-w-0 pl-[5px] pr-[3px] py-0 border-0 border-l-2 border-l-transparent rounded bg-transparent text-inherit [font:inherit] leading-[inherit] text-left cursor-pointer transition-[background,border-color] duration-150 hover:border-l-[var(--slice)] hover:bg-[var(--surface-soft)] [&.is-active]:border-l-[var(--slice)] [&.is-active]:bg-[var(--surface-soft)] focus-visible:outline-2 focus-visible:outline-[var(--slice)] focus-visible:outline-offset-1 [&.is-done]:[--slice:var(--accent-600)] [&.is-progress]:[--slice:var(--warning-600)] [&.is-overdue]:[--slice:var(--danger-600)] [&.is-todo]:[--slice:var(--ink-500)] [&>i]:w-2 [&>i]:h-2 [&>i]:shrink-0 [&>i]:rounded-[2px] [&>i]:bg-[var(--slice)] [&>span]:overflow-hidden [&>span]:min-w-0 [&>span]:truncate [&>b]:min-w-[14px] [&>b]:text-[var(--ink-700)] [&>b]:text-[11.5px] [&>b]:font-[650] [&>b]:[font-variant-numeric:tabular-nums] [&>em]:ml-auto [&>em]:min-w-[40px] [&>em]:text-[var(--ink-600)] [&>em]:text-[11.5px] [&>em]:not-italic [&>em]:font-medium [&>em]:[font-variant-numeric:tabular-nums] [&>em]:text-right${activeSlice === segment.key ? ' is-active' : ''}`}
+                        aria-label={`${segment.label} ${segment.count} 项，占 ${distributionPercents[index]}%，点击在任务分解中定位`}
+                        onMouseEnter={() => highlightSlice(segment)}
+                        onMouseLeave={clearSlice}
+                        onFocus={() => highlightSlice(segment)}
+                        onBlur={clearSlice}
+                        onClick={() => jumpToTaskGroup(segment.key)}
+                      >
+                        <i className={`is-${segment.key}`} />
+                        <span>{segment.label}</span>
+                        <b>{segment.count}</b>
+                        <em>{distributionPercents[index]}%</em>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+          <section className="panel task-tree-panel overflow-hidden">
           <div className="panel-header task-tree-header detail-section-head detail-card-head relative border-b-transparent! px-5! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-5 after:bottom-0 after:left-5 after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4">
             <div className="detail-card-head-row">
               <DetailKicker text="TASKS" />
@@ -3413,6 +3421,7 @@ export default function ProjectDetail() {
             />
           )}
         </section>
+        </>
       )}
 
       {tab === 'documents' && (
