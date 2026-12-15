@@ -5,8 +5,10 @@ import type { ECharts, EChartsCoreOption } from 'echarts/core';
 import {
   Activity,
   AlertTriangle,
+  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Ban,
   BellRing,
   CalendarDays,
@@ -25,6 +27,7 @@ import {
   Layers3,
   ListTree,
   Lock,
+  Minus,
   Package,
   PenTool,
   Play,
@@ -67,6 +70,7 @@ import type {
   Checkin,
   Project,
   ProjectChange,
+  Alert,
   ProjectDocument,
   ProjectStartupRecord,
   ProjectStatus,
@@ -87,7 +91,6 @@ import EChart from '../components/EChart';
 import { Tabs } from '../components/Tabs';
 import { HealthScoreCard } from '../components/HealthScoreCard';
 import {
-  ProjectAlertRows,
   ProjectEvmBlock,
   ProjectTeamTodayPanel,
   ProjectBurndownBlock
@@ -97,7 +100,6 @@ import {
   Badge,
   EmptyState,
   ErrorBlock,
-  HealthBadge,
   IssueTypeBadge,
   LoadingBlock,
   Modal,
@@ -124,6 +126,149 @@ function tabFromParam(requested: string | null): DetailTab {
 
 /** 概览列表区块统一最多展示条数，超出截断并给「查看全部」，不再限高内部滚动 */
 const OVERVIEW_LIST_LIMIT = 5;
+
+/* ── 管理视角决策摘要：复用页面已加载数据，所有指标口径与下方图表同源 ── */
+
+type PmTarget =
+  | { kind: 'scroll'; selector: string; tab?: DetailTab }
+  | { kind: 'tab'; tab: DetailTab; selector?: string }
+  | { kind: 'link'; href: string };
+
+interface PmVerdict {
+  tone: 'success' | 'warning' | 'danger';
+  label: string;
+  title: string;
+  detail: string;
+}
+
+/** 结论只讲定性判断，不复述下方已有读数。 */
+function buildPmVerdict(input: {
+  lifecycle: boolean;
+  healthLabel: string;
+  healthTone: Tone;
+  progressGap: number;
+  delayDays: number;
+  criticalCount: number;
+  issues: number;
+  notesMissing: boolean;
+}): PmVerdict {
+  const lead = `确认进度${input.progressGap < -10 ? '明显落后于' : input.progressGap < 0 ? '略落后于' : input.progressGap > 0 ? '领先于' : '持平于'}时间进度`;
+  if (input.lifecycle) {
+    return {
+      tone: 'success',
+      label: '状态结论',
+      title: '项目已收尾',
+      detail: `${input.healthLabel} · 项目生命周期已结束，历史指标与留痕可在各页签回看。`
+    };
+  }
+  if (input.healthTone === 'danger') {
+    return {
+      tone: 'danger',
+      label: '需立即干预',
+      title: '项目已亮红灯',
+      detail: `${lead}，健康度评估为${input.healthLabel}。建议优先处理逾期与阻塞任务${
+        input.criticalCount ? '，并复核关键路径上的事项' : ''
+      }。`
+    };
+  }
+  if (input.delayDays > 0 || input.progressGap < -10 || input.healthTone === 'warning') {
+    const parts = [lead];
+    if (input.delayDays > 0) parts.push('预计完工晚于基线');
+    if (input.issues) parts.push('仍有未闭环 Issue');
+    return {
+      tone: 'warning',
+      label: '需重点关注',
+      title: '交付节奏存在偏离',
+      detail: `${parts.join('，')}。建议本周内确认纠偏动作与责任人。`
+    };
+  }
+  return {
+    tone: 'success',
+    label: '整体可控',
+    title: '项目按计划推进',
+    detail: `${lead}${input.notesMissing ? '，健康度仍缺偏差说明' : ''}。保持当前节奏，按清单处理日常事项即可。`
+  };
+}
+
+/** 摘要只放综合判断，每项可点击跳转到权威读数区。 */
+function PmMetricRail({
+  metrics,
+  onNavigate
+}: {
+  metrics: {
+    key: string;
+    label: string;
+    value: string;
+    note: string;
+    tone?: 'success' | 'warning' | 'danger';
+    trend?: 'up' | 'down' | 'flat';
+    target: PmTarget;
+  }[];
+  onNavigate: (target: PmTarget) => void;
+}) {
+  return (
+    <div className="pm-metric-rail" role="group" aria-label="项目管理核心指标">
+      {metrics.map((metric) => (
+        <button
+          key={metric.key}
+          type="button"
+          className={`pm-metric pm-metric-${metric.tone ?? 'neutral'}`}
+          onClick={() => onNavigate(metric.target)}
+          title={`${metric.label}：${metric.value} · ${metric.note}`}
+        >
+          <span className="pm-metric-label">
+            {metric.label}
+            {metric.trend === 'up' ? <ArrowUpRight size={12} aria-label="高于基线" /> : metric.trend === 'down' ? <ArrowDownRight size={12} aria-label="低于基线" /> : metric.trend === 'flat' ? <Minus size={12} aria-label="与基线持平" /> : null}
+          </span>
+          <strong className="pm-metric-value">{metric.value}</strong>
+          <span className="pm-metric-note">{metric.note}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 详情页卡片统一标题：与「日报覆盖」等既有卡片同一套 detail-card-head 骨架。
+ * 标题区底部 1px 线由 after 伪元素贴底绘制，紧随其后的正文必须自带 pt-[14px]。
+ */
+function DetailCardHead({
+  kicker,
+  title,
+  id,
+  count,
+  description,
+  action,
+  side
+}: {
+  kicker: string;
+  title: string;
+  id?: string;
+  count?: string;
+  description?: string;
+  action?: ReactNode;
+  /** 跨整个卡头高度的右侧栏位：用于可堆叠的辅助信息，不撑高 kicker 行 */
+  side?: ReactNode;
+}) {
+  return (
+    <div className={`panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3! ${side ? 'detail-card-head-has-side' : ''}`}>
+      <div className="detail-card-head-copy min-w-0">
+        <div className="detail-card-head-row">
+          <DetailKicker text={kicker} />
+          {action ? <div className="detail-card-head-actions">{action}</div> : null}
+        </div>
+        <div className="mt-0.5">
+          <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
+            <h2 className="panel-title" id={id}>{title}</h2>
+            {count ? <span className="detail-card-head-count">{count}</span> : null}
+          </div>
+          {description ? <p>{description}</p> : null}
+        </div>
+      </div>
+      {side ? <div className="detail-card-head-side">{side}</div> : null}
+    </div>
+  );
+}
 
 /**
  * 概览里的任务行：关注事项整行是按钮，有写日报权限→打开日报弹窗，无权限→定位任务树；行尾 chevron。
@@ -731,17 +876,47 @@ type AttentionReason = 'overdue' | 'blocked' | 'near';
 const ATTENTION_REASON_ORDER: Record<AttentionReason, number> = { overdue: 0, blocked: 1, near: 2 };
 
 /**
- * 任务级告警（逾期 / 阻塞 / 停滞）与「关注事项」同源：概览页只在关注事项逐条呈现，
- * 「待处理与预警」折叠成一行汇总入口。告警生成、持续天数与升级逻辑不变，其它页面照旧展示。
- * 估算膨胀等其它任务级规则不在关注事项里出现，仍按原样逐条渲染，避免折叠后丢失信息。
+ * 任务级告警（逾期 / 阻塞 / 停滞）与「关注事项」同源：概览页只在风险与关注卡里逐条呈现任务事项，
+ * 项目级预警（SPI / 里程碑等）单独作为该卡顶部一组。告警生成与升级逻辑不变，其它页面照旧展示。
  */
 const ATTENTION_ALERT_RULES = ['task_overdue', 'task_blocked', 'task_stalled'] as const;
 const ATTENTION_ALERT_RULE_SET: ReadonlySet<string> = new Set(ATTENTION_ALERT_RULES);
-const ATTENTION_ALERT_LABELS: Record<string, string> = {
-  task_overdue: '逾期',
-  task_blocked: '阻塞',
-  task_stalled: '停滞'
-};
+
+/** 风险与关注卡内两组共用的行骨架：同样的内边距、圆角、hover 与右侧徽标位 */
+const RISK_ROW_CLASS = 'risk-row relative flex items-start gap-[9px] w-full px-2 py-[10px] border border-transparent rounded-lg bg-transparent text-left no-underline transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>div]:min-w-0 [&>div]:flex-1 [&_strong]:[display:-webkit-box] [&_strong]:[-webkit-box-orient:vertical] [&_strong]:[-webkit-line-clamp:2] [&_strong]:overflow-hidden [&_strong]:text-[var(--ink-800)] [&_strong]:text-[11.5px] [&_strong]:font-semibold [&_strong]:leading-[1.4] [&_p]:mt-0.5 [&_p]:overflow-hidden [&_p]:text-[var(--ink-500)] [&_p]:text-[length:var(--text-meta)] [&_p]:leading-[1.55] [&_p]:[display:-webkit-box] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&>div>span]:block [&>div>span]:mt-[3px] [&>div>span]:text-[var(--ink-400)] [&>div>span]:text-[length:var(--text-meta)] [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]';
+
+/**
+ * 项目级预警按规则跳到对应的权威读数区：
+ * - 进度落后 / 工时超支 → EVM 挣值曲线（SPI / CPI / EAC 读数区）
+ * - 里程碑延期 → 预计完工日期（EVM 信息带内）；其余项目级规则落到整个分析卡
+ */
+function projectAlertAnchor(ruleCode: string): string {
+  if (ruleCode === 'project_spi' || ruleCode === 'project_cpi') return '#evm-block';
+  if (ruleCode === 'milestone_delay') return '#evm-block';
+  return '.project-analysis';
+}
+
+/** 项目级预警行：与任务事项同一行骨架，点击跳到对应读数区 */
+function ProjectAlertRow({ alert, onClick }: { alert: Alert; onClick: () => void }) {
+  return (
+    <button type="button" className={RISK_ROW_CLASS} onClick={onClick} title={`${alert.ruleLabel}：${alert.detail}`}>
+      <div>
+        <strong title={alert.title}>{alert.title}</strong>
+        <p className="risk-reason flex items-center gap-[5px] min-w-0 mt-1">
+          <span className="risk-blocker overflow-hidden min-w-0 truncate">{alert.detail}</span>
+        </p>
+        <span className="risk-owner flex items-center gap-1 mt-1 text-[length:var(--text-meta)] text-[var(--ink-400)]">
+          <Badge tone={alert.level === 'red' ? 'danger' : 'warning'} dot>{alert.level === 'red' ? '红' : '黄'}</Badge>
+          <span>· {alert.ruleLabel} · 已持续 {alert.waitingWorkdays} 个工作日</span>
+        </span>
+      </div>
+      <span className="overview-row-aside risk-aside flex items-center justify-end shrink-0 min-w-0">
+        <Badge tone={alert.statusMeta.tone}>{alert.statusMeta.label}</Badge>
+      </span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
+  );
+}
 
 /** 关注事项原因标签：时限复用任务表同一徽标，阻塞沿用同一套 danger 图标与 tone */
 function AttentionReasonBadge({ reason }: { reason: AttentionReason }) {
@@ -1010,6 +1185,9 @@ export default function ProjectDetail() {
   /** 页头「项目简介」展开态：默认只占一行，展开后显示完整概述与目标 */
   const [briefOpen, setBriefOpen] = useState(false);
   const briefPanelId = useId();
+  /** 页头需求血缘展开态：标题卡 overflow:hidden 会裁切浮层，改为内联展开完整显示 */
+  const [requirementTraceOpen, setRequirementTraceOpen] = useState(false);
+  const requirementTraceId = useId();
   /** 项目日报页签：按日期查看本项目成员当天提交的日报 */
   const [dailyDate, setDailyDate] = useState(() => toDateInput(new Date()));
   const dailyReportDay = useApi(
@@ -1130,16 +1308,6 @@ export default function ProjectDetail() {
     () => openAlerts.filter((alert) => !ATTENTION_ALERT_RULE_SET.has(alert.ruleCode)),
     [openAlerts]
   );
-  const taskAlertParts = useMemo(
-    () =>
-      ATTENTION_ALERT_RULES.map((code) => ({
-        code,
-        label: ATTENTION_ALERT_LABELS[code],
-        count: openAlerts.filter((alert) => alert.ruleCode === code).length
-      })).filter((part) => part.count > 0),
-    [openAlerts]
-  );
-  const taskAlertTotal = taskAlertParts.reduce((sum, part) => sum + part.count, 0);
   const projectIssues = data?.issues ?? [];
   const mergedRequirements = project?.mergedRequirements ?? [];
   /** 关联需求 = 转立项的主需求 + 合并立项的其它需求，主需求在前 */
@@ -1559,7 +1727,7 @@ export default function ProjectDetail() {
       count: data.dailyCoverage.summary.missingToday,
       tone: 'neutral',
       icon: ClipboardCheck,
-      onClick: () => scrollOverviewTo('.daily-coverage-panel')
+      onClick: () => setTab('daily')
     });
   }
   /**
@@ -1587,6 +1755,73 @@ export default function ProjectDetail() {
   /** 水印只取主状态短词，子状态留在徽标；色调与状态徽标同一套 */
   const watermarkLabel = PROJECT_STATUS_META[project.status]?.label || project.status;
   const watermarkTone = flowTone;
+
+  /* ── 管理视角决策摘要派生 ── */
+  const earned = cockpit.data?.earned;
+  const health = healthDetail.data?.health;
+  const progressGapValue = Math.round((actualProgress - timeProgress) * 10) / 10;
+  const expectedFinishDate = earned?.forecastFinishDate || project.baseline?.finishDate || '';
+  const delayedWorkdays = earned?.forecastDelayWorkdays ?? health?.earned.delayWorkdays ?? 0;
+  const spiValue = earned?.spi ?? health?.earned.spi ?? null;
+  const cpiValue = earned?.cpi ?? health?.earned.cpi ?? null;
+  const openIssueCount = openIssues.length;
+  const openAlertCount = openAlerts.length;
+  const riskCount = overdueCount + blockedCount + nearDueCount;
+  const teamRows = cockpit.data?.teamToday ?? [];
+  const activeMembers = teamRows.filter((row) => row.taskCount > 0).length;
+  const blockedMembers = teamRows.filter((row) => row.blockedCount > 0).length;
+  // 日报汇总只保留概览仍需要的「应报 / 今日缺报」两项；7 天明细在「项目日报」页签
+  const reportExpected = data.dailyCoverage.summary.expected;
+  const reportMissing = data.dailyCoverage.summary.missingToday;
+  const acceptancePending = (data.pendingAcceptances ?? []).length;
+  const closureRate = taskStats.total ? Math.round((taskStats.done / taskStats.total) * 100) : 0;
+  const changeCount = hasReviewingChange ? 1 : 0;
+  const pmVerdict = buildPmVerdict({
+    lifecycle: Boolean(health?.lifecycle),
+    healthLabel: health?.label ?? project.health.label,
+    healthTone: health?.tone ?? project.health.tone,
+    progressGap: progressGapValue,
+    delayDays: delayedWorkdays,
+    criticalCount: earned?.criticalTaskIds.length ?? 0,
+    issues: openIssueCount,
+    notesMissing: Boolean(health?.notesMissing)
+  });
+  const paceLabel = progressGapValue < -10 ? '明显滞后' : progressGapValue < 0 ? '略有滞后' : progressGapValue > 0 ? '领先计划' : '与计划同步';
+  const costHealthLabel = cpiValue == null ? '数据不足' : cpiValue >= 1 ? '成本受控' : cpiValue >= 0.9 ? '成本略有超支' : '成本超支';
+  const schedulePressure = spiValue == null ? '暂无绩效' : spiValue >= 1 ? '按期推进' : spiValue >= 0.8 ? '进度需关注' : '进度明显承压';
+  const pmMetrics: {
+    key: string; label: string; value: string; note: string;
+    tone?: 'success' | 'warning' | 'danger';
+    trend?: 'up' | 'down' | 'flat';
+    target: PmTarget;
+  }[] = [
+    { key: 'pace', label: '交付节奏', value: paceLabel, note: '基于确认进度与时间进度对比', tone: progressGapValue < -10 ? 'danger' : progressGapValue < 0 ? 'warning' : 'success', trend: progressGapValue > 0 ? 'up' : progressGapValue < 0 ? 'down' : 'flat', target: { kind: 'scroll', selector: '.status-progress' } },
+    { key: 'schedule', label: '进度绩效判断', value: schedulePressure, note: 'SPI 越低，完工日期越可能顺延', tone: spiValue != null && spiValue < 0.8 ? 'danger' : spiValue != null && spiValue < 1 ? 'warning' : undefined, target: { kind: 'scroll', selector: '.project-analysis' } },
+    { key: 'cost', label: '成本健康度', value: costHealthLabel, note: '每投入 1 工时产出的挣值判断', tone: cpiValue != null && cpiValue < 0.9 ? 'danger' : cpiValue != null && cpiValue < 1 ? 'warning' : undefined, target: { kind: 'scroll', selector: '.project-analysis' } },
+    { key: 'risk', label: '风险集中度', value: overdueCount + blockedCount >= 5 ? '高' : overdueCount + blockedCount > 0 ? '中' : '低', note: '逾期与阻塞任务的集中程度', tone: overdueCount || blockedCount ? 'danger' : 'success', target: { kind: 'scroll', selector: '.risk-panel' } },
+    { key: 'team', label: '团队阻力', value: blockedMembers ? '有成员遇阻' : '协作正常', note: '按责任人汇总的阻塞情况', tone: blockedMembers ? 'warning' : 'success', target: { kind: 'scroll', selector: '.project-team-panel' } },
+    { key: 'quality', label: '验收关注', value: acceptancePending ? '有待验收任务' : '无待验收', note: '任务完成后的确认环节', tone: acceptancePending ? 'warning' : 'success', target: { kind: 'scroll', selector: '.status-acceptances' } },
+    { key: 'reports', label: '日报参与', value: reportMissing ? '存在缺报' : reportExpected ? '全员已报' : '应报人未设定', note: '按当日应报名单判断', tone: reportMissing ? 'warning' : 'success', target: { kind: 'tab', tab: 'daily' } },
+    { key: 'scope', label: '范围稳定性', value: changeCount ? '变更审批中' : '范围稳定', note: '在途变更会影响周期与基线', tone: changeCount ? 'warning' : 'success', target: { kind: 'scroll', selector: '.flow-current' } }
+  ];
+  /** 摘要跳转：页内滚动优先，跨页签先切页签。 */
+  const navigateFromSummary = (target: PmTarget) => {
+    if (target.kind === 'link') {
+      window.location.assign(target.href);
+      return;
+    }
+    const scroll = () => {
+      if (!target.selector) return;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          document.querySelector(target.selector!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        })
+      );
+    };
+    const desiredTab = target.kind === 'scroll' ? target.tab ?? tab : target.tab;
+    if (desiredTab !== tab) { setTab(desiredTab); scroll(); return; }
+    scroll();
+  };
   /** 启动确认文案按身份分句：待确认人 / 项目负责人 / 其他成员各一句，避免同一句话对谁都适用 */
   const startupIdentityNote = !startupConfirming
     ? ''
@@ -2158,8 +2393,7 @@ export default function ProjectDetail() {
               <span className="detail-code">{project.code}</span>
               <ProjectStatusBadge status={project.status} label={flowLabel} tone={flowTone} />
               <PriorityBadge priority={project.priority} />
-              {/* 逾期已由下方「已逾期 N 天」表达，健康度不再重复出徽标 */}
-              {project.health.key !== 'delayed' ? <HealthBadge health={project.health} /> : null}
+              {/* 健康度评分已放标题区独立展示（project-title-health），徽标行不再重复 */}
             </div>
             <aside className="detail-hero-rail">
               <div className="detail-hero-actions">
@@ -2200,7 +2434,48 @@ export default function ProjectDetail() {
             </span>
             <span className="meta-divider" />
             <span>我的角色：{viewerRoleLabel}</span>
+            {/* 需求→项目的血缘只需可追溯：主需求编号直达，合并需求用下拉逐条列出 */}
+            {linkedRequirements.length ? (
+              <>
+                <span className="meta-divider" />
+                <span className="inline-flex items-center gap-1">
+                  <FileText size={12} aria-hidden="true" />
+                  {linkedRequirements.length === 1 ? (
+                    <Link
+                      className="project-requirement-link"
+                      to={`/requirements/${linkedRequirements[0].id}`}
+                      title={`${linkedRequirements[0].code} · ${linkedRequirements[0].title}`}
+                    >
+                      来源 {linkedRequirements[0].code}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="project-requirement-trace"
+                      aria-expanded={requirementTraceOpen}
+                      aria-controls={requirementTraceId}
+                      onClick={() => setRequirementTraceOpen((v) => !v)}
+                    >
+                      来源 {linkedRequirements.length} 项需求
+                      <ChevronRight size={11} aria-hidden="true" className={`transition-transform duration-150${requirementTraceOpen ? ' rotate-90' : ''}`} />
+                    </button>
+                  )}
+                </span>
+              </>
+            ) : null}
           </div>
+          {/* 多需求血缘：内联展开，避免浮层被标题卡 overflow:hidden 裁切 */}
+          {linkedRequirements.length > 1 && requirementTraceOpen ? (
+            <div id={requirementTraceId} className="project-requirement-panel mt-[10px] flex flex-wrap gap-[6px]">
+              {linkedRequirements.map((item) => (
+                <Link key={`${item.merged ? 'merged' : 'main'}-${item.id}`} to={`/requirements/${item.id}`} className="project-requirement-chip" title={`${item.code} · ${item.title}`}>
+                  <FileText size={11} aria-hidden="true" />
+                  <span className="project-requirement-code">{item.code}</span>
+                  <span className="project-requirement-title">{item.title}</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
           {/* 项目简介：页头唯一入口，默认一行目标，展开看完整概述与目标；概览页签不再重复整块 */}
           {briefPreview ? (
             <>
@@ -2278,23 +2553,60 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
-      {/* 首屏第一块：早会前 30 秒要看的「今天必须我处理」清单，只复用已加载数据 */}
-      <section className="panel mb-[18px] min-w-0" aria-labelledby="pm-action-title">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-[var(--overview-list-inset)] pt-[14px] pb-[10px]">
-          <div className="min-w-0">
-            <span className="status-metric-label block mb-1 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
-              TODAY
+      {/* 管理者首屏：先给结论与定性判断，再给可执行的行动清单 */}
+      <section className={`pm-decision-panel panel mb-[18px] min-w-0 pm-decision-${pmVerdict.tone}`} aria-labelledby="pm-decision-title">
+        <DetailCardHead
+          kicker="MANAGEMENT BRIEF"
+          title="管理视角 · 项目决策摘要"
+          id="pm-decision-title"
+          description="先给结论与综合判断，具体读数见下方各区块"
+          action={
+            <span className="pm-decision-stamp inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-soft)] px-2.5 py-[3px] text-[length:var(--text-meta)] font-medium text-[var(--ink-500)]">
+              <Activity size={11} aria-hidden="true" />
+              数据截至 {formatDate(cockpit.data?.date ?? health?.date ?? project.updatedAt)}
             </span>
-            <h2 id="pm-action-title" className="panel-title m-0 text-[15px]">
-              {isProjectManager ? '今日需你处理' : '今日待跟进'}
-            </h2>
+          }
+        />
+        <div className="px-[var(--overview-list-inset)] pt-[14px] pb-[14px]">
+          <div className="pm-verdict flex flex-wrap items-start gap-x-[18px] gap-y-3">
+            <span className="pm-verdict-mark inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]" aria-hidden="true">
+              {pmVerdict.tone === 'danger' ? <AlertTriangle size={17} /> : pmVerdict.tone === 'warning' ? <Clock3 size={17} /> : <ShieldCheck size={17} />}
+            </span>
+            <div className="min-w-[220px] flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={pmVerdict.tone}>{pmVerdict.label}</Badge>
+                <strong className="text-[13px] font-[650] text-[var(--ink-900)]">{pmVerdict.title}</strong>
+              </div>
+              <p className="mt-1.5 mb-0 text-[12.5px] leading-[1.65] text-[var(--ink-600)]">{pmVerdict.detail}</p>
+            </div>
+            <div className="pm-verdict-actions flex shrink-0 flex-wrap items-center gap-2">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => navigateFromSummary({ kind: 'tab', tab: 'tasks' })}>
+                <ListTree size={13} /> 处理任务
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigateFromSummary({ kind: 'scroll', selector: '.project-analysis' })}>
+                <Activity size={13} /> 查看分析
+              </button>
+            </div>
           </div>
-          <span className="text-[length:var(--text-meta)] leading-[1.5] text-[var(--ink-400)]">
-            {pmActionItems.length ? `共 ${pmActionItems.length} 类` : '无需处理'}
-          </span>
         </div>
+        <PmMetricRail metrics={pmMetrics} onNavigate={navigateFromSummary} />
+        <div className="pm-decision-foot flex flex-wrap items-center gap-x-4 gap-y-1 px-[var(--overview-list-inset)] py-[8px] text-[12px] leading-[1.6] text-[var(--ink-500)]">
+          <span>以上为综合判断；具体读数、预测曲线与待办明细请见下方各区块。</span>
+          {openAlertCount ? <span>· 下方「风险与关注」有未闭环项目预警</span> : null}
+        </div>
+      </section>
+
+      {/* 早会前 30 秒要看的「今天必须我处理」清单 */}
+      <section className="panel mb-[18px] min-w-0" aria-labelledby="pm-action-title">
+        <DetailCardHead
+          kicker="TODAY"
+          title={isProjectManager ? '今日需你处理' : '今日待跟进'}
+          id="pm-action-title"
+          count={pmActionItems.length ? `共 ${pmActionItems.length} 类` : '无需处理'}
+          description="早会前需要你决策或跟进的事项，按紧急度排列"
+        />
         {pmActionItems.length ? (
-          <ul className="m-0 grid list-none grid-cols-3 gap-[10px] px-[var(--overview-list-inset)] pb-[16px] max-[1181px]:grid-cols-2 max-[761px]:grid-cols-1 max-[761px]:pb-[14px]">
+          <ul className="m-0 grid list-none grid-cols-3 gap-[10px] px-[var(--overview-list-inset)] pt-[14px] pb-[16px] max-[1181px]:grid-cols-2 max-[761px]:grid-cols-1 max-[761px]:pb-[14px]">
             {pmActionItems.map((item) => {
               const Icon = item.icon;
               const toneClass =
@@ -2335,32 +2647,32 @@ export default function ProjectDetail() {
             })}
           </ul>
         ) : (
-          <p className="m-0 flex items-center gap-2 px-[var(--overview-list-inset)] pb-[16px] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-500)]">
+          <p className="m-0 flex items-center gap-2 px-[var(--overview-list-inset)] pt-[14px] pb-[16px] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-500)]">
             <ShieldCheck size={13} className="shrink-0 text-[color:var(--accent-600)]" aria-hidden="true" />
             今天没有必须由你处理的事项，保持当前节奏即可。
           </p>
         )}
       </section>
 
-      <section className="panel flow-card mb-[18px] min-[761px]:[&>.panel-header]:px-[var(--overview-list-inset)]! min-[761px]:[&>.panel-header]:after:right-[var(--overview-list-inset)] min-[761px]:[&>.panel-header]:after:left-[var(--overview-list-inset)] [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
-        <div className="project-status-strip relative flex flex-wrap items-start justify-between gap-x-[18px] gap-y-[10px] border-b border-[var(--line)] px-[var(--overview-list-inset)] pt-[14px] pb-[12px] max-[761px]:px-5 max-[561px]:px-4">
-          <div className="project-status-strip-health min-w-0">
-            {healthDetail.data?.health ? (
+      <section className="panel progress-analysis-panel mb-[18px] min-w-0" aria-labelledby="progress-analysis-title">
+        <DetailCardHead
+          kicker="PROGRESS & PERFORMANCE"
+          title="进度与绩效分析"
+          id="progress-analysis-title"
+          description="进度双环 · EVM 挣值曲线 · 工时与任务燃尽"
+          side={
+            healthDetail.data?.health ? (
               <HealthScoreCard
                 health={healthDetail.data.health}
-                compact
-                bare
+                chip
                 onSaved={() => {
                   healthDetail.reload();
                   reload();
                 }}
               />
-            ) : (
-              <h2 className="panel-title m-0">当前状态</h2>
-            )}
-          </div>
-        </div>
-
+            ) : null
+          }
+        />
         <div className="status-metrics relative grid grid-cols-2 items-center gap-[22px] px-[var(--overview-list-inset)] py-[14px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden max-[761px]:grid-cols-1 max-[761px]:gap-4 max-[761px]:py-[15px]">
           <div className="status-metric-block">
             <span className="status-metric-label block mb-2 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">整体进度</span>
@@ -2554,41 +2866,35 @@ export default function ProjectDetail() {
 
         </div>
 
-        {(projectAlerts.length > 0 || taskAlertTotal > 0) && (
-          <div className="status-alerts relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-[var(--line)] max-[761px]:px-5 max-[561px]:px-4">
-            <span className="status-metric-label mb-[9px] block text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
-              待处理与预警
-            </span>
-            {projectAlerts.length > 0 && <ProjectAlertRows alerts={projectAlerts} />}
-            {taskAlertTotal > 0 && (
-              <button
-                type="button"
-                className={`${projectAlerts.length > 0 ? 'mt-[10px] ' : ''}group flex w-full items-center gap-[7px] rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-[9px] py-[7px] text-left text-[length:var(--text-meta)] leading-[1.5] text-[color:var(--ink-500)] transition-colors hover:border-[var(--accent-200)] hover:bg-[var(--hover-surface)] hover:text-[color:var(--accent-700)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-600)]`}
-                title="任务级告警已在「关注事项」中按负责人逐条跟进"
-                aria-label={`任务级告警 ${taskAlertTotal} 条已并入关注事项，点击查看`}
-                onClick={() => openOverviewList('overview', '.risk-panel')}
-              >
-                <Clock3 size={12} aria-hidden="true" className="shrink-0" />
-                <span className="min-w-0 flex-auto">
-                  任务级告警 {taskAlertTotal} 条（
-                  {taskAlertParts.map((part) => `${part.label} ${part.count}`).join(' · ')}）已并入「关注事项」
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-[2px] font-semibold">
-                  查看
-                  <ArrowRight size={11} aria-hidden="true" />
-                </span>
-              </button>
-            )}
+        {/* 进度双环与 EVM/燃尽同卡片，内部锚点 .project-analysis 供摘要跳转 */}
+        {cockpit.data ? (
+          <div className="project-analysis flex flex-col gap-[22px] px-[var(--overview-list-inset)] py-4 max-[761px]:px-5 max-[561px]:px-4" aria-label="EVM 挣值与工时燃尽分析">
+            <ProjectEvmBlock earned={cockpit.data.earned} series={cockpit.data.series} />
+            <ProjectBurndownBlock
+              earned={cockpit.data.earned}
+              series={cockpit.data.series}
+              burnSeries={cockpit.data.burnSeries}
+              metrics={cockpit.data.metrics}
+              statusStats={cockpit.data.statusStats}
+              leaves={leaves}
+              completions={cockpit.data.taskCompletions.events}
+              project={project}
+              today={cockpit.data.date}
+            />
           </div>
-        )}
+        ) : null}
+      </section>
 
-        {(data.pendingAcceptances || []).length > 0 && (
-          <div className="status-acceptances relative px-[var(--overview-list-inset)] pt-[14px] pb-[15px] border-b border-transparent after:absolute after:right-[var(--overview-list-inset)] after:bottom-0 after:left-[var(--overview-list-inset)] after:h-px after:bg-[var(--line)] after:pointer-events-none after:content-[''] last:after:hidden">
-            <div className="status-acceptance-head flex items-baseline justify-between gap-2">
-              <span className="status-metric-label block mb-[7px] text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
-                待验收任务 · {(data.pendingAcceptances || []).length} 项
-              </span>
-            </div>
+      <section className="panel mb-[18px] min-w-0" aria-labelledby="status-acceptance-panel-title">
+        <DetailCardHead
+          kicker="ACCEPTANCE"
+          title="待验收任务"
+          id="status-acceptance-panel-title"
+          count={data.pendingAcceptances?.length ? `${data.pendingAcceptances.length} 项待确认` : undefined}
+          description="任务提交验收后在这里确认或退回"
+        />
+        {data.pendingAcceptances?.length ? (
+          <div className="status-acceptances px-[var(--overview-list-inset)] pt-[14px] pb-[15px] max-[761px]:px-5 max-[561px]:px-4">
             {data.pendingAcceptances.map((item) => (
               <div key={item.id} className="acceptance-row flex items-center justify-between gap-3 py-2 border-b border-[var(--line)] last:border-b-0">
                 <div className="acceptance-copy flex flex-col gap-[2px] text-[12px] [&>span]:text-[var(--ink-500)]">
@@ -2617,8 +2923,20 @@ export default function ProjectDetail() {
               </div>
             ))}
           </div>
+        ) : (
+          <p className="m-0 px-[var(--overview-list-inset)] pt-[14px] pb-[16px] text-[length:var(--text-meta)] leading-[1.6] text-[var(--ink-400)] max-[761px]:px-5 max-[561px]:px-4">
+            当前没有待验收任务，任务提交验收后会出现在这里。
+          </p>
         )}
+      </section>
 
+      {/* 项目审批/流程状态独立成卡 */}
+      <section className="panel flow-card mb-[18px] min-w-0 [&_.empty-state-compact]:pt-[6px]! [&_.empty-state-compact]:pb-[2px]! [&_.flow-node-scroll]:max-[761px]:max-h-[340px]! [&_.flow-node-scroll]:max-[761px]:pr-0!">
+        <DetailCardHead
+          kicker="WORKFLOW"
+          title="项目审批状态"
+          description="启动确认与项目变更的审批链及当前节点"
+        />
         {Object.prototype.hasOwnProperty.call(PROJECT_STATUS_META, project.status) ? (
           showFlowDetails ? (
           <div className="flow-current px-[var(--overview-list-inset)] pt-[14px] pb-[18px] max-[761px]:py-[18px]">
@@ -2800,84 +3118,11 @@ export default function ProjectDetail() {
         )}
       </section>
 
-      {/* 第二屏：周会/汇报的判断依据；EVM 与燃尽共用同一分析面板，排在首屏结论之后 */}
-      {cockpit.data ? (
-        <section className="panel project-analysis mb-[18px] min-w-0">
-          <div className="flex flex-col gap-[22px] px-[var(--overview-list-inset)] py-4">
-            <ProjectEvmBlock earned={cockpit.data.earned} series={cockpit.data.series} />
-            <ProjectBurndownBlock
-              earned={cockpit.data.earned}
-              series={cockpit.data.series}
-              burnSeries={cockpit.data.burnSeries}
-              metrics={cockpit.data.metrics}
-              statusStats={cockpit.data.statusStats}
-              leaves={leaves}
-              completions={cockpit.data.taskCompletions.events}
-              project={project}
-              today={cockpit.data.date}
-            />
-          </div>
-        </section>
-      ) : null}
-
-      {/* 项目概述与目标已收进页头「项目简介」，这里只保留关联需求，避免页头与页内各留一份 */}
-      {linkedRequirements.length ? (
-        <section className="panel project-overview-card mb-[18px]">
-          <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-            <div className="detail-card-head-row">
-              <DetailKicker text="REQUIREMENTS" />
-            </div>
-            <div className="detail-card-head-copy min-w-0 mt-0.5">
-              <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
-                <h2 className="panel-title">关联需求</h2>
-                <span className="detail-card-head-count">{linkedRequirements.length} 个需求</span>
-              </div>
-              <p>本项目承接的需求，点击进入需求详情</p>
-            </div>
-          </div>
-          <div className="project-overview-body flex flex-col gap-[14px] px-[26px] pt-[18px] pb-5 max-[761px]:px-[17px] max-[761px]:pt-[15px] max-[761px]:pb-[17px]">
-            <ul className="project-overview-requirements flex flex-col gap-[7px] m-0 p-0 list-none">
-              {linkedRequirements.map((item) => (
-                <li key={`${item.merged ? 'merged' : 'main'}-${item.id}`}>
-                  <Link
-                    className="resource-row hover-card"
-                    to={`/requirements/${item.id}`}
-                    title={`${item.code} · ${item.title}`}
-                  >
-                    <span className="resource-row-icon" aria-hidden="true">
-                      <FileText size={14} />
-                    </span>
-                    <span className="resource-row-copy">
-                      <strong className="resource-row-title">{item.title}</strong>
-                      <em className="resource-row-meta">{item.code}</em>
-                    </span>
-                    <span className="resource-row-tail">
-                      {item.proposer ? (
-                        <span className="resource-row-owner">
-                          <Avatar name={item.proposer} size={18} />
-                          <span className="resource-row-owner-name">{item.proposer}</span>
-                        </span>
-                      ) : null}
-                      {item.expectedDate ? (
-                        <i className="resource-row-date">
-                          期望 {formatDate(item.expectedDate, true)}
-                        </i>
-                      ) : null}
-                      <ExternalLink size={13} className="resource-row-open" aria-hidden="true" />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      ) : null}
-
         </>
       )}
 
       {tab === 'overview' && (
-        <div className="project-overview-grid grid grid-cols-[minmax(0,1.72fr)_minmax(320px,1fr)] items-start gap-[18px] [grid-template-areas:'coverage_attention'_'resources_resources'] [&>.panel]:flex [&>.panel]:flex-col [&>.panel]:min-w-0 [&>.panel>.panel-header]:shrink-0 [&_.proj-issue-list]:flex [&_.proj-issue-list]:flex-auto [&_.proj-issue-list]:flex-col [&_.proj-issue-list]:gap-0 [&_.proj-issue-list]:px-[15px] [&_.proj-issue-list]:pt-[6px] [&_.proj-issue-list]:pb-[17px] [&_.project-release-list]:flex [&_.project-release-list]:flex-auto [&_.project-release-list]:flex-col [&_.project-release-list]:gap-0 [&_.project-release-list]:px-[15px] [&_.project-release-list]:pt-[6px] [&_.project-release-list]:pb-[17px] [&_.project-doc-list]:flex [&_.project-doc-list]:flex-auto [&_.project-doc-list]:flex-col [&_.project-doc-list]:gap-0 [&_.project-doc-list]:px-[15px] [&_.project-doc-list]:pt-[6px] [&_.project-doc-list]:pb-[17px] [&_.risk-row]:min-h-[88px] [&_.risk-row]:items-center [&_.risk-row]:gap-[9px] [&_.risk-row]:px-[9px] [&_.risk-row]:py-[11px] [&_.risk-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.risk-row]:rounded-lg [&_.proj-issue-row]:min-h-[88px] [&_.proj-issue-row]:items-center [&_.proj-issue-row]:gap-[9px] [&_.proj-issue-row]:px-[9px] [&_.proj-issue-row]:py-[11px] [&_.proj-issue-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.proj-issue-row]:rounded-lg [&_.project-release-row]:min-h-[88px] [&_.project-release-row]:items-center [&_.project-release-row]:gap-[9px] [&_.project-release-row]:px-[9px] [&_.project-release-row]:py-[11px] [&_.project-release-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-release-row]:rounded-lg [&_.project-doc-row]:min-h-[88px] [&_.project-doc-row]:items-center [&_.project-doc-row]:gap-[9px] [&_.project-doc-row]:px-[9px] [&_.project-doc-row]:py-[11px] [&_.project-doc-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-doc-row]:rounded-lg max-[621px]:[&_.project-doc-row]:items-start max-[481px]:[&_.project-doc-row]:flex-wrap [&_.owner-chip]:text-[length:var(--text-meta)]! [&_.priority-tag]:h-[22px]! [&_.priority-tag]:px-[5px]! [&_.priority-tag]:rounded-[4px]! [&_.priority-tag]:text-[length:var(--text-meta)]! [&_.priority-tag]:font-semibold! [&_.issue-type-tag]:h-[22px]! [&_.issue-type-tag]:px-[5px]! [&_.issue-type-tag]:rounded-[4px]! [&_.issue-type-tag]:text-[length:var(--text-meta)]! [&_.issue-type-tag]:font-medium! [&_.project-release-row_.badge]:h-[22px]! [&_.project-release-row_.badge]:px-[5px]! [&_.project-release-row_.badge]:rounded-[4px]! [&_.project-release-row_.badge]:text-[length:var(--text-meta)]! [&_.project-release-row_.badge]:font-semibold! max-[1081px]:grid-cols-1 max-[1081px]:[grid-template-areas:'attention'_'coverage'_'resources']">
+        <div className="project-overview-grid grid grid-cols-[minmax(0,1.72fr)_minmax(320px,1fr)] items-start gap-[18px] [grid-template-areas:'resources_attention'] [&>.panel]:flex [&>.panel]:flex-col [&>.panel]:min-w-0 [&>.panel>.panel-header]:shrink-0 [&_.proj-issue-list]:flex [&_.proj-issue-list]:flex-auto [&_.proj-issue-list]:flex-col [&_.proj-issue-list]:gap-0 [&_.proj-issue-list]:px-[15px] [&_.proj-issue-list]:pt-[6px] [&_.proj-issue-list]:pb-[17px] [&_.project-release-list]:flex [&_.project-release-list]:flex-auto [&_.project-release-list]:flex-col [&_.project-release-list]:gap-0 [&_.project-release-list]:px-[15px] [&_.project-release-list]:pt-[6px] [&_.project-release-list]:pb-[17px] [&_.project-doc-list]:flex [&_.project-doc-list]:flex-auto [&_.project-doc-list]:flex-col [&_.project-doc-list]:gap-0 [&_.project-doc-list]:px-[15px] [&_.project-doc-list]:pt-[6px] [&_.project-doc-list]:pb-[17px] [&_.risk-row]:min-h-[88px] [&_.risk-row]:items-center [&_.risk-row]:gap-[9px] [&_.risk-row]:px-[9px] [&_.risk-row]:py-[11px] [&_.risk-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.risk-row]:rounded-lg [&_.proj-issue-row]:min-h-[88px] [&_.proj-issue-row]:items-center [&_.proj-issue-row]:gap-[9px] [&_.proj-issue-row]:px-[9px] [&_.proj-issue-row]:py-[11px] [&_.proj-issue-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.proj-issue-row]:rounded-lg [&_.project-release-row]:min-h-[88px] [&_.project-release-row]:items-center [&_.project-release-row]:gap-[9px] [&_.project-release-row]:px-[9px] [&_.project-release-row]:py-[11px] [&_.project-release-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-release-row]:rounded-lg [&_.project-doc-row]:min-h-[88px] [&_.project-doc-row]:items-center [&_.project-doc-row]:gap-[9px] [&_.project-doc-row]:px-[9px] [&_.project-doc-row]:py-[11px] [&_.project-doc-row]:pr-[calc(var(--list-row-inset)+25px)] [&_.project-doc-row]:rounded-lg max-[621px]:[&_.project-doc-row]:items-start max-[481px]:[&_.project-doc-row]:flex-wrap [&_.owner-chip]:text-[length:var(--text-meta)]! [&_.priority-tag]:h-[22px]! [&_.priority-tag]:px-[5px]! [&_.priority-tag]:rounded-[4px]! [&_.priority-tag]:text-[length:var(--text-meta)]! [&_.priority-tag]:font-semibold! [&_.issue-type-tag]:h-[22px]! [&_.issue-type-tag]:px-[5px]! [&_.issue-type-tag]:rounded-[4px]! [&_.issue-type-tag]:text-[length:var(--text-meta)]! [&_.issue-type-tag]:font-medium! [&_.project-release-row_.badge]:h-[22px]! [&_.project-release-row_.badge]:px-[5px]! [&_.project-release-row_.badge]:rounded-[4px]! [&_.project-release-row_.badge]:text-[length:var(--text-meta)]! [&_.project-release-row_.badge]:font-semibold! max-[1081px]:grid-cols-1 max-[1081px]:[grid-template-areas:'attention'_'resources']">
             <div className="overview-resources grid [grid-area:resources] [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))] items-stretch gap-[18px] min-w-0 [&>section]:mb-0 [&>.panel]:flex [&>.panel]:flex-col [&>.panel>.panel-header]:shrink-0 max-[1061px]:grid-cols-1 max-[761px]:grid-cols-1">
             <section className="panel project-docs-panel mb-4">
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
@@ -3009,93 +3254,18 @@ export default function ProjectDetail() {
             )}
             </div>
 
-            <section className="panel daily-coverage-panel [grid-area:coverage] min-w-0">
-              <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
-                <div className="detail-card-head-row">
-                  <DetailKicker text="DAILY REPORTS" />
-                  <div className="detail-card-head-actions [&>.btn]:flex-none [&>.project-release-action]:flex-none">
-                    <Link
-                      to="/daily-reports"
-                      className="detail-card-head-link inline-flex shrink-0 items-center justify-center w-6 h-6 p-0 border-0 rounded-[6px] bg-transparent text-[var(--ink-400)] leading-none transition-colors hover:text-[var(--accent-600)] hover:bg-[var(--hover-surface)] focus-visible:text-[var(--accent-600)] focus-visible:bg-[var(--hover-surface)]"
-                      aria-label="进入日报中心"
-                      title="进入日报中心"
-                    >
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </Link>
-                  </div>
-                </div>
-                <div className="detail-card-head-copy min-w-0 mt-0.5">
-                  <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
-                    <h2 className="panel-title">日报覆盖</h2>
-                    <span className="detail-card-head-count">
-                      近 {data.dailyCoverage.days.length} 天
-                    </span>
-                  </div>
-                  <p>项目应报人按天提交情况，缺报与迟报集中呈现</p>
-                </div>
-              </div>
-
-              <div className="daily-coverage-summary flex flex-wrap gap-4 px-[var(--overview-list-inset,18px)] py-[10px] border-b border-[var(--line)] text-[length:var(--text-meta)] text-[var(--ink-500)] [&_strong]:mr-0.5 [&_strong]:text-[var(--ink-800)] [&_strong]:[font-family:var(--font-display)] [&_strong]:text-[15px] [&_strong]:font-[650]">
-                <span>
-                  <strong>{data.dailyCoverage.summary.expected}</strong> 应报人
-                </span>
-                <span className="is-success [&>strong]:text-[var(--green-700,#2f6b4f)]">
-                  <strong>{data.dailyCoverage.summary.submittedToday}</strong> 今日已报
-                </span>
-                <span className="is-warning [&>strong]:text-[var(--gold-700,#8c6725)]">
-                  <strong>{data.dailyCoverage.summary.missingToday}</strong> 今日待提交
-                </span>
-                <span className="is-danger [&>strong]:text-[var(--danger-600,#b64b32)]">
-                  <strong>{data.dailyCoverage.summary.lateToday}</strong> 今日迟报
-                </span>
-              </div>
-
-              <div className="daily-coverage-days flex flex-col">
-                {[...data.dailyCoverage.days].reverse().map((day) => (
-                  <div
-                    className={`daily-coverage-day grid grid-cols-[92px_82px_minmax(0,1fr)] gap-[10px] items-center px-[var(--overview-list-inset,18px)] py-[9px] border-b border-[var(--line)] last:border-b-0 max-[901px]:grid-cols-[76px_minmax(0,1fr)] [&.is-missing]:bg-[rgba(190,88,60,0.025)] [&.is-complete_.coverage-state]:text-[var(--green-700,#2f6b4f)] ${
-                      day.complete ? 'is-complete' : day.missing.length ? 'is-missing' : ''
-                    }`}
-                    key={day.date}
-                  >
-                    <span className="coverage-date text-[var(--ink-700)] text-[length:var(--text-meta)] font-semibold">
-                      {formatDate(day.date)} {new Date(`${day.date}T00:00:00`).getDay() === 0 ? '周日' : `周${'一二三四五六'[new Date(`${day.date}T00:00:00`).getDay() - 1]}`}
-                    </span>
-                    <span className="coverage-state text-[var(--ink-400)] text-[length:var(--text-meta)]">
-                      {day.submitted.length}/{day.expected.length} 已报
-                      {day.late.length > 0 && ` · 迟报 ${day.late.length}`}
-                    </span>
-                    <div className="coverage-names flex flex-wrap gap-[5px] max-[901px]:col-span-full">
-                      {day.submitted.map((entry) => (
-                        <span className={`coverage-chip inline-flex items-center gap-1 pl-[3px] pr-2 py-0.5 rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-600)] text-[length:var(--text-meta)] [&.is-done]:border-[rgba(85,142,111,0.25)] [&.is-done]:bg-[rgba(85,142,111,0.06)] [&.is-late]:border-[rgba(176,128,48,0.28)] [&.is-late]:bg-[rgba(176,128,48,0.08)] [&.is-late]:text-[var(--gold-700,#8c6725)] ${entry.late ? 'is-late' : 'is-done'}`} key={entry.author}>
-                          <Avatar name={entry.author} size={16} /> {entry.author}
-                          {entry.late ? ' · 迟报' : ''}
-                        </span>
-                      ))}
-                      {day.missing.map((name) => (
-                        <span className="coverage-chip is-missing inline-flex items-center gap-1 pl-[3px] pr-2 py-0.5 rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-600)] text-[length:var(--text-meta)] [&.is-missing]:border-[rgba(190,88,60,0.24)] [&.is-missing]:bg-[rgba(190,88,60,0.06)] [&.is-missing]:text-[var(--danger-600,#b64b32)]" key={name}>
-                          <Avatar name={name} size={16} /> {name} · {day.pending ? '待提交' : '缺报'}
-                        </span>
-                      ))}
-                      {!day.expected.length && <span className="coverage-empty text-[var(--ink-300)] text-[length:var(--text-meta)]">暂无应报人</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
           <aside className="overview-attention flex flex-col items-stretch gap-[18px] [grid-area:attention] self-stretch min-w-0 [&>.panel]:w-full [&>.panel]:min-w-0 [&>.panel]:flex [&>.panel]:flex-col [&>.panel:last-child]:flex-auto [&>.panel>.panel-header]:shrink-0 max-[1081px]:grid max-[1081px]:grid-cols-2 max-[1081px]:items-stretch max-[761px]:flex max-[481px]:gap-[14px]">
             <section className={`panel risk-panel ${attentionItems.length ? 'has-risk' : ''}`}>
               <div className="panel-header detail-section-head detail-card-head relative border-b-transparent! px-[26px]! pt-6! pb-[17px]! min-h-[85px]! after:absolute after:right-[26px] after:bottom-0 after:left-[26px] after:h-px after:bg-[var(--line)] after:content-[''] after:pointer-events-none max-[761px]:px-5! max-[761px]:pt-5! max-[761px]:pb-[15px]! max-[761px]:after:right-5 max-[761px]:after:left-5 max-[561px]:px-4! max-[561px]:pt-[18px]! max-[561px]:pb-[14px]! max-[561px]:after:right-4 max-[561px]:after:left-4 max-[481px]:gap-3!">
                 <div className="detail-card-head-row">
-                  <DetailKicker text="ATTENTION" />
+                  <DetailKicker text="RISK & ATTENTION" />
                   <div className="detail-card-head-actions [&>.btn]:flex-none [&>.project-release-action]:flex-none">
-                    {/* 入口图标与项目 Issue 卡统一为外链样式；关注事项由逾期/阻塞任务派生，点击切任务分解页签 */}
+                    {/* 入口图标与项目 Issue 卡统一为外链样式；任务事项点击切任务分解页签 */}
                     <button
                       type="button"
                       className="detail-card-head-link inline-flex shrink-0 items-center justify-center w-6 h-6 p-0 border-0 rounded-[6px] bg-transparent text-[var(--ink-400)] leading-none transition-colors hover:text-[var(--accent-600)] hover:bg-[var(--hover-surface)] focus-visible:text-[var(--accent-600)] focus-visible:bg-[var(--hover-surface)]"
-                      aria-label="在任务分解页签查看全部关注事项"
-                      title="在任务分解页签查看全部关注事项"
+                      aria-label="在任务分解页签查看全部任务事项"
+                      title="在任务分解页签查看全部任务事项"
                       onClick={() => openOverviewList('tasks', '.task-tree-panel')}
                     >
                       <ExternalLink size={13} aria-hidden="true" />
@@ -3104,16 +3274,32 @@ export default function ProjectDetail() {
                 </div>
                 <div className="detail-card-head-copy min-w-0 mt-0.5">
                   <div className="detail-card-head-title items-baseline! gap-1.5! min-w-0 [&_.panel-title]:min-w-0 [&_.panel-title]:overflow-hidden [&_.panel-title]:text-ellipsis [&_.panel-title]:whitespace-nowrap">
-                    <h2 className="panel-title">关注事项</h2>
-                    {attentionItems.length > 0 && (
-                      <span className="detail-card-head-count">{attentionItems.length} 项</span>
+                    <h2 className="panel-title">风险与关注</h2>
+                    {(projectAlerts.length || attentionItems.length) > 0 && (
+                      <span className="detail-card-head-count">{projectAlerts.length + attentionItems.length} 项</span>
                     )}
                   </div>
-                  <p>阻塞、临期或已逾期任务会在这里集中呈现</p>
+                  <p>项目级预警与逾期、阻塞、临期任务集中呈现</p>
                 </div>
               </div>
-              {attentionItems.length ? (
+              {projectAlerts.length || attentionItems.length ? (
                 <div className="flex flex-auto flex-col gap-0 px-[15px] pt-[6px] pb-[17px]">
+                  {/* 项目级预警：SPI 落后、里程碑延期等规则告警，逐条展示等级与持续时间 */}
+                  {projectAlerts.length ? (
+                    <div className="risk-project-alerts">
+                      <span className="risk-group-label">项目预警 · {projectAlerts.length} 项</span>
+                      {projectAlerts.map((alert) => (
+                        <ProjectAlertRow
+                          key={alert.id}
+                          alert={alert}
+                          onClick={() => scrollOverviewTo(projectAlertAnchor(alert.ruleCode))}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                  {attentionItems.length ? (
+                    <span className="risk-group-label mt-[6px]">任务事项 · {attentionItems.length} 项</span>
+                  ) : null}
                   {visibleAttentionItems.map(({ task, reason }) => {
                     // 与任务分解表格同一判定：有写日报权限，无权限则跳到任务分解定位该行
                     const canCheckin = canCheckinTask(task);
@@ -3124,7 +3310,7 @@ export default function ProjectDetail() {
                         canCheckin={canCheckin}
                         onCheckin={openTaskDailyReport}
                         onLocateTask={locateTaskInTree}
-                        className="risk-row relative flex items-start gap-[9px] w-full px-2 py-[10px] border border-transparent rounded-lg bg-transparent text-left no-underline transition-colors hover:bg-[var(--hover-surface)] hover:border-transparent hover:shadow-[inset_0_0_0_1px_var(--hover-line),inset_4px_0_0_var(--accent-500)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2 [&>div]:min-w-0 [&>div]:flex-1 [&_strong]:[display:-webkit-box] [&_strong]:[-webkit-box-orient:vertical] [&_strong]:[-webkit-line-clamp:2] [&_strong]:overflow-hidden [&_strong]:text-[var(--ink-800)] [&_strong]:text-[11.5px] [&_strong]:font-semibold [&_strong]:leading-[1.4] [&_p]:mt-0.5 [&_p]:overflow-hidden [&_p]:text-[var(--ink-500)] [&_p]:text-[length:var(--text-meta)] [&_p]:leading-[1.55] [&_p]:[display:-webkit-box] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&>div>span]:block [&>div>span]:mt-[3px] [&>div>span]:text-[var(--ink-400)] [&>div>span]:text-[length:var(--text-meta)] [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:right-[var(--list-row-inset)] [&>svg]:-translate-y-1/2 [&>svg]:shrink-0 [&>svg]:text-[var(--ink-400)] [&>svg]:transition-colors hover:[&>svg]:text-[var(--accent-600)] focus-visible:[&>svg]:text-[var(--accent-600)]"
+                        className={RISK_ROW_CLASS}
                       >
                         <div>
                           <strong title={task.title}>{task.title}</strong>
@@ -3150,7 +3336,7 @@ export default function ProjectDetail() {
                   compact
                   icon={ShieldCheck}
                   title="当前风险可控"
-                  description="没有阻塞、临期或已逾期任务，继续保持当前节奏。"
+                  description="没有项目级预警，也没有阻塞、临期或已逾期任务，继续保持当前节奏。"
                 />
               )}
             </section>
@@ -3238,18 +3424,13 @@ export default function ProjectDetail() {
         <>
           {/* 任务分布从概览下沉到任务页签：概览只留结论，分布进入任务上下文 */}
           <section className="panel mb-[18px] min-w-0">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-[14px] pb-[10px] max-[561px]:px-4">
-              <div className="min-w-0">
-                <span className="status-metric-label block mb-1 text-[var(--ink-400)] text-[length:var(--text-meta)] font-semibold tracking-[0.06em]">
-                  DISTRIBUTION
-                </span>
-                <h2 className="panel-title m-0 text-[15px]">任务状态分布</h2>
-              </div>
-              <span className="text-[length:var(--text-meta)] leading-[1.5] text-[var(--ink-500)]">
-                共 {taskStats.total} 项 · 点击图例定位分组
-              </span>
-            </div>
-            <div className="status-metric-block px-5 pb-4 max-[561px]:px-4">
+            <DetailCardHead
+              kicker="DISTRIBUTION"
+              title="任务状态分布"
+              count={`共 ${taskStats.total} 项`}
+              description="点击图例可在下方任务分解中定位对应分组"
+            />
+            <div className="status-metric-block px-5 pt-[14px] pb-4 max-[561px]:px-4">
               {taskStats.total === 0 ? (
                 <p className="status-metric-empty m-0 text-[var(--ink-500)] text-[11px] leading-[1.6]">暂无任务数据</p>
               ) : (

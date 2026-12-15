@@ -288,36 +288,28 @@
   text-align: center;
 }
 
+/* 图标不带独立圆角块，直接以语义色出现在标题左侧，避免通用 AI 卡片模板形状 */
 .empty-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 13px;
-  border-radius: 14px;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 8px;
   color: var(--accent-600);
-  background: var(--accent-50);
-  border: 1px solid var(--accent-100);
 }
 
 /* 空态语义档：默认 accent；warning/danger 用于风险与异常场景，neutral 只留灰阶 */
 .empty-tone-neutral .empty-icon {
-  color: var(--ink-400);
-  background: var(--surface-soft);
-  border-color: var(--line);
+  color: var(--ink-500);
 }
 
 .empty-tone-warning .empty-icon {
   color: var(--warning-700);
-  background: var(--warning-50);
-  border-color: var(--warning-100);
 }
 
 .empty-tone-danger .empty-icon {
   color: var(--danger-700);
-  background: var(--danger-50);
-  border-color: var(--danger-100);
 }
 
 .empty-state h3 {
@@ -343,10 +335,9 @@
 }
 
 .empty-state-compact .empty-icon {
-  width: 38px;
-  height: 38px;
-  margin-bottom: 9px;
-  border-radius: 10px;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 6px;
 }
 
 .empty-state-compact h3 {

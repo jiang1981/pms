@@ -1,16 +1,21 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
+  BellRing,
   BookOpen,
   Bug,
+  ChartPie,
+  ClipboardCheck,
   FileText,
   Gauge,
   GitBranch,
   History,
+  LayoutDashboard,
   ListChecks,
   MessageSquare,
   Package,
   Tag,
+  TrendingUp,
   TriangleAlert,
   Workflow
 } from 'lucide-react';
@@ -43,7 +48,15 @@ const DETAIL_KICKER_ICONS: Record<string, LucideIcon> = {
   'PROJECT BRIEF': BookOpen,
   // 风险 / 缺陷类
   ATTENTION: TriangleAlert,
-  ISSUES: Bug
+  ISSUES: Bug,
+  // 项目概览 · 管理视角卡片
+  'MANAGEMENT BRIEF': LayoutDashboard,
+  TODAY: ClipboardCheck,
+  'PROGRESS & PERFORMANCE': TrendingUp,
+  ALERTS: BellRing,
+  ACCEPTANCE: ClipboardCheck,
+  WORKFLOW: Workflow,
+  DISTRIBUTION: ChartPie
 };
 
 export default function DetailKicker({ text, className = 'detail-kicker' }: { text: string; className?: string }) {

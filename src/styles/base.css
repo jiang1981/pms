@@ -47,6 +47,8 @@
   --gold-100: #f6eedc;
   --danger-700: #a73f3a;
   --danger-600: #bf4f48;
+  /* 浅色语义底上的文字档：#bf4f48 在 danger-50 仅 4.3:1，压深到 4.8:1 */
+  --danger-text-on-tint: #a6423c;
   --danger-500: #d46259;
   --danger-100: #fae9e6;
   --danger-50: #fcf3f1;
@@ -1085,8 +1087,8 @@ input[type='number']:focus {
 
 .detail-section-head p {
   margin-top: 4px;
-  color: var(--ink-400);
-  font-size: var(--text-meta);
+  color: var(--ink-500);
+  font-size: 12.5px;
   line-height: 1.6;
 }
 
@@ -1202,8 +1204,9 @@ input[type='number']:focus {
   --hero-cream-hover: #fff8ea;
   /* 文字层级：纯白标题 / 浅薄荷辅助 / 更暗的编号与标签 */
   --hero-ink: #ffffff;
-  --hero-ink-soft: #c2d2c8;
-  --hero-ink-mute: #a9bfb3;
+  /* 深底辅助文字：从 foreground 提亮而非用灰，柔光渐变处仍 ≥4.5:1 */
+  --hero-ink-soft: #dbe8df;
+  --hero-ink-mute: #c2d2c8;
   border-color: var(--hero-line);
   background-color: var(--hero-bg);
   background-image:
@@ -1535,14 +1538,20 @@ input[type='number']:focus {
   }
 }
 
+/* 减少动态效果：保留状态反馈与层级变化，只移除空间位移与循环动画。
+   0.01ms 全局一刀切会吞掉展开/收起、焦点与确认反馈，属于可访问性退化。 */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    /* 保留短促的过渡与一次性关键帧，让按钮按下、展开与状态切换仍可被感知 */
+    transition-duration: 80ms !important;
+    animation-duration: 120ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }
 

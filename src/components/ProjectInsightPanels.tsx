@@ -24,7 +24,8 @@ const blockLabelClass =
 const blockHintClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-400)]';
 const scoreNoteClass =
   'mb-[12px] flex items-start gap-2 rounded-[9px] border-y border-r border-[var(--warning-100)] bg-[var(--warning-50)] px-[13px] py-[10px] text-[11px] leading-[1.7] text-[color:var(--warning-700)] [border-left-color:var(--warning-500)] [border-left-width:3px]';
-const chartBoxClass = 'overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--surface)]';
+/* 图表区不再套独立卡片边框，改用分隔线与父面板对齐（避免卡中卡） */
+const chartBoxClass = 'overflow-hidden border-t border-[var(--line)] bg-[var(--surface)]';
 const cardHeadClass = 'flex items-start justify-between gap-3 px-[18px] pt-[15px]';
 const statRailClass = 'flex flex-wrap items-start gap-x-[20px] gap-y-[6px] max-[761px]:gap-x-[16px]';
 const statItemClass = 'flex min-w-0 flex-col';
@@ -44,9 +45,10 @@ const legendTextClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-60
 const legendValueClass =
   'text-[11px] font-[650] tabular-nums text-[color:var(--ink-900)] [font-family:var(--font-display)]';
 const legendNoteClass = 'text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)]';
+/* 纯分隔线栅格，不再用外框 + 白底单元形成卡中卡 */
 const kpiStrip3Class =
-  'grid grid-cols-3 gap-px overflow-hidden rounded-[11px] border border-[var(--line)] bg-[var(--line)] max-[481px]:grid-cols-1';
-const kpiClass = 'bg-[var(--surface)] px-[13px] py-3';
+  'grid grid-cols-3 border-y border-[var(--line)] max-[481px]:grid-cols-1 [&>*:not(:nth-child(3n+1))]:border-l [&>*:not(:nth-child(3n+1))]:border-[var(--line)] [&>*:nth-child(n+4)]:border-t [&>*:nth-child(n+4)]:border-[var(--line)] max-[481px]:[&>*:not(:nth-child(3n+1))]:border-l-0 max-[481px]:[&>*:not(:first-child)]:border-t';
+const kpiClass = 'px-[13px] py-3';
 const kpiLabelClass = 'block text-[length:var(--text-meta)] text-[color:var(--ink-500)]';
 const kpiValueClass =
   'mt-[3px] block text-[16px] font-[650] tracking-[-0.03em] text-[color:var(--ink-950)] [font-family:var(--font-display)]';
@@ -158,7 +160,7 @@ export function ProjectEvmBlock({ earned, series }: { earned: EarnedValue; serie
   };
 
   return (
-    <div className="status-metric-block col-span-full min-w-0">
+    <div className="status-metric-block evm-block col-span-full min-w-0" id="evm-block">
       <div className={chartBoxClass}>
         {/* 区块标签、SPI/CPI/EAC/预计完工 与图卡标题原本分三处重复，合并为一行信息带 */}
         <div className="flex flex-wrap items-start justify-between gap-x-[20px] gap-y-[10px] px-[18px] pt-[14px]">
@@ -493,6 +495,12 @@ export function ProjectBurndownBlock({
   const doneCount = leaves.filter((task) => task.progress >= 100 || task.status === 'done').length;
   const remainingTasks = Math.max(0, leaves.length - doneCount);
   const windowLabel = `${formatDate(activeSeries.from)}至${formatDate(activeSeries.to)}`;
+  /** 指标带只承载当前燃尽视图自身的读数；切换视图时三格语义整体自洽，不混入全局进度或风险统计 */
+  const burnedHours = Math.max(0, round1(earned.bac - metrics.remaining));
+  const remainingHoursPercent = earned.bac
+    ? Math.round((metrics.remaining / earned.bac) * 1000) / 10
+    : 0;
+  const recordedDone = taskModel?.recordedDone ?? 0;
   const tabClass = (active: boolean) =>
     `relative rounded-full border-0 px-[9px] py-[3px] text-[length:var(--text-meta)] font-semibold leading-[1.4] transition-colors after:absolute after:inset-x-0 after:-inset-y-[2px] after:content-[''] ${
       active
@@ -501,7 +509,7 @@ export function ProjectBurndownBlock({
     }`;
 
   return (
-    <div className="status-metric-block col-span-full min-w-0">
+    <div className="status-metric-block burndown-block col-span-full min-w-0" id="burndown-block">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <span className={`${blockLabelClass} mb-0!`}>项目燃尽</span>
         <span className={blockHintClass}>计划虚线 · 实际实线；工时取日快照，任务件数取完成时点</span>
@@ -580,15 +588,16 @@ export function ProjectBurndownBlock({
               option={option}
               ariaLabel={
                 mode === 'hours'
-                  ? `剩余工时燃尽图：当前实际剩余 ${round1(metrics.remaining)} 小时，计划按 BAC ${earned.bac} 小时线性下降；已确认进度 ${round1(metrics.confirmedProgress)}%，${metrics.total} 个叶子任务中逾期 ${statusStats.overdue} 个、阻塞 ${statusStats.blocked} 个。时间窗 ${windowLabel}。${
+                  ? `剩余工时燃尽图：计划按 BAC ${earned.bac} 小时线性下降，当前实际剩余 ${round1(metrics.remaining)} 小时（占计划 ${remainingHoursPercent}%），已燃尽 ${burnedHours} 小时。时间窗 ${windowLabel}。${
                       hoursOverdue ? `已超期 ${hoursOverdue.days} 天。` : ''
                     }`
-                  : `剩余任务燃尽图：共 ${taskModel?.total ?? 0} 项，实际剩余 ${remainingTasks} 项，已完成 ${doneCount} 项，其中 ${taskModel?.recordedDone ?? 0} 项有完成时点；逾期 ${statusStats.overdue} 个。时间窗 ${windowLabel}。${
+                  : `剩余任务燃尽图：共 ${taskModel?.total ?? 0} 项，实际剩余 ${remainingTasks} 项，已完成 ${doneCount} 项，其中 ${recordedDone} 项有完成时点计入实际曲线。时间窗 ${windowLabel}。${
                       taskOverdue ? `已超期 ${taskOverdue.days} 天。` : ''
                     }`
               }
             />
           )}
+          {/* 三格全部来自当前燃尽视图：工时视图＝剩余/已燃尽/剩余占比，任务视图＝剩余/已完成/有时点 */}
           <div className={kpiStrip3Class}>
             {mode === 'hours' ? (
               <>
@@ -598,16 +607,14 @@ export function ProjectBurndownBlock({
                   <em className={kpiNoteClass}>计划 {earned.bac}h</em>
                 </div>
                 <div className={kpiClass}>
-                  <span className={kpiLabelClass}>已确认进度</span>
-                  <strong className={kpiValueClass}>{round1(metrics.confirmedProgress)}%</strong>
-                  <em className={kpiNoteClass}>自报 {round1(metrics.selfProgress)}%</em>
+                  <span className={kpiLabelClass}>已燃尽</span>
+                  <strong className={kpiValueClass}>{burnedHours}h</strong>
+                  <em className={kpiNoteClass}>BAC − 剩余工时</em>
                 </div>
                 <div className={kpiClass}>
-                  <span className={kpiLabelClass}>阻塞任务</span>
-                  <strong className={`${kpiValueClass} ${statusStats.blocked ? dangerValueClass : ''}`}>
-                    {statusStats.blocked}
-                  </strong>
-                  <em className={kpiNoteClass}>逾期见「关注事项」</em>
+                  <span className={kpiLabelClass}>剩余占比</span>
+                  <strong className={kpiValueClass}>{remainingHoursPercent}%</strong>
+                  <em className={kpiNoteClass}>剩余 / 计划总工时</em>
                 </div>
               </>
             ) : (
@@ -620,14 +627,12 @@ export function ProjectBurndownBlock({
                 <div className={kpiClass}>
                   <span className={kpiLabelClass}>已完成</span>
                   <strong className={kpiValueClass}>{doneCount} 项</strong>
-                  <em className={kpiNoteClass}>有时点 {taskModel?.recordedDone ?? 0} 项</em>
+                  <em className={kpiNoteClass}>剩余自 {leaves.length} 项扣减</em>
                 </div>
                 <div className={kpiClass}>
-                  <span className={kpiLabelClass}>阻塞任务</span>
-                  <strong className={`${kpiValueClass} ${statusStats.blocked ? dangerValueClass : ''}`}>
-                    {statusStats.blocked}
-                  </strong>
-                  <em className={kpiNoteClass}>逾期见「关注事项」</em>
+                  <span className={kpiLabelClass}>有时点</span>
+                  <strong className={kpiValueClass}>{recordedDone} 项</strong>
+                  <em className={kpiNoteClass}>计入实际燃尽曲线</em>
                 </div>
               </>
             )}

@@ -1,3 +1,181 @@
+/* 卡头带右侧栏位：覆盖 detail-card-head 默认的 column 方向，
+   左侧文案与右侧辅助信息并排，右侧垂直居中且不撑高左侧行 */
+.panel-header.detail-card-head.detail-card-head-has-side {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.detail-card-head-has-side .detail-card-head-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.detail-card-head-side {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 481px) {
+  .detail-card-head-has-side {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
+/* 卡头健康度：纯文字层级，无边框/底色/分隔线，靠字号与留白成为标题的一部分 */
+.health-score-inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  text-align: right;
+}
+
+.health-score-inline-value {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.health-score-inline-value em {
+  margin-left: 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.health-score-inline-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+.health-score-inline-level i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.health-score-inline:hover:not(:disabled) .health-score-inline-value {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.health-score-inline:focus-visible {
+  outline: 2px solid var(--accent-600);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.health-score-inline:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+/* 风险与关注卡：项目预警 / 任务事项分组标签 */
+.risk-project-alerts {
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.risk-group-label {
+  display: block;
+  padding: 3px 9px 5px;
+  color: var(--ink-400);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* 页头需求血缘：单需求直接链接；多需求点击内联展开，避免浮层被标题卡裁切 */
+.project-title-card .project-requirement-link {
+  color: var(--hero-ink-soft);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--hero-line-strong);
+  transition: color var(--hover-dur) ease, border-color var(--hover-dur) ease;
+}
+
+.project-title-card .project-requirement-link:hover,
+.project-title-card .project-requirement-link:focus-visible {
+  color: var(--hero-cream);
+  border-bottom-color: var(--hero-cream);
+}
+
+.project-title-card .project-requirement-trace {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed var(--hero-line-strong);
+  background: transparent;
+  color: var(--hero-ink-soft);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  transition: color var(--hover-dur) ease;
+}
+
+.project-title-card .project-requirement-trace:hover,
+.project-title-card .project-requirement-trace:focus-visible {
+  color: var(--hero-cream);
+}
+
+.project-requirement-panel {
+  border-top: 1px solid var(--hero-line);
+  padding-top: 9px;
+}
+
+.project-requirement-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--hero-line-strong);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--hero-ink-soft);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+  text-decoration: none;
+  transition: background var(--hover-dur) ease, color var(--hover-dur) ease;
+}
+
+.project-requirement-chip:hover,
+.project-requirement-chip:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--hero-cream);
+}
+
+.project-requirement-chip .project-requirement-code {
+  font-weight: 600;
+  color: var(--hero-cream);
+}
+
+.project-requirement-chip .project-requirement-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Shared blocks used across modals and standalone pages */
 
 .linked-requirement {
@@ -116,6 +294,197 @@
   margin: 9px 0 22px;
   color: var(--ink-500);
   font-size: 12.5px;
+}
+
+/* ── 项目详情 · 管理视角决策摘要 ──
+   延续项目详情既有的浅底细边框语言：顶边一条随结论变化的色带，指标栅格用分隔线而非卡片墙，
+   让管理者在首屏先读结论、再扫读数、最后处理待办。 */
+.pm-decision-panel {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-card);
+}
+
+/* 结论色用徽标与图标表达（见 .pm-verdict-mark），不再给卡片加装饰性色带 */
+
+.pm-decision-stamp svg {
+  color: var(--accent-600);
+}
+
+.pm-verdict {
+  align-items: stretch;
+}
+
+.pm-verdict-mark {
+  color: var(--accent-700);
+  background: var(--accent-50);
+}
+
+.pm-decision-warning .pm-verdict-mark {
+  color: var(--warning-700);
+  background: var(--warning-50);
+}
+
+.pm-decision-danger .pm-verdict-mark {
+  color: var(--danger-700);
+  background: var(--danger-50);
+}
+
+.pm-verdict-actions {
+  align-self: center;
+}
+
+/* 指标带：8 项 4×2 栅格，纯分隔线组织，不套卡片外框（避免卡中卡） */
+.pm-metric-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 var(--overview-list-inset, 18px) 2px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.pm-metric:not(:nth-child(4n + 1)) {
+  border-left: 1px solid var(--line);
+}
+
+.pm-metric:nth-child(n + 5) {
+  border-top: 1px solid var(--line);
+}
+
+.pm-metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px 11px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease, box-shadow 150ms ease;
+}
+
+.pm-metric:hover {
+  background: var(--hover-surface);
+  box-shadow: inset 0 0 0 1px var(--accent-200);
+}
+
+.pm-metric:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--accent-600);
+  outline-offset: -2px;
+}
+
+.pm-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-500);
+  font-size: var(--text-meta);
+  line-height: 1.5;
+}
+
+.pm-metric-label svg {
+  flex: none;
+  color: var(--ink-400);
+}
+
+.pm-metric-value {
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pm-metric-note {
+  color: var(--ink-400);
+  font-size: var(--text-meta);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-metric-warning .pm-metric-value,
+.pm-metric-warning .pm-metric-label svg {
+  color: var(--warning-700);
+}
+
+.pm-metric-danger .pm-metric-value,
+.pm-metric-danger .pm-metric-label svg {
+  color: var(--danger-700);
+}
+
+.pm-metric-success .pm-metric-value,
+.pm-metric-success .pm-metric-label svg {
+  color: var(--accent-700);
+}
+
+.pm-decision-foot {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+
+@media (max-width: 1081px) {
+  .pm-metric-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 两列布局：只有偶数列左侧补分隔线，第三行起补上边线 */
+  .pm-metric:not(:nth-child(4n + 1)) {
+    border-left: 0;
+  }
+
+  .pm-metric:not(:nth-child(2n + 1)) {
+    border-left: 1px solid var(--line);
+  }
+
+  .pm-metric:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 561px) {
+  .pm-verdict-actions {
+    align-self: stretch;
+  }
+
+  .pm-verdict-actions .btn {
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 481px) {
+  .pm-metric-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pm-metric:not(:nth-child(2n + 1)) {
+    border-left: 0;
+  }
+
+  .pm-metric:not(:first-child) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* 触屏下任务操作列的按钮抬到 32px，避免 24px 目标误触相邻操作 */
+@media (pointer: coarse) {
+  .task-actions-cell .icon-button,
+  .task-checkin-btn,
+  .task-addchild-btn {
+    width: 32px;
+    height: 32px;
+    gap: 4px;
+    padding: 0 6px;
+  }
 }
 
 @media (max-width: 600px) {

@@ -1,29 +1,32 @@
-import { ReactNode } from 'react';
+import { lazy, ReactNode, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Requirements from './pages/Requirements';
-import RequirementDetail from './pages/RequirementDetail';
-import Projects from './pages/Projects';
-import ProjectDetail from './pages/ProjectDetail';
-import Issues from './pages/Issues';
-import IssueDetail from './pages/IssueDetail';
-import Software from './pages/Software';
-import SoftwareDetail from './pages/SoftwareDetail';
-import Notifications from './pages/Notifications';
-import Reports from './pages/Reports';
-import ReportDetail from './pages/ReportDetail';
-import Roles from './pages/Roles';
-import Users from './pages/Users';
-import Flows from './pages/Flows';
-import TeamCockpit from './pages/TeamCockpit';
-import TeamMembers from './pages/TeamMembers';
-import DailyReview from './pages/DailyReview';
-import TeamHealth from './pages/TeamHealth';
-import ProjectRetrospective from './pages/ProjectRetrospective';
 import { useSession } from './lib/session';
-import { EmptyState } from './components/ui';
+import { EmptyState, LoadingBlock } from './components/ui';
+
+/* 路由级代码分割：图表与该页专属逻辑只在访问对应页面时下载，
+   避免首屏把 ECharts 与全部页面一起塞进单个 1.7MB 的包。 */
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Requirements = lazy(() => import('./pages/Requirements'));
+const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
+const Projects = lazy(() => import('./pages/Projects'));
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
+const Issues = lazy(() => import('./pages/Issues'));
+const IssueDetail = lazy(() => import('./pages/IssueDetail'));
+const Software = lazy(() => import('./pages/Software'));
+const SoftwareDetail = lazy(() => import('./pages/SoftwareDetail'));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const Reports = lazy(() => import('./pages/Reports'));
+const ReportDetail = lazy(() => import('./pages/ReportDetail'));
+const Roles = lazy(() => import('./pages/Roles'));
+const Users = lazy(() => import('./pages/Users'));
+const Flows = lazy(() => import('./pages/Flows'));
+const TeamCockpit = lazy(() => import('./pages/TeamCockpit'));
+const TeamMembers = lazy(() => import('./pages/TeamMembers'));
+const DailyReview = lazy(() => import('./pages/DailyReview'));
+const TeamHealth = lazy(() => import('./pages/TeamHealth'));
+const ProjectRetrospective = lazy(() => import('./pages/ProjectRetrospective'));
 
 function NotFound() {
   return (
@@ -103,6 +106,7 @@ function RequirePermission({
 
 export default function App() {
   return (
+    <Suspense fallback={<div className="page"><LoadingBlock label="正在加载页面…" /></div>}>
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
@@ -193,5 +197,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

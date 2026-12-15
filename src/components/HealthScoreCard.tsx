@@ -4,7 +4,7 @@ import { ArrowRight, Info } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ProjectHealth } from '../lib/types';
 import { AbbrText } from './MetricTip';
-import { Badge, EmptyState } from './ui';
+import { Badge, EmptyState, Modal } from './ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { useToast } from './Toast';
 
@@ -148,7 +148,9 @@ export function HealthScoreCard({
   onSaved,
   defaultExpanded = false,
   compact = false,
-  bare = false
+  bare = false,
+  hero = false,
+  chip = false
 }: {
   health: ProjectHealth;
   onSaved?: (next: ProjectHealth) => void;
@@ -157,6 +159,10 @@ export function HealthScoreCard({
   compact?: boolean;
   /** 嵌入其他面板时去掉自身卡片外框与内边距 */
   bare?: boolean;
+  /** 标题卡内嵌模式：展开内容改用 Modal 承载，绕开标题卡 overflow:hidden 的裁切 */
+  hero?: boolean;
+  /** 卡片标题行模式：只渲染一枚可点开的评分 chip，明细用 Modal 承载 */
+  chip?: boolean;
 }) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -192,8 +198,152 @@ export function HealthScoreCard({
     }
   }
 
-  return (
-    <section className={`${bare ? '' : cardClass} ${expanded && !bare ? cardExpandedClass : ''} ${expanded && !health.lifecycle ? 'health-expanded' : ''}`}>
+  /** 展开后的明细：五维拆解、扣分、规则、趋势、偏差说明；内联与 Modal 共用同一份 */
+  const detailContent = (
+    <div className={detailClass}>
+      <div>
+        <h4 className={detailTitleClass}>五维拆解</h4>
+        <div className={`${tableWrapClass} health-dim-table`}>
+          <Table dense>
+            <TableHeader>
+              <TableRow>
+                <TableHead className={dimColClass}>维度</TableHead>
+                <TableHead className={scoreColClass}>得分</TableHead>
+                <TableHead className={weightColClass}>权重</TableHead>
+                <TableHead>计算依据</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {health.dimensions.map((dim) => (
+                <TableRow key={dim.key}>
+                  <TableCell className={dimColClass}>
+                    <AbbrText text={dim.label} />
+                  </TableCell>
+                  <TableCell className={scoreColClass}>
+                    <strong className={scoreValueClass}>{dim.enabled ? dim.score : '不参与'}</strong>
+                  </TableCell>
+                  <TableCell className={weightColClass}>
+                    <span className={weightValueClass}>{dim.effectiveWeight}%</span>
+                  </TableCell>
+                  <TableCell>
+                    <div><AbbrText text={dim.valueLabel} /></div>
+                    <div className={mutedClass}><AbbrText text={dim.reason} /></div>
+                    {!!dim.drill.length && (
+                      <div className={drillClass}>
+                        {dim.drill.slice(0, 4).map((item) => (
+                          <Link key={`${item.type}-${item.id}`} to={item.link} className={drillLinkClass}>
+                            {item.type === 'task' ? '任务' : item.type === 'member' ? '成员' : item.type === 'report' ? '日报' : item.type === 'issue' ? '风险' : '项目'}：{item.title}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      <div className={gridClass}>
+        <div>
+          <h4 className={detailTitleClass}>扣分 TOP3</h4>
+          {health.deductions.length ? (
+            <ol className={deductionsClass}>
+              {health.deductions.map((item) => (
+                <li key={item.dimension} className={deductionItemClass}>
+                  <div className={deductionHeadClass}>
+                    <strong className={deductionNameClass}><AbbrText text={item.dimensionLabel} /></strong>
+                    <span className={deductionValueClass}>-{item.points} 分</span>
+                  </div>
+                  <div className={mutedClass}><AbbrText text={item.reason} /></div>
+                  {!!item.drill.length && (
+                    <div className={drillClass}>
+                      {item.drill.slice(0, 3).map((drill) => (
+                        <Link key={`${drill.type}-${drill.id}`} to={drill.link} className={drillLinkClass}>{drill.title}</Link>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <EmptyState title="没有扣分项" description="五维均为满分或未参与评分" />
+          )}
+
+          <h4 className={detailTitleClass}>强制规则</h4>
+          <ul className={rulesClass}>
+            {health.forcedRules.map((rule) => (
+              <li key={rule.code} className={`${ruleItemClass} ${
+                rule.triggered ? (rule.level === 'red' ? ruleItemRedClass : rule.level === 'yellow' ? ruleItemYellowClass : '') : ''
+              }`}>
+                <Badge tone={rule.triggered ? (rule.level === 'red' ? 'danger' : rule.level === 'yellow' ? 'warning' : 'neutral') : 'neutral'}>
+                  {rule.triggered ? '已触发' : '未触发'}
+                </Badge>
+                <span>{rule.label}</span>
+                <em className={ruleDetailClass}>{rule.detail}</em>
+                {rule.triggered && rule.link && <Link to={rule.link} className={ruleLinkClass}>查看</Link>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <div className={gridWideClass}>
+        <div>
+          <h4 className={detailTitleClass}>近 10 次趋势</h4>
+          <TrendBars points={health.trend} />
+          <p className={`${mutedClass} ${noteLineClass}`}>
+            防抖：需连续 {health.rules.stabilizeWorkdays} 个工作日满足才变色；阈值绿 ≥{health.rules.green}、黄 ≥{health.rules.yellow}。
+          </p>
+        </div>
+        <div>
+          <h4 className={detailTitleClass}>规则与配置（appConfig）</h4>
+          <div className={configListClass}>
+            {health.rules.configs.map((item) => (
+              <div key={item.key} className={configRowClass}>
+                <span className={configLabelClass}><AbbrText text={item.label} /></span>
+                <code className={configValueClass}>{item.key}={JSON.stringify(item.value)}</code>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {health.notesRequired && (
+        <div className={noteFormClass}>
+          <h4 className={noteFormTitleClass}>偏差说明与应对措施（黄/红项目必填）</h4>
+          <label className={noteFieldClass}>
+            <span className={noteFieldLabelClass}>偏差说明</span>
+            <textarea className={noteTextareaClass} value={deviation} onChange={(event) => setDeviation(event.target.value)} placeholder="说明与计划的偏差、影响范围" rows={2} />
+          </label>
+          <label className={noteFieldClass}>
+            <span className={noteFieldLabelClass}>应对措施</span>
+            <textarea className={noteTextareaClass} value={mitigation} onChange={(event) => setMitigation(event.target.value)} placeholder="责任人、完成时间、纠偏动作" rows={2} />
+          </label>
+          <div className={noteActionsClass}>
+            <span className={mutedClass}>
+              {health.notes ? `最近更新：${health.notes.updatedBy} ${health.notes.updatedAt?.slice(0, 16).replace('T', ' ')}` : '尚未填写'}
+            </span>
+            <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={saveNote}>{saving ? '保存中…' : '保存说明'}</button>
+          </div>
+        </div>
+      )}
+
+      <div className={triggeredClass}>
+        {triggeredRules.length ? (
+          triggeredRules.map((rule) => (
+            <Badge key={rule.code} tone={rule.level === 'red' ? 'danger' : 'warning'}>{rule.label}：{rule.detail}</Badge>
+          ))
+        ) : (
+          <span className={mutedClass}>未触发强制规则</span>
+        )}
+      </div>
+    </div>
+  );
+
+  const card = (
+    <section className={`${bare ? '' : cardClass} ${expanded && !bare && !hero ? cardExpandedClass : ''} ${expanded && !health.lifecycle && !hero ? 'health-expanded' : ''}`}>
       <div className={`${cardHeadClass}${compact ? ' py-3!' : ''}${bare ? ' px-0! py-0!' : ''}`}>
         <div className={scoreBlockClass}>
           <div className={`${scoreClass} ${compact ? scoreClassCompact : ''} ${scoreToneClass[health.level] || ''}`}>
@@ -246,7 +396,7 @@ export function HealthScoreCard({
         </div>
         {!health.lifecycle && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExpanded(!expanded)}>
-            {expanded ? '收起解释' : '展开解释'}
+            {expanded ? '收起解释' : hero ? '健康度明细' : '展开解释'}
           </button>
         )}
       </div>
@@ -268,193 +418,47 @@ export function HealthScoreCard({
         </div>
       )}
 
-      {expanded && !health.lifecycle && (
-        <div className={detailClass}>
-          <div>
-            <h4 className={detailTitleClass}>五维拆解</h4>
-            <div className={`${tableWrapClass} health-dim-table`}>
-              <Table dense>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className={dimColClass}>维度</TableHead>
-                    <TableHead className={scoreColClass}>得分</TableHead>
-                    <TableHead className={weightColClass}>权重</TableHead>
-                    <TableHead>计算依据</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {health.dimensions.map((dim) => (
-                    <TableRow key={dim.key}>
-                      <TableCell className={dimColClass}>
-                        <AbbrText text={dim.label} />
-                      </TableCell>
-                      <TableCell className={scoreColClass}>
-                        <strong className={scoreValueClass}>{dim.enabled ? dim.score : '不参与'}</strong>
-                      </TableCell>
-                      <TableCell className={weightColClass}>
-                        <span className={weightValueClass}>{dim.effectiveWeight}%</span>
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <AbbrText text={dim.valueLabel} />
-                        </div>
-                        <div className={mutedClass}>
-                          <AbbrText text={dim.reason} />
-                        </div>
-                        {!!dim.drill.length && (
-                          <div className={drillClass}>
-                            {dim.drill.slice(0, 4).map((item) => (
-                              <Link key={`${item.type}-${item.id}`} to={item.link} className={drillLinkClass}>
-                                {item.type === 'task' ? '任务' : item.type === 'member' ? '成员' : item.type === 'report' ? '日报' : item.type === 'issue' ? '风险' : '项目'}：
-                                {item.title}
-                              </Link>
-                            ))}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-
-          <div className={gridClass}>
-            <div>
-              <h4 className={detailTitleClass}>扣分 TOP3</h4>
-              {health.deductions.length ? (
-                <ol className={deductionsClass}>
-                  {health.deductions.map((item) => (
-                    <li key={item.dimension} className={deductionItemClass}>
-                      <div className={deductionHeadClass}>
-                        <strong className={deductionNameClass}>
-                          <AbbrText text={item.dimensionLabel} />
-                        </strong>
-                        <span className={deductionValueClass}>-{item.points} 分</span>
-                      </div>
-                      <div className={mutedClass}>
-                        <AbbrText text={item.reason} />
-                      </div>
-                      {!!item.drill.length && (
-                        <div className={drillClass}>
-                          {item.drill.slice(0, 3).map((drill) => (
-                            <Link key={`${drill.type}-${drill.id}`} to={drill.link} className={drillLinkClass}>
-                              {drill.title}
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <EmptyState title="没有扣分项" description="五维均为满分或未参与评分" />
-              )}
-
-              <h4 className={detailTitleClass}>强制规则</h4>
-              <ul className={rulesClass}>
-                {health.forcedRules.map((rule) => (
-                  <li
-                    key={rule.code}
-                    className={`${ruleItemClass} ${
-                      rule.triggered
-                        ? rule.level === 'red'
-                          ? ruleItemRedClass
-                          : rule.level === 'yellow'
-                            ? ruleItemYellowClass
-                            : ''
-                        : ''
-                    }`}
-                  >
-                    <Badge tone={rule.triggered ? (rule.level === 'red' ? 'danger' : rule.level === 'yellow' ? 'warning' : 'neutral') : 'neutral'}>
-                      {rule.triggered ? '已触发' : '未触发'}
-                    </Badge>
-                    <span>{rule.label}</span>
-                    <em className={ruleDetailClass}>{rule.detail}</em>
-                    {rule.triggered && rule.link && (
-                      <Link to={rule.link} className={ruleLinkClass}>
-                        查看
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div className={gridWideClass}>
-            <div>
-              <h4 className={detailTitleClass}>近 10 次趋势</h4>
-              <TrendBars points={health.trend} />
-              <p className={`${mutedClass} ${noteLineClass}`}>
-                防抖：需连续 {health.rules.stabilizeWorkdays} 个工作日满足才变色；阈值绿 ≥{health.rules.green}、黄 ≥
-                {health.rules.yellow}。
-              </p>
-            </div>
-            <div>
-              <h4 className={detailTitleClass}>规则与配置（appConfig）</h4>
-              <div className={configListClass}>
-                {health.rules.configs.map((item) => (
-                  <div key={item.key} className={configRowClass}>
-                    <span className={configLabelClass}>
-                      <AbbrText text={item.label} />
-                    </span>
-                    <code className={configValueClass}>
-                      {item.key}={JSON.stringify(item.value)}
-                    </code>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {health.notesRequired && (
-            <div className={noteFormClass}>
-              <h4 className={noteFormTitleClass}>偏差说明与应对措施（黄/红项目必填）</h4>
-              <label className={noteFieldClass}>
-                <span className={noteFieldLabelClass}>偏差说明</span>
-                <textarea
-                  className={noteTextareaClass}
-                  value={deviation}
-                  onChange={(event) => setDeviation(event.target.value)}
-                  placeholder="说明与计划的偏差、影响范围"
-                  rows={2}
-                />
-              </label>
-              <label className={noteFieldClass}>
-                <span className={noteFieldLabelClass}>应对措施</span>
-                <textarea
-                  className={noteTextareaClass}
-                  value={mitigation}
-                  onChange={(event) => setMitigation(event.target.value)}
-                  placeholder="责任人、完成时间、纠偏动作"
-                  rows={2}
-                />
-              </label>
-              <div className={noteActionsClass}>
-                <span className={mutedClass}>
-                  {health.notes ? `最近更新：${health.notes.updatedBy} ${health.notes.updatedAt?.slice(0, 16).replace('T', ' ')}` : '尚未填写'}
-                </span>
-                <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={saveNote}>
-                  {saving ? '保存中…' : '保存说明'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className={triggeredClass}>
-            {triggeredRules.length ? (
-              triggeredRules.map((rule) => (
-                <Badge key={rule.code} tone={rule.level === 'red' ? 'danger' : 'warning'}>
-                  {rule.label}：{rule.detail}
-                </Badge>
-              ))
-            ) : (
-              <span className={mutedClass}>未触发强制规则</span>
-            )}
-          </div>
-        </div>
-      )}
+      {expanded && !health.lifecycle && !hero && detailContent}
     </section>
   );
+
+  const modal = (
+    <Modal
+      open={expanded && !health.lifecycle}
+      onClose={() => setExpanded(false)}
+      title={`健康度明细 · ${formatScore(health.score)} 分`}
+      subtitle={`${health.label} · ${health.date}`}
+      width={900}
+    >
+      {detailContent}
+    </Modal>
+  );
+
+  /* 卡头健康度：纯文字层级，不用边框/底色块；点击展开 Modal 明细 */
+  if (chip) {
+    const ink = health.level === 'green' ? 'var(--accent-700)' : health.level === 'yellow' ? 'var(--warning-700)' : 'var(--danger-700)';
+    return (
+      <>
+        <button
+          type="button"
+          className="health-score-inline"
+          onClick={() => setExpanded(true)}
+          disabled={health.lifecycle}
+          aria-label={`健康度 ${formatScore(health.score)} 分，${health.label}，点击查看明细`}
+          title="点击查看健康度五维拆解与偏差说明"
+        >
+          <span className="health-score-inline-value" style={{ color: ink }}>
+            {formatScore(health.score)}<em>分</em>
+          </span>
+          <span className="health-score-inline-level" style={{ color: ink }}>
+            <i aria-hidden="true" />{health.label}
+          </span>
+        </button>
+        {modal}
+      </>
+    );
+  }
+
+  /* hero 模式保留整卡，展开明细仍交给 Modal */
+  return hero ? <>{card}{modal}</> : card;
 }

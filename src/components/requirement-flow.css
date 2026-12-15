@@ -351,8 +351,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--ink-400);
-  font-size: var(--text-meta);
+  color: var(--ink-500);
+  font-size: 12px;
 }
 
 .req-node-wait > span {
