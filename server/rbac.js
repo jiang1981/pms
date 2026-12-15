@@ -388,6 +388,13 @@ export function can(actor, permission) {
   return actor.permissions.includes(permission);
 }
 
+/** 项目级管理判定：负责人或全局数据范围；供批量操作逐项校验复用。 */
+export function canManageProject(actor, project) {
+  if (!actor || !project) return false;
+  if (normalizeDataScope(actor.dataScope, DEFAULT_DATA_SCOPE) === 'all') return true;
+  return project.owner === actor.name;
+}
+
 export function upgradeRbacGrants(db) {
   const desired = BUILTIN_ROLES.reduce((map, role) => ({ ...map, [role.key]: role.permissions }), {});
   const rows = db.prepare("SELECT id, key, permissions FROM systemRoles WHERE scope = 'system'").all();

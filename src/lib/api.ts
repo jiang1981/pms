@@ -30,11 +30,17 @@ import type {
   EarnedValue,
   MeasureMethod,
   Project,
+  ProjectBulkResponse,
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
   ProjectDocument,
+  ProjectListQuery,
+  ProjectListResponse,
+  ProjectBoardResponse,
   ProjectMetrics,
+  ProjectQuickCreateInput,
+  ProjectQuickCreateResponse,
   ProjectSnapshot,
   ProjectStartupState,
   ProjectStatus,
@@ -77,10 +83,17 @@ import type {
 
 export class ApiError extends Error {
   status: number;
+  /** P1 接口错误码；旧接口可能为空 */
+  code?: string;
+  field?: string;
+  details?: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, payload?: { code?: string; field?: string; details?: unknown } | null) {
     super(message);
     this.status = status;
+    this.code = payload?.code;
+    this.field = payload?.field;
+    this.details = payload?.details;
   }
 }
 
@@ -99,7 +112,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const payload = contentType.includes('application/json') ? await response.json() : null;
 
   if (!response.ok) {
-    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status);
+    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status, payload);
   }
   return payload as T;
 }
@@ -541,12 +554,32 @@ export const api = {
       json('POST', { content })
     ),
 
-  getProjects: (status?: string) => {
-    const suffix = status && status !== 'all' ? `?status=${status}` : '';
-    return request<{ projects: Project[]; counts: Record<string, number>; canViewAll: boolean }>(
-      `/api/projects${suffix}`
-    );
+  getProjects: (query: ProjectListQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectListResponse>(`/api/projects${suffix}`);
   },
+  getProjectBoard: (query: ProjectListQuery & { limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectBoardResponse>(`/api/projects/board${suffix}`);
+  },
+  quickCreateProject: (input: ProjectQuickCreateInput) =>
+    request<ProjectQuickCreateResponse>('/api/projects/quick', json('POST', input)),
+  bulkProjects: (input: {
+    ids: number[];
+    action: 'set_owner' | 'set_priority' | 'archive' | 'unarchive';
+    owner?: string;
+    priority?: string;
+  }) => request<ProjectBulkResponse>('/api/projects/bulk', json('POST', input)),
   getProject: (id: number | string) => request<ProjectDetailData>(`/api/projects/${id}`),
   createProject: (input: ProjectInput) =>
     request<{ project: Project }>('/api/projects', json('POST', input)),

@@ -2577,6 +2577,19 @@ ensureColumn('projects', 'mergedRequirementIds', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('projects', 'documents', "TEXT NOT NULL DEFAULT '[]'");
 // 需求阶段面板要读项目实际交付日，以及上位机版本归属哪个项目
 ensureColumn('projects', 'completedAt', 'TEXT');
+// P1 项目归档：只新增列、索引与 schema 版本，既有字段一律不改
+ensureColumn('projects', 'archivedAt', 'TEXT');
+ensureColumn('projects', 'archivedBy', 'TEXT');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS schemaMeta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_projects_archived_status ON projects(archivedAt, status);
+  CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner);
+  CREATE INDEX IF NOT EXISTS idx_projects_status_updated ON projects(status, updatedAt);
+`);
+db.prepare(
+  `INSERT INTO schemaMeta (key, value) VALUES ('projects', '2026.12.p1')
+   ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+).run();
 ensureColumn('softwareVersions', 'projectId', 'INTEGER');
 // 需求变更生效后由项目负责人发起的项目变更要能追回是哪条需求变更触发的
 ensureColumn('projectChanges', 'requirementChangeId', 'INTEGER');

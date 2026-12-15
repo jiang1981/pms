@@ -854,6 +854,49 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
   return result;
 }
 
+/**
+ * 批量健康度：列表页 attention 排序、mine=risk 与 health 筛选使用。
+ * - 完成/中止/暂停属于生命周期态，结论与 computeProjectHealth 一致，直接短路，避免五维计算；
+ * - 其余项目仍走完整五维计算（PV/里程碑/风险/日报），保证列表与详情同口径。
+ * 返回 Map<projectId, health>，不写历史快照。
+ */
+export function computeProjectHealthBatch(projectIds, date) {
+  const ids = Array.from(
+    new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const result = new Map();
+  if (!ids.length) return result;
+
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT id, status FROM projects WHERE id IN (${placeholders})`)
+    .all(...ids);
+  const statusById = new Map(rows.map((row) => [row.id, row.status]));
+
+  for (const id of ids) {
+    const status = statusById.get(id);
+    if (!status) {
+      result.set(id, null);
+      continue;
+    }
+    const lifecycle =
+      status === 'completed'
+        ? { score: 100, level: 'green', key: 'completed', label: '已完成', tone: 'success', lifecycle: true }
+        : status === 'aborted'
+          ? { score: 0, level: 'red', key: 'aborted', label: '已终止', tone: 'danger', lifecycle: true }
+          : status === 'on_hold'
+            ? { score: 60, level: 'yellow', key: 'paused', label: '已暂停', tone: 'neutral', lifecycle: true }
+            : null;
+    if (lifecycle) {
+      result.set(id, { ...lifecycle, notesMissing: false, pendingChange: null });
+      continue;
+    }
+    result.set(id, computeProjectHealth(id, { date: day }));
+  }
+  return result;
+}
+
 export function recordHealth(projectId, date, resultInput = null) {
   const day = String(date || '').slice(0, 10);
   const result = resultInput || computeProjectHealth(projectId, { date: day });

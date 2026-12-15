@@ -468,6 +468,196 @@ export interface Project {
   } | null;
 }
 
+/* ---------------- 项目列表 P1（增量类型，不改动 Project） ---------------- */
+
+export type ProjectListSort =
+  | 'attention'
+  | 'updatedAt'
+  | 'createdAt'
+  | 'dueDate'
+  | 'progress'
+  | 'name'
+  | 'owner'
+  | 'priority';
+
+export type ProjectMineView = 'owner' | 'involved' | 'approvals' | 'risk';
+
+export interface ProjectListQuery {
+  page?: number;
+  size?: number;
+  view?: 'summary';
+  status?: string;
+  owner?: string;
+  priority?: string;
+  health?: string;
+  q?: string;
+  mine?: ProjectMineView | '1' | '';
+  archived?: '0' | '1' | 'all';
+  sort?: ProjectListSort;
+  order?: 'asc' | 'desc';
+}
+
+export interface ProjectCapabilities {
+  edit: boolean;
+  changeOwner: boolean;
+  changePriority: boolean;
+  archive: boolean;
+  unarchive: boolean;
+}
+
+export interface ProjectHealthSummary {
+  score: number | null;
+  level: 'green' | 'yellow' | 'red';
+  key: string;
+  label: string;
+  tone: Tone;
+  lifecycle: boolean;
+  notesMissing: boolean;
+  pendingChange: {
+    level: string;
+    retained: string;
+    since: string;
+    workdays: number;
+    message: string;
+  } | null;
+}
+
+export interface ProjectPendingAction {
+  type: 'change' | 'startup';
+  label: string;
+  since: string;
+  link: string;
+}
+
+export interface ProjectActiveChange {
+  id: number;
+  code: string;
+  status: ChangeStatus;
+  applicant: string;
+  createdAt: string;
+  itemCount: number;
+  currentNode: { roleLabel: string; waitingDays: number } | null;
+}
+
+export interface ProjectListItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  goal: string;
+  requirementId: number | null;
+  owner: string;
+  status: ProjectStatus;
+  subState: ProjectSubState | null;
+  subStateLabel: string;
+  subStateTone: Tone;
+  changeReviewing: boolean;
+  priority: Priority;
+  startDate: string | null;
+  endDate: string | null;
+  progress: number;
+  selfProgress: number;
+  confirmedProgress: number;
+  expectedProgress: number;
+  health: ProjectHealthSummary;
+  taskStats: TaskStats;
+  daysLeft: number | null;
+  myRole: string | null;
+  mergedCount: number;
+  activeChange: ProjectActiveChange | null;
+  pendingForMe: ProjectPendingAction | null;
+  riskReasons: string[];
+  dailyCoverage: {
+    date: string;
+    expected: number;
+    submitted: number;
+    missing: number;
+    missingNames: string[];
+    late: number;
+    pending: boolean;
+  } | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  capabilities: ProjectCapabilities;
+}
+
+export interface ProjectListCounts {
+  all: number;
+  planning: number;
+  in_progress: number;
+  on_hold: number;
+  aborted: number;
+  completed: number;
+}
+
+export interface ProjectListResponse {
+  items: ProjectListItem[];
+  projects: ProjectListItem[];
+  page: number;
+  size: number;
+  total: number;
+  counts: ProjectListCounts;
+  canViewAll: boolean;
+  query: ProjectListQuery & { mine?: string; q?: string; status?: string; priority?: string; health?: string };
+}
+
+export interface ProjectBoardGroup {
+  key: ProjectStatus;
+  label: string;
+  count: number;
+  hasMore: boolean;
+  items: ProjectListItem[];
+}
+
+export interface ProjectBoardResponse {
+  groups: ProjectBoardGroup[];
+  totals: ProjectListCounts;
+  canViewAll: boolean;
+  query: ProjectListQuery & { groupBy: 'status'; limit: number };
+}
+
+export interface ProjectQuickCreateInput {
+  name: string;
+  owner?: string;
+  priority?: Priority;
+  description?: string;
+  goal?: string;
+  template?: 'standard' | 'blank';
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+export interface ProjectQuickCreateResponse {
+  project: ProjectListItem;
+  createdTasks: number;
+  redirect: string;
+}
+
+export interface ProjectBulkItem {
+  id: number;
+  projectCode: string | null;
+  name: string | null;
+  changed: boolean;
+}
+
+export interface ProjectBulkFailure {
+  id: number;
+  projectCode: string | null;
+  name: string | null;
+  errorCode: string;
+  message: string;
+}
+
+export interface ProjectBulkResponse {
+  action: 'set_owner' | 'set_priority' | 'archive' | 'unarchive';
+  requested: number;
+  changed: number;
+  unchanged: number;
+  succeeded: ProjectBulkItem[];
+  failed: ProjectBulkFailure[];
+}
+
 export interface LaunchCheck {
   ok: boolean;
   errors: string[];

@@ -125,6 +125,7 @@ import {
   dataScopeOf,
   hasGlobalScope,
   isProjectOwner,
+  isProjectVisibleTo,
   relatedChangeIds,
   scopeHint,
   scopeIssues,
@@ -133,6 +134,13 @@ import {
   scopeSoftware
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
+import {
+  boardProjects,
+  isPagedQuery,
+  listProjects,
+  projectListItem,
+  queryError
+} from './projects-query.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
 import { buildRetrospective } from './retrospective.js';
@@ -163,6 +171,7 @@ import {
   PERMISSION_META,
   actorView,
   can,
+  canManageProject,
   mergePermissions,
   normalizeDataScope,
   normalizePermissions,
@@ -3034,12 +3043,18 @@ app.post(
 app.get(
   '/api/projects',
   route((req, res) => {
+    // P1 分页模式：带 page 或任一新参数时走 projects-query；只带 status 的旧链接保持旧行为
+    if (isPagedQuery(req.query)) {
+      res.json(listProjects(req, req.query));
+      return;
+    }
     const status = text(req.query.status);
     const tasks = allTasks();
     const activeChanges = activeChangeMap(req);
     let projects = scopeProjects(
       req,
       projectRows()
+        .filter((project) => !project.archivedAt)
         .map((project) => projectWithContext(project, tasks))
         .map((project) => ({ ...project, activeChange: activeChanges.get(project.id) ?? null }))
     ).sort((a, b) => {
@@ -3059,6 +3074,277 @@ app.get(
       counts[key] = projects.filter((project) => project.status === key).length;
     }
     res.json({ projects, counts, canViewAll: hasGlobalScope(req) });
+  })
+);
+
+// P1 静态路由必须声明在 GET /api/projects/:id 之前，否则 board 会被 :id 捕获
+app.get(
+  '/api/projects/board',
+  route((req, res) => {
+    res.json(boardProjects(req, req.query));
+  })
+);
+
+const QUICK_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
+
+function quickDate(value, field) {
+  if (!hasQuickValue(value)) return null;
+  const raw = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(new Date(`${raw}T00:00:00`).getTime())) {
+    throw queryError(400, 'INVALID_ARGUMENT', `${field}格式不正确，应为 YYYY-MM-DD`, { field });
+  }
+  return raw;
+}
+
+function hasQuickValue(value) {
+  return value !== undefined && value !== null && String(value).trim() !== '';
+}
+
+app.post(
+  '/api/projects/quick',
+  route((req, res) => {
+    if (!can(req.actor, 'project:create')) {
+      throw queryError(403, 'FORBIDDEN', '当前角色没有创建项目的权限');
+    }
+    const body = req.body || {};
+    const name = text(body.name);
+    if (name.length < 2 || name.length > 80) {
+      throw queryError(400, 'PROJECT_NAME_REQUIRED', '项目名称长度需在 2–80 个字符', { field: 'name' });
+    }
+    const owner = text(body.owner) || req.actorName;
+    if (!MEMBERS.some((member) => member.name === owner)) {
+      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+    }
+    const priority = text(body.priority) || 'P2';
+    if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
+      throw queryError(400, 'INVALID_PRIORITY', `优先级 ${priority} 不合法`, { field: 'priority' });
+    }
+    const description = text(body.description);
+    const goal = text(body.goal);
+    if (description.length > 500) {
+      throw queryError(400, 'INVALID_ARGUMENT', '项目概述最多 500 个字符', { field: 'description' });
+    }
+    if (goal.length > 500) {
+      throw queryError(400, 'INVALID_ARGUMENT', '项目目标最多 500 个字符', { field: 'goal' });
+    }
+    const template = text(body.template) || 'standard';
+    if (template !== 'standard' && template !== 'blank') {
+      throw queryError(400, 'INVALID_TEMPLATE', 'template 只支持 standard / blank', { field: 'template' });
+    }
+    const startDate = quickDate(body.startDate, 'startDate');
+    const endDate = quickDate(body.endDate, 'endDate');
+    if (startDate && endDate && endDate < startDate) {
+      throw queryError(400, 'INVALID_DATE_RANGE', '结束日期不能早于开始日期', { field: 'endDate' });
+    }
+    if (template === 'blank' && (startDate || endDate)) {
+      throw queryError(400, 'INVALID_TEMPLATE_FIELDS', '空白模板不创建任务，不能填写日期', { field: 'startDate' });
+    }
+
+    const now = new Date().toISOString();
+    const code = nextCode('projects', 'PM', new Date().getFullYear());
+    let projectId = null;
+    let createdTasks = 0;
+
+    db.exec('BEGIN');
+    try {
+      const inserted = db
+        .prepare(
+          `INSERT INTO projects
+           (code, name, description, goal, owner, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
+        )
+        .run(code, name, description, goal, owner, priority, now, now);
+      projectId = Number(inserted.lastInsertRowid);
+
+      if (template === 'standard') {
+        const insertTask = db.prepare(
+          `INSERT INTO tasks
+           (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
+            progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+           VALUES (?, NULL, ?, '', ?, ?, ?, 1, ?, ?, 0, 'todo', 0, '', ?, ?, ?)`
+        );
+        QUICK_TASK_TITLES.forEach((title, index) => {
+          insertTask.run(
+            projectId,
+            title,
+            owner,
+            JSON.stringify([owner]),
+            priority,
+            startDate,
+            endDate,
+            index + 1,
+            now,
+            now
+          );
+          createdTasks += 1;
+        });
+      }
+
+      recalcProjectDates(projectId);
+      audit(req.actor, 'create_project', code, `快速创建（${template}，${createdTasks} 个任务）`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.status(201).json({
+      project: projectListItem(req, projectId),
+      createdTasks,
+      redirect: `/projects/${projectId}`
+    });
+  })
+);
+
+app.post(
+  '/api/projects/bulk',
+  route((req, res) => {
+    if (!can(req.actor, 'project:settings')) {
+      throw queryError(403, 'FORBIDDEN', '当前角色没有批量调整项目的权限');
+    }
+    const body = req.body || {};
+    if (!Array.isArray(body.ids)) {
+      throw queryError(400, 'INVALID_ARGUMENT', 'ids 必须是数组', { field: 'ids' });
+    }
+    const ids = [];
+    for (const raw of body.ids) {
+      const id = Number(raw);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw queryError(400, 'INVALID_ARGUMENT', 'ids 含非法项目编号', { field: 'ids' });
+      }
+      if (!ids.includes(id)) ids.push(id);
+    }
+    if (!ids.length) {
+      throw queryError(400, 'INVALID_ARGUMENT', '请至少选择一个项目', { field: 'ids' });
+    }
+    if (ids.length > 100) {
+      throw queryError(400, 'BULK_LIMIT_EXCEEDED', '一次最多批量处理 100 个项目', { field: 'ids' });
+    }
+
+    const action = text(body.action);
+    if (!['set_owner', 'set_priority', 'archive', 'unarchive'].includes(action)) {
+      throw queryError(400, 'INVALID_ARGUMENT', 'action 只支持 set_owner / set_priority / archive / unarchive', {
+        field: 'action'
+      });
+    }
+    let owner = null;
+    let priority = null;
+    if (action === 'set_owner') {
+      owner = text(body.owner);
+      if (!owner) throw queryError(400, 'INVALID_OWNER', '请选择新的负责人', { field: 'owner' });
+      if (!MEMBERS.some((member) => member.name === owner)) {
+        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+      }
+    }
+    if (action === 'set_priority') {
+      priority = text(body.priority);
+      if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
+        throw queryError(400, 'INVALID_PRIORITY', `优先级 ${priority || '（空）'} 不合法`, { field: 'priority' });
+      }
+    }
+
+    const succeeded = [];
+    const failed = [];
+    const now = new Date().toISOString();
+    const reject = (project, errorCode, message) => {
+      failed.push({
+        id: project.id,
+        projectCode: project.code,
+        name: project.name,
+        errorCode,
+        message
+      });
+    };
+
+    for (const id of ids) {
+      const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+      // 不可见项目与不存在项目统一 404，避免通过批量接口探测项目是否存在
+      if (!project || !isProjectVisibleTo(req.actor, id)) {
+        failed.push({
+          id,
+          projectCode: null,
+          name: null,
+          errorCode: 'PROJECT_NOT_FOUND',
+          message: '项目不存在或不在你的可见范围'
+        });
+        continue;
+      }
+      if (!canManageProject(req.actor, project)) {
+        reject(project, 'FORBIDDEN', '只有项目负责人或全局数据范围可以调整该项目');
+        continue;
+      }
+
+      const archived = Boolean(project.archivedAt);
+      if (action === 'set_owner' || action === 'set_priority') {
+        if (archived) {
+          reject(project, 'PROJECT_ARCHIVED', '项目已归档，请先恢复');
+          continue;
+        }
+        if (action === 'set_owner' && project.status !== 'planning') {
+          reject(project, 'PROJECT_LOCKED', '项目已启动，调整负责人请发起项目变更');
+          continue;
+        }
+        if (action === 'set_priority' && isProjectClosed(project.status)) {
+          reject(project, 'PROJECT_LOCKED', '项目已进入终态，不能调整优先级');
+          continue;
+        }
+      }
+      if (action === 'archive' && !isProjectClosed(project.status)) {
+        reject(project, 'PROJECT_NOT_ARCHIVABLE', '只有已完成或已中止的项目可以归档');
+        continue;
+      }
+
+      let changed = false;
+      db.exec('BEGIN');
+      try {
+        if (action === 'set_owner') {
+          changed = project.owner !== owner;
+          if (changed) {
+            db.prepare('UPDATE projects SET owner = ?, updatedAt = ? WHERE id = ?').run(owner, now, id);
+          }
+        } else if (action === 'set_priority') {
+          changed = project.priority !== priority;
+          if (changed) {
+            db.prepare('UPDATE projects SET priority = ?, updatedAt = ? WHERE id = ?').run(priority, now, id);
+          }
+        } else if (action === 'archive') {
+          changed = !archived;
+          if (changed) {
+            db.prepare('UPDATE projects SET archivedAt = ?, archivedBy = ?, updatedAt = ? WHERE id = ?').run(
+              now,
+              req.actorName,
+              now,
+              id
+            );
+          }
+        } else {
+          changed = archived;
+          if (changed) {
+            db.prepare(
+              'UPDATE projects SET archivedAt = NULL, archivedBy = NULL, updatedAt = ? WHERE id = ?'
+            ).run(now, id);
+          }
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      succeeded.push({ id, projectCode: project.code, name: project.name, changed });
+    }
+
+    const changedCount = succeeded.filter((item) => item.changed).length;
+    if (changedCount) {
+      audit(req.actor, `bulk_${action}`, `projects:${ids.join(',')}`, `批量操作成功 ${changedCount} 项`);
+    }
+    res.json({
+      action,
+      requested: ids.length,
+      changed: changedCount,
+      unchanged: succeeded.length - changedCount,
+      succeeded,
+      failed
+    });
   })
 );
 
@@ -8396,9 +8682,15 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || (String(error.message).includes('UNIQUE constraint') ? 409 : 500);
   if (status >= 500) console.error(error);
-  res.status(status).json({
+  const payload = {
     message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
-  });
+  };
+  // P1 接口带 code；未知异常统一 INTERNAL_ERROR，旧接口保持只有 message 的兼容行为
+  const code = error.code || (status >= 500 ? 'INTERNAL_ERROR' : undefined);
+  if (code) payload.code = code;
+  if (error.field) payload.field = error.field;
+  if (error.details) payload.details = error.details;
+  res.status(status).json(payload);
 });
 
 /**

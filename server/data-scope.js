@@ -100,9 +100,22 @@ export function assertProjectVisible(req, projectId) {
   );
 }
 
+/**
+ * 批量操作逐项可见性：actor 为 {name, dataScope}。
+ * 不可见项目与不存在项目在调用方统一按 404 处理，避免泄露存在性。
+ */
+export function isProjectVisibleTo(actor, projectId) {
+  if (!actor?.name) return false;
+  const id = Number(projectId);
+  if (!Number.isInteger(id) || id <= 0) return false;
+  if (normalizeDataScope(actor.dataScope, DEFAULT_DATA_SCOPE) === 'all') {
+    return Boolean(db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id));
+  }
+  return relatedProjectMap(actor.name, normalizeDataScope(actor.dataScope, DEFAULT_DATA_SCOPE)).has(id);
+}
+
 /** 项目负责人（含 dataScope=all 的全局角色），沿用现有项目数据口径。 */
-export function isProjectOwner(req, projectId) {
-  if (hasGlobalScope(req)) return true;
+export function isProjectOwner(req, projectId) {  if (hasGlobalScope(req)) return true;
   const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
   if (!project) throw httpError(404, '项目不存在');
   return project.owner === req.actorName;

@@ -1,27 +1,42 @@
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Archive,
+  ArchiveRestore,
   CalendarDays,
   CheckCircle2,
-  ChevronRight,
+  ChevronDown,
   CircleAlert,
   Clock3,
+  Copy,
   Download,
   FileText,
   FolderKanban,
   FolderPlus,
   GitMerge,
+  LayoutGrid,
+  List,
   ListChecks,
+  MoreHorizontal,
+  Pencil,
   Plus,
-  Timer,
-  Users
-} from 'lucide-react';
-import { api } from '../lib/api';
-import type { Project, Tone } from '../lib/types';
-import { formatDateRange, remainingLabel } from '../lib/format';
+  Sparkles,
+  SlidersHorizontal,
+  Timer
+} from 'lucide-react';import { api, ApiError } from '../lib/api';
+import type {
+  ProjectBoardResponse,
+  ProjectListCounts,
+  ProjectListItem,
+  ProjectListQuery,
+  ProjectListResponse,
+  ProjectListSort,
+  ProjectMineView,
+  ProjectStatus
+} from '../lib/types';
+import { formatDateRange, formatDateTime, remainingLabel } from '../lib/format';
 import { useApi } from '../hooks/useApi';
-import { usePagination } from '../lib/usePagination';
-import { useSort } from '../lib/useSort';
+import type { Pagination } from '../lib/usePagination';
 import { downloadCsv } from '../lib/export';
 import { useSession } from '../lib/session';
 import { Pager } from '../components/Pager';
@@ -29,7 +44,16 @@ import ProjectFormModal from '../components/ProjectFormModal';
 import SearchChips, { type SearchToken } from '../components/SearchChips';
 import { Tabs } from '../components/Tabs';
 import { SortButton } from '../components/SortButton';
-import { PROJECT_STATUS_META } from '../lib/constants';
+import { ProjectBoard } from '../components/ProjectBoard';
+import { ProjectBulkBar } from '../components/ProjectBulkBar';
+import { ProjectHealthCell } from '../components/ProjectHealthCell';
+import ProjectNextAction from '../components/ProjectNextAction';
+import { ProjectQuickCreateModal } from '../components/ProjectQuickCreateModal';
+import { useToast } from '../components/Toast';
+import { Checkbox } from '../components/ui/checkbox';
+import { Button } from '../components/ui/button';
+import { Select } from '../components/ui/select';
+import { MEMBERS, PRIORITIES, PRIORITY_META } from '../lib/constants';
 import {
   Avatar,
   Badge,
@@ -41,30 +65,25 @@ import {
   ProgressBar
 } from '../components/ui';
 
-type ProjectTab = 'all' | 'in_progress' | 'planning' | 'on_hold' | 'aborted' | 'completed';
-
-/* 行首状态色条：默认 2px，悬停/聚焦加宽到 4px；中性灰与弱色在悬停时提亮 */
-const ROW_BAR: Record<string, string> = {
-  neutral:
-    '[--row-bar:var(--line-strong)] hover:[--row-bar:var(--ink-400)] focus-visible:[--row-bar:var(--ink-400)]',
-  info: '[--row-bar:var(--info-500)]',
-  success: '[--row-bar:var(--accent-500)]',
-  'success-weak':
-    '[--row-bar:var(--accent-200)] hover:[--row-bar:var(--accent-500)] focus-visible:[--row-bar:var(--accent-500)]',
-  warning: '[--row-bar:var(--warning-500)]',
-  danger: '[--row-bar:var(--danger-500)]'
-};
-
-const PROJECT_ROW =
-  'group relative grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-[22px] py-[17px] text-inherit no-underline outline-none transition-[background,box-shadow] duration-[0.16s] [box-shadow:inset_2px_0_0_var(--row-bar),inset_0_0_0_1px_transparent] hover:bg-[var(--hover-surface)] hover:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] focus-visible:bg-[var(--hover-surface)] focus-visible:[box-shadow:inset_4px_0_0_var(--row-bar),inset_0_0_0_1px_var(--hover-line)] last:border-b-0 max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[701px]:grid-cols-[minmax(0,1fr)_14px] max-[701px]:gap-2.5 max-[701px]:px-4';
-
-const TABLE_HEAD =
-  'grid grid-cols-[minmax(0,1fr)_120px_168px_104px_16px] items-center gap-5 border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-[11px] text-[length:var(--text-meta)] font-semibold tracking-[0.05em] text-[var(--ink-600)] max-[1181px]:grid-cols-[minmax(0,1fr)_110px_150px_16px] max-[1181px]:gap-4 max-[1181px]:px-5 max-[1181px]:[&>span:nth-child(4)]:hidden max-[901px]:grid-cols-[minmax(0,1fr)_105px_16px] max-[901px]:[&>span:nth-child(3)]:hidden max-[701px]:hidden';
-
-const FLAG_CHIP =
-  'inline-flex h-[22px] items-center gap-[3px] rounded-[4px] border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] px-1.5 text-[length:var(--text-meta)] font-medium text-[var(--accent-700)]';
-
-const tabs: { key: ProjectTab; label: string }[] = [
+const SORT_KEYS: ProjectListSort[] = [
+  'attention',
+  'updatedAt',
+  'createdAt',
+  'dueDate',
+  'progress',
+  'name',
+  'owner',
+  'priority'
+];
+const PAGE_SIZES = [24, 48, 100];
+const MINE_ITEMS: { key: 'all' | ProjectMineView; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'owner', label: '我负责' },
+  { key: 'involved', label: '我参与' },
+  { key: 'approvals', label: '待我审批' },
+  { key: 'risk', label: '有风险' }
+];
+const STATUS_TABS: { key: 'all' | ProjectStatus; label: string }[] = [
   { key: 'all', label: '全部项目' },
   { key: 'in_progress', label: '进行中' },
   { key: 'planning', label: '规划中' },
@@ -72,328 +91,372 @@ const tabs: { key: ProjectTab; label: string }[] = [
   { key: 'aborted', label: '已中止' },
   { key: 'completed', label: '已完成' }
 ];
+const HEALTH_OPTIONS = [
+  { value: 'success', label: '正常', dotTone: 'success' },
+  { value: 'warning', label: '需关注', dotTone: 'warning' },
+  { value: 'danger', label: '高风险', dotTone: 'danger' },
+  { value: 'neutral', label: '生命周期态', dotTone: 'neutral' },
+  { value: 'info', label: '待收尾', dotTone: 'info' }
+];
 
-type ProjectSort = 'name' | 'owner' | 'due' | 'progress';
+const GRID =
+  'grid grid-cols-[24px_minmax(130px,1fr)_68px_96px_86px_76px_76px_58px_24px] items-center gap-1.5';
+const TABLE_HEAD =
+  `${GRID} border-x-0 border-t-0 border-b border-solid border-[var(--line)] bg-[var(--surface-soft)] px-3 py-2.5 text-[length:var(--text-meta)] font-semibold tracking-[0.03em] text-[var(--ink-600)]`;
+const TABLE_ROW =
+  `${GRID} border-x-0 border-t-0 border-b border-solid border-[var(--line)] px-3 py-3 text-inherit transition-[background] duration-150 hover:bg-[var(--hover-surface)] last:border-b-0`;
 
-/* 排序口径：截止按剩余天数升序（逾期最先），空截止排最后 */
-const PROJECT_SORTERS: Record<ProjectSort, (a: Project, b: Project) => number> = {
-  name: (a, b) => a.name.localeCompare(b.name, 'zh'),
-  owner: (a, b) => a.owner.localeCompare(b.owner, 'zh'),
-  due: (a, b) => (a.daysLeft ?? Number.MAX_SAFE_INTEGER) - (b.daysLeft ?? Number.MAX_SAFE_INTEGER),
-  progress: (a, b) => a.progress - b.progress
-};
-
-function isClosedStatus(status: Project['status']) {
-  return status === 'completed' || status === 'aborted';
+interface UrlState {
+  view: 'list' | 'board';
+  page: number;
+  size: number;
+  sort: ProjectListSort;
+  order: 'asc' | 'desc' | '';
+  status: string;
+  q: string;
+  mine: ProjectMineView | '';
+  owner: string;
+  priority: string;
+  health: string;
+  archived: '0' | '1' | 'all';
 }
 
-type RowBadge = { label: string; tone: Tone };
-
-/**
- * 只标异常、不标常态；流程状态与健康度各自独立成徽标，不再用「 · 」拼成一条：
- * - 进行中（running）与健康「正常 / 待启动 / 待结项」不产出徽标；
- * - 非常态流程只保留规划中、启动确认中、变更审批中、已暂停、已中止、已完成；
- * - 健康度只保留 warning / danger，与流程徽标同义（含「已中止」）时去重；
- * - 两个维度可以并存，但每个徽标只表达一件事。
- */
-function projectRowBadges(project: Project): RowBadge[] {
-  const labels: RowBadge[] = [];
-  const { health } = project;
-
-  switch (project.status) {
-    case 'planning':
-      labels.push({ label: '规划中', tone: 'neutral' });
-      break;
-    case 'on_hold':
-      labels.push({ label: '已暂停', tone: 'warning' });
-      break;
-    case 'completed':
-      labels.push({ label: '已完成', tone: 'success' });
-      break;
-    case 'aborted':
-      labels.push({ label: '已中止', tone: 'danger' });
-      break;
-    default:
-      break;
-  }
-
-  if (project.subState === 'startup_confirming') {
-    labels.push({ label: '启动确认中', tone: 'warning' });
-  } else if (project.subState === 'change_reviewing') {
-    labels.push({ label: '变更审批中', tone: 'warning' });
-  }
-
-  const healthNeedsAttention =
-    (health.tone === 'warning' || health.tone === 'danger') &&
-    health.key !== 'aborted' &&
-    // 逾期已由行内「已逾期 N 天」表达，健康度不再重复出徽标
-    health.key !== 'delayed' &&
-    !labels.some((item) => item.label === health.label);
-  if (healthNeedsAttention) {
-    labels.push({ label: health.label, tone: health.tone });
-  }
-
-  return labels;
+function defaultOrder(sort: ProjectListSort): 'asc' | 'desc' {
+  return sort === 'updatedAt' || sort === 'createdAt' || sort === 'progress' || sort === 'attention'
+    ? 'desc'
+    : 'asc';
 }
 
-function projectTimeLabel(project: Project) {
-  if (project.status === 'completed') return '已完成';
-  if (project.status === 'aborted') return '已中止';
-  const overdue = project.daysLeft !== null && project.daysLeft < 0;
-  if (project.status === 'planning' && !overdue) return '待启动';
-  return remainingLabel(project.daysLeft, project.endDate);
+function readState(params: URLSearchParams): UrlState {
+  const view = params.get('view') === 'board' ? 'board' : 'list';
+  const rawPage = Number(params.get('page'));
+  const rawSize = Number(params.get('size'));
+  const rawSort = params.get('sort') as ProjectListSort | null;
+  const rawOrder = params.get('order');
+  const rawMine = params.get('mine');
+  const rawArchived = params.get('archived');
+  return {
+    view,
+    page: Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1,
+    size: PAGE_SIZES.includes(rawSize) ? rawSize : 24,
+    sort: rawSort && SORT_KEYS.includes(rawSort) ? rawSort : 'attention',
+    order: rawOrder === 'asc' || rawOrder === 'desc' ? rawOrder : '',
+    status: params.get('status') || '',
+    q: params.get('q') || '',
+    mine:
+      rawMine === 'owner' || rawMine === 'involved' || rawMine === 'approvals' || rawMine === 'risk'
+        ? rawMine
+        : '',
+    owner: params.get('owner') || '',
+    priority: params.get('priority') || '',
+    health: params.get('health') || '',
+    archived: rawArchived === '1' || rawArchived === 'all' ? rawArchived : '0'
+  };
 }
 
-function ProjectRow({ project }: { project: Project }) {
-  const { taskStats } = project;
-  const progressTone =
-    project.health.tone === 'danger' ? 'danger' : project.health.tone === 'success' ? 'accent' : 'warning';
-  // 左侧色条与状态徽标同一 tone 口径；已完成用同色系的弱色，避免终态与进行中抢注意力
-  const barTone = project.status === 'completed' ? 'success-weak' : project.subStateTone || 'neutral';
-  const rowBadges = projectRowBadges(project);
-  /* 徽标只保留前两枚异常级，其余收进 +N（title 里给出全量），避免一行七八枚同权重徽标 */
-  const visibleBadges = rowBadges.slice(0, 2);
-  const hiddenBadges = rowBadges.slice(2);
-  // ≤900 时进度列（含「已逾期 N 天」）整列隐藏，把同一句逾期信息并回首行，保证窄屏仍有唯一信号
-  const overdueInline =
-    !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0;
-  const missing = project.dailyCoverage?.missing ?? 0;
-  const late = project.dailyCoverage?.late ?? 0;
+function toApiQuery(state: UrlState, view: 'list' | 'board'): ProjectListQuery {
+  const query: ProjectListQuery = {
+    sort: state.sort,
+    archived: state.archived
+  };
+  if (view === 'list') {
+    query.page = state.page;
+    query.size = state.size;
+  }
+  if (state.order) query.order = state.order;
+  if (state.status) query.status = state.status;
+  if (state.q) query.q = state.q;
+  if (state.mine) query.mine = state.mine;
+  if (state.owner) query.owner = state.owner;
+  if (state.priority) query.priority = state.priority;
+  if (state.health) query.health = state.health;
+  return query;
+}
 
+function projectHints(project: ProjectListItem) {
+  const hints: string[] = [...project.riskReasons];
+  const { dailyCoverage, taskStats } = project;
+  if (dailyCoverage && dailyCoverage.missing > 0) hints.push(`缺报 ${dailyCoverage.missing}`);
+  if (taskStats.blocked > 0) hints.push(`阻塞 ${taskStats.blocked}`);
+  if (taskStats.overdue > 0) hints.push(`逾期 ${taskStats.overdue}`);
+  return Array.from(new Set(hints));
+}
+
+function RowMenu({
+  project,
+  canBulk,
+  onArchive,
+  onUnarchive,
+  onCopy
+}: {
+  project: ProjectListItem;
+  canBulk: boolean;
+  onArchive: (project: ProjectListItem) => void;
+  onUnarchive: (project: ProjectListItem) => void;
+  onCopy: (project: ProjectListItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <div role="row" className={`${PROJECT_ROW} ${ROW_BAR[barTone] ?? ''}`}>
-      <div role="cell" className="min-w-0">
-        <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 overflow-hidden [&>.priority-tag]:flex-none max-[1181px]:gap-x-[5px] max-[461px]:gap-x-1">
-          <span className="project-code">{project.code}</span>
-          <PriorityBadge priority={project.priority} />
-          {project.myRole && (
-            <span className={`${FLAG_CHIP} flex-none`} title={`你与该项目：${project.myRole}`}>
-              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{project.myRole}</span>
-            </span>
-          )}
-          {visibleBadges.length > 0 && (
-            <span className="inline-flex flex-none items-center gap-1.5 [&_.badge-dot]:h-1 [&_.badge-dot]:w-1 max-[461px]:gap-1">
-              {visibleBadges.map((badge) => (
-                <Badge key={badge.label} tone={badge.tone} dot className="h-5 rounded-[5px] px-1.5 text-[length:var(--text-meta)] font-semibold">
-                  {badge.label}
-                </Badge>
-              ))}
-              {hiddenBadges.length > 0 && (
-                <span
-                  className="inline-flex h-5 flex-none items-center rounded-[5px] bg-[var(--surface-muted)] px-1.5 text-[length:var(--text-meta)] font-semibold text-[var(--ink-500)]"
-                  title={hiddenBadges.map((badge) => badge.label).join('、')}
-                >
-                  +{hiddenBadges.length}
-                </span>
-              )}
-            </span>
-          )}
-          {overdueInline && (
-            <span className="hidden items-center gap-[3px] whitespace-nowrap text-[length:var(--text-meta)] font-semibold text-[var(--danger-600)] max-[901px]:inline-flex">
-              <Timer size={11} />
-              {projectTimeLabel(project)}
-            </span>
-          )}
-          {(project.mergedCount ?? 0) > 0 && (
-            <span
-              className={`${FLAG_CHIP} min-w-0 flex-[0_1_auto] [&>svg]:flex-none`}
-              title={`由 ${project.mergedCount! + 1} 条需求合并立项`}
+    <div className="relative flex justify-end">
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm h-7 w-7 p-0"
+        aria-label={`更多操作：${project.name}`}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <MoreHorizontal size={15} />
+      </button>
+      {open && (
+        <>
+          <button
+            type="button"
+            aria-label="关闭菜单"
+            className="fixed inset-0 z-10 cursor-default border-0 bg-transparent"
+            onClick={() => setOpen(false)}
+          />
+          <div className="absolute top-8 right-0 z-20 min-w-[132px] overflow-hidden rounded-[9px] border border-solid border-[var(--line)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]">
+            <Link
+              to={`/projects/${project.id}`}
+              className="flex items-center gap-2 px-3 py-1.5 text-[length:var(--text-meta)] text-[var(--ink-700)] no-underline hover:bg-[var(--hover-surface)]"
+              onClick={() => setOpen(false)}
             >
-              <GitMerge size={11} />
-              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                合并 {project.mergedCount! + 1} 条需求
-              </span>
-            </span>
-          )}
-          {!isClosedStatus(project.status) && (missing > 0 || late > 0) && (
-            <span
-              className="inline-flex min-w-0 flex-none items-center gap-1 whitespace-nowrap text-[length:var(--text-meta)] text-[var(--ink-500)]"
-              title={[
-                missing > 0
-                  ? `今日应报 ${project.dailyCoverage!.expected} 人，未提交：${project.dailyCoverage!.missingNames.join('、')}`
-                  : '',
-                late > 0 ? '今日存在迟报日报' : ''
-              ]
-                .filter(Boolean)
-                .join('；')}
+              <Pencil size={12} /> 编辑 / 详情
+            </Link>
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+              onClick={() => {
+                setOpen(false);
+                onCopy(project);
+              }}
             >
-              <Users size={11} />
-              {[missing > 0 ? `缺报 ${missing}` : '', late > 0 ? `迟报 ${late}` : ''].filter(Boolean).join(' · ')}
-            </span>
-          )}
-        </div>
-        <h3
-          className="truncate text-[13px] font-semibold tracking-[-0.005em] text-[var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)] group-focus-within:text-[var(--accent-700)]"
-          title={project.name}
-        >
-          <Link
-            to={`/projects/${project.id}`}
-            className="outline-none after:absolute after:inset-0 after:content-['']"
-          >
-            {project.name}
-          </Link>
-        </h3>
-        <p
-          className="mt-1 line-clamp-1 text-[length:var(--text-meta)] leading-[1.55] text-[var(--ink-400)]"
-          title={project.description || '暂未填写项目概述'}
-        >
-          {project.description || '暂未填写项目概述'}
-        </p>
-      </div>
-
-      <div role="cell" className="flex min-w-0 items-center gap-[7px] max-[701px]:hidden">
-        <Avatar name={project.owner} size={27} />
-        <strong className="truncate text-[length:var(--text-meta)] font-medium text-[var(--ink-700)]">{project.owner}</strong>
-      </div>
-
-      <div role="cell" className="flex min-w-0 flex-col gap-[5px] max-[901px]:hidden">
-        <div className="flex items-baseline justify-between gap-1.5">
-          <span className="truncate text-[length:var(--text-meta)] text-[var(--ink-400)]">
-            {project.expectedProgress ? `整体进度 · 计划 ${project.expectedProgress}%` : '整体进度'}
-          </span>
-          <strong className="flex-none text-[length:var(--text-meta)] font-semibold text-[var(--ink-800)]">{project.progress}%</strong>
-        </div>
-        <ProgressBar value={project.progress} tone={progressTone} height={5} label={`${project.name} 进度`} />
-        <div className="flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-400)]">
-          <span className="inline-flex min-w-0 items-center gap-[3px] overflow-hidden text-ellipsis whitespace-nowrap">
-            <CalendarDays size={11} />
-            {formatDateRange(project.startDate, project.endDate)}
-          </span>
-          <span
-            className={`inline-flex min-w-0 items-center gap-[3px] overflow-hidden text-ellipsis whitespace-nowrap ${
-              !isClosedStatus(project.status) && project.daysLeft !== null && project.daysLeft < 0
-                ? 'text-danger'
-                : ''
-            }`}
-          >
-            <Timer size={11} />
-            {projectTimeLabel(project)}
-          </span>
-        </div>
-      </div>
-
-      <div role="cell" className="flex flex-col gap-[3px] text-[length:var(--text-meta)] text-[var(--ink-500)] max-[1181px]:hidden">
-        <span className="inline-flex items-center gap-1">
-          <ListChecks size={12} /> {taskStats.done}/{taskStats.total || 0} 任务
-        </span>
-        {taskStats.blocked > 0 && (
-          <span className="inline-flex items-center gap-1 text-[var(--danger-600)]">
-            <CircleAlert size={11} /> {taskStats.blocked} 阻塞
-          </span>
-        )}
-        {taskStats.overdue > 0 && (
-          <span className="inline-flex items-center gap-1 text-[var(--danger-600)]">
-            <CircleAlert size={11} /> {taskStats.overdue} 逾期
-          </span>
-        )}
-      </div>
-
-      <div role="cell" aria-hidden="true" className="flex justify-end">
-        <ChevronRight
-          size={16}
-          className="text-[var(--ink-300)] transition-[transform,color] duration-[0.16s] group-hover:translate-x-0.5 group-hover:text-[var(--accent-600)] group-focus-within:translate-x-0.5 group-focus-within:text-[var(--accent-600)]"
-        />
-      </div>
+              <Copy size={12} /> 复制链接
+            </button>
+            {canBulk && project.capabilities.archive && (
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+                onClick={() => {
+                  setOpen(false);
+                  onArchive(project);
+                }}
+              >
+                <Archive size={12} /> 归档
+              </button>
+            )}
+            {canBulk && project.capabilities.unarchive && (
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+                onClick={() => {
+                  setOpen(false);
+                  onUnarchive(project);
+                }}
+              >
+                <ArchiveRestore size={12} /> 恢复
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 export default function Projects() {
-  const { data, loading, error, reload } = useApi(() => api.getProjects(), []);
-  const { can } = useSession();
-  const canCreate = can('project:create');
-  const [activeTab, setActiveTab] = useState<ProjectTab>('all');
-  const [search, setSearch] = useState('');
-  /** 关键词标签与 URL 同源：多个词用 | 分隔，命中条件为「与」，刷新/复制链接可还原 */
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { can, actor } = useSession();
+  const canCreate = can('project:create');
+  const canBulk = can('project:settings');
+
+  const state = useMemo(() => readState(searchParams), [searchParams]);
+  const query = useMemo(() => toApiQuery(state, state.view), [state]);
+  const queryKey = useMemo(() => JSON.stringify(query), [query]);
+
+  const { data, loading, error, errorCode, reload } = useApi<ProjectListResponse | ProjectBoardResponse>(
+    () => (state.view === 'board' ? api.getProjectBoard({ ...query, limit: 20 }) : api.getProjects(query)),
+    [state.view, queryKey]
+  );
+  const risk = useApi(() => api.getProjects({ page: 1, size: 1, mine: 'risk' }), [actor?.name]);
+
+  const listData = data && 'items' in data ? data : null;
+  const boardData = data && 'groups' in data ? data : null;
+  const counts: ProjectListCounts | null = listData?.counts ?? boardData?.totals ?? null;
+  const items = listData?.items ?? [];
+
+  const [selected, setSelected] = useState<number[]>([]);
+  const [search, setSearch] = useState('');
+  const [createMenu, setCreateMenu] = useState(false);
+
+  useEffect(() => {
+    setSelected([]);
+  }, [queryKey]);
+
   const keywords = useMemo(
     () =>
-      (searchParams.get('q') ?? '')
+      state.q
         .split('|')
         .map((word) => word.trim())
         .filter(Boolean),
-    [searchParams]
+    [state.q]
   );
-  const applyKeywords = (nextKeywords: string[]) => {
+
+  const updateParams = (patch: Record<string, string | null>, resetPage = true) => {
     const next = new URLSearchParams(searchParams);
-    if (nextKeywords.length) next.set('q', nextKeywords.join('|'));
-    else next.delete('q');
+    Object.entries(patch).forEach(([key, value]) => {
+      if (!value) next.delete(key);
+      else next.set(key, value);
+    });
+    if (resetPage) next.delete('page');
     setSearchParams(next);
   };
-  const removeKeyword = (word: string) => applyKeywords(keywords.filter((item) => item !== word));
+
+  const setPage = (page: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (page <= 1) next.delete('page');
+    else next.set('page', String(page));
+    setSearchParams(next);
+  };
+
+  const setPageSize = (size: number) => {
+    const next = new URLSearchParams(searchParams);
+    if (size === 24) next.delete('size');
+    else next.set('size', String(size));
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const toggleSort = (field: ProjectListSort) => {
+    const currentOrder = state.order || defaultOrder(state.sort);
+    if (state.sort === field) {
+      updateParams({ sort: field, order: currentOrder === 'asc' ? 'desc' : 'asc' });
+    } else {
+      updateParams({ sort: field, order: defaultOrder(field) });
+    }
+  };
+
+  const applyKeywords = (nextKeywords: string[]) => {
+    updateParams({ q: nextKeywords.length ? nextKeywords.join('|') : null });
+  };
+  const searchTokens: SearchToken[] = keywords.map((word) => ({
+    key: `keyword:${word}`,
+    label: word,
+    removeLabel: `移除关键词 ${word}`,
+    onRemove: () => applyKeywords(keywords.filter((item) => item !== word))
+  }));
   const addKeyword = () => {
     const word = search.trim();
     if (!word) return;
     if (!keywords.includes(word)) applyKeywords([...keywords, word]);
     setSearch('');
   };
-  const clearSearch = () => {
-    setSearch('');
-    applyKeywords([]);
-  };
-  const searchTokens: SearchToken[] = keywords.map((word) => ({
-    key: `keyword:${word}`,
-    label: word,
-    removeLabel: `移除关键词 ${word}`,
-    onRemove: () => removeKeyword(word)
-  }));
-  /** 工作台指标卡带 ?mine=1 进入：只看我参与的项目，作为可移除的筛选标签展示 */
-  const mineOnly = searchParams.get('mine') === '1';
-  if (mineOnly) {
-    searchTokens.unshift({
-      key: 'mine',
-      label: '我参与的项目',
-      icon: <Users size={11} aria-hidden="true" />,
-      removeLabel: '清除“我参与的项目”筛选',
-      onRemove: () => {
-        const next = new URLSearchParams(searchParams);
-        next.delete('mine');
-        setSearchParams(next);
-      }
-    });
-  }
 
-  const filtered = useMemo(() => {
-    if (!data) return [];
-    const terms = keywords.map((word) => word.toLowerCase());
-    return data.projects.filter((project) => {
-      const statusMatch = activeTab === 'all' || project.status === activeTab;
-      if (!statusMatch) return false;
-      if (mineOnly && !project.myRole) return false;
-      if (!terms.length) return true;
-      const haystack = [project.name, project.code, project.owner, project.description]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return terms.every((term) => haystack.includes(term));
-    });
-  }, [data, activeTab, keywords, mineOnly]);
-
-  const { sorted, sort, toggle } = useSort(filtered, PROJECT_SORTERS);
-  const paging = usePagination(
-    sorted,
-    24,
-    `${activeTab}|${keywords.join('|')}|${mineOnly}|${sort.key ?? ''}|${sort.dir}`
+  const hasFilters = Boolean(
+    state.status ||
+      state.q ||
+      state.mine ||
+      state.owner ||
+      state.priority ||
+      state.health ||
+      state.archived !== '0'
   );
+  const moreFilterCount = [state.owner, state.priority, state.health, state.archived !== '0' ? state.archived : ''].filter(
+    Boolean
+  ).length;
 
-  const counts = data?.counts;
-  // 风险项目：非终态且健康度偏离理想状态（有风险、进度滞后、临近交付、已暂停）
-  const riskCount = data
-    ? data.projects.filter(
-        (project) =>
-          !isClosedStatus(project.status) &&
-          (project.health.tone === 'danger' ||
-            project.health.tone === 'warning' ||
-            project.health.key === 'paused')
-      ).length
-    : 0;
-
-  const openCreate = () => {
+  const resetFilters = () => {
     const next = new URLSearchParams(searchParams);
-    next.set('new', '1');
+    ['status', 'q', 'mine', 'owner', 'priority', 'health', 'archived', 'page'].forEach((key) => next.delete(key));
     setSearchParams(next);
+    setSearch('');
   };
 
+  const effectiveOrder = state.order || defaultOrder(state.sort);
+  const statusTabValue = (state.status || 'all') as (typeof STATUS_TABS)[number]['key'];
+
+  const pageItems = items;
+  const total = listData?.total ?? 0;
+  const page = listData?.page ?? state.page;
+  const pageCount = listData ? Math.max(1, Math.ceil(listData.total / listData.size)) : 1;
+  const paging: Pagination<ProjectListItem> = {
+    page,
+    pageCount,
+    pageSize: state.size,
+    total,
+    from: total ? (page - 1) * state.size + 1 : 0,
+    to: Math.min(page * state.size, total),
+    items: pageItems,
+    setPage,
+    setPageSize
+  };
+
+  const allSelected = pageItems.length > 0 && pageItems.every((project) => selected.includes(project.id));
+  const someSelected = pageItems.some((project) => selected.includes(project.id));
+  const toggleAll = (checked: boolean) => {
+    if (checked) setSelected(pageItems.map((project) => project.id));
+    else setSelected([]);
+  };
+  const toggleOne = (id: number, checked: boolean) =>
+    setSelected((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((item) => item !== id)));
+
+  const runSingleArchive = async (project: ProjectListItem, action: 'archive' | 'unarchive') => {
+    try {
+      const result = await api.bulkProjects({ ids: [project.id], action });
+      toast(
+        result.failed.length
+          ? result.failed[0].message
+          : action === 'archive'
+            ? `已归档 ${project.code}`
+            : `已恢复 ${project.code}`,
+        result.failed.length ? 'error' : 'success'
+      );
+      reload();
+    } catch (requestError) {
+      toast(requestError instanceof ApiError ? requestError.message : '操作失败，请稍后重试', 'error');
+    }
+  };
+
+  const copyLink = async (project: ProjectListItem) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/projects/${project.id}`);
+      toast('项目链接已复制');
+    } catch {
+      toast('复制失败，请手动复制地址栏链接', 'error');
+    }
+  };
+
+  const exportCsv = () =>
+    downloadCsv(
+      `项目-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: '编号', value: (project: ProjectListItem) => project.code },
+        { label: '项目名称', value: (project) => project.name },
+        { label: '负责人', value: (project) => project.owner },
+        { label: '状态', value: (project) => project.status },
+        { label: '优先级', value: (project) => project.priority },
+        { label: '进度', value: (project) => `${project.progress}%` },
+        { label: '开始日期', value: (project) => project.startDate ?? '' },
+        { label: '截止日期', value: (project) => project.endDate ?? '' },
+        { label: '剩余/逾期', value: (project) => remainingLabel(project.daysLeft, project.endDate) },
+        { label: '健康度', value: (project) => project.health.label },
+        { label: '风险原因', value: (project) => project.riskReasons.join('；') }
+      ],
+      pageItems
+    );
+
+  const newParam = searchParams.get('new');
+  const quickOpen = newParam === 'quick';
+  const createOpen = newParam === '1';
+
+  const openNewParam = (value: 'quick' | '1') => {
+    const next = new URLSearchParams(searchParams);
+    next.set('new', value);
+    setSearchParams(next);
+    setCreateMenu(false);
+  };
   const closeCreate = () => {
     const next = new URLSearchParams(searchParams);
     next.delete('new');
@@ -401,29 +464,6 @@ export default function Projects() {
     next.delete('requirementIds');
     setSearchParams(next, { replace: true });
   };
-
-  const exportCsv = () =>
-    downloadCsv(
-      `项目-${new Date().toISOString().slice(0, 10)}.csv`,
-      [
-        { label: '编号', value: (project: Project) => project.code },
-        { label: '项目名称', value: (project) => project.name },
-        { label: '负责人', value: (project) => project.owner },
-        { label: '状态', value: (project) => PROJECT_STATUS_META[project.status]?.label ?? project.status },
-        { label: '优先级', value: (project) => project.priority },
-        { label: '进度', value: (project) => `${project.progress}%` },
-        { label: '开始日期', value: (project) => project.startDate ?? '' },
-        { label: '截止日期', value: (project) => project.endDate ?? '' },
-        { label: '剩余/逾期', value: (project) => projectTimeLabel(project) },
-        { label: '任务完成', value: (project) => `${project.taskStats.done}/${project.taskStats.total}` },
-        { label: '阻塞任务', value: (project) => project.taskStats.blocked },
-        { label: '逾期任务', value: (project) => project.taskStats.overdue }
-      ],
-      sorted
-    );
-
-  /** 创建弹窗由 URL 驱动：/projects/new 会重定向到 ?new=1，刷新或分享链接都能还原 */
-  const createOpen = searchParams.get('new') === '1';
   const createRequirementIds = useMemo(() => {
     const ids = (searchParams.get('requirementIds') ?? '')
       .split(',')
@@ -433,6 +473,37 @@ export default function Projects() {
     return Array.from(new Set(ids));
   }, [searchParams]);
 
+  const activeMetric: 'all' | 'in_progress' | 'risk' | 'completed' =
+    state.mine === 'risk' ? 'risk' : state.status === 'in_progress' ? 'in_progress' : state.status === 'completed' ? 'completed' : state.status ? 'all' : 'all';
+
+  const metricClick = (key: 'all' | 'in_progress' | 'risk' | 'completed') => {
+    if (key === 'risk') updateParams({ mine: 'risk', status: null });
+    else if (key === 'in_progress') updateParams({ status: 'in_progress', mine: null });
+    else if (key === 'completed') updateParams({ status: 'completed', mine: null });
+    else updateParams({ status: null, mine: null });
+  };
+
+  const emptyState = (() => {
+    if (state.mine) {
+      return {
+        title: '「我的」视图下暂无项目',
+        description: '换了视角或清空筛选后再看看；「我参与」不会扩大你的数据可见范围。'
+      };
+    }
+    if (state.archived === '1') {
+      return { title: '暂无已归档项目', description: '只有已完成或已中止的项目可以归档。' };
+    }
+    if (hasFilters) {
+      return { title: '筛选无结果', description: '当前筛选条件下没有项目，试试放宽条件或重置筛选。' };
+    }
+    return {
+      title: '还没有项目',
+      description: canCreate
+        ? '可以从待立项的需求创建立项，也可以快速创建一个新项目。'
+        : '当前可见范围内暂无项目，可联系具备创建项目权限的成员发起立项。'
+    };
+  })();
+
   return (
     <div className="page">
       <PageHeader
@@ -441,22 +512,73 @@ export default function Projects() {
         description="从需求立项到任务交付，持续看清项目进度、风险与团队节奏。"
         actions={
           <>
-            <button className="btn btn-secondary" onClick={exportCsv} disabled={!sorted.length}>
+            <Button variant="secondary" onClick={exportCsv} disabled={!pageItems.length}>
               <Download size={15} />
               导出 CSV
-            </button>
+            </Button>
             {canCreate && (
-              <button className="btn btn-primary" onClick={openCreate}>
-                <Plus size={16} />
-                创建项目
-              </button>
+              <div className="relative inline-flex">
+                <Button variant="primary" onClick={() => openNewParam('quick')}>
+                  <Sparkles size={15} />
+                  快速创建
+                </Button>
+                <Button
+                  variant="primary"
+                  className="ml-[-1px] rounded-l-none! px-2!"
+                  aria-label="更多创建方式"
+                  aria-expanded={createMenu}
+                  onClick={() => setCreateMenu((value) => !value)}
+                >
+                  <ChevronDown size={14} />
+                </Button>
+                {createMenu && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="关闭创建菜单"
+                      className="fixed inset-0 z-10 cursor-default border-0 bg-transparent"
+                      onClick={() => setCreateMenu(false)}
+                    />
+                    <div className="absolute top-10 right-0 z-20 min-w-[168px] overflow-hidden rounded-[9px] border border-solid border-[var(--line)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]">
+                      <button
+                        type="button"
+                        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+                        onClick={() => openNewParam('quick')}
+                      >
+                        <Sparkles size={13} /> 快速创建
+                      </button>
+                      <button
+                        type="button"
+                        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+                        onClick={() => openNewParam('1')}
+                      >
+                        <Plus size={13} /> 详细创建
+                      </button>
+                      <button
+                        type="button"
+                        className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2 text-left text-[length:var(--text-meta)] text-[var(--ink-700)] hover:bg-[var(--hover-surface)]"
+                        onClick={() => {
+                          setCreateMenu(false);
+                          navigate('/requirements?status=approved');
+                        }}
+                      >
+                        <FolderPlus size={13} /> 从需求立项
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </>
         }
       />
 
       <div className="metric-row">
-        <div className="metric is-static">
+        <button
+          type="button"
+          className={`metric ${activeMetric === 'all' ? 'is-active' : ''}`}
+          onClick={() => metricClick('all')}
+        >
           <span className="metric-icon icon-neutral">
             <FileText size={16} />
           </span>
@@ -464,8 +586,12 @@ export default function Projects() {
             <span>全部项目</span>
             <strong>{counts?.all ?? 0}</strong>
           </div>
-        </div>
-        <div className="metric is-static">
+        </button>
+        <button
+          type="button"
+          className={`metric ${activeMetric === 'in_progress' ? 'is-active' : ''}`}
+          onClick={() => metricClick('in_progress')}
+        >
           <span className="metric-icon icon-info">
             <Clock3 size={16} />
           </span>
@@ -473,17 +599,25 @@ export default function Projects() {
             <span>进行中</span>
             <strong>{counts?.in_progress ?? 0}</strong>
           </div>
-        </div>
-        <div className="metric is-static">
+        </button>
+        <button
+          type="button"
+          className={`metric ${activeMetric === 'risk' ? 'is-active' : ''}`}
+          onClick={() => metricClick('risk')}
+        >
           <span className="metric-icon icon-warning">
             <CircleAlert size={16} />
           </span>
           <div>
             <span>风险项目</span>
-            <strong>{riskCount}</strong>
+            <strong>{risk.data?.total ?? 0}</strong>
           </div>
-        </div>
-        <div className="metric is-static">
+        </button>
+        <button
+          type="button"
+          className={`metric ${activeMetric === 'completed' ? 'is-active' : ''}`}
+          onClick={() => metricClick('completed')}
+        >
           <span className="metric-icon icon-success">
             <CheckCircle2 size={16} />
           </span>
@@ -491,33 +625,136 @@ export default function Projects() {
             <span>已完成</span>
             <strong>{counts?.completed ?? 0}</strong>
           </div>
-        </div>
+        </button>
       </div>
 
-      <div className="panel mb-5 flex flex-wrap items-center justify-between gap-[18px] rounded-xl! px-[13px] py-2.5 shadow-[var(--shadow-sm)]! max-[1181px]:flex-col max-[1181px]:items-stretch max-[1181px]:p-2.5">
-        <Tabs
-          variant="segmented"
-          ariaLabel="按项目状态筛选"
-          items={tabs.map((tab) => ({
-            key: tab.key,
-            label: tab.label,
-            count: data?.counts[tab.key] ?? 0
-          }))}
-          value={activeTab}
-          onChange={setActiveTab}
-        />
-        <div className="ml-auto flex min-w-0 flex-none items-center gap-2.5 max-[1181px]:ml-0 max-[1181px]:w-full max-[1181px]:max-w-none max-[1181px]:flex-[0_1_auto]">
-          <SearchChips
-            className="project-search"
-            tokens={searchTokens}
-            value={search}
-            onChange={setSearch}
-            onCommit={addKeyword}
-            placeholder={
-              keywords.length ? '继续搜索，回车生成标签' : '搜索项目、编号或负责人'
-            }
-            ariaLabel="搜索项目"
+      <div className="panel mb-4 flex flex-col gap-3 rounded-xl! px-3.5 py-3 shadow-[var(--shadow-sm)]!">
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs
+            variant="segmented"
+            ariaLabel="切换列表或看板"
+            items={[
+              { key: 'list', label: <span className="inline-flex items-center gap-1.5"><List size={13} /> 列表</span> },
+              { key: 'board', label: <span className="inline-flex items-center gap-1.5"><LayoutGrid size={13} /> 看板</span> }
+            ]}
+            value={state.view}
+            onChange={(next) => updateParams({ view: next === 'board' ? 'board' : null })}
           />
+          <span className="h-5 w-px bg-[var(--line)]" />
+          <div className="segmented segmented-strip inline-flex" role="radiogroup" aria-label="我的视图">
+            {MINE_ITEMS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="radio"
+                aria-checked={(state.mine || 'all') === item.key}
+                className={(state.mine || 'all') === item.key ? 'active' : ''}
+                onClick={() => updateParams({ mine: item.key === 'all' ? null : item.key })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-2.5">
+            <SearchChips
+              className="project-search"
+              tokens={searchTokens}
+              value={search}
+              onChange={setSearch}
+              onCommit={addKeyword}
+              placeholder={keywords.length ? '继续搜索，回车生成标签' : '搜索项目、编号或负责人'}
+              ariaLabel="搜索项目"
+            />
+            <details className="relative">
+              <summary className="btn btn-secondary btn-sm list-none cursor-pointer">
+                <SlidersHorizontal size={13} /> 更多筛选
+                {moreFilterCount > 0 && <Badge tone="info">{moreFilterCount}</Badge>}
+              </summary>
+              <div className="absolute top-9 right-0 z-20 w-[280px] rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)]">
+                <label className="mb-2 flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
+                  负责人
+                  <Select
+                    value={state.owner}
+                    options={[{ value: '', label: '全部' }, ...MEMBERS.map((member) => ({ value: member.name, label: member.name }))]}
+                    onChange={(value) => updateParams({ owner: value })}
+                    ariaLabel="按负责人筛选"
+                    triggerClassName="min-w-[130px]"
+                  />
+                </label>
+                <label className="mb-2 flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
+                  优先级
+                  <Select
+                    value={state.priority}
+                    options={[
+                      { value: '', label: '全部' },
+                      ...PRIORITIES.map((priority) => ({
+                        value: priority,
+                        label: PRIORITY_META[priority].label,
+                        dotTone: PRIORITY_META[priority].tone
+                      }))
+                    ]}
+                    onChange={(value) => updateParams({ priority: value })}
+                    ariaLabel="按优先级筛选"
+                    triggerClassName="min-w-[110px]"
+                  />
+                </label>
+                <label className="mb-2 flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
+                  健康度
+                  <Select
+                    value={state.health}
+                    options={[{ value: '', label: '全部' }, ...HEALTH_OPTIONS]}
+                    onChange={(value) => updateParams({ health: value })}
+                    ariaLabel="按健康度筛选"
+                    triggerClassName="min-w-[120px]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
+                  归档
+                  <Select
+                    value={state.archived}
+                    options={[
+                      { value: '0', label: '未归档（默认）' },
+                      { value: '1', label: '已归档' },
+                      { value: 'all', label: '全部' }
+                    ]}
+                    onChange={(value) => updateParams({ archived: value === '0' ? null : value })}
+                    ariaLabel="归档范围"
+                    triggerClassName="min-w-[130px]"
+                  />
+                </label>
+                <button type="button" className="btn btn-ghost btn-sm mt-2 w-full" onClick={resetFilters}>
+                  清空筛选
+                </button>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs
+            variant="segmented"
+            ariaLabel="按项目状态筛选"
+            items={STATUS_TABS.map((tab) => ({
+              key: tab.key,
+              label: tab.label,
+              count:
+                tab.key === 'all'
+                  ? counts?.all ?? 0
+                  : counts?.[tab.key as keyof ProjectListCounts] ?? 0
+            }))}
+            value={statusTabValue}
+            onChange={(key) =>
+              updateParams({
+                status: key === 'all' ? null : key,
+                mine: state.mine === 'risk' && key !== 'all' ? null : state.mine || null
+              })
+            }
+          />
+          {hasFilters && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+              重置筛选
+            </button>
+          )}
         </div>
       </div>
 
@@ -526,66 +763,233 @@ export default function Projects() {
           <LoadingBlock label="正在加载项目…" />
         </div>
       ) : error ? (
-        <ErrorBlock message={error} onRetry={reload} />
-      ) : filtered.length === 0 ? (
+        <div className="panel p-4">
+          <ErrorBlock message={error} onRetry={reload} />
+          {errorCode?.startsWith('INVALID_') && (
+            <div className="mt-3 text-center">
+              <Button variant="secondary" size="sm" onClick={resetFilters}>
+                重置筛选
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : state.view === 'board' ? (
+        <ProjectBoard
+          data={boardData}
+          loading={loading}
+          onOpenMore={(status) => updateParams({ status, view: null })}
+        />
+      ) : pageItems.length === 0 ? (
         <div className="panel">
           <EmptyState
             icon={FolderKanban}
-            title={keywords.length ? '没有找到匹配的项目' : '当前筛选下暂无项目'}
-            description={
-              keywords.length
-                ? '尝试其他关键词，或清除搜索标签查看全部项目。'
-                : canCreate
-                  ? '可以从待立项的需求创建立项，也可以直接创建一个新项目。'
-                  : '当前可见范围内暂无项目，可联系具备创建项目权限的成员发起立项。'
-            }
+            title={emptyState.title}
+            description={emptyState.description}
             action={
-              keywords.length ? (
-                <button className="btn btn-secondary btn-sm" onClick={clearSearch}>
-                  清空搜索
-                </button>
+              hasFilters ? (
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  重置筛选
+                </Button>
               ) : canCreate ? (
-                <button className="btn btn-primary btn-sm" onClick={openCreate}>
-                  <FolderPlus size={14} /> 创建项目
-                </button>
+                <Button variant="primary" size="sm" onClick={() => openNewParam('quick')}>
+                  <FolderPlus size={14} /> 快速创建
+                </Button>
               ) : undefined
             }
           />
         </div>
       ) : (
         <div className="panel overflow-hidden">
-          <div role="table" aria-label="项目列表" aria-rowcount={sorted.length}>
-            <div role="row" className={TABLE_HEAD}>
-              <span role="columnheader" aria-sort={sort.key === 'name' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <SortButton label="项目" active={sort.key === 'name'} dir={sort.dir} onClick={() => toggle('name')} />
-              </span>
-              <span role="columnheader" aria-sort={sort.key === 'owner' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <SortButton label="负责人" active={sort.key === 'owner'} dir={sort.dir} onClick={() => toggle('owner')} />
-              </span>
-              <span role="columnheader" aria-sort={sort.key === 'due' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <SortButton label="周期 / 进度" active={sort.key === 'due'} dir={sort.dir} onClick={() => toggle('due')} />
-              </span>
-              <span role="columnheader" aria-sort={sort.key === 'progress' ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <SortButton label="任务" active={sort.key === 'progress'} dir={sort.dir} onClick={() => toggle('progress')} />
-              </span>
-              <span role="columnheader" aria-label="查看详情" />
-            </div>
-            <div role="rowgroup">
-              {paging.items.map((project) => (
-                <ProjectRow key={project.id} project={project} />
-              ))}
+          <div className="overflow-x-auto">
+            <div role="table" aria-label="项目列表" className="min-w-[720px]">
+              <div role="row" className={TABLE_HEAD}>
+                <span role="columnheader">
+                  <Checkbox
+                    checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                    onCheckedChange={(value) => toggleAll(value === true)}
+                    aria-label="选择当前页全部项目"
+                  />
+                </span>
+                <span role="columnheader" aria-sort={state.sort === 'name' ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <SortButton label="项目" active={state.sort === 'name'} dir={effectiveOrder} onClick={() => toggleSort('name')} />
+                </span>
+                <span role="columnheader" aria-sort={state.sort === 'owner' ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <SortButton label="负责人" active={state.sort === 'owner'} dir={effectiveOrder} onClick={() => toggleSort('owner')} />
+                </span>
+                <span role="columnheader" aria-sort={state.sort === 'dueDate' ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <SortButton label="周期 / 剩余" active={state.sort === 'dueDate'} dir={effectiveOrder} onClick={() => toggleSort('dueDate')} />
+                </span>
+                <span role="columnheader" aria-sort={state.sort === 'progress' ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <SortButton label="进度" active={state.sort === 'progress'} dir={effectiveOrder} onClick={() => toggleSort('progress')} />
+                </span>
+                <span role="columnheader">健康</span>
+                <span role="columnheader">下一步</span>
+                <span role="columnheader" aria-sort={state.sort === 'updatedAt' ? (effectiveOrder === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <SortButton label="更新于" active={state.sort === 'updatedAt'} dir={effectiveOrder} onClick={() => toggleSort('updatedAt')} />
+                </span>
+                <span role="columnheader" aria-label="行操作" />
+              </div>
+              <div role="rowgroup">
+                {pageItems.map((project) => {
+                  const hints = projectHints(project);
+                  const archived = Boolean(project.archivedAt);
+                  const closed = project.status === 'completed' || project.status === 'aborted';
+                  return (
+                    <div
+                      role="row"
+                      key={project.id}
+                      className={`${TABLE_ROW} ${archived ? 'opacity-65' : ''} ${
+                        selected.includes(project.id) ? 'bg-[var(--accent-50)]' : ''
+                      }`}
+                    >
+                      <div role="cell" className="flex items-center">
+                        <Checkbox
+                          checked={selected.includes(project.id)}
+                          onCheckedChange={(value) => toggleOne(project.id, value === true)}
+                          aria-label={`选择项目 ${project.name}`}
+                        />
+                      </div>
+                      <div role="cell" className="min-w-0">
+                        <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                          <span className="project-code">{project.code}</span>
+                          <PriorityBadge priority={project.priority} />
+                          {project.mergedCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-[4px] border border-solid border-[var(--accent-200)] bg-[var(--accent-50)] px-1.5 text-[length:var(--text-meta)] text-[var(--accent-700)]"
+                              title={`由 ${project.mergedCount + 1} 条需求合并立项`}
+                            >
+                              <GitMerge size={11} /> 合并 {project.mergedCount + 1}
+                            </span>
+                          )}
+                          {archived && <Badge tone="neutral">已归档</Badge>}
+                          {project.pendingForMe && <Badge tone="warning" dot>待你处理</Badge>}
+                        </div>
+                        <h3 className="m-0 truncate text-[13px] font-semibold text-[var(--ink-900)]">
+                          <Link to={`/projects/${project.id}`} className="text-inherit no-underline hover:text-[var(--accent-700)]">
+                            {project.name}
+                          </Link>
+                        </h3>
+                        <p className="mt-0.5 line-clamp-1 text-[length:var(--text-meta)] text-[var(--ink-400)]">
+                          {project.description || '暂未填写项目概述'}
+                        </p>
+                        {hints.length > 0 && (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[length:var(--text-meta)] text-[var(--ink-500)]">
+                            {hints.slice(0, 2).map((hint) => (
+                              <span key={hint} className="inline-flex items-center gap-0.5">
+                                <CircleAlert size={10} className="text-[var(--warning-600)]" /> {hint}
+                              </span>
+                            ))}
+                            {hints.length > 2 && (
+                              <span title={hints.slice(2).join('、')}>+{hints.length - 2}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div role="cell" className="flex min-w-0 items-center gap-1.5">
+                        <Avatar name={project.owner} size={24} />
+                        <span className="truncate text-[length:var(--text-meta)] text-[var(--ink-700)]">{project.owner}</span>
+                      </div>
+                      <div role="cell" className="flex min-w-0 flex-col gap-0.5 text-[length:var(--text-meta)] text-[var(--ink-500)]">
+                        <span
+                          className="inline-flex items-center gap-1 truncate"
+                          title={formatDateRange(project.startDate, project.endDate)}
+                        >
+                          <CalendarDays size={11} />
+                          {formatDateRange(project.startDate, project.endDate)}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            !closed && project.daysLeft !== null && project.daysLeft < 0 ? 'text-[var(--danger-600)]' : ''
+                          }`}
+                          title={
+                            project.status === 'completed'
+                              ? '已完成'
+                              : project.status === 'aborted'
+                                ? '已中止'
+                                : remainingLabel(project.daysLeft, project.endDate)
+                          }
+                        >
+                          <Timer size={11} />
+                          {project.status === 'completed'
+                            ? '已完成'
+                            : project.status === 'aborted'
+                              ? '已中止'
+                              : remainingLabel(project.daysLeft, project.endDate)}
+                        </span>
+                      </div>
+                      <div role="cell" className="flex min-w-0 flex-col gap-1">
+                        <div className="flex items-baseline justify-between gap-1">
+                          <strong className="text-[length:var(--text-meta)] text-[var(--ink-800)]">{project.progress}%</strong>
+                          <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">
+                            计划 {project.expectedProgress}%
+                          </span>
+                        </div>
+                        <ProgressBar
+                          value={project.progress}
+                          tone={project.health.tone === 'danger' ? 'danger' : project.health.tone === 'warning' ? 'warning' : 'accent'}
+                          height={5}
+                          label={`${project.name} 确认进度`}
+                        />
+                        <span className="inline-flex items-center gap-1 text-[length:var(--text-meta)] text-[var(--ink-400)]">
+                          <ListChecks size={10} /> {project.taskStats.done}/{project.taskStats.total || 0} 任务
+                        </span>
+                      </div>
+                      <div role="cell" className="min-w-0">
+                        <ProjectHealthCell project={project} />
+                      </div>
+                      <div role="cell" className="min-w-0">
+                        <ProjectNextAction project={project} />
+                      </div>
+                      <div role="cell" className="text-[length:var(--text-meta)] text-[var(--ink-400)]">
+                        {formatDateTime(project.updatedAt)}
+                      </div>
+                      <div role="cell">
+                        <RowMenu
+                          project={project}
+                          canBulk={canBulk}
+                          onArchive={(item) => runSingleArchive(item, 'archive')}
+                          onUnarchive={(item) => runSingleArchive(item, 'unarchive')}
+                          onCopy={copyLink}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-4 border-x-0 border-b-0 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-[22px] py-3 text-[length:var(--text-meta)] text-[var(--ink-400)] max-[701px]:flex-col max-[701px]:items-start max-[701px]:gap-1 max-[701px]:px-4 max-[701px]:py-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-solid border-[var(--line)] bg-[var(--surface-soft)] px-4 py-3 text-[length:var(--text-meta)] text-[var(--ink-400)]">
             <span>项目进度按叶子任务工时加权自动计算</span>
-            <Pager state={paging} unit="个项目" sizes={[24, 48, 0]} flush />
+            <Pager state={paging} unit="个项目" sizes={PAGE_SIZES} flush />
           </div>
         </div>
+      )}
+
+      {canBulk && state.view === 'list' && (
+        <ProjectBulkBar
+          selected={selected}
+          onClear={() => setSelected([])}
+          onDone={() => {
+            setSelected([]);
+            reload();
+          }}
+        />
       )}
 
       {createOpen && (
         <ProjectFormModal requirementIds={createRequirementIds} onClose={closeCreate} />
       )}
+
+      <ProjectQuickCreateModal
+        open={quickOpen}
+        defaultOwner={actor?.name || ''}
+        onClose={closeCreate}
+        onCreated={(project) => {
+          closeCreate();
+          reload();
+          navigate(`/projects/${project.id}`);
+        }}
+      />
     </div>
   );
 }
