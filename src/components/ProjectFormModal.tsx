@@ -15,8 +15,9 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-import { api } from '../lib/api';
-import { MEMBERS, PRIORITIES, PRIORITY_META, REQUIREMENT_STATUS_META, roleOf } from '../lib/constants';
+import { api, ApiError } from '../lib/api';
+import { PRIORITIES, PRIORITY_META, REQUIREMENT_STATUS_META } from '../lib/constants';
+import { loadMemberDirectory, membersForScope, useMemberDirectory } from '../lib/memberDirectory';
 import { addDays, formatDate, toDateInput } from '../lib/format';
 import type { Priority, Requirement } from '../lib/types';
 import { useSession } from '../lib/session';
@@ -163,7 +164,7 @@ function DraftTaskModal({
 
   const assigneeOptions =
     form.assignee && !roster.some((member) => member.name === form.assignee)
-      ? [{ name: form.assignee, role: roleOf(form.assignee) }, ...roster]
+      ? [{ name: form.assignee, role: '' }, ...roster]
       : roster;
 
   return (
@@ -363,11 +364,23 @@ export default function ProjectFormModal({
     return can('project:create');
   }, [can, requirements]);
 
-  // 花名册候选项；兼容需求提出人等历史数据不在花名册中的情况
-  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  // R-B2：负责人候选来自服务端成员目录（active、非服务账号），不再对种子花名册做快照
+  const directory = useMemberDirectory();
+  const roster = useMemo(
+    () =>
+      membersForScope(directory.members, actor).map((member) => ({
+        name: member.name,
+        role: member.roleLabel || ''
+      })),
+    [directory.members, actor]
+  );
+  const directoryBlocked =
+    directory.status === 'loading' ||
+    directory.status === 'error' ||
+    (directory.status === 'ready' && roster.length === 0);
   const ownerOptions =
     form.owner && !roster.some((member) => member.name === form.owner)
-      ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]
+      ? [{ name: form.owner, role: '' }, ...roster]
       : roster;
 
   const update = (key: keyof typeof form, value: string) => {
@@ -658,6 +671,12 @@ export default function ProjectFormModal({
       onClose();
       navigate(`/projects/${project.id}`, { replace: true });
     } catch (requestError) {
+      const apiError = requestError instanceof ApiError ? requestError : null;
+      // 服务端统一成员校验器（active + 非服务账号 + 部门规则）拒绝时，回到第一步定位到负责人字段
+      if (apiError?.field === 'owner') {
+        setErrors((prev) => ({ ...prev, owner: apiError.message }));
+        setStep(1);
+      }
       setError((requestError as Error).message);
     } finally {
       setSubmitting(false);
@@ -988,9 +1007,24 @@ export default function ProjectFormModal({
                     update('owner', value as string);
                   }}
                   mode="single"
-                  placeholder="输入姓名或角色搜索项目负责人…"
+                  placeholder={directory.status === 'loading' ? '成员加载中…' : '输入姓名或角色搜索项目负责人…'}
+                  disabled={directoryBlocked}
                 />
                 {errors.owner && <span className="field-error">{errors.owner}</span>}
+                {(directory.status === 'error' || (directory.status === 'ready' && roster.length === 0)) && (
+                  <p className="form-hint mt-1 flex flex-wrap items-center gap-2 text-[var(--danger-700)]">
+                    {directory.status === 'error'
+                      ? `成员目录加载失败：${directory.error || '请稍后重试'}`
+                      : '成员目录为空，无法选择负责人'}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => void loadMemberDirectory()}
+                    >
+                      重新加载
+                    </button>
+                  </p>
+                )}
               </FormField>
               <FormField label="优先级">
                 <Select

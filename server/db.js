@@ -29,6 +29,12 @@ import {
   MEMBER_DEPARTMENTS
 } from './rbac.js';
 import { CURRENT_USER, assigneeColumns } from './domain.js';
+import { hashPassword, randomPassword } from './password.js';
+import { seedMenus } from './menus.js';
+import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
+import { runP2bMigrations } from './p2b-migration.js';
+import { runP2cMigrations } from './p2c-migration.js';
+import { runP2dMigrations } from './p2d-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -2320,7 +2326,7 @@ function migrateWorkProgress() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2449,7 +2455,7 @@ function migrateExecution() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2475,7 +2481,7 @@ function migrateReportReapply() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
   }
   ensureColumn('dailyReports', 'reapplyPending', 'INTEGER NOT NULL DEFAULT 0');
@@ -2513,7 +2519,7 @@ function migrateStage3Health() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2531,7 +2537,7 @@ function migrateWorkProgressConfig() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2547,7 +2553,7 @@ function migrateAlertLifecycle() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
   }
   ensureColumn('alerts', 'resolvedAt', 'TEXT');
@@ -2580,11 +2586,18 @@ ensureColumn('projects', 'completedAt', 'TEXT');
 // P1 项目归档：只新增列、索引与 schema 版本，既有字段一律不改
 ensureColumn('projects', 'archivedAt', 'TEXT');
 ensureColumn('projects', 'archivedBy', 'TEXT');
+// P2a 项目状态机：乐观锁版本、暂停留痕与状态变更原因（只增列，不改既有字段）
+ensureColumn('projects', 'version', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('projects', 'pausedAt', 'TEXT');
+ensureColumn('projects', 'pauseReason', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('projects', 'statusChangedAt', 'TEXT');
+ensureColumn('projects', 'statusReason', "TEXT NOT NULL DEFAULT ''");
 db.exec(`
   CREATE TABLE IF NOT EXISTS schemaMeta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_projects_archived_status ON projects(archivedAt, status);
   CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner);
   CREATE INDEX IF NOT EXISTS idx_projects_status_updated ON projects(status, updatedAt);
+  CREATE INDEX IF NOT EXISTS idx_projects_status_changed ON projects(status, statusChangedAt);
 `);
 db.prepare(
   `INSERT INTO schemaMeta (key, value) VALUES ('projects', '2026.12.p1')
@@ -2683,3 +2696,525 @@ backfillTaskAssignees();
 function backfillProjectCompletedAt() {
   db.prepare("UPDATE projects SET completedAt = updatedAt WHERE status = 'completed' AND completedAt IS NULL").run();
 }
+
+/**
+ * P0a：身份底座迁移。
+ * 只新增用户凭据列、会话/登录尝试表与菜单表，不改业务表结构。
+ * 幂等：已有 passwordHash 的账号不覆盖密码；重复启动不会重复打印初始密码。
+ */
+function migrateAuthFoundation() {
+  for (const [name, definition] of Object.entries({
+    username: 'TEXT',
+    passwordHash: 'TEXT',
+    passwordUpdatedAt: 'TEXT',
+    mustChangePassword: 'INTEGER NOT NULL DEFAULT 0',
+    failedLoginCount: 'INTEGER NOT NULL DEFAULT 0',
+    lockedUntil: 'TEXT',
+    lastLoginAt: 'TEXT',
+    // 服务账号标记：1=仅用于 Agent 令牌与审计，不可登录、不参与初始密码生成
+    isService: 'INTEGER NOT NULL DEFAULT 0'
+  })) {
+    ensureColumn('systemUsers', name, definition);
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS authSessions (
+      id TEXT PRIMARY KEY,
+      tokenHash TEXT NOT NULL UNIQUE,
+      userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
+      createdAt TEXT NOT NULL,
+      lastSeenAt TEXT NOT NULL,
+      lastRenewedAt TEXT NOT NULL DEFAULT '',
+      idleExpiresAt TEXT NOT NULL,
+      absoluteExpiresAt TEXT NOT NULL,
+      revokedAt TEXT,
+      ip TEXT NOT NULL DEFAULT '',
+      userAgent TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_authSessions_user ON authSessions(userId, revokedAt);
+    CREATE INDEX IF NOT EXISTS idx_authSessions_expiry ON authSessions(idleExpiresAt);
+
+    CREATE TABLE IF NOT EXISTS loginAttempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
+      success INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_loginAttempts_user ON loginAttempts(username, createdAt);
+    CREATE INDEX IF NOT EXISTS idx_loginAttempts_ip ON loginAttempts(ip, createdAt);
+  `);
+
+  // 会话滑动续期时间（R-I3）：与 lastSeenAt 解耦，避免持续活跃时永不续期
+  ensureColumn('authSessions', 'lastRenewedAt', "TEXT NOT NULL DEFAULT ''");
+
+  // 登录名回填：优先 employeeId，其次姓名；冲突追加 -<id>
+  const users = db.prepare('SELECT id, name, employeeId, username FROM systemUsers ORDER BY id').all();
+  const taken = new Set(
+    users
+      .map((user) => (user.username || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const adminRow = db
+    .prepare(
+      `SELECT u.id FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+       WHERE r.key = 'admin' ORDER BY u.id LIMIT 1`
+    )
+    .get();
+  const assign = db.prepare('UPDATE systemUsers SET username = ?, updatedAt = ? WHERE id = ?');
+
+  const claim = (row, preferred) => {
+    const base = String(preferred || row.employeeId || row.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '');
+    const fallback = base || `user-${row.id}`;
+    let candidate = fallback;
+    if (taken.has(candidate)) candidate = `${fallback}-${row.id}`;
+    taken.add(candidate);
+    assign.run(candidate, new Date().toISOString(), row.id);
+  };
+
+  const adminUsername = String(process.env.PMS_ADMIN_USERNAME || 'admin')
+    .trim()
+    .toLowerCase();
+  for (const user of users) {
+    if (user.username) continue;
+    claim(user, user.id === adminRow?.id ? adminUsername : '');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_systemUsers_username ON systemUsers(username)');
+
+  const mode = String(process.env.PMS_INITIAL_PASSWORD_MODE || 'random').toLowerCase();
+  const generated = [];
+  if (mode !== 'none') {
+    const rows = db
+      .prepare(
+        `SELECT id, name, username, status, passwordHash FROM systemUsers
+         WHERE passwordHash IS NULL AND status = 'active' AND COALESCE(isService, 0) = 0
+           AND name NOT LIKE 'service:%' ORDER BY id`
+      )
+      .all();
+    const updatePassword = db.prepare(
+      `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
+         failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
+    );
+    const stamp = new Date().toISOString();
+    for (const row of rows) {
+      const isAdmin = row.id === adminRow?.id;
+      const englishMode = mode === 'env' ? String(process.env.PMS_INITIAL_PASSWORD || '').trim() : '';
+      const password =
+        (isAdmin ? String(process.env.PMS_ADMIN_INITIAL_PASSWORD || '').trim() : '') ||
+        englishMode ||
+        randomPassword(isAdmin ? 20 : 16);
+      updatePassword.run(hashPassword(password), stamp, stamp, row.id);
+      generated.push({ ...row, password, isAdmin });
+    }
+  }
+
+  const adminCredential = generated.find((row) => row.isAdmin);
+  if (adminCredential) {
+    const line = `账号：${adminCredential.username}\n初始密码：${adminCredential.password}\n首次登录后必须修改密码，修改成功后请删除本文件。\n`;
+    fs.writeFileSync(path.join(dataDir, 'initial-credentials-admin.txt'), line, { mode: 0o600 });
+    try {
+      fs.chmodSync(path.join(dataDir, 'initial-credentials-admin.txt'), 0o600);
+    } catch {
+      /* 文件系统不支持 chmod 时保持默认权限 */
+    }
+    console.log(
+      `[auth] 种子管理员初始凭据（仅本次打印，请立即保存）：${adminCredential.username} / ${adminCredential.password}`
+    );
+  }
+
+  const others = generated.filter((row) => !row.isAdmin);
+  if (others.length) {
+    const file = path.join(dataDir, 'initial-credentials.csv');
+    // 合并而不是覆盖：后续迁移新增账号时不能冲掉已有临时密码
+    const existing = new Map();
+    try {
+      const lines = fs.readFileSync(file, 'utf8').split('\n').slice(1);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+        const values = cells.slice(0, 3).map((cell) =>
+          cell.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')
+        );
+        if (values[1]) existing.set(values[1], values);
+      }
+    } catch {
+      /* 首次生成时没有历史文件 */
+    }
+    for (const row of others) existing.set(row.username, [row.name, row.username, row.password]);
+    const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = ['name,username,tempPassword', ...[...existing.values()].map((row) => row.map(quote).join(','))];
+    fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch {
+      /* 文件系统不支持 chmod 时保持默认权限 */
+    }
+    console.log(`[auth] 已为 ${others.length} 位成员生成初始密码：data/initial-credentials.csv（0600）`);
+  }
+
+  seedMenus(db);
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a', '2026.12.p0a.2')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+/**
+ * P0a 补丁：Agent/MCP 令牌与调用审计。
+ * - apiTokens：每用户令牌或服务令牌，库里只存 SHA-256，明文只在签发时展示一次；
+ * - mcpToolCalls：Agent 工具调用审计（身份、令牌、目标实体、结果、耗时）；
+ * 幂等：表已存在时只补索引，不覆盖已有令牌。
+ */
+function migrateMcpAuth() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS apiTokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tokenHash TEXT NOT NULL UNIQUE,
+      tokenPrefix TEXT NOT NULL DEFAULT '',
+      userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
+      name TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'user',
+      scopes TEXT NOT NULL DEFAULT '[]',
+      expiresAt TEXT NOT NULL,
+      revokedAt TEXT,
+      revokedBy TEXT NOT NULL DEFAULT '',
+      revokeReason TEXT NOT NULL DEFAULT '',
+      lastUsedAt TEXT,
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_apiTokens_user ON apiTokens(userId, revokedAt);
+
+    CREATE TABLE IF NOT EXISTS mcpToolCalls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requestId TEXT NOT NULL DEFAULT '',
+      toolName TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT '',
+      actorType TEXT NOT NULL DEFAULT '',
+      actorUserId INTEGER,
+      tokenId INTEGER,
+      client TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
+      argsDigest TEXT NOT NULL DEFAULT '',
+      entityType TEXT NOT NULL DEFAULT '',
+      entityId TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL DEFAULT '',
+      path TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'success',
+      result TEXT NOT NULL DEFAULT '',
+      httpStatus INTEGER,
+      errorCode TEXT NOT NULL DEFAULT '',
+      durationMs INTEGER NOT NULL DEFAULT 0,
+      error TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_token ON mcpToolCalls(tokenId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_created ON mcpToolCalls(createdAt DESC);
+  `);
+
+  // 旧库补列（幂等）：审计与令牌契约字段
+  ensureColumn('apiTokens', 'tokenPrefix', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('apiTokens', 'revokedBy', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('apiTokens', 'revokeReason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'actorType', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'actorUserId', 'INTEGER');
+  ensureColumn('mcpToolCalls', 'client', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'ip', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'result', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'errorCode', "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_apiTokens_expiry ON apiTokens(expiresAt);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_actor ON mcpToolCalls(actorUserId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_entity ON mcpToolCalls(entityType, entityId);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_status ON mcpToolCalls(status, createdAt DESC);
+  `);
+  // 统一审计状态口径：success / failed / denied（历史行一次性归一）
+  db.prepare("UPDATE mcpToolCalls SET status = 'success' WHERE status = 'ok'").run();
+  db.prepare("UPDATE mcpToolCalls SET status = 'failed' WHERE status = 'error'").run();
+  // 历史令牌补默认过期时间（90 天），避免存在永不过期的令牌；空作用域保持拒绝语义
+  db.prepare('UPDATE apiTokens SET expiresAt = ? WHERE expiresAt IS NULL').run(
+    new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString()
+  );
+  // N2：通配 * 令牌一律吊销（scope 层不允许"关掉开关"）
+  db.prepare(
+    `UPDATE apiTokens SET revokedAt = ?, revokedBy = 'migration', revokeReason = 'wildcard_scope'
+     WHERE revokedAt IS NULL AND scopes LIKE '%"*"%'`
+  ).run(new Date().toISOString());
+
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a.mcp', '2026.12.p0a.mcp.2')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+/**
+ * P0b：部门组织与项目归属。
+ * - `departments.managerId / parentId`、`systemUsers.departmentId`、`projects.departmentId`；
+ * - 按 activeTeamId → 最早团队回填用户主部门；按负责人回填项目部门；
+ * - 团队管理角色 dataScope 由 all 收紧为 department（仅首次迁移执行一次）；
+ * - 输出 data/p0b-migration-report.txt（无部门/多部门冲突/无私部门项目/按部门项目数）。
+ */
+function migrateDepartmentsAndScope() {
+  ensureColumn('departments', 'managerId', 'INTEGER REFERENCES systemUsers(id)');
+  ensureColumn('departments', 'parentId', 'INTEGER REFERENCES departments(id)');
+  ensureColumn('systemUsers', 'departmentId', 'INTEGER REFERENCES departments(id)');
+  ensureColumn('projects', 'departmentId', 'INTEGER REFERENCES departments(id)');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_departments_parent ON departments(parentId);
+    CREATE INDEX IF NOT EXISTS idx_systemUsers_department ON systemUsers(departmentId);
+    CREATE INDEX IF NOT EXISTS idx_projects_department_status ON projects(departmentId, status);
+    CREATE INDEX IF NOT EXISTS idx_teamMembers_user ON teamMembers(userId);
+  `);
+
+  // 已迁移过就不再回填/收紧角色，避免覆盖上线后的人工调整
+  if (db.prepare("SELECT value FROM schemaMeta WHERE key = 'p0b'").get()) return;
+
+  const now = new Date().toISOString();
+  const departments = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const users = db
+    .prepare('SELECT id, name, departmentId, activeTeamId FROM systemUsers ORDER BY id')
+    .all();
+  const teams = new Map(db.prepare('SELECT id, departmentId FROM teams').all().map((row) => [row.id, row]));
+  const memberships = db
+    .prepare('SELECT userId, teamId FROM teamMembers ORDER BY teamId, id')
+    .all();
+
+  // 1. 部门负责人：departments.lead（姓名）→ managerId
+  for (const department of departments) {
+    if (department.managerId || !department.lead) continue;
+    const manager = users.find((user) => user.name === department.lead);
+    if (manager) {
+      db.prepare('UPDATE departments SET managerId = ?, updatedAt = ? WHERE id = ?').run(
+        manager.id,
+        now,
+        department.id
+      );
+    }
+  }
+
+  // 2. 用户主部门：activeTeamId 对应部门 → 最早团队部门
+  const candidatesByUser = new Map();
+  for (const membership of memberships) {
+    const team = teams.get(membership.teamId);
+    if (!team || team.departmentId === null) continue;
+    if (!candidatesByUser.has(membership.userId)) candidatesByUser.set(membership.userId, []);
+    const list = candidatesByUser.get(membership.userId);
+    if (!list.includes(team.departmentId)) list.push(team.departmentId);
+  }
+  const updateUserDepartment = db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?');
+  for (const user of users) {
+    if (user.departmentId) continue;
+    const activeTeam = user.activeTeamId ? teams.get(user.activeTeamId) : null;
+    const departmentId = activeTeam?.departmentId ?? candidatesByUser.get(user.id)?.[0] ?? null;
+    if (departmentId !== null) {
+      updateUserDepartment.run(departmentId, now, user.id);
+      user.departmentId = departmentId;
+    }
+  }
+
+  // 3. 项目部门：负责人主部门
+  const departmentByUserName = new Map(
+    db.prepare('SELECT name, departmentId FROM systemUsers').all().map((row) => [row.name, row.departmentId])
+  );
+  const projects = db.prepare('SELECT id, code, owner, departmentId FROM projects ORDER BY id').all();
+  const updateProjectDepartment = db.prepare('UPDATE projects SET departmentId = ?, updatedAt = ? WHERE id = ?');
+  for (const project of projects) {
+    if (project.departmentId) continue;
+    const departmentId = departmentByUserName.get(project.owner) ?? null;
+    if (departmentId !== null) {
+      updateProjectDepartment.run(departmentId, now, project.id);
+      project.departmentId = departmentId;
+    }
+  }
+
+  // 4. 团队管理角色收紧为本部门范围（不再 all）
+  db.prepare(
+    "UPDATE systemRoles SET dataScope = 'department', updatedAt = ? WHERE key = 'teamManager' AND dataScope = 'all'"
+  ).run(now);
+
+  // 5. 迁移报告
+  const departmentRows = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const userRows = db
+    .prepare(
+      `SELECT u.id, u.name, u.departmentId, d.name AS departmentName,
+              r.key AS roleKey, r.dataScope
+       FROM systemUsers u
+       JOIN systemRoles r ON r.id = u.roleId
+       LEFT JOIN departments d ON d.id = u.departmentId
+       ORDER BY u.id`
+    )
+    .all();
+  const projectRows = db
+    .prepare('SELECT p.id, p.code, p.owner, p.departmentId FROM projects p ORDER BY p.id')
+    .all();
+  const noDepartmentUsers = userRows.filter((row) => row.departmentId === null);
+  const conflicts = [...candidatesByUser.entries()]
+    .filter(([, list]) => list.length > 1)
+    .map(([userId, list]) => {
+      const user = userRows.find((row) => row.id === userId);
+      return `${user?.name || userId}: 候选部门 [${list.join(', ')}]，主部门 ${user?.departmentId ?? 'NULL'}`;
+    });
+  const noDepartmentProjects = projectRows.filter((row) => row.departmentId === null);
+  const lines = [
+    `PMS P0b 部门迁移报告 ${now}`,
+    '',
+    '## 部门概览',
+    ...departmentRows.map((department) => {
+      const manager = userRows.find((user) => user.id === department.managerId);
+      const projectCount = projectRows.filter((row) => Number(row.departmentId) === Number(department.id)).length;
+      const memberCount = userRows.filter((row) => Number(row.departmentId) === Number(department.id)).length;
+      return `- #${department.id} ${department.name}｜负责人 ${manager?.name || '未指定'}｜成员 ${memberCount}｜项目 ${projectCount}`;
+    }),
+    '',
+    `## 无部门用户（${noDepartmentUsers.length}）`,
+    ...noDepartmentUsers.map((row) => `- ${row.name}（${row.roleKey}/${row.dataScope}）`),
+    '',
+    `## 多部门冲突用户（${conflicts.length}）`,
+    ...conflicts.map((line) => `- ${line}`),
+    '',
+    `## 无部门项目（${noDepartmentProjects.length}）`,
+    ...noDepartmentProjects.map((row) => `- ${row.code} 负责人 ${row.owner}`)
+  ];
+  fs.writeFileSync(path.join(dataDir, 'p0b-migration-report.txt'), `${lines.join('\n')}\n`);
+  console.log(
+    `[p0b] 部门迁移完成：用户无部门 ${noDepartmentUsers.length}，多部门冲突 ${conflicts.length}，项目无部门 ${noDepartmentProjects.length}；报告 data/p0b-migration-report.txt`
+  );
+
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0b', '2026.12.p0b')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+/**
+ * 启动迁移编排（契约 §2.3）：
+ * 1. 每次 schema 版本升级前把当前库快照到 data/backups/（先 WAL checkpoint，再复制并校验）；
+ * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
+ * 3. `schemaMeta` 与数据变更同事务落盘，避免"半成品"状态。
+ */
+const P0_SCHEMA_VERSIONS = {
+  p0a: '2026.12.p0a.2',
+  'p0a.mcp': '2026.12.p0a.mcp.2',
+  p0b: '2026.12.p0b',
+  ...P1_SCHEMA_VERSIONS
+};
+
+/** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
+function pendingSchemaVersions() {
+  const rows = db.prepare('SELECT key, value FROM schemaMeta').all();
+  const current = new Map(rows.map((row) => [row.key, row.value]));
+  return Object.entries(P0_SCHEMA_VERSIONS)
+    .filter(([key, version]) => current.get(key) !== version)
+    .map(([key]) => key);
+}
+
+/** WAL 模式下复制主库文件前必须 checkpoint，否则备份是空壳（N1） */
+/** D5：首次启动库中还没有业务表，不产生 0 表空备份 */
+function databaseHasUserTables() {
+  try {
+    const row = db
+      .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .get();
+    return Number(row?.count ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** D5：迁移备份只在库中已有业务表时落盘，首次启动不生成 0 表空备份 */
+function backupExistingDatabase(source, target) {
+  if (!fs.existsSync(source) || !databaseHasUserTables()) return false;
+  checkpointWal();
+  fs.copyFileSync(source, target);
+  try {
+    assertBackupUsable(target);
+    return true;
+  } catch (error) {
+    fs.rmSync(target, { force: true });
+    console.warn('[db] 跳过空库备份：', error?.message || error);
+    return false;
+  }
+}
+
+function checkpointWal() {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch (error) {
+    console.warn('[db] WAL checkpoint 跳过：', error?.message || error);
+  }
+}
+
+/** 校验备份可打开且包含业务表，校验失败拒绝启动（N1） */
+function assertBackupUsable(target) {
+  const size = fs.existsSync(target) ? fs.statSync(target).size : 0;
+  if (size < 4096) throw new Error(`迁移前备份不可用：文件缺失或过小（${size} 字节）`);
+  let probe;
+  try {
+    probe = useNodeSqlite ? new nodeSqlite.DatabaseSync(target, { readOnly: true }) : new SqliteDatabase(target);
+    const row = probe
+      .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .get();
+    const count = Number(row?.count ?? 0);
+    if (count < 1) throw new Error('迁移前备份不可用：备份库中没有任何业务表');
+  } finally {
+    try {
+      probe?.close();
+    } catch {
+      /* 关闭失败不影响校验结论 */
+    }
+  }
+}
+
+function backupBeforeP0Migration() {
+  const pending = pendingSchemaVersions();
+  if (!pending.length) return;
+  const databaseFile = path.join(dataDir, 'pms.db');
+  if (!fs.existsSync(databaseFile)) return;
+  // D5：全新库没有任何业务表，无需也不应生成空备份
+  if (!databaseHasUserTables()) return;
+  const backupDir = path.join(dataDir, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const target = path.join(backupDir, `pms-pre-p0-${stamp}.db`);
+  checkpointWal();
+  fs.copyFileSync(databaseFile, target);
+  assertBackupUsable(target);
+  console.log(`[db] 迁移前备份：${target}（待升级 ${pending.join(', ')}）`);
+}
+
+function runP0Migrations() {
+  try {
+    backupBeforeP0Migration();
+  } catch (error) {
+    console.error('[db] 迁移前备份校验失败，服务拒绝启动：', error);
+    process.exit(1);
+  }
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    migrateAuthFoundation();
+    migrateMcpAuth();
+    migrateDepartmentsAndScope();
+    // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）
+    runP1Migrations();
+    // P2b：里程碑、点检与项目周状态（只增表/列，幂等）
+    runP2bMigrations();
+    // P2c：部门看板与双周点检（只增表/配置，幂等）
+    runP2cMigrations();
+    // P2d：可追溯链路关系表、Issue 关联列与历史回填（只增表/列，幂等）
+    runP2dMigrations();
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* 回滚失败时保留原始错误 */
+    }
+    console.error('[db] P0 迁移失败，已回滚，服务拒绝启动：', error);
+    process.exit(1);
+  }
+}
+
+runP0Migrations();

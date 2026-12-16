@@ -23,6 +23,7 @@ import VersionPublishModal from '../components/VersionPublishModal';
 import ReviewFlowModal from '../components/ReviewFlowModal';
 import ReviewDecisionModal from '../components/ReviewDecisionModal';
 import ReviewTimeline from '../components/ReviewTimeline';
+import TraceLinksPanel from '../components/TraceLinksPanel';
 import {
   Avatar,
   ConfirmDialog,
@@ -94,6 +95,8 @@ export default function SoftwareDetail() {
   const versions = software.versions ?? [];
   const latestVersion = versions.find((version) => version.status === 'released') ?? null;
   const inReview = versions.filter((version) => version.status !== 'released');
+  const versionEntity =
+    versions.find((version) => version.id === Number(searchParams.get('version'))) ?? null;
   const isRetired = software.status === 'retired';
   const decisionVersion = decisionTarget
     ? versions.find((version) => version.id === decisionTarget.versionId) ?? null
@@ -419,7 +422,15 @@ export default function SoftwareDetail() {
                       <div className={contentClass}>
                         <div className="flex items-center justify-between gap-[14px] max-[561px]:flex-col max-[561px]:items-start max-[561px]:gap-[3px]">
                           <div className="flex min-w-0 items-center gap-[8px]">
-                            <strong className="text-[14px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-900)]">v{version.version}</strong>
+                            <strong className="text-[14px] [font-family:var(--font-display)] [font-weight:650] tracking-[-0.015em] text-[color:var(--ink-900)]">
+                              <Link
+                                to={`/software/${software.id}?version=${version.id}`}
+                                className="text-[color:var(--ink-900)] no-underline hover:text-[color:var(--accent-700)]"
+                                title={`查看版本 v${version.version} 的链路关系`}
+                              >
+                                v{version.version}
+                              </Link>
+                            </strong>
                             {isCurrent && <span className="inline-flex h-[22px] items-center rounded-[4px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)]">当前版本</span>}
                             <SoftwareVersionStatusBadge status={version.status} />
                           </div>
@@ -537,6 +548,22 @@ export default function SoftwareDetail() {
           </section>
         </div>
       </div>
+
+      <TraceLinksPanel
+        type="software"
+        id={software.id}
+        title="软件链路关系"
+        types="project,version,requirement,issue"
+      />
+      {versionEntity && (
+        <TraceLinksPanel
+          type="version"
+          id={versionEntity.id}
+          title={`版本 v${versionEntity.version} 链路关系`}
+          types="software,project,requirement,issue,approval"
+          className="mt-[18px]"
+        />
+      )}
 
       <SoftwareFormModal
         open={editOpen}

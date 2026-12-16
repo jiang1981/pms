@@ -84,6 +84,9 @@
   --shadow-card: 0 8px 24px rgba(26, 43, 34, 0.045);
   --shadow-lift: 0 16px 40px rgba(20, 42, 31, 0.09);
   --radius-card: 16px;
+  /* L5：表单控件统一高度（表格行内 sm / 表单 md），行内编辑不得再写自定义 padding */
+  --control-h: 32px;
+  --control-h-sm: 28px;
   /* 详情标题卡阴影：底色与正文卡一致（--surface），只保留这一层阴影做标题卡抬升 */
   --hero-shadow: 0 10px 28px rgba(26, 43, 34, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
   /* 页面级底色：取自设计稿 body，左冷绿 + 右暖米两层柔光叠在 --bg 上 */

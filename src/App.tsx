@@ -2,6 +2,8 @@ import { lazy, ReactNode, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
+import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
 import { useSession } from './lib/session';
 import { EmptyState, LoadingBlock } from './components/ui';
 
@@ -11,6 +13,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Requirements = lazy(() => import('./pages/Requirements'));
 const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
 const Projects = lazy(() => import('./pages/Projects'));
+const BoardPage = lazy(() => import('./pages/Board'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
 const Issues = lazy(() => import('./pages/Issues'));
 const IssueDetail = lazy(() => import('./pages/IssueDetail'));
@@ -22,6 +25,8 @@ const ReportDetail = lazy(() => import('./pages/ReportDetail'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
 const Flows = lazy(() => import('./pages/Flows'));
+const Menus = lazy(() => import('./pages/Menus'));
+const Tokens = lazy(() => import('./pages/Tokens'));
 const TeamCockpit = lazy(() => import('./pages/TeamCockpit'));
 const TeamMembers = lazy(() => import('./pages/TeamMembers'));
 const DailyReview = lazy(() => import('./pages/DailyReview'));
@@ -104,15 +109,51 @@ function RequirePermission({
   return <>{children}</>;
 }
 
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { status, user } = useSession();
+  const location = useLocation();
+  if (status === 'loading') {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[var(--page-surface)]">
+        <LoadingBlock label="正在校验登录状态…" />
+      </div>
+    );
+  }
+  if (status === 'anonymous') {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
+  if (user?.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+  return <>{children}</>;
+}
+
 export default function App() {
   return (
     <Suspense fallback={<div className="page"><LoadingBlock label="正在加载页面…" /></div>}>
     <Routes>
-      <Route element={<Layout />}>
+      <Route path="/login" element={<Login />} />
+      <Route
+        path="/change-password"
+        element={
+          <RequireAuth>
+            <ChangePassword />
+          </RequireAuth>
+        }
+      />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
         <Route index element={<Dashboard />} />
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
+        <Route path="board" element={<BoardPage />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
@@ -194,6 +235,15 @@ export default function App() {
             </RequirePermission>
           }
         />
+        <Route
+          path="system/menus"
+          element={
+            <RequirePermission permission="system:menu">
+              <Menus />
+            </RequirePermission>
+          }
+        />
+        <Route path="system/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

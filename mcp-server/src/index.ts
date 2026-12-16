@@ -179,9 +179,14 @@ interface MyTaskScan {
  * 现有后端没有「按责任人聚合任务」的读接口，这里用项目列表 + 项目详情组合。
  * 这是已知缺口：N+1 请求，且受项目数量上限约束，返回里会标注 degraded=true。
  */
-async function scanMyTasks(options: { projectId?: number; maxProjects: number }): Promise<MyTaskScan> {
+async function scanMyTasks(options: {
+  projectId?: number;
+  maxProjects: number;
+  actor: string;
+  tool: string;
+}): Promise<MyTaskScan> {
   const listPath = `/api/projects${queryString({ status: 'all' })}`;
-  const listRaw = asRecord(await pms.get(listPath));
+  const listRaw = asRecord(await pms.get(listPath, options.tool));
   let projects = asArray(listRaw.projects)
     .filter(isRecord)
     .sort((left, right) => {
@@ -212,14 +217,14 @@ async function scanMyTasks(options: { projectId?: number; maxProjects: number })
           return;
         }
         try {
-          const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}`));
+          const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, options.tool));
           const detail = asRecord(detailRaw.project);
           const flattened: JsonRecord[] = [];
           flattenTaskTree(detail.tasks, flattened);
           for (const task of flattened) {
             if (task.isLeaf === false) continue;
             const assignees = nameList(task);
-            if (!assignees.includes(config.actor)) continue;
+            if (!assignees.includes(options.actor)) continue;
             tasks.push(toTaskLite(task, detail, today));
           }
         } catch {
@@ -271,8 +276,8 @@ server.registerTool(
   async () =>
     guarded(async () => {
       const [sessionRaw, inboxRaw] = await Promise.all([
-        pms.get('/api/session'),
-        pms.get('/api/session/inbox')
+        pms.get('/api/session', 'get_my_workspace'),
+        pms.get('/api/session/inbox', 'get_my_workspace')
       ]);
       const session = asRecord(sessionRaw);
       const actor = pick(asRecord(session.actor), [
@@ -299,7 +304,7 @@ server.registerTool(
           groups: asArray(inbox.groups).filter(isRecord).map((group) => pick(group, ['key', 'label', 'count']))
         }
       };
-      const actorName = asString(actor.name) ?? config.actor;
+      const actorName = asString(actor.name) ?? (await pms.actorName());
       const roleLabel = asString(actor.roleLabel) ?? '未知角色';
       const scope = asString(actor.dataScope) ?? 'unknown';
       const unread = asNumber(inbox.unread) ?? 0;
@@ -328,7 +333,12 @@ server.registerTool(
   },
   async (args) =>
     guarded(async () => {
-      const scan = await scanMyTasks({ ...(args.projectId !== undefined ? { projectId: args.projectId } : {}), maxProjects: 40 });
+      const scan = await scanMyTasks({
+        ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+        maxProjects: 40,
+        actor: await pms.actorName(),
+        tool: 'list_my_tasks'
+      });
       let tasks = scan.tasks;
       if (!args.includeCompleted) tasks = tasks.filter((task) => task.status !== 'done');
       if (args.overdueOnly) tasks = tasks.filter((task) => task.overdue);
@@ -381,7 +391,7 @@ server.registerTool(
   },
   async (args) =>
     guarded(async () => {
-      const raw = asRecord(await pms.get(`/api/projects/${args.projectId}`));
+      const raw = asRecord(await pms.get(`/api/projects/${args.projectId}?full=1`, 'get_project'));
       const project = asRecord(raw.project);
       if (!isRecord(raw.project)) {
         return okResult({ project: null }, '未找到项目。');
@@ -543,7 +553,7 @@ server.registerTool(
       if (args.owner !== undefined) body.owner = args.owner;
       if (args.dueDate !== undefined) body.dueDate = args.dueDate;
 
-      const raw = asRecord(await pms.post('/api/issues', body));
+      const raw = asRecord(await pms.post('/api/issues', body, 'create_issue'));
       const issue = asRecord(raw.issue);
       const data: JsonRecord = {
         issue: pick(issue, [
@@ -571,9 +581,7 @@ server.registerTool(
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error(
-    `[pms-mcp] 已启动：actor=${config.actor}，baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms`
-  );
+  console.error(`[pms-mcp] 已启动：baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms，令牌已加载`);
 }
 
 main().catch((error: unknown) => {

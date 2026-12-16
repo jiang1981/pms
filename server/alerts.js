@@ -406,7 +406,7 @@ function evaluateMembers(date, dedupHours, counters) {
       `SELECT DISTINCT u.id, u.name FROM systemUsers u
        JOIN tasks t ON t.assignee = u.name
        JOIN projects p ON p.id = t.projectId
-       WHERE p.status IN ('planning', 'in_progress', 'on_hold')`
+       WHERE p.status IN ('planning', 'in_progress')`
     )
     .all();
   const completedDays = recentWorkdays(addDays(date, -1), missingDays);
@@ -442,7 +442,7 @@ function evaluateMembers(date, dedupHours, counters) {
         `SELECT t.remainingHours, t.bacHours, t.confirmedProgress, t.projectId
          FROM tasks t
          JOIN projects p ON p.id = t.projectId
-         WHERE t.assignee = ? AND p.status IN ('planning', 'in_progress', 'on_hold')`
+         WHERE t.assignee = ? AND p.status IN ('planning', 'in_progress')`
       )
       .all(member.name)
       .reduce((sum, task) => sum + remainingOfTask(task), 0);
@@ -475,7 +475,7 @@ export function evaluateAlerts({ date = toDateStr() } = {}) {
   const dedupHours = number(getConfig('alertDedupHours'), 24);
   const counters = { created: 0, updated: 0, notified: 0 };
   const projects = db
-    .prepare("SELECT * FROM projects WHERE status IN ('planning', 'in_progress', 'on_hold')")
+    .prepare("SELECT * FROM projects WHERE status IN ('planning', 'in_progress')")
     .all();
   for (const project of projects) {
     evaluateProject(project, date, dedupHours, counters);

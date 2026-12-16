@@ -4,6 +4,8 @@ import { isProjectClosed, PROJECT_STATUS, safeJson, viewProject } from './domain
 import { projectCoverageMap } from './daily-report.js';
 import { computeProjectHealthBatch } from './health.js';
 import {
+  assertDepartmentAllowed,
+  canViewAllProjects,
   dataScopeOf,
   hasGlobalScope,
   relatedChangeIds,
@@ -142,6 +144,15 @@ export function parseListQuery(raw = {}, { board = false } = {}) {
     fallback: 24
   });
 
+  // departmentId 只做格式校验，越权判定交给 assertDepartmentAllowed（需要 req 上下文的 dataScope）
+  const departmentId = parseInteger(raw.departmentId, {
+    field: 'departmentId',
+    code: 'INVALID_ARGUMENT',
+    min: 1,
+    max: 1000000,
+    fallback: null
+  });
+
   if (board) {
     const groupBy = String(raw.groupBy ?? 'status').trim() || 'status';
     if (groupBy !== 'status') {
@@ -154,10 +165,10 @@ export function parseListQuery(raw = {}, { board = false } = {}) {
       max: 50,
       fallback: 20
     });
-    return { page: 1, size, status, priority, health, mine, archived, keywords, sort, order, groupBy, limit };
+    return { page: 1, size, status, priority, health, mine, archived, keywords, sort, order, groupBy, limit, departmentId };
   }
 
-  return { page, size, status, priority, health, mine, archived, keywords, sort, order };
+  return { page, size, status, priority, health, mine, archived, keywords, sort, order, departmentId };
 }
 
 function baseProjectSql() {
@@ -291,12 +302,17 @@ function buildContext(req, rows) {
 
   const changeContext = activeChangeContext(req, visible);
 
+  const departmentNames = new Map(
+    db.prepare('SELECT id, name FROM departments').all().map((row) => [Number(row.id), row.name])
+  );
+
   return {
     today,
     global,
     actorName: req.actorName,
     rows: visible,
     myRole,
+    departmentNames,
     tasksByProject,
     involvedIds: new Set(relatedProjectMap(req.actorName, 'involved').keys()),
     approvalIds: approvalProjectIds(req),
@@ -347,15 +363,15 @@ function healthOf(context, row) {
   return context.healthCache.get(row.id);
 }
 
-/** 确认/自报进度：BAC 加权优先，历史任务缺工时数据时回落到任务 progress 汇总。 */
+/** 确认/自报进度：只认叶子任务 BAC 加权，加权为 0 不再回落任务 progress（与详情/看板同口径） */
 function progressOf(context, row) {
   if (context.progressCache.has(row.id)) return context.progressCache.get(row.id);
   const tasks = context.tasksByProject.get(row.id) || [];
   const viewed = viewProject(row, tasks);
   const rollup = rollupProject(tasks);
-  const confirmed = rollup.confirmedProgress > 0 ? rollup.confirmedProgress : viewed.progress;
+  const confirmed = rollup.confirmedProgress;
   const progress = row.status === 'completed' && !tasks.length ? 100 : confirmed;
-  const selfProgress = rollup.selfProgress > 0 ? rollup.selfProgress : progress;
+  const selfProgress = rollup.selfProgress;
   const result = { progress, selfProgress, viewed };
   context.progressCache.set(row.id, result);
   return result;
@@ -420,6 +436,8 @@ function toListItem(req, context, row, coverage) {
     daysLeft: viewed.daysLeft,
     myRole: context.myRole.get(row.id) ?? null,
     mergedCount: mergedIds.length,
+    departmentId: row.departmentId ?? null,
+    departmentName: row.departmentId ? context.departmentNames.get(Number(row.departmentId)) ?? null : null,
     activeChange: context.activeChanges.get(row.id) ?? null,
     pendingForMe: context.pendingForMe.get(row.id) ?? null,
     riskReasons: [],
@@ -448,6 +466,7 @@ function applyBaseFilters(context, query) {
   else if (query.archived === '1') rows = rows.filter((row) => Boolean(row.archivedAt));
 
   if (query.owner) rows = rows.filter((row) => row.owner === query.owner);
+  if (query.departmentId) rows = rows.filter((row) => Number(row.departmentId) === query.departmentId);
   if (query.priority.length) rows = rows.filter((row) => query.priority.includes(row.priority));
   if (query.keywords.length) rows = rows.filter((row) => matchesKeywords(row, query.keywords));
 
@@ -542,6 +561,7 @@ function queryEcho(query, extra = {}) {
     mine: query.mine || '',
     owner: query.owner || '',
     q: query.keywords.join('|'),
+    departmentId: query.departmentId ? String(query.departmentId) : '',
     ...extra
   };
 }
@@ -553,6 +573,8 @@ function loadContext(req) {
 /** GET /api/projects（分页模式）。 */
 export function listProjects(req, rawQuery) {
   const query = parseListQuery(rawQuery);
+  // 部门筛选：all 可传任意部门，其他档位只能传本部门（否则 403 DEPARTMENT_FORBIDDEN）
+  query.departmentId = assertDepartmentAllowed(req, rawQuery.departmentId);
   const context = loadContext(req);
 
   let rows = applyBaseFilters(context, query);
@@ -579,7 +601,8 @@ export function listProjects(req, rawQuery) {
     size: query.size,
     total,
     counts,
-    canViewAll: context.global,
+    dataScope: dataScopeOf(req),
+    canViewAll: canViewAllProjects(req),
     query: queryEcho(query)
   };
 }
@@ -587,6 +610,7 @@ export function listProjects(req, rawQuery) {
 /** GET /api/projects/board：固定 5 列，按状态分组。 */
 export function boardProjects(req, rawQuery) {
   const query = parseListQuery(rawQuery, { board: true });
+  query.departmentId = assertDepartmentAllowed(req, rawQuery.departmentId);
   const context = loadContext(req);
 
   let rows = applyBaseFilters(context, query);
@@ -612,7 +636,8 @@ export function boardProjects(req, rawQuery) {
   return {
     groups,
     totals,
-    canViewAll: context.global,
+    dataScope: dataScopeOf(req),
+    canViewAll: canViewAllProjects(req),
     query: queryEcho(query, { groupBy: query.groupBy, limit: query.limit })
   };
 }
@@ -625,4 +650,25 @@ export function projectListItem(req, projectId) {
   ensureHealth(context, [row]);
   const coverage = projectCoverageMap([row], context.today);
   return toListItem(req, context, row, coverage);
+}
+
+/** P2e：一次装载多个项目行，供列表/看板/详情共用同一 summary 装配口径 */
+export function projectRowsByIds(ids) {
+  const list = Array.from(
+    new Set((ids || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  if (!list.length) return [];
+  const placeholders = list.map(() => '?').join(',');
+  const rows = db.prepare(`${baseProjectSql()} WHERE p.id IN (${placeholders})`).all(...list);
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  return list.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/** P2e：同一上下文批量装配列表项，避免逐项目重复查任务、变更、部门 */
+export function projectListItemsForRows(req, rows) {
+  if (!rows.length) return [];
+  const context = buildContext(req, rows);
+  ensureHealth(context, rows);
+  const coverage = projectCoverageMap(context.rows, context.today);
+  return context.rows.map((row) => toListItem(req, context, row, coverage));
 }

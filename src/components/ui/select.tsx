@@ -21,6 +21,8 @@ export interface SelectProps<T extends string> {
   triggerClassName?: string;
   /** 紧凑档：分页条「每页 N 条」用，26px 高 */
   compact?: boolean;
+  /** L5：行内表格用 sm（28px），表单默认 md（32px） */
+  size?: 'sm' | 'md';
   id?: string;
   ariaLabel?: string;
 }
@@ -49,6 +51,7 @@ export function Select<T extends string>({
   className,
   triggerClassName,
   compact = false,
+  size = 'md',
   id,
   ariaLabel = '请选择'
 }: SelectProps<T>) {
@@ -76,7 +79,9 @@ export function Select<T extends string>({
               'disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[color:var(--ink-400)]',
               compact
                 ? 'h-[26px] w-auto rounded-[8px] py-0 pl-[9px] pr-[26px] text-[length:var(--text-meta)]'
-                : 'h-[39px] py-0 pr-[32px]',
+                : size === 'sm'
+                  ? 'h-[var(--control-h-sm)] py-0 pr-[30px] text-[12px]'
+                  : 'h-[var(--control-h)] py-0 pr-[32px]',
               !compact && (current?.dotTone ? 'pl-[27px]' : 'pl-[13px]'),
               triggerClassName
             )}

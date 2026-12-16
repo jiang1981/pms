@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Flag, UserCog, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { MEMBERS, PRIORITIES, PRIORITY_META } from '../lib/constants';
+import { PRIORITIES, PRIORITY_META } from '../lib/constants';
+import { loadMemberDirectory, membersForScope, useMemberDirectory } from '../lib/memberDirectory';
 import type { Priority, ProjectBulkResponse } from '../lib/types';
 import { Button } from './ui/button';
 import { Modal, Spinner } from './ui';
 import { Select } from './ui/select';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
+import { useSession } from '../lib/session';
 
 type BulkAction = 'set_owner' | 'set_priority' | 'archive' | 'unarchive';
 type DialogKind = BulkAction | null;
@@ -23,6 +25,8 @@ export function ProjectBulkBar({
   onDone: () => void;
 }) {
   const { toast } = useToast();
+  const { actor } = useSession();
+  const directory = useMemberDirectory();
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [owner, setOwner] = useState('');
   const [priority, setPriority] = useState<Priority>('P2');
@@ -30,7 +34,20 @@ export function ProjectBulkBar({
   const [error, setError] = useState('');
   const [result, setResult] = useState<ProjectBulkResponse | null>(null);
 
-  const members = useMemo(() => MEMBERS.map((member) => ({ name: member.name, employeeId: member.employeeId })), []);
+  // R-B2：负责人候选来自服务端成员目录（可订阅），不缓存种子快照
+  const members = useMemo(
+    () =>
+      membersForScope(directory.members, actor).map((member) => ({
+        name: member.name,
+        role: member.roleLabel,
+        employeeId: member.employeeId || ''
+      })),
+    [directory.members, actor]
+  );
+  const directoryBlocked =
+    directory.status === 'loading' ||
+    directory.status === 'error' ||
+    (directory.status === 'ready' && members.length === 0);
   const priorityOptions = PRIORITIES.map((item) => ({
     value: item,
     label: PRIORITY_META[item].label,
@@ -61,9 +78,8 @@ export function ProjectBulkBar({
         `成功 ${next.succeeded.length} 项，失败 ${next.failed.length} 项`,
         next.failed.length ? 'error' : 'success'
       );
-      if (!next.failed.length) {
-        onDone();
-      }
+      // 部分失败时成功项已落库，列表必须刷新，避免界面仍显示旧负责人/优先级/归档态
+      if (next.succeeded.length) onDone();
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : '操作失败，请稍后重试');
     } finally {
@@ -164,9 +180,20 @@ export function ProjectBulkBar({
           value={owner}
           mode="single"
           onChange={(value) => setOwner(String(value))}
-          placeholder="选择新负责人"
+          placeholder={directory.status === 'loading' ? '成员加载中…' : '选择新负责人'}
           label="新负责人"
+          disabled={directoryBlocked}
         />
+        {(directory.status === 'error' || (directory.status === 'ready' && members.length === 0)) && (
+          <p className="form-hint mt-2 flex flex-wrap items-center gap-2 text-[var(--danger-700)]">
+            {directory.status === 'error'
+              ? `成员目录加载失败：${directory.error || '请稍后重试'}`
+              : '成员目录为空，无法调整负责人'}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadMemberDirectory()}>
+              重新加载
+            </button>
+          </p>
+        )}
         {error && <p className="form-error mt-2">{error}</p>}
       </Modal>
 
