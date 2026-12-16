@@ -600,6 +600,10 @@ export const api = {
       json('POST', { content })
     ),
 
+  getDepartments: () =>
+    request<{
+      departments: { id: number; name: string; parentId: number | null; managerId: number | null; managerName: string | null }[];
+    }>('/api/departments'),
   getProjects: (query: ProjectListQuery = {}) => {
     const params = new URLSearchParams();
     Object.entries(query).forEach(([key, value]) => {

@@ -495,7 +495,11 @@ export interface ProjectListQuery {
   archived?: '0' | '1' | 'all';
   sort?: ProjectListSort;
   order?: 'asc' | 'desc';
+  /** P0b：部门筛选；非 all 数据范围只能传本部门 */
+  departmentId?: number;
 }
+
+export type ProjectDataScope = 'all' | 'department' | 'involved' | 'owned' | 'self';
 
 export interface ProjectCapabilities {
   edit: boolean;
@@ -564,6 +568,9 @@ export interface ProjectListItem {
   daysLeft: number | null;
   myRole: string | null;
   mergedCount: number;
+  /** P0b：项目归属部门 */
+  departmentId: number | null;
+  departmentName: string | null;
   activeChange: ProjectActiveChange | null;
   pendingForMe: ProjectPendingAction | null;
   riskReasons: string[];
@@ -598,6 +605,8 @@ export interface ProjectListResponse {
   size: number;
   total: number;
   counts: ProjectListCounts;
+  /** P0b：当前会话的数据范围；canViewAll 仅 all 档位为 true */
+  dataScope?: ProjectDataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { mine?: string; q?: string; status?: string; priority?: string; health?: string };
 }
@@ -613,6 +622,7 @@ export interface ProjectBoardGroup {
 export interface ProjectBoardResponse {
   groups: ProjectBoardGroup[];
   totals: ProjectListCounts;
+  dataScope?: ProjectDataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { groupBy: 'status'; limit: number };
 }

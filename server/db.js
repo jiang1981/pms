@@ -2769,14 +2769,15 @@ function migrateAuthFoundation() {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_systemUsers_username ON systemUsers(username)');
 
   const mode = String(process.env.PMS_INITIAL_PASSWORD_MODE || 'random').toLowerCase();
+  const serviceActor = String(process.env.PMS_SERVICE_ACTOR || 'mcp-service').trim() || 'mcp-service';
   const generated = [];
   if (mode !== 'none') {
     const rows = db
       .prepare(
         `SELECT id, name, username, status, passwordHash FROM systemUsers
-         WHERE passwordHash IS NULL AND status = 'active' ORDER BY id`
+         WHERE passwordHash IS NULL AND status = 'active' AND name <> ? ORDER BY id`
       )
-      .all();
+      .all(serviceActor);
     const updatePassword = db.prepare(
       `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
          failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
@@ -2810,12 +2811,25 @@ function migrateAuthFoundation() {
 
   const others = generated.filter((row) => !row.isAdmin);
   if (others.length) {
-    const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const lines = [
-      'name,username,tempPassword',
-      ...others.map((row) => [row.name, row.username, row.password].map(quote).join(','))
-    ];
     const file = path.join(dataDir, 'initial-credentials.csv');
+    // 合并而不是覆盖：后续迁移新增账号时不能冲掉已有临时密码
+    const existing = new Map();
+    try {
+      const lines = fs.readFileSync(file, 'utf8').split('\n').slice(1);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || [];
+        const values = cells.slice(0, 3).map((cell) =>
+          cell.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')
+        );
+        if (values[1]) existing.set(values[1], values);
+      }
+    } catch {
+      /* 首次生成时没有历史文件 */
+    }
+    for (const row of others) existing.set(row.username, [row.name, row.username, row.password]);
+    const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = ['name,username,tempPassword', ...[...existing.values()].map((row) => row.map(quote).join(','))];
     fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
     try {
       fs.chmodSync(file, 0o600);
@@ -2833,3 +2847,195 @@ function migrateAuthFoundation() {
 }
 
 migrateAuthFoundation();
+
+/**
+ * P0a 补丁：Agent/MCP 令牌与调用审计。
+ * - apiTokens：每用户令牌或服务令牌，库里只存 SHA-256，明文只在签发时展示一次；
+ * - mcpToolCalls：Agent 工具调用审计（身份、令牌、目标实体、结果、耗时）；
+ * 幂等：表已存在时只补索引，不覆盖已有令牌。
+ */
+function migrateMcpAuth() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS apiTokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tokenHash TEXT NOT NULL UNIQUE,
+      userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
+      name TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'user',
+      scopes TEXT NOT NULL DEFAULT '[]',
+      expiresAt TEXT,
+      revokedAt TEXT,
+      lastUsedAt TEXT,
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_apiTokens_user ON apiTokens(userId, revokedAt);
+
+    CREATE TABLE IF NOT EXISTS mcpToolCalls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requestId TEXT NOT NULL DEFAULT '',
+      toolName TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT '',
+      tokenId INTEGER,
+      argsDigest TEXT NOT NULL DEFAULT '',
+      entityType TEXT NOT NULL DEFAULT '',
+      entityId TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL DEFAULT '',
+      path TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'ok',
+      httpStatus INTEGER,
+      durationMs INTEGER NOT NULL DEFAULT 0,
+      error TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_token ON mcpToolCalls(tokenId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_created ON mcpToolCalls(createdAt DESC);
+  `);
+
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a.mcp', '2026.12.p0a.mcp')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+migrateMcpAuth();
+
+/**
+ * P0b：部门组织与项目归属。
+ * - `departments.managerId / parentId`、`systemUsers.departmentId`、`projects.departmentId`；
+ * - 按 activeTeamId → 最早团队回填用户主部门；按负责人回填项目部门；
+ * - 团队管理角色 dataScope 由 all 收紧为 department（仅首次迁移执行一次）；
+ * - 输出 data/p0b-migration-report.txt（无部门/多部门冲突/无私部门项目/按部门项目数）。
+ */
+function migrateDepartmentsAndScope() {
+  ensureColumn('departments', 'managerId', 'INTEGER REFERENCES systemUsers(id)');
+  ensureColumn('departments', 'parentId', 'INTEGER REFERENCES departments(id)');
+  ensureColumn('systemUsers', 'departmentId', 'INTEGER REFERENCES departments(id)');
+  ensureColumn('projects', 'departmentId', 'INTEGER REFERENCES departments(id)');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_departments_parent ON departments(parentId);
+    CREATE INDEX IF NOT EXISTS idx_systemUsers_department ON systemUsers(departmentId);
+    CREATE INDEX IF NOT EXISTS idx_projects_department_status ON projects(departmentId, status);
+    CREATE INDEX IF NOT EXISTS idx_teamMembers_user ON teamMembers(userId);
+  `);
+
+  // 已迁移过就不再回填/收紧角色，避免覆盖上线后的人工调整
+  if (db.prepare("SELECT value FROM schemaMeta WHERE key = 'p0b'").get()) return;
+
+  const now = new Date().toISOString();
+  const departments = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const users = db
+    .prepare('SELECT id, name, departmentId, activeTeamId FROM systemUsers ORDER BY id')
+    .all();
+  const teams = new Map(db.prepare('SELECT id, departmentId FROM teams').all().map((row) => [row.id, row]));
+  const memberships = db
+    .prepare('SELECT userId, teamId FROM teamMembers ORDER BY teamId, id')
+    .all();
+
+  // 1. 部门负责人：departments.lead（姓名）→ managerId
+  for (const department of departments) {
+    if (department.managerId || !department.lead) continue;
+    const manager = users.find((user) => user.name === department.lead);
+    if (manager) {
+      db.prepare('UPDATE departments SET managerId = ?, updatedAt = ? WHERE id = ?').run(
+        manager.id,
+        now,
+        department.id
+      );
+    }
+  }
+
+  // 2. 用户主部门：activeTeamId 对应部门 → 最早团队部门
+  const candidatesByUser = new Map();
+  for (const membership of memberships) {
+    const team = teams.get(membership.teamId);
+    if (!team || team.departmentId === null) continue;
+    if (!candidatesByUser.has(membership.userId)) candidatesByUser.set(membership.userId, []);
+    const list = candidatesByUser.get(membership.userId);
+    if (!list.includes(team.departmentId)) list.push(team.departmentId);
+  }
+  const updateUserDepartment = db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?');
+  for (const user of users) {
+    if (user.departmentId) continue;
+    const activeTeam = user.activeTeamId ? teams.get(user.activeTeamId) : null;
+    const departmentId = activeTeam?.departmentId ?? candidatesByUser.get(user.id)?.[0] ?? null;
+    if (departmentId !== null) {
+      updateUserDepartment.run(departmentId, now, user.id);
+      user.departmentId = departmentId;
+    }
+  }
+
+  // 3. 项目部门：负责人主部门
+  const departmentByUserName = new Map(
+    db.prepare('SELECT name, departmentId FROM systemUsers').all().map((row) => [row.name, row.departmentId])
+  );
+  const projects = db.prepare('SELECT id, code, owner, departmentId FROM projects ORDER BY id').all();
+  const updateProjectDepartment = db.prepare('UPDATE projects SET departmentId = ?, updatedAt = ? WHERE id = ?');
+  for (const project of projects) {
+    if (project.departmentId) continue;
+    const departmentId = departmentByUserName.get(project.owner) ?? null;
+    if (departmentId !== null) {
+      updateProjectDepartment.run(departmentId, now, project.id);
+      project.departmentId = departmentId;
+    }
+  }
+
+  // 4. 团队管理角色收紧为本部门范围（不再 all）
+  db.prepare(
+    "UPDATE systemRoles SET dataScope = 'department', updatedAt = ? WHERE key = 'teamManager' AND dataScope = 'all'"
+  ).run(now);
+
+  // 5. 迁移报告
+  const departmentRows = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const userRows = db
+    .prepare(
+      `SELECT u.id, u.name, u.departmentId, d.name AS departmentName,
+              r.key AS roleKey, r.dataScope
+       FROM systemUsers u
+       JOIN systemRoles r ON r.id = u.roleId
+       LEFT JOIN departments d ON d.id = u.departmentId
+       ORDER BY u.id`
+    )
+    .all();
+  const projectRows = db
+    .prepare('SELECT p.id, p.code, p.owner, p.departmentId FROM projects p ORDER BY p.id')
+    .all();
+  const noDepartmentUsers = userRows.filter((row) => row.departmentId === null);
+  const conflicts = [...candidatesByUser.entries()]
+    .filter(([, list]) => list.length > 1)
+    .map(([userId, list]) => {
+      const user = userRows.find((row) => row.id === userId);
+      return `${user?.name || userId}: 候选部门 [${list.join(', ')}]，主部门 ${user?.departmentId ?? 'NULL'}`;
+    });
+  const noDepartmentProjects = projectRows.filter((row) => row.departmentId === null);
+  const lines = [
+    `PMS P0b 部门迁移报告 ${now}`,
+    '',
+    '## 部门概览',
+    ...departmentRows.map((department) => {
+      const manager = userRows.find((user) => user.id === department.managerId);
+      const projectCount = projectRows.filter((row) => Number(row.departmentId) === Number(department.id)).length;
+      const memberCount = userRows.filter((row) => Number(row.departmentId) === Number(department.id)).length;
+      return `- #${department.id} ${department.name}｜负责人 ${manager?.name || '未指定'}｜成员 ${memberCount}｜项目 ${projectCount}`;
+    }),
+    '',
+    `## 无部门用户（${noDepartmentUsers.length}）`,
+    ...noDepartmentUsers.map((row) => `- ${row.name}（${row.roleKey}/${row.dataScope}）`),
+    '',
+    `## 多部门冲突用户（${conflicts.length}）`,
+    ...conflicts.map((line) => `- ${line}`),
+    '',
+    `## 无部门项目（${noDepartmentProjects.length}）`,
+    ...noDepartmentProjects.map((row) => `- ${row.code} 负责人 ${row.owner}`)
+  ];
+  fs.writeFileSync(path.join(dataDir, 'p0b-migration-report.txt'), `${lines.join('\n')}\n`);
+  console.log(
+    `[p0b] 部门迁移完成：用户无部门 ${noDepartmentUsers.length}，多部门冲突 ${conflicts.length}，项目无部门 ${noDepartmentProjects.length}；报告 data/p0b-migration-report.txt`
+  );
+
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0b', '2026.12.p0b')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+migrateDepartmentsAndScope();

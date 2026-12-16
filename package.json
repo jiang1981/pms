@@ -9,6 +9,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.js",
+    "token": "node server/token-cli.js",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -11,6 +11,7 @@ import {
   verifyPassword
 } from './password.js';
 import { mergePermissions } from './rbac.js';
+import { resolveBearerToken } from './mcp-auth.js';
 import { httpError } from './validate.js';
 
 export const SESSION_COOKIE = process.env.PMS_SESSION_COOKIE || 'pms_session';
@@ -129,34 +130,23 @@ export function csrfTokenOf(req) {
   return parseCookies(req.get('cookie'))[CSRF_COOKIE] || '';
 }
 
+/** 会话/鉴权统一用户视图：带角色、数据范围与主部门名称（P0b） */
+const USER_ROW_SQL = `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.dataScope,
+         r.permissions AS rolePermissions, d.name AS departmentName
+  FROM systemUsers u
+  JOIN systemRoles r ON r.id = u.roleId
+  LEFT JOIN departments d ON d.id = u.departmentId`;
+
 export function userRowById(id) {
-  return db
-    .prepare(
-      `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.dataScope, r.permissions AS rolePermissions
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.id = ?`
-    )
-    .get(id);
+  return db.prepare(`${USER_ROW_SQL} WHERE u.id = ?`).get(id);
 }
 
 export function userRowByName(name) {
-  return db
-    .prepare(
-      `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.dataScope, r.permissions AS rolePermissions
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.name = ?`
-    )
-    .get(name);
+  return db.prepare(`${USER_ROW_SQL} WHERE u.name = ?`).get(name);
 }
 
 function userRowByUsername(username) {
-  return db
-    .prepare(
-      `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.dataScope, r.permissions AS rolePermissions
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE lower(u.username) = lower(?)`
-    )
-    .get(username);
+  return db.prepare(`${USER_ROW_SQL} WHERE lower(u.username) = lower(?)`).get(username);
 }
 
 /** 对外用户视图：不包含密码哈希与会话令牌 */
@@ -170,8 +160,8 @@ export function userPayload(row) {
     roleLabel: row.roleLabel,
     dataScope: row.dataScope,
     permissions: mergePermissions(row.rolePermissions, row.extraPermissions),
-    departmentId: null,
-    departmentName: null,
+    departmentId: row.departmentId ?? null,
+    departmentName: row.departmentName ?? null,
     mustChangePassword: Boolean(row.mustChangePassword)
   };
 }
@@ -441,6 +431,25 @@ function loadAuthContext(req, res) {
   const mode = authMode();
   let sessionError = null;
 
+  // Bearer（MCP/脚本）优先于 Cookie：工具调用只认令牌绑定的身份，不接受任何显示名覆盖
+  const authorization = String(req.get('authorization') || '');
+  if (mode !== 'header' && /^bearer\s+/i.test(authorization)) {
+    const bearer = authorization.replace(/^bearer\s+/i, '').trim();
+    const resolved = resolveBearerToken(bearer);
+    if (!resolved) {
+      throw httpError(401, 'API 令牌无效或已失效，请重新签发', { code: 'UNAUTHENTICATED' });
+    }
+    const user = userRowById(resolved.userId);
+    if (!user || user.status !== 'active') {
+      throw httpError(401, 'API 令牌绑定的账号不可用', { code: 'UNAUTHENTICATED' });
+    }
+    req.user = user;
+    req.session = null;
+    req.tokenId = resolved.tokenId;
+    req.authMode = 'token';
+    return;
+  }
+
   if (token && mode !== 'header') {
     const result = loadSessionByToken(token);
     if (result.user) {
@@ -504,6 +513,8 @@ function actorViewFromRow(row) {
     roleKey: row.roleKey,
     roleLabel: row.roleLabel,
     dataScope: row.dataScope,
+    departmentId: row.departmentId ?? null,
+    departmentName: row.departmentName ?? null,
     permissions: mergePermissions(row.rolePermissions, row.extraPermissions),
     accountStatus: 'active'
   };
@@ -525,6 +536,8 @@ export function requireSession(req, res, next) {
 
 export function requireCsrf(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // Bearer 令牌不是浏览器环境凭据（无自动携带 Cookie），不适用双提交 CSRF
+  if (req.authMode === 'token' || /^bearer\s+/i.test(String(req.get('authorization') || ''))) return next();
   const path = req.originalUrl.split('?')[0];
   if (path === LOGIN_PATH) return next();
   if (path === LOGOUT_PATH && !req.user) return next();

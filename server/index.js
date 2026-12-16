@@ -117,16 +117,20 @@ import {
 } from './project-lifecycle.js';
 import {
   assertChangeVisible,
+  assertDepartmentAllowed,
   assertIssueVisible,
   assertProjectOwned,
   assertProjectVisible,
   assertRequirementVisible,
   assertSoftwareVisible,
+  canViewAllProjects,
   dataScopeOf,
+  departmentNameOf,
   hasGlobalScope,
   isProjectOwner,
   isProjectVisibleTo,
   relatedChangeIds,
+  requireProjectVisible,
   scopeHint,
   scopeIssues,
   scopeProjects,
@@ -134,6 +138,7 @@ import {
   scopeSoftware
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
+import { ensureServiceToken, mcpCallAudit } from './mcp-auth.js';
 import {
   authContext,
   changePasswordForUser,
@@ -246,9 +251,26 @@ const route = (handler) => (req, res, next) => {
  * 业务路由统一用 req.actor / req.actorName；缺失身份不再回落到默认用户。
  */
 app.use('/api', authContext);
+app.use('/api', mcpCallAudit);
 app.use('/api', requireSession);
 app.use('/api', requireCsrf);
 app.use('/api', requirePasswordChanged);
+
+/**
+ * P0b：所有 `/api/projects/:id/**` 子资源统一走项目可见性。
+ * 非数字 id（如 changes / attachments / quick）直接放行，交给各自路由。
+ * 不可见与不存在都返回 404 PROJECT_NOT_FOUND，不泄露项目存在性。
+ */
+app.use('/api/projects/:id', (req, res, next) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) return next();
+  try {
+    requireProjectVisible(req, projectId);
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 /** ---------------- P0a 认证接口 ---------------- */
 
@@ -268,7 +290,8 @@ app.post(
     const payload = startSession(req, res, result);
     const workspace = resolveWorkspace(result.user.id, result.user.activeTeamId);
     payload.workspace = workspace;
-    payload.user.departmentName = workspace.current?.deptName ?? null;
+    // 主部门（P0b）优先；没有主部门时退回当前团队所属部门
+    if (!payload.user.departmentName) payload.user.departmentName = workspace.current?.deptName ?? null;
     audit(
       { name: result.user.name },
       'auth_login',
@@ -294,7 +317,7 @@ app.get(
   route((req, res) => {
     const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
     const user = userPayload(req.user);
-    user.departmentName = workspace.current?.deptName ?? null;
+    if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       user,
@@ -333,6 +356,22 @@ app.get(
   route((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ menus: menusFor(req.user) });
+  })
+);
+
+/** P0b：部门字典（列表/看板部门筛选用），登录即可读，不含成员明细 */
+app.get(
+  '/api/departments',
+  route((req, res) => {
+    const departments = db
+      .prepare(
+        `SELECT d.id, d.name, d.parentId, d.managerId, u.name AS managerName
+         FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId
+         ORDER BY d.id`
+      )
+      .all();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ departments });
   })
 );
 
@@ -3149,6 +3188,11 @@ app.get(
     if (status && status !== 'all') {
       projects = projects.filter((project) => project.status === status);
     }
+    // P0b：旧链接也支持 departmentId，越权规则与新列表一致
+    const departmentId = assertDepartmentAllowed(req, req.query.departmentId);
+    if (departmentId) {
+      projects = projects.filter((project) => Number(project.departmentId) === departmentId);
+    }
     const coverage = projectCoverageMap(projects, toDateStr());
     projects = projects.map((project) => ({
       ...project,
@@ -3158,7 +3202,12 @@ app.get(
     for (const key of Object.keys(PROJECT_STATUS)) {
       counts[key] = projects.filter((project) => project.status === key).length;
     }
-    res.json({ projects, counts, canViewAll: hasGlobalScope(req) });
+    res.json({
+      projects,
+      counts,
+      dataScope: dataScopeOf(req),
+      canViewAll: canViewAllProjects(req)
+    });
   })
 );
 
@@ -3171,6 +3220,29 @@ app.get(
 );
 
 const QUICK_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
+
+/**
+ * P0b：项目归属部门。
+ * 默认取负责人部门，负责人无部门时取操作人部门；dataScope=all 可显式指定任意部门，
+ * 其他档位指定别的部门一律 403 DEPARTMENT_FORBIDDEN。
+ */
+function resolveProjectDepartment(req, requested, ownerName) {
+  const ownerRow = db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(ownerName);
+  const actorDepartment = req.user?.departmentId ?? null;
+  const fallback = ownerRow?.departmentId ?? actorDepartment ?? null;
+  if (requested === undefined || requested === null || String(requested).trim() === '') return fallback;
+  const id = Number(requested);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw queryError(400, 'INVALID_ARGUMENT', 'departmentId 取值不合法', { field: 'departmentId' });
+  }
+  if (!db.prepare('SELECT id FROM departments WHERE id = ?').get(id)) {
+    throw queryError(404, 'DEPARTMENT_NOT_FOUND', '部门不存在', { field: 'departmentId' });
+  }
+  if (!canViewAllProjects(req) && Number(actorDepartment) !== id) {
+    throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+  }
+  return id;
+}
 
 function quickDate(value, field) {
   if (!hasQuickValue(value)) return null;
@@ -3227,6 +3299,7 @@ app.post(
 
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
     let projectId = null;
     let createdTasks = 0;
 
@@ -3235,10 +3308,10 @@ app.post(
       const inserted = db
         .prepare(
           `INSERT INTO projects
-           (code, name, description, goal, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
+           (code, name, description, goal, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
         )
-        .run(code, name, description, goal, owner, priority, now, now);
+        .run(code, name, description, goal, owner, departmentId, priority, now, now);
       projectId = Number(inserted.lastInsertRowid);
 
       if (template === 'standard') {
@@ -3359,6 +3432,16 @@ app.post(
         continue;
       }
 
+      // P0b：非 all 档位的新负责人必须与项目同部门，跨部门调整逐项失败
+      if (action === 'set_owner' && !canViewAllProjects(req)) {
+        const newOwnerDepartment =
+          db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(owner)?.departmentId ?? null;
+        if (project.departmentId !== null && Number(newOwnerDepartment) !== Number(project.departmentId)) {
+          reject(project, 'FORBIDDEN', '新负责人不属于项目所在部门，跨部门调整需系统管理员操作');
+          continue;
+        }
+      }
+
       const archived = Boolean(project.archivedAt);
       if (action === 'set_owner' || action === 'set_priority') {
         if (archived) {
@@ -3476,6 +3559,7 @@ app.post(
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
 
     // 两步向导第二步的任务分解：可选入参，未传时保持原「自动生成 4 个一级任务」行为。
     // 显式传空数组视为用户删空了任务，直接拒绝，避免创建出没有任务的项目。
@@ -3538,8 +3622,8 @@ app.post(
       result = db
         .prepare(
           `INSERT INTO projects
-           (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (code, name, description, goal, requirementId, mergedRequirementIds, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -3549,6 +3633,7 @@ app.post(
           requirementId,
           JSON.stringify(mergedIds),
           owner,
+          departmentId,
           Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
           priority,
           startDate,
@@ -3981,6 +4066,8 @@ function projectPayload(req, projectId) {
   return {
     project: {
       ...viewed,
+      departmentId: project.departmentId ?? null,
+      departmentName: departmentNameOf(project.departmentId),
       progress: rollup.confirmedProgress,
       selfProgress: rollup.selfProgress,
       confirmedProgress: rollup.confirmedProgress,
@@ -8251,7 +8338,7 @@ function resolveWorkspace(userId, activeTeamId) {
 function sessionPayload(req) {
   const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
   const user = userPayload(req.user);
-  user.departmentName = workspace.current?.deptName ?? null;
+  if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
   // 花名册角色目录：只用于展示成员角色标签，不包含账号状态与会话信息
   const memberRoles = db
     .prepare(
@@ -8268,8 +8355,8 @@ function sessionPayload(req) {
       employeeId: req.user.employeeId || '',
       email: req.user.email || '',
       roleLabel: req.user.roleLabel,
-      departmentId: null,
-      departmentName: workspace.current?.deptName ?? null,
+      departmentId: req.user.departmentId ?? null,
+      departmentName: user.departmentName ?? null,
       createdAt: req.user.createdAt || '',
       lastActiveAt: req.user.lastActiveAt || ''
     },
@@ -8838,6 +8925,7 @@ backfillProjectBaselines();
 startSnapshotScheduler();
 startAlertScheduler();
 startSessionCleanup();
+ensureServiceToken();
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);
