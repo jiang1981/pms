@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp-server/package-lock.json
+      - name: 安装依赖
+        run: npm ci
+      - name: 前端构建（tsc + vite）
+        run: npm run build
+      - name: 冒烟测试（登录/权限/列表/详情）
+        run: npm test
+        env:
+          PMS_TEST_PORT: '3399'
+      - name: MCP 工具包构建
+        run: |
+          npm --prefix mcp-server ci
+          npm --prefix mcp-server run build

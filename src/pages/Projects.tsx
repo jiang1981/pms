@@ -119,6 +119,7 @@ interface UrlState {
   priority: string;
   health: string;
   archived: '0' | '1' | 'all';
+  departmentId: string;
 }
 
 function defaultOrder(sort: ProjectListSort): 'asc' | 'desc' {
@@ -150,7 +151,8 @@ function readState(params: URLSearchParams): UrlState {
     owner: params.get('owner') || '',
     priority: params.get('priority') || '',
     health: params.get('health') || '',
-    archived: rawArchived === '1' || rawArchived === 'all' ? rawArchived : '0'
+    archived: rawArchived === '1' || rawArchived === 'all' ? rawArchived : '0',
+    departmentId: params.get('departmentId') || ''
   };
 }
 
@@ -170,6 +172,7 @@ function toApiQuery(state: UrlState, view: 'list' | 'board'): ProjectListQuery {
   if (state.owner) query.owner = state.owner;
   if (state.priority) query.priority = state.priority;
   if (state.health) query.health = state.health;
+  if (state.departmentId) query.departmentId = Number(state.departmentId);
   return query;
 }
 
@@ -280,12 +283,21 @@ export default function Projects() {
     () => (state.view === 'board' ? api.getProjectBoard({ ...query, limit: 20 }) : api.getProjects(query)),
     [state.view, queryKey]
   );
-  const risk = useApi(() => api.getProjects({ page: 1, size: 1, mine: 'risk' }), [actor?.name]);
+  // 风险指标跟随部门筛选：本部门用户不传也由服务端按部门收敛，全局用户切换部门时同步
+  const risk = useApi(
+    () => api.getProjects({ page: 1, size: 1, mine: 'risk', departmentId: Number(state.departmentId) || undefined }),
+    [actor?.name, state.departmentId]
+  );
+  const departmentOptions = useApi(() => api.getDepartments(), []);
 
   const listData = data && 'items' in data ? data : null;
   const boardData = data && 'groups' in data ? data : null;
   const counts: ProjectListCounts | null = listData?.counts ?? boardData?.totals ?? null;
   const items = listData?.items ?? [];
+  // 列表/看板切换时旧响应仍留在 data 里，按当前视图判断是否有可用数据，避免闪出错误空态
+  const viewDataPending = loading && (state.view === 'board' ? !boardData : !listData);
+  // P0b：只有 dataScope=all 才能切换部门筛选，本部门用户固定看自己部门
+  const canFilterDepartment = Boolean(listData?.canViewAll ?? boardData?.canViewAll);
 
   const [selected, setSelected] = useState<number[]>([]);
   const [search, setSearch] = useState('');
@@ -361,15 +373,22 @@ export default function Projects() {
       state.owner ||
       state.priority ||
       state.health ||
+      state.departmentId ||
       state.archived !== '0'
   );
-  const moreFilterCount = [state.owner, state.priority, state.health, state.archived !== '0' ? state.archived : ''].filter(
-    Boolean
-  ).length;
+  const moreFilterCount = [
+    state.owner,
+    state.priority,
+    state.health,
+    state.departmentId,
+    state.archived !== '0' ? state.archived : ''
+  ].filter(Boolean).length;
 
   const resetFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ['status', 'q', 'mine', 'owner', 'priority', 'health', 'archived', 'page'].forEach((key) => next.delete(key));
+    ['status', 'q', 'mine', 'owner', 'priority', 'health', 'archived', 'departmentId', 'page'].forEach((key) =>
+      next.delete(key)
+    );
     setSearchParams(next);
     setSearch('');
   };
@@ -708,6 +727,24 @@ export default function Projects() {
                     triggerClassName="min-w-[120px]"
                   />
                 </label>
+                {canFilterDepartment && (
+                  <label className="mb-2 flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
+                    部门
+                    <Select
+                      value={state.departmentId}
+                      options={[
+                        { value: '', label: '全部部门' },
+                        ...(departmentOptions.data?.departments || []).map((department) => ({
+                          value: String(department.id),
+                          label: department.name
+                        }))
+                      ]}
+                      onChange={(value) => updateParams({ departmentId: value })}
+                      ariaLabel="按部门筛选"
+                      triggerClassName="min-w-[130px]"
+                    />
+                  </label>
+                )}
                 <label className="flex items-center justify-between gap-2 text-[length:var(--text-meta)] text-[var(--ink-600)]">
                   归档
                   <Select
@@ -758,14 +795,14 @@ export default function Projects() {
         </div>
       </div>
 
-      {loading && !data ? (
+      {viewDataPending ? (
         <div className="panel">
           <LoadingBlock label="正在加载项目…" />
         </div>
       ) : error ? (
         <div className="panel p-4">
           <ErrorBlock message={error} onRetry={reload} />
-          {errorCode?.startsWith('INVALID_') && (
+          {(errorCode?.startsWith('INVALID_') || errorCode === 'DEPARTMENT_FORBIDDEN') && (
             <div className="mt-3 text-center">
               <Button variant="secondary" size="sm" onClick={resetFilters}>
                 重置筛选
@@ -862,6 +899,7 @@ export default function Projects() {
                             </span>
                           )}
                           {archived && <Badge tone="neutral">已归档</Badge>}
+                          {project.departmentName && <Badge tone="neutral">{project.departmentName}</Badge>}
                           {project.pendingForMe && <Badge tone="warning" dot>待你处理</Badge>}
                         </div>
                         <h3 className="m-0 truncate text-[13px] font-semibold text-[var(--ink-900)]">

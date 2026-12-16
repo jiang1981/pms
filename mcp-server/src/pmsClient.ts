@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { PmsHttpError, PmsUnreachableError } from './errors.js';
 import type { PmsRuntimeConfig } from './config.js';
 
@@ -15,36 +16,61 @@ function payloadMessage(payload: unknown, fallback: string): string {
   return fallback;
 }
 
+function digest(value: unknown): string {
+  try {
+    return crypto.createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex').slice(0, 32);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * PMS HTTP 客户端：只走 API，不直连数据库。
+ * 身份固定为 Bearer 令牌（服务端解析为对应用户），并附带 MCP 工具名与参数摘要，
+ * 由服务端写入 mcpToolCalls 审计。
+ */
 export class PmsClient {
   private readonly config: PmsRuntimeConfig;
+  private actorCache: string | null = null;
 
   constructor(config: PmsRuntimeConfig) {
     this.config = config;
   }
 
-  get actor(): string {
-    return this.config.actor;
+  /** 审计身份以服务端会话为准，不依赖本地配置的显示名。 */
+  async actorName(): Promise<string> {
+    if (this.actorCache) return this.actorCache;
+    const session = await this.get<Record<string, unknown>>('/api/session', 'resolve_identity');
+    const actor = session?.actor as Record<string, unknown> | undefined;
+    const name = typeof actor?.name === 'string' ? actor.name : '';
+    this.actorCache = name || 'unknown';
+    return this.actorCache;
   }
 
-  async get<T = unknown>(path: string): Promise<T> {
-    return this.request<T>('GET', path, undefined);
+  async get<T = unknown>(path: string, tool = ''): Promise<T> {
+    return this.request<T>('GET', path, undefined, tool);
   }
 
-  async post<T = unknown>(path: string, body: unknown): Promise<T> {
-    return this.request<T>('POST', path, body);
+  async post<T = unknown>(path: string, body: unknown, tool = ''): Promise<T> {
+    return this.request<T>('POST', path, body, tool);
   }
 
-  async patch<T = unknown>(path: string, body: unknown): Promise<T> {
-    return this.request<T>('PATCH', path, body);
+  async patch<T = unknown>(path: string, body: unknown, tool = ''): Promise<T> {
+    return this.request<T>('PATCH', path, body, tool);
   }
 
-  private async request<T>(method: HttpMethod, path: string, body: unknown): Promise<T> {
+  private async request<T>(method: HttpMethod, path: string, body: unknown, tool: string): Promise<T> {
     const url = `${this.config.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const headers: Record<string, string> = {
       accept: 'application/json',
-      'x-pms-user': encodeURIComponent(this.config.actor),
-      'x-pms-mcp-client': 'pms-mcp-server/0.1.0'
+      authorization: `Bearer ${this.config.token}`,
+      'x-pms-mcp-client': 'pms-mcp-server/0.2.0'
     };
+    if (tool) {
+      headers['x-pms-mcp-tool'] = tool;
+      headers['x-pms-mcp-request-id'] = crypto.randomUUID();
+      headers['x-pms-mcp-args-digest'] = digest(body ?? { path });
+    }
     if (body !== undefined) headers['content-type'] = 'application/json';
 
     let response: Response;

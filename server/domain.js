@@ -98,10 +98,17 @@ export function assigneeFields(task) {
 }
 
 /** 责任人姓名中不属于项目成员的第一个，用于接口校验。 */
+let memberNamesSource = () => MEMBERS.map((member) => member.name);
+/** D2：账号体系建成后由服务端注入启用账号名单，不再依赖静态 MEMBERS */
+export function setMemberNameSource(source) {
+  if (typeof source === 'function') memberNamesSource = source;
+}
+
 export function unknownMemberName(names) {
   const list = Array.isArray(names) ? names : safeJson(names, []);
   if (!Array.isArray(list)) return '';
-  return list.find((name) => !MEMBERS.some((member) => member.name === name)) || '';
+  const valid = new Set(memberNamesSource());
+  return list.find((name) => !valid.has(name)) || '';
 }
 
 /** 任务是否由该成员承担（兼容 assignees 还是 JSON 字符串的原始行）。 */
