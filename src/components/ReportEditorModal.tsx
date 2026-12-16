@@ -131,11 +131,18 @@ export default function ReportEditorModal({
   reportId: initialReportId = null,
   presetProjectId = 0,
   presetTaskId = 0,
+  presetRemainingHours,
+  presetBlocked,
+  presetBlocker,
   onClose
 }: {
   reportId?: number | null;
   presetProjectId?: number;
   presetTaskId?: number;
+  /** P2e：任务行内保存的剩余工时/阻塞直接带入日报条目，避免二次录入 */
+  presetRemainingHours?: number | null;
+  presetBlocked?: boolean;
+  presetBlocker?: string;
   onClose: () => void;
 }) {
   // 列表页通过 URL 传入待编辑的日报 ID；新建时为 null
@@ -378,7 +385,10 @@ export default function ReportEditorModal({
     });
   };
 
-  const openInline = (task: DailyReportTask) => {
+  const openInline = (
+    task: DailyReportTask,
+    preset?: { remainingAfter?: number | null; blocked?: boolean; blocker?: string }
+  ) => {
     const staged = items[task.id];
     setEditingTask(task.id);
     setInlineError('');
@@ -387,15 +397,17 @@ export default function ReportEditorModal({
       hours: staged ? String(staged.hours || '') : '',
       remainingAfter: staged
         ? staged.remainingAfter
-        : task.remainingHours == null
-          ? ''
-          : String(task.remainingHours),
+        : preset?.remainingAfter != null
+          ? String(preset.remainingAfter)
+          : task.remainingHours == null
+            ? ''
+            : String(task.remainingHours),
       remainingIncreaseReason: staged?.remainingIncreaseReason || '',
       checkedItemIds: staged?.checkedItemIds || [],
       countDelta: staged ? String(staged.countDelta || '') : '',
-      entryStatus: staged?.entryStatus || 'in_progress',
+      entryStatus: staged ? staged.entryStatus : preset?.blocked ? 'blocked' : 'in_progress',
       note: staged?.note || '',
-      blockReason: staged?.blockReason || '',
+      blockReason: staged?.blockReason || (preset?.blocked ? preset?.blocker || '' : ''),
       blockParty: staged?.blockParty || '',
       evidenceUrl: staged?.evidence?.[0]?.url || ''
     });
@@ -474,11 +486,15 @@ export default function ReportEditorModal({
       const task = section.tasks.find((item) => item.id === presetTaskId);
       if (task) {
         presetTaskOpened.current = true;
-        openInline(task);
+        openInline(task, {
+          remainingAfter: presetRemainingHours,
+          blocked: presetBlocked,
+          blocker: presetBlocker
+        });
         break;
       }
     }
-  }, [presetTaskId, sections]);
+  }, [presetTaskId, presetRemainingHours, presetBlocked, presetBlocker, sections]);
 
   const removeItem = (taskId: number) => {
     setItems((current) => {

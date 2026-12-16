@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { configEntries, db } from './db.js';
 import { toDateStr } from './date.js';
 import { leafTasks } from './domain.js';
 import { pvEvFor } from './earned-value.js';
@@ -55,15 +55,9 @@ export const MEASURE_METHODS = {
 };
 
 export function configMap() {
-  const rows = db.prepare('SELECT key, value FROM appConfig').all();
   const result = { ...DEFAULT_CONFIG };
-  for (const row of rows) {
-    try {
-      result[row.key] = JSON.parse(row.value);
-    } catch {
-      result[row.key] = row.value;
-    }
-  }
+  // 优先复用请求级配置快照，避免逐项目整表读取 appConfig
+  for (const [key, value] of configEntries()) result[key] = value;
   return result;
 }
 
@@ -557,6 +551,7 @@ export function decideAcceptance(id, { result, reason = '', reviewer }) {
   if (acceptance.result !== 'pending') {
     const error = new Error('该验收已处理');
     error.status = 409;
+    error.code = 'ACCEPTANCE_ALREADY_DECIDED';
     throw error;
   }
   if (!['approved', 'returned'].includes(result)) {

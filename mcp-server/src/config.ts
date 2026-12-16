@@ -1,51 +1,55 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PmsConfigError } from './errors.js';
 
 export interface PmsRuntimeConfig {
   baseUrl: string;
-  actor: string;
-  apiKey: string | null;
+  token: string;
   timeoutMs: number;
 }
 
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+/** 令牌文件候选：环境变量指定 → 当前工作目录 data/ → 仓库 data/ */
+function tokenFileCandidates(env: NodeJS.ProcessEnv): string[] {
+  const candidates: string[] = [];
+  if (env.PMS_MCP_TOKEN_FILE) candidates.push(path.resolve(env.PMS_MCP_TOKEN_FILE));
+  candidates.push(path.join(process.cwd(), 'data', 'mcp-service-token'));
+  candidates.push(path.resolve(MODULE_DIR, '..', '..', 'data', 'mcp-service-token'));
+  return Array.from(new Set(candidates));
+}
+
+function readTokenFile(env: NodeJS.ProcessEnv): string {
+  for (const file of tokenFileCandidates(env)) {
+    try {
+      const value = fs.readFileSync(file, 'utf8').trim();
+      if (value) return value;
+    } catch {
+      /* 继续尝试下一个候选路径 */
+    }
+  }
+  return '';
+}
+
 /**
- * 身份只来自 MCP server 的进程环境，绝不接受工具参数传入的 actor。
- * - PMS_MCP_API_KEY + PMS_MCP_API_KEYS：API Key → 系统用户名的映射（推荐多用户网关模式）
- * - PMS_MCP_ACTOR：单用户 stdio 模式，直接把进程绑定到某个系统用户名
- * 无论哪种模式，最终都转换成后端现有的 `x-pms-user` 请求头。
+ * 身份只来自进程环境的 Bearer 令牌，工具参数不能指定/覆盖操作人。
+ * - PMS_MCP_TOKEN：每用户令牌（推荐，权限与本人完全一致）
+ * - PMS_SERVICE_TOKEN：服务令牌（自动化/CI，审计身份为 mcp-service）
+ * - 都没配时读 data/mcp-service-token（后端首次启动自动生成，零配置可用）
  */
 export function readConfig(env: NodeJS.ProcessEnv): PmsRuntimeConfig {
   const baseUrl = (env.PMS_API_BASE_URL || 'http://localhost:3001').replace(/\/+$/, '');
   const timeoutRaw = Number(env.PMS_MCP_TIMEOUT_MS || 15000);
   const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 15000;
 
-  const apiKey = (env.PMS_MCP_API_KEY || '').trim() || null;
-  const keysRaw = (env.PMS_MCP_API_KEYS || '').trim();
-
-  let mappedActor: string | null = null;
-  if (keysRaw) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(keysRaw);
-    } catch {
-      throw new PmsConfigError('PMS_MCP_API_KEYS 必须是 JSON 对象，例如 {"pms_key_x":"陈晨"}。');
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw new PmsConfigError('PMS_MCP_API_KEYS 必须是 JSON 对象。');
-    }
-    if (apiKey) {
-      const candidate = (parsed as Record<string, unknown>)[apiKey];
-      if (typeof candidate === 'string' && candidate.trim()) mappedActor = candidate.trim();
-      else throw new PmsConfigError('PMS_MCP_API_KEY 未在 PMS_MCP_API_KEYS 中映射到任何系统用户。');
-    }
-  }
-
-  const envActor = (env.PMS_MCP_ACTOR || '').trim();
-  const actor = mappedActor || envActor;
-  if (!actor) {
+  const token = (env.PMS_MCP_TOKEN || '').trim() || (env.PMS_SERVICE_TOKEN || '').trim() || readTokenFile(env);
+  if (!token) {
     throw new PmsConfigError(
-      '未配置身份：请设置 PMS_MCP_ACTOR（单用户模式），或同时设置 PMS_MCP_API_KEY 与 PMS_MCP_API_KEYS（Key 映射模式）。'
+      '未配置 Agent 令牌：设置 PMS_MCP_TOKEN（每用户令牌），或先启动 PMS 后端生成 data/mcp-service-token，' +
+        '也可执行 node server/token-cli.js service 查看服务令牌。'
     );
   }
 
-  return { baseUrl, actor, apiKey, timeoutMs };
+  return { baseUrl, token, timeoutMs };
 }
