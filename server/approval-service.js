@@ -277,7 +277,11 @@ export function validateFlowDraft(flowKey, input = {}) {
       }
       return;
     }
-    // specified 允许发起时再指定（P1 语义），只有按角色/权限选人时才要求默认候选非空
+    // P2a 修复：指定评审人必须给出至少一个默认候选人（第 6 类错误）
+    if (source === 'specified') {
+      const names = Array.isArray(raw?.defaultReviewers) ? raw.defaultReviewers.map(text).filter(Boolean) : [];
+      if (!names.length) push(stepKey, sequence, 'defaultReviewers', 'FLOW_REVIEWER_EMPTY', '指定评审人时至少填写一位候选人');
+    }
     if (source === 'role') {
       const keys = Array.isArray(raw?.candidateRoleKeys) ? raw.candidateRoleKeys.map(text).filter(Boolean) : [];
       if (!keys.length) push(stepKey, sequence, 'candidateRoleKeys', 'FLOW_REVIEWER_EMPTY', '按角色选人时至少选择一个角色');
@@ -1315,16 +1319,22 @@ export function createInstance(input, ctx = {}) {
       'SELECT * FROM approvalInstances WHERE flowKey = ? AND bizType = ? AND bizId = ? AND idempotencyKey = ?'
     )
     .get(flowKey, bizType, bizId, idempotencyKey);
+  let effectiveKey = idempotencyKey;
   if (existing) {
     if (existing.requestHash && existing.requestHash !== hash) {
       throw fail(409, 'APPROVAL_IDEMPOTENCY_CONFLICT', '同一幂等键提交了不同内容');
     }
-    return {
-      replaied: true,
-      replayed: true,
-      instance: instanceView(existing),
-      nodes: nodesOf(existing.id)
-    };
+    // P2a 修复：幂等键命中非 running 实例（驳回/撤回/已通过）时视为重新提交，
+    // 派生新键创建新实例，避免把已终止的审批原样返回给前端。
+    if (existing.status === 'running') {
+      return {
+        replaied: true,
+        replayed: true,
+        instance: instanceView(existing),
+        nodes: nodesOf(existing.id)
+      };
+    }
+    effectiveKey = `${idempotencyKey}#retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
   const running = db
     .prepare("SELECT * FROM approvalInstances WHERE flowKey = ? AND bizType = ? AND bizId = ? AND status = 'running'")
@@ -1360,7 +1370,7 @@ export function createInstance(input, ctx = {}) {
         null,
         initiator,
         ctx.actor?.id ?? null,
-        idempotencyKey,
+        effectiveKey,
         hash,
         JSON.stringify(snapshot),
         stamp,
@@ -1437,6 +1447,8 @@ export function createInstance(input, ctx = {}) {
     if (firstApproval) activateNode(instanceId, firstApproval, { actor: initiator, link: adapter.link({ id: instanceId }, biz) });
     else finishInstance(instanceId, 'approved', { actor: initiator, actorType: ctx.actorType || 'user', note: '' });
 
+    // 调用方补充留痕（如项目状态迁移审计/事件）也在同一事务内，失败整体回滚
+    if (typeof ctx.afterCreate === 'function') ctx.afterCreate(instanceId);
     db.exec('COMMIT');
   } catch (error) {
     try {

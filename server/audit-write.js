@@ -30,7 +30,8 @@ export function auditContext(req, res, next) {
     requestId: (headerId || crypto.randomUUID()).slice(0, 80),
     ip: String(req.ip || '').slice(0, 64),
     actorId: req.user?.id ?? null,
-    actorType: req.authMode === 'token' ? 'user' : req.user ? 'user' : 'system',
+    // 令牌审计按令牌类型区分：服务令牌写 service，个人令牌写 user
+    actorType: req.authMode === 'token' ? (req.user?.isService ? 'service' : 'user') : req.user ? 'user' : 'system',
     actor: req.actorName || req.user?.name || 'system'
   };
   next();

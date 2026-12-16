@@ -10,7 +10,9 @@ import {
   GitBranch,
   HeartPulse,
   Inbox,
+  KeyRound,
   LayoutDashboard,
+  ListTree,
   Settings,
   Users,
   UsersRound,
@@ -36,6 +38,8 @@ export const MENU_ICON_MAP: Record<string, LucideIcon> = {
   ClipboardCheck,
   Settings,
   GitBranch,
+  ListTree,
+  KeyRound,
   Circle
 };
 

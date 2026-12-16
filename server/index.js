@@ -203,6 +203,7 @@ import {
   updateMilestone
 } from './milestone-service.js';
 import { getStatusUpdates, upsertStatusUpdate } from './status-updates.js';
+import { p2Flag } from './p2-flags.js';
 import {
   allowedBizTypesOf,
   approve,
@@ -4953,14 +4954,10 @@ function escalateAutoClose(req, projectId, operator = '') {
       return { escalated: true, approvalId: result.body.approval?.id ?? null, projectId: project.id };
     }
   } catch (error) {
-    // 审批创建失败不能阻断原有交付节奏：记录后回落到自动完成
-    console.warn('[project] 自动完成转结项审批失败，回落到自动完成：', error?.message || error);
-    audit(
-      { name: 'system' },
-      'project_auto_close_fallback',
-      project.code,
-      `自动完成转结项审批失败：${String(error?.message || error).slice(0, 200)}`
-    );
+    // P2a 修复：有阻塞项时流程不可用必须显式失败，不能回落成 completed 绕过审批
+    throw httpError(409, 'AUTO_CLOSE_APPROVAL_UNAVAILABLE', `自动转结项审批失败：${String(error?.message || error).slice(0, 200)}`, {
+      projectId: project.id
+    });
   }
   return null;
 }
@@ -4984,16 +4981,31 @@ app.post(
       reviewer: req.actorName
     });
     let autoCompleted = null;
+    let autoCloseError = null;
     if (result === 'approved') {
-      const escalated = escalateAutoClose(req, task.projectId, req.actorName);
-      const auto = escalated ? null : syncProjectAutoComplete(task.projectId, req.actorName);
-      if (auto) autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+      let escalated = null;
+      try {
+        escalated = escalateAutoClose(req, task.projectId, req.actorName);
+      } catch (escalateError) {
+        // 审批流程不可用时保持项目进行中，并把明确错误码回给前端
+        autoCloseError = {
+          code: escalateError.code || 'AUTO_CLOSE_APPROVAL_UNAVAILABLE',
+          message: escalateError.message
+        };
+      }
+      const auto = escalated || autoCloseError ? null : syncProjectAutoComplete(task.projectId, req.actorName);
+      if (auto?.blocked) {
+        autoCloseError = { code: auto.code, message: auto.message };
+      } else if (auto) {
+        autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+      }
       if (escalated) autoCompleted = { ...escalated, projectName: project?.name || '' };
     }
     res.json({
       acceptance: { ...decided, evidence: classifyRows(safeJson(decided.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
-      autoCompleted
+      autoCompleted,
+      autoCloseError
     });
   })
 );
@@ -5807,6 +5819,9 @@ app.post(
 
 /** 读取项目并校验可管理入口（状态机统一入口） */
 function projectForTransition(req) {
+  if (!p2Flag('state')) {
+    throw httpError(503, '项目状态机已关闭（PMS_P2_STATE=0）', { code: 'P2_STATE_DISABLED' });
+  }
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
   assertProjectVisible(req, project.id);
@@ -5817,22 +5832,38 @@ app.post(
   '/api/projects/:id/transition',
   route((req, res) => {
     const project = projectForTransition(req);
-    const result = executeTransition(req, project, req.body || {}, {
-      createChange: (request, target, input) =>
-        submitProjectChange(request, target, {
-          body: {
-            ...(input.body || {}),
-            reason: input.reason,
-            items: input.items,
-            notifiers: input.body?.notifiers
-          },
-          allowDefaultChain: true
-        })
-    });
-    res.status(result.httpStatus).json({
-      ...result.body,
-      transitions: projectTransitions(req, db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id))
-    });
+    const action = String(req.body?.action || '');
+    // P2a 修复：直接动作的状态、version、审计与事件同一事务；审计失败整体回滚
+    const transactional = ['pause', 'resume'].includes(action);
+    if (transactional) db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = executeTransition(req, project, req.body || {}, {
+        createChange: (request, target, input) =>
+          submitProjectChange(request, target, {
+            body: {
+              ...(input.body || {}),
+              reason: input.reason,
+              items: input.items,
+              notifiers: input.body?.notifiers
+            },
+            allowDefaultChain: true
+          })
+      });
+      if (transactional) db.exec('COMMIT');
+      res.status(result.httpStatus).json({
+        ...result.body,
+        transitions: projectTransitions(req, db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id))
+      });
+    } catch (error) {
+      if (transactional) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          /* 保留原始错误 */
+        }
+      }
+      throw error;
+    }
   })
 );
 
@@ -5862,6 +5893,16 @@ function milestoneProject(req) {
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
   return project;
 }
+
+// P2 回滚开关：关闭后新入口整体不可用，已产生的数据保留
+app.use('/api/projects/:id/milestones', (req, res, next) => {
+  if (p2Flag('milestone')) return next();
+  next(httpError(404, '里程碑功能已关闭', { code: 'P2_MILESTONE_DISABLED' }));
+});
+app.use('/api/projects/:id/status-updates', (req, res, next) => {
+  if (p2Flag('milestone')) return next();
+  next(httpError(404, '项目周状态功能已关闭', { code: 'P2_MILESTONE_DISABLED' }));
+});
 
 function assertMilestoneManage(req, project) {
   if (milestoneManageAllowed(req, project)) return;

@@ -440,7 +440,7 @@ export function performProjectLaunch(project, actorName, tasks, check) {
 }
 
 /** 发起启动确认：按任务责任人去重建邀请，项目立即进入「进行中 · 启动确认中」。 */
-export function initiateProjectStartup(project, actorName) {
+export function initiateProjectStartup(project, actorName, onBeforeCommit = null) {
   if (activeStartupRound(project.id)) {
     throw httpError(409, '启动确认已在进行中，请等待责任人确认或先撤回本次启动确认');
   }
@@ -503,6 +503,8 @@ export function initiateProjectStartup(project, actorName) {
       performProjectLaunch(project, actorName, tasks, check);
       autoLaunched = true;
     }
+    // 状态迁移的版本、审计与里程碑派生与启动确认同一事务，失败整体回滚
+    if (typeof onBeforeCommit === 'function') onBeforeCommit();
     db.exec('COMMIT');
     // 更新内存中的项目状态，后续通知与返回值使用新状态。
     project.status = 'in_progress';
@@ -797,13 +799,44 @@ export function syncProjectAutoComplete(projectId, operator = '') {
   const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
   const leaves = leafTasks(tasks);
   if (!leaves.length || leaves.some((task) => Number(task.progress) < 100)) return null;
+  // P2a 修复：有阻塞 Issue 或到期未达成里程碑时不得自动完成，必须转结项审批
+  const blocking = Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM issues WHERE projectId = ? AND type = 'blocker' AND status NOT IN ('resolved', 'closed')"
+      )
+      .get(project.id).count || 0
+  );
+  const unmet = Number(
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM projectMilestones
+         WHERE projectId = ? AND status IN ('planned', 'in_progress') AND dueDate < ?`
+      )
+      .get(project.id, toDateStr()).count || 0
+  );
+  if (blocking || unmet) {
+    return {
+      blocked: true,
+      code: 'AUTO_CLOSE_APPROVAL_REQUIRED',
+      message: `存在 ${blocking} 个阻塞 Issue、${unmet} 个到期未达成里程碑，需转结项审批`,
+      project
+    };
+  }
 
   const now = new Date().toISOString();
-  db.prepare("UPDATE projects SET status = 'completed', completedAt = ?, updatedAt = ? WHERE id = ?").run(
-    now,
-    now,
-    project.id
-  );
+  db.prepare(
+    "UPDATE projects SET status = 'completed', completedAt = ?, statusChangedAt = ?, statusReason = '任务全部完成自动结项', version = version + 1, updatedAt = ? WHERE id = ?"
+  ).run(now, now, now, project.id);
+  emitActivity({
+    scopeType: 'project',
+    scopeId: String(project.id),
+    projectId: project.id,
+    type: 'project.closed',
+    actor: operator || 'system',
+    actorType: operator ? 'user' : 'system',
+    payload: { reason: '全部叶子任务完成自动结项', source: 'auto' }
+  });
   const recipients = new Set([project.owner, ...leaves.flatMap((task) => assigneesOf(task))]);
   for (const recipient of recipients) {
     notify({

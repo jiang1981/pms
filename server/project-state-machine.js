@@ -249,9 +249,12 @@ function canManage(req, project) {
 }
 
 function isDepartmentManagerOf(req, project) {
-  const scope = dataScopeOf(req);
-  if (!['department', 'departmentAndSub', 'all'].includes(scope)) return false;
-  return Boolean(project.departmentId);
+  // P2a 修复：只认 departments.managerId 指定的部门负责人，不再按 dataScope 档位放行
+  const userId = req.user?.id ?? null;
+  if (!userId || !project.departmentId) return false;
+  return Boolean(
+    db.prepare('SELECT 1 FROM departments WHERE id = ? AND managerId = ?').get(Number(project.departmentId), userId)
+  );
 }
 
 function guardReason(meta, body) {
@@ -310,12 +313,16 @@ function projectBrief(project) {
   };
 }
 
+function actorTypeOf(req) {
+  return req.authMode === 'token' && req.user?.isService ? 'service' : 'user';
+}
+
 function writeTransitionAudit(req, project, action, meta, detail, after) {
   const ctx = contextOf(req);
   auditWrite({
     actor: ctx.actor || req.actorName,
     actorId: ctx.actorId,
-    actorType: req.authMode === 'token' ? 'user' : 'user',
+    actorType: actorTypeOf(req),
     action: 'project_transition',
     entityType: 'project',
     entityId: project.id,
@@ -332,7 +339,7 @@ function writeTransitionAudit(req, project, action, meta, detail, after) {
     projectId: project.id,
     type: 'project.transition',
     actor: req.actorName || 'system',
-    actorType: req.authMode === 'token' ? 'service' : 'user',
+    actorType: actorTypeOf(req),
     payload: { action, mode: meta.mode, from: project.status, to: after?.status ?? project.status, reason: after?.reason || '' }
   });
 }
@@ -371,25 +378,22 @@ export function executeTransition(req, project, body = {}, deps = {}) {
     const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
     const check = launchCheck(project, tasks);
     if (!check.ok) throw fail(409, 'LAUNCH_CHECK_FAILED', `启动检测未通过：${check.errors.join('；')}`, { errors: check.errors });
-    const result = initiateProjectStartup(project, req.actorName);
-    // P2b：首次启动按一级任务派生里程碑；派生失败不阻断启动，由手动「从任务生成」兜底
-    try {
+    const stamp = new Date().toISOString();
+    const result = initiateProjectStartup(project, req.actorName, () => {
+      // 启动确认由 project-lifecycle 写状态；版本、审计、事件、派生在同一事务内补齐
+      db.prepare(
+        "UPDATE projects SET statusChangedAt = ?, statusReason = '发起启动确认', version = version + 1, updatedAt = ? WHERE id = ?"
+      ).run(stamp, stamp, project.id);
+      writeTransitionAudit(req, project, action, meta, '发起启动确认', {
+        status: 'in_progress',
+        subState: 'startup_confirming'
+      });
       deriveMilestones(project.id, {
         actor: req.actorName,
         actorId: req.user?.id ?? null,
         requestId: contextOf(req).requestId,
         ip: contextOf(req).ip
       });
-    } catch (error) {
-      console.error('[milestone] 启动派生失败：', error?.message || error);
-    }
-    // 启动确认由 project-lifecycle 写状态，这里补乐观锁版本，保证 start 也参与并发控制
-    db.prepare(
-      "UPDATE projects SET statusChangedAt = ?, statusReason = '发起启动确认', version = version + 1, updatedAt = ? WHERE id = ?"
-    ).run(new Date().toISOString(), new Date().toISOString(), project.id);
-    writeTransitionAudit(req, project, action, meta, `发起启动确认（第 ${result.startup.round} 轮，${result.ownerCount} 位责任人）`, {
-      status: 'in_progress',
-      subState: 'startup_confirming'
     });
     return {
       httpStatus: 200,
@@ -458,7 +462,7 @@ export function executeTransition(req, project, body = {}, deps = {}) {
         projectId: project.id,
         type: 'project.paused',
         actor: req.actorName,
-        actorType: 'user',
+        actorType: actorTypeOf(req),
         payload: { reason, at: now }
       });
     } else {
@@ -468,7 +472,7 @@ export function executeTransition(req, project, body = {}, deps = {}) {
         projectId: project.id,
         type: 'project.resumed',
         actor: req.actorName,
-        actorType: 'user',
+        actorType: actorTypeOf(req),
         payload: { reason: '', at: now }
       });
     }
@@ -514,7 +518,21 @@ export function executeTransition(req, project, body = {}, deps = {}) {
     const idempotencyKey =
       text(req.get?.('Idempotency-Key')) ||
       text(body.idempotencyKey) ||
-      `transition:${project.id}:${action}:${expectedVersion || projectVersionOf(project)}`;
+      `transition:${project.id}:${action}:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const transitionCtx = {
+      actor: req.actor,
+      actorId: req.user?.id ?? null,
+      actorType: actorTypeOf(req),
+      requestId: contextOf(req).requestId,
+      ip: contextOf(req).ip
+    };
+    // 状态迁移审计与事件写入审批创建事务，审计失败整体回滚
+    transitionCtx.afterCreate = (instanceId) =>
+      writeTransitionAudit(req, project, action, meta, `提交${meta.label}审批${reason ? `：${reason}` : ''}`, {
+        status: project.status,
+        approvalId: instanceId,
+        reason
+      });
     const created = createInstance(
       {
         flowKey: 'projectClose',
@@ -528,13 +546,8 @@ export function executeTransition(req, project, body = {}, deps = {}) {
         nodes: loadFlowSteps('projectClose').map((step) => ({ stepKey: step.stepKey })),
         meta: { kind: action, reason }
       },
-      { actor: req.actor, actorId: req.user?.id ?? null, actorType: 'user', requestId: contextOf(req).requestId, ip: contextOf(req).ip }
+      transitionCtx
     );
-    writeTransitionAudit(req, project, action, meta, `提交${meta.label}审批${reason ? `：${reason}` : ''}`, {
-      status: project.status,
-      approvalId: created.instance.id,
-      reason
-    });
     return {
       httpStatus: 202,
       body: {
@@ -655,7 +668,7 @@ export function projectTransitions(req, project) {
   }
   // pause / resume
   if (project.status === 'in_progress') {
-    const pauseEnabled = manager && !state.changeReviewing && !running.close;
+    const pauseEnabled = manager && !state.changeReviewing && !running.close && state.subState !== 'startup_confirming';
     push('pause', pauseEnabled, {
       reason: pauseEnabled
         ? ''
@@ -796,23 +809,51 @@ export function projectCapabilities(req, project, context = {}) {
   const closed = isProjectClosed(project.status);
   const running = context.running ?? runningApprovalsOf(project.id);
   const startup = context.startup ?? activeStartupRound(project.id);
+  const state = deriveProjectSubState(project);
+  // 与 actions 单一判定：页面看到的 capabilities 必须与 transition 准入完全一致
+  const actionMap = new Map((context.actions || []).map((item) => [item.action, Boolean(item.enabled)]));
+  const enabledOf = (action, fallback) => (context.actions ? actionMap.get(action) === true : fallback);
   return {
     view: true,
     editSettings: manager && !closed,
     editPlan: manager && project.status === 'planning' && !closed,
     manageTasks: manager && !closed,
-    manageMilestones: false,
-    start: project.status === 'planning' && manager && !startup,
-    pause: project.status === 'in_progress' && manager && !startup && !running.close,
-    resume: project.status === 'on_hold' && manager && !running.any,
-    complete: ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close,
-    abort: ['planning', 'in_progress', 'on_hold'].includes(project.status) && (manager || isDepartmentManagerOf(req, project)),
-    restart: project.status === 'aborted' && manager && !running.close,
-    changePeriod: ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close,
-    changeStructure: ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close,
-    recordStatus: false,
+    manageMilestones: manager && !closed,
+    start: enabledOf('start', project.status === 'planning' && manager && !startup),
+    pause: enabledOf(
+      'pause',
+      project.status === 'in_progress' && manager && !startup && !running.close && state.subState !== 'startup_confirming'
+    ),
+    resume: enabledOf('resume', project.status === 'on_hold' && manager && !running.any),
+    complete: enabledOf(
+      'complete',
+      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+    ),
+    abort: enabledOf(
+      'abort',
+      ['planning', 'in_progress', 'on_hold'].includes(project.status) && (manager || isDepartmentManagerOf(req, project))
+    ),
+    restart: enabledOf('restart', project.status === 'aborted' && manager && !running.close),
+    changePeriod: enabledOf(
+      'change_period',
+      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+    ),
+    changeStructure: enabledOf(
+      'change_structure',
+      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+    ),
+    recordStatus: !closed && (manager || hasProjectManagerRole(req, project.id)),
     archive: closed && manager && !project.archivedAt
   };
+}
+
+/** 项目成员中的项目经理（projectMembers.role=manager）也可写周状态 */
+function hasProjectManagerRole(req, projectId) {
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ? AND role = 'manager'")
+      .get(Number(projectId), req.actorName)
+  );
 }
 
 /** 供 P2b+ 复用：项目状态写回时统一带乐观锁 */

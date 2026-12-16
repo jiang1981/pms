@@ -523,6 +523,8 @@ const MENU_ICON_KEYS = [
   'ClipboardCheck',
   'Settings',
   'GitBranch',
+  'ListTree',
+  'KeyRound',
   'Circle'
 ];
 
