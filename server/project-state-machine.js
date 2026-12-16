@@ -141,8 +141,58 @@ export function runningApprovalsOf(projectId) {
   return { change, close, any: Boolean(change || close) };
 }
 
-export function pendingAcceptanceCount(projectId) {
-  return Number(
+/** P2e：批量在途审批，返回 Map<projectId, {change,close,any,changeNodeRole}> */
+export function runningApprovalsBatch(projectIds) {
+  const list = Array.from(
+    new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const result = new Map(list.map((id) => [id, { change: null, close: null, any: false, changeNodeRole: null }]));
+  if (!list.length) return result;
+  const placeholders = list.map(() => '?').join(',');
+  const changes = db
+    .prepare(
+      `SELECT id, code, status, projectId FROM projectChanges
+       WHERE projectId IN (${placeholders}) AND status = 'reviewing' ORDER BY id`
+    )
+    .all(...list);
+  const closers = db
+    .prepare(
+      `SELECT id, flowKey, status, currentStepKey, projectId FROM approvalInstances
+       WHERE projectId IN (${placeholders}) AND flowKey = 'projectClose' AND status = 'running' ORDER BY id`
+    )
+    .all(...list);
+  const changeIds = changes.map((row) => Number(row.id));
+  const nodeRoles = new Map();
+  if (changeIds.length) {
+    const nodes = db
+      .prepare(
+        `SELECT changeId, roleKey FROM projectChangeNodes
+         WHERE changeId IN (${changeIds.map(() => '?').join(',')}) AND decision = 'pending'
+         ORDER BY changeId, sequence, id`
+      )
+      .all(...changeIds);
+    for (const node of nodes) {
+      if (!nodeRoles.has(Number(node.changeId))) nodeRoles.set(Number(node.changeId), node.roleKey);
+    }
+  }
+  for (const row of changes) {
+    const entry = result.get(Number(row.projectId));
+    if (entry && !entry.change) entry.change = { id: row.id, code: row.code, status: row.status };
+  }
+  for (const row of closers) {
+    const entry = result.get(Number(row.projectId));
+    if (entry && !entry.close) {
+      entry.close = { id: row.id, flowKey: row.flowKey, status: row.status, currentStepKey: row.currentStepKey };
+    }
+  }
+  for (const entry of result.values()) {
+    entry.any = Boolean(entry.change || entry.close);
+    entry.changeNodeRole = entry.change ? nodeRoles.get(Number(entry.change.id)) || null : null;
+  }
+  return result;
+}
+
+export function pendingAcceptanceCount(projectId) {  return Number(
     db
       .prepare(
         `SELECT COUNT(*) AS count FROM taskAcceptances a

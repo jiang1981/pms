@@ -651,3 +651,24 @@ export function projectListItem(req, projectId) {
   const coverage = projectCoverageMap([row], context.today);
   return toListItem(req, context, row, coverage);
 }
+
+/** P2e：一次装载多个项目行，供列表/看板/详情共用同一 summary 装配口径 */
+export function projectRowsByIds(ids) {
+  const list = Array.from(
+    new Set((ids || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  if (!list.length) return [];
+  const placeholders = list.map(() => '?').join(',');
+  const rows = db.prepare(`${baseProjectSql()} WHERE p.id IN (${placeholders})`).all(...list);
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  return list.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/** P2e：同一上下文批量装配列表项，避免逐项目重复查任务、变更、部门 */
+export function projectListItemsForRows(req, rows) {
+  if (!rows.length) return [];
+  const context = buildContext(req, rows);
+  ensureHealth(context, rows);
+  const coverage = projectCoverageMap(context.rows, context.today);
+  return context.rows.map((row) => toListItem(req, context, row, coverage));
+}

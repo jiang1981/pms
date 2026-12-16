@@ -33,6 +33,9 @@ import type {
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
+  ProjectOverviewPayload,
+  ProjectDeliveryPayload,
+  ProjectActivityPayload,
   ProjectMilestone,
   MilestoneCheckpoint,
   MilestoneListPayload,
@@ -786,6 +789,27 @@ export const api = {
   // P2a：默认精简头 + summary；?full=1 保留一个迭代的完整详情
   getProject: (id: number | string, full = false) =>
     request<ProjectDetailData>(`/api/projects/${id}${full ? '?full=1' : ''}`),
+  /** P2e：概览页签最小数据集 */
+  getProjectOverview: (id: number | string) =>
+    request<ProjectOverviewPayload>(`/api/projects/${id}/overview`),
+  /** P2e：交付页签（验收收件箱 + 文档 + 版本） */
+  getProjectDelivery: (id: number | string) =>
+    request<ProjectDeliveryPayload>(`/api/projects/${id}/delivery`),
+  /** P2e：动态页签（统一事件流 / 日报二级视图） */
+  getProjectActivity: (
+    id: number | string,
+    query: { view?: 'all' | 'daily'; types?: string; range?: number | string; person?: string; size?: number; days?: number } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (query.view) params.set('view', query.view);
+    if (query.types) params.set('types', query.types);
+    if (query.range) params.set('range', String(query.range));
+    if (query.person) params.set('person', query.person);
+    if (query.size) params.set('size', String(query.size));
+    if (query.days) params.set('days', String(query.days));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectActivityPayload>(`/api/projects/${id}/activity${suffix}`);
+  },
   createProject: (input: ProjectInput) =>
     request<{ project: Project }>('/api/projects', json('POST', input)),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>

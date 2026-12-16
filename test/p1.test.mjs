@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { statusUpdateWindowAt } from '../server/status-window.js';
 import { statusUpdateWindowOptions } from '../server/status-window.js';
 import { p2Flag } from '../server/p2-flags.js';
+import { canonicalDetailQuery, resolveDetailTab } from '../src/lib/detail-tabs.ts';
 
 /**
  * P1a 后端冒烟（契约 pms-p1-system-contract §8.3 / approval-engine §14 核心路径）：
@@ -3344,3 +3345,221 @@ test('P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口�
   const restoredBoard = await api(`/api/board/departments/${departmentId}`);
   assert.equal(restoredBoard.status, 200, '开关恢复后看板接口回归');
 });
+
+/* ------------------------------------------------------------------ */
+/* P2e 详情四页签收口与 P2 验收                                        */
+/* ------------------------------------------------------------------ */
+
+test('P2e-T1：四页签 URL 解析与旧 ?tab= 永久重定向保留筛选参数', () => {
+  assert.equal(canonicalDetailQuery('?tab=documents'), '?tab=delivery&section=documents');
+  assert.equal(canonicalDetailQuery('?tab=documents&section=review'), '?tab=delivery&section=review');
+  assert.equal(canonicalDetailQuery('?tab=journey'), '?tab=activity');
+  assert.equal(canonicalDetailQuery('?tab=daily'), '?tab=activity&view=daily');
+  assert.equal(canonicalDetailQuery('?tab=changes'), '?tab=activity&types=change');
+  assert.equal(canonicalDetailQuery('?tab=unknown'), '');
+  assert.equal(canonicalDetailQuery('?tab=overview'), '');
+  assert.equal(canonicalDetailQuery('?tab=delivery&section=documents'), '?tab=delivery&section=documents');
+  assert.equal(canonicalDetailQuery('?tab=tasks&view=board'), '?tab=tasks&view=board');
+
+  const daily = resolveDetailTab(new URLSearchParams('tab=daily&person=%E6%9E%97%E4%B8%80'));
+  assert.equal(daily.tab, 'activity');
+  assert.equal(daily.canonical?.get('view'), 'daily');
+  assert.equal(daily.canonical?.get('person'), '林一', '重定向不得丢筛选参数');
+  assert.equal(resolveDetailTab(new URLSearchParams('tab=tasks')).canonical, null);
+});
+
+test('P2e-T2：交付页签返回验收收件箱、文档与版本，单页签 ≤200KB', async () => {
+  const list = await api('/api/projects?page=1&size=20');
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  const project = list.json.items[0];
+  assert.ok(project, '应存在项目');
+  const owner = await adminDisplayName();
+  await execSql(`
+    INSERT INTO tasks (projectId, title, assignee, assignees, priority, estimateDays, status, createdAt, updatedAt)
+    VALUES (${project.id}, 'P2e 交付验收任务', '${owner}', '["${owner}"]', 'P2', 1, 'todo', '2026-12-16T00:00:00.000Z', '2026-12-16T00:00:00.000Z');
+    INSERT INTO taskAcceptances (taskId, applicant, result, appliedAt, evidence)
+    VALUES (last_insert_rowid(), '${owner}', 'pending', '2026-12-16T08:00:00.000Z', '[{"type":"link","url":"https://example.com/e"}]');
+  `);
+
+  const delivery = await api(`/api/projects/${project.id}/delivery`);
+  assert.equal(delivery.status, 200, JSON.stringify(delivery.json));
+  assert.ok(Array.isArray(delivery.json.documents));
+  assert.ok(Array.isArray(delivery.json.versions));
+  assert.ok(delivery.json.acceptance.pending.some((item) => item.taskTitle === 'P2e 交付验收任务'));
+  assert.ok(delivery.json.acceptance.counts.pending >= 1);
+  assert.equal(delivery.json.capabilities.uploadDocument !== undefined, true);
+  const bytes = Buffer.byteLength(JSON.stringify(delivery.json));
+  assert.ok(bytes < 200 * 1024, `交付页签响应 ${bytes} 字节应 ≤200KB`);
+
+  const pending = delivery.json.acceptance.pending.find((item) => item.taskTitle === 'P2e 交付验收任务');
+  const decided = await api(`/api/acceptances/${pending.id}/decision`, {
+    method: 'POST',
+    body: { result: 'approved' }
+  });
+  assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  const after = await api(`/api/projects/${project.id}/delivery`);
+  assert.equal(
+    after.json.acceptance.pending.some((item) => item.id === pending.id),
+    false,
+    '通过后应从待验收收件箱移出'
+  );
+});
+
+test('P2e-T3：动态页签类型/人/时间筛选、日报二级视图与历史回填标记', async () => {
+  const list = await api('/api/projects?page=1&size=20');
+  const project = list.json.items[0];
+  const owner = await adminDisplayName();
+  const now = new Date().toISOString();
+  await execSql(`
+    INSERT INTO activityEvents (scopeType, scopeId, projectId, type, actor, actorType, payload, createdAt)
+    VALUES
+      ('project', '${project.id}', ${project.id}, 'milestone.created', '${owner}', 'user', '{"milestoneId":9,"name":"P2e 里程碑"}', '${now}'),
+      ('project', '${project.id}', ${project.id}, 'management_checkin.created', '周扬', 'user', '{"periodStart":"2026-12-14","conclusion":"on_track"}', '${now}'),
+      ('project', '${project.id}', ${project.id}, 'project.transition', '${owner}', 'user', '{"from":"planning","to":"in_progress","action":"start"}', '${now}'),
+      ('project', '${project.id}', ${project.id}, 'milestone.updated', '${owner}', 'user', '{"milestoneId":9,"backfilled":true}', '2026-01-02T00:00:00.000Z');
+    INSERT INTO dailyReports (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt, totalHours)
+    VALUES ('2026-12-15', '${owner}', 'submitted', '个人小结', '', '', '', '2026-12-15T09:00:00.000Z', '2026-12-15T09:00:00.000Z', '2026-12-15T09:00:00.000Z', 2);
+    INSERT INTO dailyReportProjects (reportId, projectId, summary, plan)
+    VALUES (last_insert_rowid(), ${project.id}, 'P2e 项目当日小结', 'P2e 次日计划');
+    INSERT INTO dailyReportItems (reportId, projectId, taskId, note, createdAt, hours, remainingAfter, progressBefore, progressAfter, entryStatus)
+    VALUES ((SELECT id FROM dailyReports WHERE reportDate = '2026-12-15' AND author = '${owner}' ORDER BY id DESC LIMIT 1), ${project.id}, NULL, '完成联调', '2026-12-15T09:00:00.000Z', 2, 3, 40, 60, 'in_progress');
+  `);
+
+  const milestone = await api(`/api/projects/${project.id}/activity?types=milestone&size=20`);
+  assert.equal(milestone.status, 200, JSON.stringify(milestone.json));
+  assert.ok(milestone.json.items.length >= 1);
+  assert.ok(milestone.json.items.every((item) => item.group === 'milestone'));
+  assert.ok(milestone.json.items.some((item) => item.backfilled), '回填事件应带标记');
+
+  const byPerson = await api(`/api/projects/${project.id}/activity?person=${encodeURIComponent('周扬')}&size=20`);
+  assert.ok(byPerson.json.items.length >= 1);
+  assert.ok(byPerson.json.items.every((item) => item.actor === '周扬'));
+  assert.ok(byPerson.json.items.some((item) => item.group === 'checkin'));
+
+  const recent = await api(`/api/projects/${project.id}/activity?range=7&size=20`);
+  assert.ok(recent.json.items.every((item) => item.at >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)));
+  assert.equal(recent.json.items.some((item) => item.at.startsWith('2026-01-02')), false, '时间窗应过滤旧事件');
+
+  const daily = await api(`/api/projects/${project.id}/activity?view=daily&days=14`);
+  assert.equal(daily.status, 200, JSON.stringify(daily.json));
+  const day = daily.json.days.find((item) => item.date === '2026-12-15');
+  assert.ok(day, '日报视图应按日期分组');
+  assert.equal(day.entries[0].summary, 'P2e 项目当日小结');
+  assert.equal(day.entries[0].items[0].taskTitle, null);
+  assert.equal(day.entries[0].items[0].progressAfter, 60);
+
+  const bytes = Buffer.byteLength(JSON.stringify(daily.json));
+  assert.ok(bytes < 200 * 1024, `动态页签响应 ${bytes} 字节应 ≤200KB`);
+});
+
+test('P2e-T4：列表/看板/详情/概览/下钻 ProjectSummary 指定字段 0 差异', async () => {
+  // 契约 §7.4：20 个项目逐字段比对
+  const count = Number((await querySql('SELECT COUNT(*) AS count FROM projects'))[0].count);
+  for (let index = count; index < 20; index += 1) {
+    await insertP2aProject(`P2E-CMP-${index}`, { status: 'in_progress' });
+  }
+  const list = await api('/api/projects?page=1&size=50');
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  const board = await api('/api/projects/board?limit=50');
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  const boardById = new Map(
+    board.json.groups.flatMap((group) => group.items.map((item) => [Number(item.id), item.summary]))
+  );
+  const FIELDS = [
+    'status',
+    'subState',
+    'progressConfirmed',
+    'progressSelf',
+    'healthLevel',
+    'tasksDone',
+    'tasksTotal',
+    'milestonesAchieved',
+    'issuesOpen',
+    'checkinStatus',
+    'nextActionKey'
+  ];
+  const pick = (summary) => ({
+    status: summary.status,
+    subState: summary.subState,
+    progressConfirmed: summary.progress?.confirmed,
+    progressSelf: summary.progress?.self,
+    healthLevel: summary.health?.level,
+    tasksDone: summary.taskStats?.done,
+    tasksTotal: summary.taskStats?.total,
+    milestonesAchieved: summary.milestoneStats?.achieved,
+    issuesOpen: summary.issueStats?.open,
+    checkinStatus: summary.checkin?.status,
+    nextActionKey: summary.nextActions?.[0]?.key ?? null
+  });
+  const items = list.json.items.slice(0, 20);
+  assert.ok(items.length >= 20, `样本应覆盖 20 个项目，实际 ${items.length}`);
+  for (const item of items) {
+    const detail = await api(`/api/projects/${item.id}`);
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    const overview = await api(`/api/projects/${item.id}/overview`);
+    assert.equal(overview.status, 200, JSON.stringify(overview.json));
+    const expected = pick(item.summary);
+    assert.deepEqual(pick(detail.json.summary), expected, `${item.code} 详情与列表 summary 不一致`);
+    assert.deepEqual(pick(overview.json.summary), expected, `${item.code} 概览与列表 summary 不一致`);
+    const boardSummary = boardById.get(Number(item.id));
+    if (boardSummary) {
+      assert.deepEqual(pick(boardSummary), expected, `${item.code} 看板与列表 summary 不一致`);
+    }
+    const departmentId = item.departmentId;
+    if (departmentId) {
+      const drill = await api(`/api/board/departments/${departmentId}/projects/${item.id}`);
+      assert.equal(drill.status, 200, JSON.stringify(drill.json));
+      assert.deepEqual(pick(drill.json.project.summary), expected, `${item.code} 下钻与列表 summary 不一致`);
+    }
+    for (const field of FIELDS) {
+      assert.notEqual(expected[field], undefined, `${item.code} 缺少字段 ${field}`);
+    }
+  }
+});
+
+test('P2e-T5：ProjectSummary 聚合 SQL ≤10 且不随项目数增长', async () => {
+  await restartServer({ PMS_P2_SQL_TRACE: '1' });
+  await loginAs('admin', adminPassword);
+  try {
+    const first = await api('/api/projects?page=1&size=100');
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    const baseline = first.json.meta?.summarySqlCount;
+    assert.ok(Number.isInteger(baseline), '应回传 summarySqlCount');
+    assert.ok(baseline <= 10, `聚合 SQL 应为 ${baseline} 条，上限 10`);
+
+    await insertP2aProject('P2E-SQL-EXTRA-1', { status: 'in_progress' });
+    await insertP2aProject('P2E-SQL-EXTRA-2', { status: 'in_progress' });
+    const second = await api('/api/projects?page=1&size=100');
+    assert.equal(
+      second.json.meta?.summarySqlCount,
+      baseline,
+      '增加项目后聚合 SQL 数不得增长（禁止逐项目 N+1）'
+    );
+    const board = await api('/api/projects/board?limit=50');
+    assert.ok(
+      board.json.meta?.summarySqlCount <= 10,
+      `看板聚合 SQL 应为 ${board.json.meta?.summarySqlCount} 条`
+    );
+  } finally {
+    await restartServer();
+    await loginAs('admin', adminPassword);
+  }
+});
+
+test('P2e-T6：?full=1 兼容与四页签接口单次响应 ≤200KB', async () => {
+  const list = await api('/api/projects?page=1&size=10');
+  const project = list.json.items[0];
+  const slim = await api(`/api/projects/${project.id}`);
+  assert.equal(slim.status, 200);
+  assert.equal(slim.json.project.tasks, undefined);
+  const full = await api(`/api/projects/${project.id}?full=1`);
+  assert.equal(full.status, 200);
+  assert.ok(Array.isArray(full.json.project.tasks), '?full=1 仍保留旧结构');
+  for (const path of ['overview', 'delivery', 'activity']) {
+    const response = await api(`/api/projects/${project.id}/${path}`);
+    assert.equal(response.status, 200, `${path} 应返回 200`);
+    const bytes = Buffer.byteLength(JSON.stringify(response.json));
+    assert.ok(bytes < 200 * 1024, `${path} 响应 ${bytes} 字节应 ≤200KB`);
+  }
+});
+

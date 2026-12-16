@@ -31,6 +31,8 @@ interface SessionValue {
   workspace: Workspace;
   permissionGroups: PermissionGroup[];
   menus: MenuNode[];
+  /** P2 分阶段开关：关闭时同步隐藏前端入口 */
+  features: Record<string, boolean>;
   /** 当前登录用户姓名；供 useInbox、表单默认值等沿用旧接口的地方使用 */
   identity: string;
   loading: boolean;
@@ -199,6 +201,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       workspace: session?.workspace || emptyWorkspace,
       permissionGroups: session?.permissionGroups || [],
       menus: session?.menus || [],
+      features: session?.features || {},
       identity: user?.name || '',
       loading: status === 'loading',
       error,

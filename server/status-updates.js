@@ -67,8 +67,55 @@ export function statusUpdateSummary(projectId, now = new Date()) {
   };
 }
 
-export function getStatusUpdates(projectId, { scope = 'latest', page = 1, size = 10 } = {}) {
-  const window = currentStatusUpdateWindow();
+/** P2e：批量周状态摘要；查询方式与 statusUpdateSummary 一致，一次取最新 revision */
+export function statusUpdateSummaryBatch(projectIds, now = new Date()) {
+  const list = Array.from(
+    new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const window = currentStatusUpdateWindow(now);
+  const options = statusUpdateWindowOptions(now).options;
+  const rowsByProject = new Map();
+  if (list.length) {
+    const rows = db
+      .prepare(
+        `SELECT * FROM projectStatusUpdates
+         WHERE projectId IN (${list.map(() => '?').join(',')})
+         ORDER BY projectId, periodStart DESC, revision DESC`
+      )
+      .all(...list);
+    for (const row of rows) {
+      if (!rowsByProject.has(Number(row.projectId))) rowsByProject.set(Number(row.projectId), row);
+    }
+  }
+  const result = new Map();
+  for (const projectId of list) {
+    const row = rowsByProject.get(projectId) || null;
+    const current = row && row.periodStart === window.periodStart ? row : null;
+    const latest = viewOf(row);
+    result.set(projectId, {
+      latestState: current?.state ?? null,
+      latestSummary: current?.summary ?? '',
+      updatedAt: current?.updatedAt ?? null,
+      due: !current && window.due,
+      overdue: !current && window.overdue,
+      periodStart: window.periodStart,
+      periodEnd: window.periodEnd,
+      expectedAt: window.expectedAt,
+      options,
+      latest: latest
+        ? {
+            state: latest.state,
+            summary: latest.summary,
+            periodStart: latest.periodStart,
+            updatedAt: latest.updatedAt
+          }
+        : null
+    });
+  }
+  return result;
+}
+
+export function getStatusUpdates(projectId, { scope = 'latest', page = 1, size = 10 } = {}) {  const window = currentStatusUpdateWindow();
   if (scope === 'history') {
     const limit = Math.min(Math.max(Number(size) || 10, 1), 50);
     const offset = (Math.max(Number(page) || 1, 1) - 1) * limit;

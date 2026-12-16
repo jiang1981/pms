@@ -1,41 +1,98 @@
 import { db } from './db.js';
 import { isProjectClosed, safeJson } from './domain.js';
 import { toDateStr } from './date.js';
-import { projectListItem } from './projects-query.js';
-import { projectTransitions, projectVersionOf, runningApprovalsOf } from './project-state-machine.js';
+import { projectListItemsForRows, projectRowsByIds } from './projects-query.js';
+import {
+  projectTransitions,
+  projectVersionOf,
+  runningApprovalsBatch
+} from './project-state-machine.js';
 import { isProjectLocked } from './project-change.js';
-import { milestoneStats } from './milestone-service.js';
-import { statusUpdateSummary } from './status-updates.js';
-import { managementCheckinSummary } from './management-checkin-service.js';
+import { milestoneStatsBatch } from './milestone-service.js';
+import { statusUpdateSummaryBatch } from './status-updates.js';
+import { managementCheckinSummaryBatch } from './management-checkin-service.js';
 
 /**
- * P2a/P2b 项目读模型（契约 §7.1）：详情头、概览、列表共用同一装配口径。
- * 里程碑与周状态已接入；部门双周点检属于 P2c，暂给稳定占位。
+ * P2a/P2b/P2e 项目读模型（契约 §7.1）：
+ * 详情头、概览、列表、看板、部门下钻全部共用 loadProjectSummaries，
+ * 聚合查询一次批量装载，查询数不随项目数增长。
  */
 
-function issueStatsOf(projectId) {
-  const today = toDateStr();
-  const rows = db
-    .prepare('SELECT type, severity, status, dueDate FROM issues WHERE projectId = ?')
-    .all(Number(projectId));
-  const open = rows.filter((row) => !['resolved', 'closed'].includes(row.status));
-  return {
-    open: open.length,
-    blocking: open.filter((row) => row.type === 'blocker').length,
-    overdue: open.filter((row) => row.dueDate && row.dueDate < today).length,
-    p0p1: open.filter((row) => ['P0', 'P1'].includes(row.severity)).length
-  };
+/** 记录 ProjectSummary 聚合 SQL 次数（测试与 ?sqlStats=1 自检用，不含健康度子系统内部查询） */
+function countSql(req) {
+  if (!req) return;
+  req.__summarySqlCount = (req.__summarySqlCount || 0) + 1;
 }
 
-function acceptanceStatsOf(projectId) {
+function placeholdersOf(ids) {
+  return ids.map(() => '?').join(',');
+}
+
+function issueStatsBatch(ids) {
+  const result = new Map(ids.map((id) => [id, { open: 0, blocking: 0, overdue: 0, p0p1: 0 }]));
+  if (!ids.length) return result;
+  const today = toDateStr();
+  const rows = db
+    .prepare(`SELECT projectId, type, severity, status, dueDate FROM issues WHERE projectId IN (${placeholdersOf(ids)})`)
+    .all(...ids);
+  for (const row of rows) {
+    const entry = result.get(Number(row.projectId));
+    if (!entry || ['resolved', 'closed'].includes(row.status)) continue;
+    entry.open += 1;
+    if (row.type === 'blocker') entry.blocking += 1;
+    if (row.dueDate && row.dueDate < today) entry.overdue += 1;
+    if (['P0', 'P1'].includes(row.severity)) entry.p0p1 += 1;
+  }
+  return result;
+}
+
+function acceptanceStatsBatch(ids) {
+  const result = new Map(ids.map((id) => [id, { pending: 0, returned: 0 }]));
+  if (!ids.length) return result;
   const rows = db
     .prepare(
-      `SELECT a.result, COUNT(*) AS count FROM taskAcceptances a
-       JOIN tasks t ON t.id = a.taskId WHERE t.projectId = ? GROUP BY a.result`
+      `SELECT a.result, t.projectId, COUNT(*) AS count FROM taskAcceptances a
+       JOIN tasks t ON t.id = a.taskId
+       WHERE t.projectId IN (${placeholdersOf(ids)})
+       GROUP BY t.projectId, a.result`
     )
-    .all(Number(projectId));
-  const map = Object.fromEntries(rows.map((row) => [row.result, Number(row.count)]));
-  return { pending: map.pending || 0, returned: map.returned || 0 };
+    .all(...ids);
+  for (const row of rows) {
+    const entry = result.get(Number(row.projectId));
+    if (!entry) continue;
+    if (row.result === 'pending') entry.pending = Number(row.count);
+    if (row.result === 'returned') entry.returned = Number(row.count);
+  }
+  return result;
+}
+
+function milestoneRowsBatch(ids) {
+  const result = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return result;
+  const rows = db
+    .prepare(
+      `SELECT * FROM projectMilestones WHERE projectId IN (${placeholdersOf(ids)})
+       ORDER BY projectId, sortOrder, dueDate IS NULL, dueDate, id`
+    )
+    .all(...ids);
+  for (const row of rows) {
+    const list = result.get(Number(row.projectId));
+    if (list) list.push(row);
+  }
+  return result;
+}
+
+function tasksByProjectBatch(ids) {
+  const result = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return result;
+  const rows = db
+    .prepare(`SELECT * FROM tasks WHERE projectId IN (${placeholdersOf(ids)}) ORDER BY sortOrder, id`)
+    .all(...ids);
+  for (const row of rows) {
+    const list = result.get(Number(row.projectId));
+    if (list) list.push(row);
+  }
+  return result;
 }
 
 function verdictOf({ status, health, progress, expectedProgress, daysLeft, issueStats }) {
@@ -76,25 +133,24 @@ function verdictOf({ status, health, progress, expectedProgress, daysLeft, issue
   };
 }
 
-/** 单个项目摘要：列表、详情头、概览、下钻共用；请求内按项目缓存，避免同一页重复装配 */
-export function loadProjectSummary(req, projectId) {
-  const cache = req.__projectSummaryCache || (req.__projectSummaryCache = new Map());
-  const key = Number(projectId);
-  if (cache.has(key)) return cache.get(key);
-  const item = projectListItem(req, projectId);
-  if (!item) return null;
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
+function assembleSummary(req, item, project, aggregates) {
+  const projectId = Number(project.id);
   const transitions = projectTransitions(req, project);
-  const running = runningApprovalsOf(project.id);
-  const changeNode = running.change
-    ? db
-        .prepare(
-          "SELECT roleKey FROM projectChangeNodes WHERE changeId = ? AND decision = 'pending' ORDER BY sequence LIMIT 1"
-        )
-        .get(running.change.id)
-    : null;
-  const issueStats = issueStatsOf(project.id);
-  const acceptance = acceptanceStatsOf(project.id);
+  const acceptance = aggregates.acceptance.get(projectId) || { pending: 0, returned: 0 };
+  const issueStats = aggregates.issues.get(projectId) || { open: 0, blocking: 0, overdue: 0, p0p1: 0 };
+  const checkin =
+    aggregates.checkins.get(projectId) || {
+      status: 'not_required',
+      periodStart: null,
+      periodEnd: null,
+      due: null,
+      lastAt: null,
+      lastBy: null,
+      revision: 0,
+      conclusion: null
+    };
+  const statusUpdate = aggregates.statusUpdates.get(projectId);
+  const running = aggregates.approvals.get(projectId) || { change: null, close: null, any: false, changeNodeRole: null };
   const summary = {
     id: item.id,
     code: item.code,
@@ -118,16 +174,22 @@ export function loadProjectSummary(req, projectId) {
     },
     health: item.health,
     taskStats: item.taskStats,
-    milestoneStats: milestoneStats(project.id),
+    milestoneStats: aggregates.milestones.get(projectId) || {
+      total: 0,
+      achieved: 0,
+      missed: 0,
+      dueSoon: 0,
+      nextDueDate: null,
+      nextName: null
+    },
     issueStats,
-    // P2c：部门双周点检（最新 revision 与当前周期状态）
-    checkin: managementCheckinSummary(project.id),
-    statusUpdate: statusUpdateSummary(project.id),
+    checkin,
+    statusUpdate,
     acceptance,
     activeApproval: running.close
       ? { type: 'projectClose', id: running.close.id, currentNode: running.close.currentStepKey || null }
       : running.change
-        ? { type: 'projectChange', id: running.change.id, currentNode: changeNode?.roleKey || null }
+        ? { type: 'projectChange', id: running.change.id, currentNode: running.changeNodeRole }
         : null,
     nextActions: transitions.nextActions,
     blockers: transitions.blockers,
@@ -149,7 +211,7 @@ export function loadProjectSummary(req, projectId) {
   summary.mergedRequirementIds = safeJson(project.mergedRequirementIds, []);
   summary.requirementId = project.requirementId ?? null;
   summary.isLocked = isProjectLocked(project);
-  const result = {
+  return {
     head: {
       id: item.id,
       code: item.code,
@@ -189,6 +251,53 @@ export function loadProjectSummary(req, projectId) {
     nextActions: transitions.nextActions,
     version: summary.version
   };
-  cache.set(key, result);
-  return result;
 }
+
+/**
+ * 批量装配：列表、看板、详情头、概览、部门下钻唯一入口。
+ * 聚合查询固定 9 条，不随项目数增长；健康度由列表上下文按需批量计算。
+ */
+export function loadProjectSummaries(req, ids, { date } = {}) {
+  const list = Array.from(
+    new Set((ids || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const cache = req.__projectSummaryCache || (req.__projectSummaryCache = new Map());
+  const missing = list.filter((id) => !cache.has(id));
+  if (missing.length) {
+    const projectRows = projectRowsByIds(missing);
+    countSql(req);
+    const items = projectListItemsForRows(req, projectRows);
+    if (items.length) {
+      const itemById = new Map(items.map((item) => [Number(item.id), item]));
+      const milestones = milestoneRowsBatch(missing);
+      countSql(req);
+      const tasksByProject = tasksByProjectBatch(missing);
+      countSql(req);
+      const aggregates = {
+        issues: issueStatsBatch(missing),
+        acceptance: acceptanceStatsBatch(missing),
+        milestones: milestoneStatsBatch(tasksByProject, milestones, String(date || toDateStr())),
+        checkins: managementCheckinSummaryBatch(projectRows),
+        statusUpdates: statusUpdateSummaryBatch(missing),
+        approvals: runningApprovalsBatch(missing)
+      };
+      countSql(req);
+      countSql(req);
+      countSql(req);
+      countSql(req);
+      countSql(req);
+      for (const project of projectRows) {
+        const item = itemById.get(Number(project.id));
+        if (!item) continue;
+        cache.set(Number(project.id), assembleSummary(req, item, project, aggregates));
+      }
+    }
+  }
+  return list.map((id) => cache.get(id)).filter(Boolean);
+}
+
+/** 单个项目摘要：详情、概览、下钻与批量接口共用同一装配路径 */
+export function loadProjectSummary(req, projectId) {
+  return loadProjectSummaries(req, [projectId])[0] || null;
+}
+

@@ -199,6 +199,51 @@ export function managementCheckinSummary(projectId, period = checkinPeriodAt()) 
   };
 }
 
+/** P2e：批量点检摘要，口径与 managementCheckinSummary 一致 */
+export function managementCheckinSummaryBatch(projectRows, period = checkinPeriodAt()) {
+  const rows = (projectRows || []).filter(Boolean);
+  const result = new Map();
+  const ids = rows.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+  const latestByProject = new Map();
+  if (ids.length) {
+    const latestRows = db
+      .prepare(
+        `SELECT * FROM managementCheckins
+         WHERE periodStart = ? AND projectId IN (${ids.map(() => '?').join(',')})
+         ORDER BY projectId, revision DESC, id DESC`
+      )
+      .all(String(period.periodStart), ...ids);
+    for (const row of latestRows) {
+      if (!latestByProject.has(Number(row.projectId))) latestByProject.set(Number(row.projectId), row);
+    }
+  }
+  for (const project of rows) {
+    const projectId = Number(project.id);
+    const latest = latestByProject.get(projectId) || null;
+    const closed = ['completed', 'aborted', 'archived'].includes(project.status);
+    const status = closed
+      ? 'not_required'
+      : !period.active
+        ? 'not_started'
+        : latest
+          ? 'done'
+          : period.overdue
+            ? 'overdue'
+            : 'due';
+    result.set(projectId, {
+      status,
+      periodStart: period.periodStart,
+      periodEnd: period.periodEnd,
+      due: period.checkinDue,
+      lastAt: latest?.createdAt || null,
+      lastBy: latest?.checkinBy || null,
+      revision: latest ? Number(latest.revision) : 0,
+      conclusion: latest?.conclusion || null
+    });
+  }
+  return result;
+}
+
 function issueStats(projectId) {
   const today = toDateStr();
   const rows = db

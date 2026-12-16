@@ -181,6 +181,42 @@ export function milestoneStats(projectId) {
   return summaryOf(listMilestones(projectId).items, toDateStr());
 }
 
+/** P2e：批量里程碑读数，口径与 milestoneStats 一致（派生状态按叶子进度与计划日期计算） */
+export function milestoneStatsBatch(tasksByProject, rowsByProject, today = toDateStr()) {
+  const result = new Map();
+  const projectIds = new Set([...tasksByProject.keys(), ...rowsByProject.keys()].map(Number));
+  const hoursPerDay = Number(getConfig('hoursPerDay')) || 8;
+  for (const projectId of projectIds) {
+    const tasks = tasksByProject.get(Number(projectId)) || [];
+    const rows = rowsByProject.get(Number(projectId)) || [];
+    if (!rows.length) {
+      result.set(projectId, summaryOf([], today));
+      continue;
+    }
+    const children = childrenMap(tasks);
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const items = rows.map((row) => {
+      const leaves = leavesOf(row, tasks, children, byId);
+      const totalHours = leaves.reduce((sum, task) => sum + hoursOf(task, hoursPerDay), 0);
+      const doneHours = leaves.reduce(
+        (sum, task) => sum + (hoursOf(task, hoursPerDay) * confirmedOf(task)) / 100,
+        0
+      );
+      const progress = totalHours > 0 ? Math.round((doneHours / totalHours) * 100) : 0;
+      const stored = MILESTONE_STATUSES.includes(row.status) ? row.status : 'planned';
+      let status = stored;
+      if (!['achieved', 'cancelled'].includes(stored)) {
+        if (row.dueDate && row.dueDate < today) status = 'missed';
+        else if (progress > 0 || (row.dueDate && row.dueDate <= today)) status = 'in_progress';
+        else status = 'planned';
+      }
+      return { status, dueDate: row.dueDate || null, name: row.name };
+    });
+    result.set(projectId, summaryOf(items, today));
+  }
+  return result;
+}
+
 function milestoneOfProject(projectId, milestoneId) {
   const row = db
     .prepare('SELECT * FROM projectMilestones WHERE id = ? AND projectId = ?')

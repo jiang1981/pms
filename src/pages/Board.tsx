@@ -18,8 +18,9 @@ import type {
   DepartmentBoardResponse,
   ManagementCheckin
 } from '../lib/types';
-import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
+import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, ProgressBar } from '../components/ui';
 import Drawer from '../components/Drawer';
+import ProjectCard from '../components/ProjectCard';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
@@ -103,62 +104,14 @@ function FilterSelect({
   );
 }
 
-function Card({ card, onOpen }: { card: DepartmentBoardCard; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      className="w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] p-3 text-left transition hover:border-[var(--line-strong)] hover:shadow-[var(--shadow-sm)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
-      onClick={onOpen}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-[12.5px] font-[650] text-[var(--ink-900)]">{card.name}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[var(--ink-400)]">
-            <span>{card.code}</span>
-            <span>·</span>
-            <span className="truncate">{card.departmentName || '未归部门'}</span>
-          </div>
-        </div>
-        <Badge tone={HEALTH_TONE[card.health.level] || 'neutral'}>
-          {card.health.score} · {card.health.label}
-        </Badge>
-      </div>
-      <div className="mt-2.5 flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <ProgressBar value={card.progress.confirmed} height={5} tone={card.health.level === 'red' ? 'danger' : 'info'} />
-        </div>
-        <span className="text-[11px] font-[650] text-[var(--ink-700)]">确认 {card.progress.confirmed}%</span>
-      </div>
-      <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-[10.5px] text-[var(--ink-500)]">
-        <span>负责人 {card.owner}</span>
-        <span>
-          里程碑 {card.milestone.achieved}/{card.milestone.total}
-          {card.milestone.nextDueDate ? ` · 下次 ${formatDate(card.milestone.nextDueDate)}` : ''}
-        </span>
-        <span className={card.checkin.status === 'overdue' ? 'text-[var(--danger-600)]' : ''}>
-          {CHECKIN_LABEL[card.checkin.status] || card.checkin.status}
-          {card.checkin.lastBy ? ` · ${card.checkin.lastBy}` : ''}
-        </span>
-        <span className={card.issue.p0p1 ? 'text-[var(--danger-600)]' : ''}>
-          Issue {card.issue.open}
-          {card.issue.p0p1 ? ` · P0/P1 ${card.issue.p0p1}` : ''}
-        </span>
-      </div>
-      {card.nextAction ? (
-        <div className="mt-2 truncate border-t border-[var(--line)] pt-1.5 text-[10.5px] text-[var(--ink-500)]">
-          下一步：{card.nextAction.label}
-        </div>
-      ) : null}
-    </button>
-  );
-}
-
 function CheckinForm({
   drill,
-  onDone
+  onDone,
+  onDirtyChange
 }: {
   drill: BoardProjectDrill;
   onDone: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -195,7 +148,7 @@ function CheckinForm({
     <section className="rounded-[9px] border border-[var(--line)] bg-[var(--surface-muted)] p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="m-0 text-[12px] font-[650] text-[var(--ink-800)]">记录本周期点检</h3>
-        <span className="text-[10.5px] text-[var(--ink-400)]">
+        <span className="text-[11px] text-[var(--ink-400)]">
           {drill.checkins.due ? `截止 ${formatDate(drill.checkins.due)}` : ''}
         </span>
       </div>
@@ -205,7 +158,10 @@ function CheckinForm({
           <select
             className="h-[32px] rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px]"
             value={form.conclusion}
-            onChange={(event) => setForm({ ...form, conclusion: event.target.value as typeof form.conclusion })}
+            onChange={(event) => {
+              onDirtyChange?.(true);
+              setForm({ ...form, conclusion: event.target.value as typeof form.conclusion });
+            }}
           >
             {CONCLUSION_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
@@ -219,7 +175,10 @@ function CheckinForm({
               className="min-h-[44px] rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-2 py-1.5 text-[12px]"
               maxLength={800}
               value={form[key]}
-              onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+              onChange={(event) => {
+                onDirtyChange?.(true);
+                setForm({ ...form, [key]: event.target.value });
+              }}
             />
           </label>
         ))}
@@ -246,8 +205,20 @@ function DrillDrawer({
 }) {
   const drill = useApi(() => api.getBoardProject(departmentId, projectId, includeSub), [departmentId, projectId, includeSub]);
   const data = drill.data;
+  const [dirty, setDirty] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   return (
-    <Drawer open onClose={onClose} title="项目下钻" width={560}>
+    <Drawer
+      open
+      onClose={onClose}
+      onBeforeClose={() => {
+        if (!dirty) return true;
+        setConfirmOpen(true);
+        return false;
+      }}
+      title="项目下钻"
+      width={560}
+    >
       <>
         <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
           <div className="min-w-0">
@@ -321,7 +292,7 @@ function DrillDrawer({
                 {data.checkins.recent.length ? (
                   <div className="flex flex-col gap-1.5">
                     {data.checkins.recent.map((item: ManagementCheckin) => (
-                      <div key={item.id} className="rounded-[7px] bg-[var(--surface-muted)] px-2 py-1.5 text-[10.5px]">
+                      <div key={item.id} className="rounded-[7px] bg-[var(--surface-muted)] px-2 py-1.5 text-[11px]">
                         <div className="flex items-center justify-between">
                           <span className="font-[600] text-[var(--ink-700)]">{item.conclusionLabel}</span>
                           <span className="text-[var(--ink-400)]">rev {item.revision} · {item.checkinBy}</span>
@@ -344,7 +315,7 @@ function DrillDrawer({
                 <div className="text-[11px] text-[var(--ink-600)]">
                   {data.statusUpdate?.latestSummary || '本周尚未更新'}
                 </div>
-                <div className="mt-0.5 text-[10.5px] text-[var(--ink-400)]">
+                <div className="mt-0.5 text-[11px] text-[var(--ink-400)]">
                   {data.statusUpdate?.updatedAt ? `更新于 ${formatDate(data.statusUpdate.updatedAt)}` : ''}
                   {data.statusUpdate?.overdue ? ' · 已逾期' : ''}
                 </div>
@@ -355,7 +326,7 @@ function DrillDrawer({
                 <Badge tone="neutral">Issue {data.links.issues.count}</Badge>
               </section>
               {data.capabilities.recordCheckin && data.checkins?.status !== 'not_started' ? (
-                <CheckinForm
+                <CheckinForm onDirtyChange={setDirty}
                   drill={data}
                   onDone={() => {
                     drill.reload();
@@ -371,6 +342,35 @@ function DrillDrawer({
           ) : null}
         </div>
       </>
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="放弃未提交的点检？"
+        subtitle="点检内容尚未提交，关闭后本次填写会丢失。"
+        width={420}
+        footer={
+          <>
+            <button className="btn btn-secondary" type="button" onClick={() => setConfirmOpen(false)}>
+              继续填写
+            </button>
+            <button
+              className="btn btn-danger"
+              type="button"
+              onClick={() => {
+                setConfirmOpen(false);
+                setDirty(false);
+                onClose();
+              }}
+            >
+              放弃并关闭
+            </button>
+          </>
+        }
+      >
+        <p className="m-0 text-[12px] leading-[1.7] text-[var(--ink-600)]">
+          点检提交后会生成快照并追加 revision，建议先提交再关闭。
+        </p>
+      </Modal>
     </Drawer>
   );
 }
@@ -618,20 +618,20 @@ export default function Board() {
                 <section key={lane.key} className="min-w-[270px] flex-1 rounded-[10px] border border-[var(--line)] bg-[var(--surface-muted)] p-2">
                   <div className="mb-2 flex items-center justify-between px-1">
                     <h2 className="m-0 text-[12px] font-[650] text-[var(--ink-800)]">{lane.label}</h2>
-                    <span className="text-[10.5px] text-[var(--ink-400)]">{lane.count}</span>
+                    <span className="text-[11px] text-[var(--ink-400)]">{lane.count}</span>
                   </div>
                   <div className="flex flex-col gap-2">
                     {lane.items.map((card) => (
-                      <Card key={card.id} card={card} onOpen={() => setDrillId(card.id)} />
+                      <ProjectCard key={card.id} summary={card.summary} onOpen={() => setDrillId(card.id)} />
                     ))}
-                    {lane.hasMore ? <div className="py-1 text-center text-[10.5px] text-[var(--ink-400)]">还有更多，请收窄筛选</div> : null}
+                    {lane.hasMore ? <div className="py-1 text-center text-[11px] text-[var(--ink-400)]">还有更多，请收窄筛选</div> : null}
                   </div>
                 </section>
               ))}
             </div>
           )}
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[10.5px] text-[var(--ink-400)]">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[11px] text-[var(--ink-400)]">
             <span>口径：指标与泳道同源；点检只写快照，不改项目、任务与进度。</span>
             <span className="flex items-center gap-2">
               <a className="hover:text-[var(--accent-600)]" href={exportHref('checkins')}>导出点检</a>

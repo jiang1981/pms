@@ -192,7 +192,7 @@ import {
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
 import { auditContext, auditWrite, emitActivity, listActivity } from './audit-write.js';
-import { loadProjectSummary } from './project-summary.js';
+import { loadProjectSummary, loadProjectSummaries } from './project-summary.js';
 import {
   appendCheckpoint,
   createMilestone,
@@ -3330,18 +3330,30 @@ app.post(
 );
 
 // ---------------- Projects ----------------
+/** P2e 自检：仅在显式开启 SQL 跟踪时回传 ProjectSummary 聚合查询次数 */
+function summaryQueryMeta(req) {
+  if (String(process.env.PMS_P2_SQL_TRACE || '') !== '1') return undefined;
+  return { summarySqlCount: req.__summarySqlCount || 0 };
+}
+
 app.get(
   '/api/projects',
   route((req, res) => {
     // P1 分页模式：带 page 或任一新参数时走 projects-query；只带 status 的旧链接保持旧行为
     if (isPagedQuery(req.query)) {
       const payload = listProjects(req, req.query);
-      // P2b 评审：列表项并入同一 ProjectSummary，与详情/看板逐字段 0 差异
+      // P2b/P2e 评审：列表项并入同一 ProjectSummary，与详情/看板逐字段 0 差异；批量装配避免逐项查询
+      const models = loadProjectSummaries(
+        req,
+        payload.items.map((item) => item.id)
+      );
+      const summaryById = new Map(models.map((model) => [Number(model.summary.id), model.summary]));
       payload.items = payload.items.map((item) => ({
         ...item,
-        summary: loadProjectSummary(req, item.id)?.summary ?? null
+        summary: summaryById.get(Number(item.id)) ?? null
       }));
       payload.projects = payload.items;
+      payload.meta = summaryQueryMeta(req);
       res.json(payload);
       return;
     }
@@ -3388,7 +3400,17 @@ app.get(
 app.get(
   '/api/projects/board',
   route((req, res) => {
-    res.json(boardProjects(req, req.query));
+    const payload = boardProjects(req, req.query);
+    // P2e：看板卡片与列表/详情共用同一 ProjectSummary，逐字段 0 差异
+    const ids = payload.groups.flatMap((group) => group.items.map((item) => item.id));
+    const models = loadProjectSummaries(req, ids);
+    const summaryById = new Map(models.map((model) => [Number(model.summary.id), model.summary]));
+    payload.groups = payload.groups.map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({ ...item, summary: summaryById.get(Number(item.id)) ?? null }))
+    }));
+    payload.meta = summaryQueryMeta(req);
+    res.json(payload);
   })
 );
 
@@ -4849,8 +4871,337 @@ app.get(
   })
 );
 
-function requireEditableProject(req) {
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+/**
+ * P2e 交付页签：验收收件箱 + 文档 + 版本，三块独立返回。
+ * 批量验收沿用 /api/acceptances/:id/decision，本接口只下发可选动作。
+ */
+app.get(
+  '/api/projects/:id/delivery',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+    if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const merged = mergedRequirementRows(project);
+    const docs = projectDocumentsView(project, merged);
+    const acceptanceRows = db
+      .prepare(
+        `SELECT a.*, t.title AS taskTitle, t.assignee, t.confirmedProgress
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE t.projectId = ? AND a.result IN ('pending', 'returned')
+         ORDER BY a.appliedAt DESC`
+      )
+      .all(projectId);
+    const checklistStmt = db.prepare(
+      'SELECT id, name, weight, isDod, checked FROM taskChecklistItems WHERE taskId = ? ORDER BY sortOrder, id'
+    );
+    const today = toDateStr();
+    const decorate = (row) => {
+      const checklist = checklistStmt.all(row.taskId);
+      const evidence = classifyRows(safeJson(row.evidence, []));
+      return {
+        ...row,
+        evidence,
+        evidenceCount: evidence.length,
+        missingEvidence: evidence.length === 0,
+        checklist,
+        daysWaiting: row.appliedAt ? Math.max(0, daysBetween(String(row.appliedAt).slice(0, 10), today)) : 0,
+        applicantMember: memberOf(row.applicant)
+      };
+    };
+    const pending = acceptanceRows.filter((row) => row.result === 'pending').map(decorate);
+    const returned = acceptanceRows.filter((row) => row.result === 'returned').map(decorate);
+    const approvedCount = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+           WHERE t.projectId = ? AND a.result = 'approved'`
+        )
+        .get(projectId).count || 0
+    );
+    const canDecide =
+      isProjectOwner(req, projectId) || hasGlobalScope(req) || can(req.actor, 'project:task');
+    const writable = !['completed', 'aborted'].includes(project.status);
+    const versions = stageVersionRows(projectId);
+    res.json({
+      project: {
+        id: project.id,
+        code: project.code,
+        name: project.name,
+        status: project.status,
+        owner: project.owner
+      },
+      acceptance: {
+        pending,
+        returned,
+        counts: { pending: pending.length, returned: returned.length, approved: approvedCount },
+        capabilities: { decide: Boolean(canDecide && writable), bulk: Boolean(canDecide && writable) }
+      },
+      documents: docs.documents,
+      manualDocCount: docs.manualCount,
+      versions,
+      capabilities: {
+        uploadDocument: Boolean(isProjectOwner(req, projectId) && writable),
+        registerVersion: Boolean(isProjectOwner(req, projectId) && project.status === 'completed'),
+        approveVersion: can(req.actor, 'software:review')
+      }
+    });
+  })
+);
+
+const ACTIVITY_GROUP_TYPES = {
+  milestone: ['milestone.created', 'milestone.updated', 'milestone.cancelled', 'milestone.checkpoint', 'milestone.achieved', 'milestone.missed'],
+  checkin: ['management_checkin.created', 'management_checkin.due', 'management_checkin.overdue'],
+  status: ['project.status_update'],
+  task: ['task.created', 'task.updated', 'task.deleted', 'task.progress', 'task.blocked', 'task.unblocked'],
+  acceptance: ['acceptance.applied', 'acceptance.approved', 'acceptance.returned', 'acceptance.cancelled'],
+  issue: ['issue.created', 'issue.updated', 'issue.resolved', 'issue.closed', 'issue.linked', 'issue.unlinked'],
+  version: ['version.created', 'version.updated', 'version.released', 'requirement.version_linked', 'requirement.version_unlinked'],
+  approval: ['approval.created', 'approval.rejected', 'approval.withdrawn', 'approval.cancelled', 'approval.transferred', 'approval.escalated', 'approval.reminded', 'approval.node.notified', 'approval.delegation.created'],
+  requirement: ['project.requirement_linked', 'project.requirement_unlinked'],
+  project: ['project.transition', 'project.paused', 'project.resumed', 'project.closed', 'project.aborted', 'project.restarted', 'project.status_changed'],
+  // 旧 ?tab=changes 重定向到 types=change：聚合状态迁移与审批类事件
+  change: ['project.transition', 'project.paused', 'project.resumed', 'project.closed', 'project.aborted', 'project.restarted', 'project.status_changed', 'approval.created', 'approval.rejected', 'approval.withdrawn', 'approval.cancelled', 'approval.transferred', 'approval.escalated']
+};
+const ACTIVITY_GROUP_ORDER = ['milestone', 'checkin', 'status', 'task', 'acceptance', 'issue', 'version', 'approval', 'requirement', 'project', 'change'];
+const ACTIVITY_TYPE_GROUP = new Map(
+  Object.entries(ACTIVITY_GROUP_TYPES).flatMap(([group, types]) => types.map((type) => [type, group]))
+);
+const ACTIVITY_TYPE_LABELS = {
+  'milestone.created': '里程碑创建',
+  'milestone.updated': '里程碑更新',
+  'milestone.cancelled': '里程碑关闭',
+  'milestone.checkpoint': '里程碑点检',
+  'milestone.achieved': '里程碑达成',
+  'milestone.missed': '里程碑延期',
+  'management_checkin.created': '部门点检',
+  'management_checkin.due': '点检待办',
+  'management_checkin.overdue': '点检逾期',
+  'project.status_update': '周状态',
+  'project.transition': '状态迁移',
+  'project.paused': '项目暂停',
+  'project.resumed': '项目恢复',
+  'project.closed': '项目结项',
+  'project.aborted': '项目中止',
+  'project.restarted': '项目重启',
+  'project.status_changed': '状态变更',
+  'project.requirement_linked': '关联需求',
+  'project.requirement_unlinked': '解除需求',
+  'issue.linked': 'Issue 关联',
+  'issue.unlinked': 'Issue 解除关联'
+};
+const ACTIVITY_GROUP_LABELS = {
+  milestone: '里程碑',
+  checkin: '点检',
+  status: '周报·周状态',
+  task: '任务',
+  acceptance: '验收',
+  issue: 'Issue',
+  version: '版本',
+  approval: '审批',
+  requirement: '需求',
+  project: '项目',
+  change: '变更'
+};
+
+function activityGroupOf(type) {
+  if (ACTIVITY_TYPE_GROUP.has(type)) return ACTIVITY_TYPE_GROUP.get(type);
+  const prefix = String(type || '').split('.')[0];
+  return ACTIVITY_GROUP_ORDER.includes(prefix) ? prefix : 'project';
+}
+
+function activityTarget(projectId, type, payload) {
+  const group = activityGroupOf(type);
+  if (group === 'issue' && payload.issueId) return { type: 'issue', id: payload.issueId, link: `/issues/${payload.issueId}` };
+  if (type === 'project.requirement_linked' || type === 'project.requirement_unlinked') {
+    const requirementId = payload.requirementId;
+    return requirementId
+      ? { type: 'requirement', id: requirementId, link: `/requirements/${requirementId}` }
+      : { type: 'project', id: projectId, link: `/projects/${projectId}` };
+  }
+  if (group === 'milestone') {
+    return { type: 'milestone', id: payload.milestoneId ?? null, link: `/projects/${projectId}?tab=tasks&view=milestone` };
+  }
+  if (group === 'version') return { type: 'version', id: payload.versionId ?? null, link: `/software?projectId=${projectId}` };
+  if (group === 'task') return { type: 'task', id: payload.taskId ?? null, link: `/projects/${projectId}?tab=tasks` };
+  if (group === 'acceptance') return { type: 'acceptance', id: payload.acceptanceId ?? null, link: `/projects/${projectId}?tab=delivery` };
+  if (group === 'approval') return { type: 'approval', id: payload.approvalId ?? null, link: `/projects/${projectId}?tab=overview` };
+  if (group === 'checkin' || group === 'status') return { type: 'project', id: projectId, link: `/projects/${projectId}?tab=overview` };
+  return { type: 'project', id: projectId, link: `/projects/${projectId}` };
+}
+
+function activitySummary(type, payload) {
+  if (type === 'project.status_update') return payload.summary || payload.state || '';
+  if (type === 'management_checkin.created') return `${payload.periodStart || ''} 点检结论 ${payload.conclusion || '—'}`;
+  if (type === 'milestone.checkpoint') return `${payload.result || ''} · 信心 ${payload.confidence || '—'}`;
+  if (type === 'project.transition') return `${payload.from || ''} → ${payload.to || ''}`;
+  if (type.startsWith('approval.')) return payload.message || payload.reason || payload.flowKey || '';
+  if (type === 'issue.linked' || type === 'issue.unlinked') {
+    return `${payload.field || ''} ${payload.entityType || ''}${payload.entityId ? `#${payload.entityId}` : ''}`;
+  }
+  return payload.summary || payload.name || payload.title || '';
+}
+
+/** P2e 动态页签：统一事件流 + 日报二级视图，类型/时间/人筛选 */
+app.get(
+  '/api/projects/:id/activity',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    const model = loadProjectSummary(req, projectId);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const view = String(req.query.view) === 'daily' ? 'daily' : 'all';
+    const range = ['7', '30', '90'].includes(String(req.query.range)) ? Number(req.query.range) : null;
+    const since = range ? offsetDate(-(range - 1)) : null;
+    const person = String(req.query.person || '').trim().slice(0, 60);
+    const types = String(req.query.types || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => ACTIVITY_GROUP_ORDER.includes(item));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const size = Math.min(Math.max(Number(req.query.size) || 50, 1), 100);
+
+    const baseWhere = ['(projectId = ? OR (scopeType = ? AND scopeId = ?))'];
+    const baseArgs = [projectId, 'project', String(projectId)];
+    if (since) {
+      baseWhere.push('createdAt >= ?');
+      baseArgs.push(`${since}T00:00:00.000Z`);
+    }
+    if (person) {
+      baseWhere.push('actor = ?');
+      baseArgs.push(person);
+    }
+    const allTypes = types.length
+      ? types.flatMap((group) => ACTIVITY_GROUP_TYPES[group] || [])
+      : [];
+    let typeClause = '';
+    const typeArgs = [];
+    if (types.length) {
+      if (!allTypes.length) {
+        typeClause = ' AND 1 = 0';
+      } else {
+        typeClause = ` AND type IN (${allTypes.map(() => '?').join(',')})`;
+        typeArgs.push(...allTypes);
+      }
+    }
+    const whereSql = `WHERE ${baseWhere.join(' AND ')}${typeClause}`;
+    const total = Number(
+      db.prepare(`SELECT COUNT(*) AS count FROM activityEvents ${whereSql}`).get(...baseArgs, ...typeArgs).count || 0
+    );
+    const offset = (page - 1) * size;
+    const rows = db
+      .prepare(`SELECT * FROM activityEvents ${whereSql} ORDER BY createdAt DESC, id DESC LIMIT ? OFFSET ?`)
+      .all(...baseArgs, ...typeArgs, size, offset);
+    const items = rows.map((row) => {
+      const payload = safeJson(row.payload, {});
+      const group = activityGroupOf(row.type);
+      return {
+        id: row.id,
+        type: row.type,
+        group,
+        groupLabel: ACTIVITY_GROUP_LABELS[group] || group,
+        typeLabel: ACTIVITY_TYPE_LABELS[row.type] || ACTIVITY_GROUP_LABELS[group] || row.type,
+        actor: row.actor,
+        actorType: row.actorType,
+        at: row.createdAt,
+        summary: activitySummary(row.type, payload),
+        target: activityTarget(projectId, row.type, payload),
+        backfilled: Boolean(payload.backfilled || payload.sourceTable || row.type === 'activity.backfilled')
+      };
+    });
+
+    const actorRows = db
+      .prepare(
+        `SELECT actor, COUNT(*) AS count FROM activityEvents ${whereSql}
+         GROUP BY actor ORDER BY count DESC LIMIT 20`
+      )
+      .all(...baseArgs, ...typeArgs);
+    const payload = {
+      view,
+      project: model.head,
+      summary: model.summary,
+      items,
+      total,
+      page,
+      size,
+      truncated: offset + rows.length < total,
+      filters: {
+        types: types.length ? types : ACTIVITY_GROUP_ORDER,
+        typeOptions: ACTIVITY_GROUP_ORDER.map((key) => ({ key, label: ACTIVITY_GROUP_LABELS[key] })),
+        range: range || 0,
+        person
+      },
+      people: actorRows.map((row) => ({ name: row.actor, count: Number(row.count) })),
+      days: []
+    };
+    if (view === 'daily') {
+      const dailyLimit = Math.min(Math.max(Number(req.query.days) || 14, 1), 30);
+      const reportRows = db
+        .prepare(
+          `SELECT r.id, r.reportDate, r.author, r.submittedAt, r.summary, r.completed, r.blockers, r.nextPlan, r.totalHours,
+                  p.summary AS projectSummary, p.plan AS projectPlan
+           FROM dailyReports r JOIN dailyReportProjects p ON p.reportId = r.id
+           WHERE p.projectId = ? AND r.status = 'submitted'
+           ORDER BY r.reportDate DESC, r.author LIMIT ?`
+        )
+        .all(projectId, dailyLimit * 8);
+      const visibleReports = canViewAllDaily(req) || hasGlobalScope(req) || isProjectOwner(req, projectId)
+        ? reportRows
+        : reportRows.filter((row) => row.author === req.actorName);
+      const keep = visibleReports.slice(0, dailyLimit * 4);
+      const reportIds = keep.map((row) => Number(row.id));
+      const itemRows = reportIds.length
+        ? db
+            .prepare(
+              `SELECT i.reportId, i.taskId, t.title AS taskTitle, i.hours, i.remainingAfter, i.progressBefore, i.progressAfter, i.entryStatus, i.note
+               FROM dailyReportItems i LEFT JOIN tasks t ON t.id = i.taskId
+               WHERE i.projectId = ? AND i.reportId IN (${reportIds.map(() => '?').join(',')})`
+            )
+            .all(projectId, ...reportIds)
+        : [];
+      const itemsByReport = new Map();
+      for (const row of itemRows) {
+        const list = itemsByReport.get(Number(row.reportId)) || [];
+        list.push(row);
+        itemsByReport.set(Number(row.reportId), list);
+      }
+      const dayMap = new Map();
+      for (const row of keep) {
+        const date = row.reportDate;
+        if (!dayMap.has(date)) dayMap.set(date, []);
+        dayMap.get(date).push({
+          id: row.id,
+          author: row.author,
+          submittedAt: row.submittedAt,
+          summary: row.projectSummary || row.summary || '',
+          completed: row.completed || '',
+          blockers: row.blockers || '',
+          nextPlan: row.nextPlan || row.projectPlan || '',
+          totalHours: Number(row.totalHours) || 0,
+          items: (itemsByReport.get(Number(row.id)) || []).map((item) => ({
+            taskId: item.taskId,
+            taskTitle: item.taskTitle,
+            hours: Number(item.hours) || 0,
+            remainingAfter: item.remainingAfter,
+            progressBefore: item.progressBefore,
+            progressAfter: item.progressAfter,
+            entryStatus: item.entryStatus,
+            note: item.note || ''
+          }))
+        });
+      }
+      payload.days = [...dayMap.entries()]
+        .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
+        .map(([date, entries]) => ({
+          date,
+          entries,
+          people: Array.from(new Set(entries.map((entry) => entry.author))),
+          itemCount: entries.reduce((sum, entry) => sum + entry.items.length, 0)
+        }));
+    }
+    res.json(payload);
+  })
+);
+
+function requireEditableProject(req) {  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!project) throw httpError(404, '项目不存在');
   assertProjectOwned(req, project.id);
   return project;
@@ -9259,6 +9610,13 @@ function sessionPayload(req) {
     permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
     permissionsVersion,
     menus: menusFor(req.user),
+    // P2 分阶段开关：关闭时前端同步隐藏入口（P2d 评审）
+    features: {
+      state: p2Flag('state'),
+      board: p2Flag('board'),
+      trace: p2Flag('trace'),
+      milestone: p2Flag('milestone')
+    },
     auth: {
       mode: req.authMode,
       expiresAt: req.session?.absoluteExpiresAt || null,

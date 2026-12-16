@@ -6,7 +6,7 @@ import {
   departmentIdOf,
   departmentSubtree
 } from './data-scope.js';
-import { loadProjectSummary } from './project-summary.js';
+import { loadProjectSummaries, loadProjectSummary } from './project-summary.js';
 import { listMilestones } from './milestone-service.js';
 import { projectEarnedValue } from './earned-value.js';
 import {
@@ -386,11 +386,9 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     )
     .all(...access.departmentIds, ...activeStatuses);
 
-  const baseSummaries = [];
-  for (const row of projectRows) {
-    const summary = loadProjectSummary(req, row.id);
-    if (summary) baseSummaries.push({ ...summary.summary, head: summary.head });
-  }
+  const baseSummaries = loadProjectSummaries(req, projectRows.map((row) => Number(row.id)))
+    .filter(Boolean)
+    .map((summary) => ({ ...summary.summary, head: summary.head }));
 
   const queryNorm = {
     owner: String(query.owner || '').trim(),

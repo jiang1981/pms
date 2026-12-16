@@ -601,6 +601,8 @@ export interface ProjectListItem {
   createdAt: string;
   updatedAt: string;
   capabilities: ProjectCapabilities;
+  /** P2e：列表/看板项统一携带同一 ProjectSummary */
+  summary?: ProjectSummaryView;
 }
 
 export interface ProjectListCounts {
@@ -1942,6 +1944,9 @@ export interface ProjectSummaryView {
   code: string;
   name: string;
   owner: string;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  archivedAt?: string | null;
   status: string;
   statusLabel: string;
   subState?: string | null;
@@ -1962,6 +1967,7 @@ export interface ProjectSummaryView {
     nextName?: string | null;
   };
   issueStats?: { open: number; blocking: number; overdue: number; p0p1: number };
+  acceptance?: { pending: number; returned: number };
   checkin?: {
     status: 'done' | 'due' | 'overdue' | 'not_required';
     periodStart?: string;
@@ -2106,8 +2112,108 @@ export interface ProjectDetailData {
   version?: number;
 }
 
-export interface PermissionMeta {
-  key: string;
+/** P2e 概览页签：结论 + 下一步 + 今日待办 + 最近动态 */
+export interface ProjectOverviewPayload {
+  project: ProjectSummaryView | Project;
+  summary: ProjectSummaryView;
+  verdict?: ProjectSummaryView['verdict'];
+  nextActions: ProjectSummaryView['nextActions'];
+  capabilities: Record<string, boolean>;
+  today: {
+    acceptances: { id: number; taskId: number; taskTitle: string; applicant: string; appliedAt: string }[];
+    myTasks: { id: number; title: string; dueDate?: string | null; progress: number; status: TaskStatus }[];
+    startup: ProjectStartupState | null;
+  };
+  recentActivity: {
+    id: number;
+    type: string;
+    actor: string;
+    actorType?: string;
+    createdAt: string;
+    payload?: Record<string, unknown>;
+  }[];
+}
+
+/** P2e 交付页签：验收收件箱 + 文档 + 版本 */
+export interface ProjectDeliveryPayload {
+  project: { id: number; code: string; name: string; status: string; owner: string };
+  acceptance: {
+    pending: (TaskAcceptance & { taskTitle: string; assignee?: string; daysWaiting?: number })[];
+    returned: (TaskAcceptance & { taskTitle: string; assignee?: string; daysWaiting?: number })[];
+    counts: { pending: number; returned: number; approved: number };
+    capabilities: { decide: boolean; bulk: boolean };
+  };
+  documents: ProjectDocument[];
+  manualDocCount: number;
+  versions: RequirementStageVersion[];
+  capabilities: {
+    uploadDocument: boolean;
+    registerVersion: boolean;
+    approveVersion: boolean;
+  };
+}
+
+/** P2e 动态页签：统一事件流 + 日报二级视图 */
+export interface ProjectActivityEvent {
+  id: number;
+  type: string;
+  group: string;
+  groupLabel: string;
+  typeLabel: string;
+  actor: string;
+  actorType: string;
+  at: string;
+  summary: string;
+  target: { type: string; id?: number | null; link: string };
+  backfilled: boolean;
+}
+
+export interface ProjectActivityDay {
+  date: string;
+  people: string[];
+  itemCount: number;
+  entries: {
+    id: number;
+    author: string;
+    submittedAt?: string | null;
+    summary: string;
+    completed: string;
+    blockers: string;
+    nextPlan: string;
+    totalHours: number;
+    items: {
+      taskId: number;
+      taskTitle: string;
+      hours: number;
+      remainingAfter?: number | null;
+      progressBefore?: number | null;
+      progressAfter?: number | null;
+      entryStatus?: string;
+      note?: string;
+    }[];
+  }[];
+}
+
+export interface ProjectActivityPayload {
+  view: 'all' | 'daily';
+  project: ProjectSummaryView;
+  summary: ProjectSummaryView;
+  items: ProjectActivityEvent[];
+  total: number;
+  page: number;
+  size: number;
+  truncated: boolean;
+  filters: {
+    types: string[];
+    typeOptions: { key: string; label: string }[];
+    range: number;
+    person: string;
+  };
+  people: { name: string; count: number }[];
+  days: ProjectActivityDay[];
+}
+
+export interface PermissionMeta {  key: string;
   label: string;
   hint: string;
   group: string;
@@ -2227,6 +2333,7 @@ export interface SessionData {
   permissionGroups: PermissionGroup[];
   permissions: string[];
   menus: MenuNode[];
+  features?: Record<string, boolean>;
   auth: { mode: 'session' | 'header' | null; expiresAt: string | null; idleExpiresAt: string | null };
   /** 花名册角色目录：只用于展示成员角色标签，不含账号状态 */
   memberRoles: { name: string; roleLabel: string }[];
