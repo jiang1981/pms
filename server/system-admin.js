@@ -507,6 +507,30 @@ function menuItem(row) {
   };
 }
 
+/** L6：菜单图标只允许白名单内的 Lucide 图标名；未知值统一存空串，前端回退 Circle */
+const MENU_ICON_KEYS = [
+  'LayoutDashboard',
+  'FolderKanban',
+  'Inbox',
+  'BookOpenText',
+  'CircleAlert',
+  'Cpu',
+  'Bell',
+  'UsersRound',
+  'Gauge',
+  'HeartPulse',
+  'Users',
+  'ClipboardCheck',
+  'Settings',
+  'GitBranch',
+  'Circle'
+];
+
+function normalizeMenuIcon(value) {
+  const icon = text(value);
+  return MENU_ICON_KEYS.includes(icon) ? icon : '';
+}
+
 function menuPayload() {
   const items = db.prepare('SELECT * FROM menus ORDER BY sortOrder, id').all().map(menuItem);
   const nodes = new Map(items.map((item) => [item.key, { ...item, children: [] }]));
@@ -524,7 +548,7 @@ function menuPayload() {
     list
       .sort((left, right) => left.sortOrder - right.sortOrder || left.id - right.id)
       .map((node) => ({ ...node, children: sortTree(node.children) }));
-  return { items, tree: sortTree(roots) };
+  return { items, tree: sortTree(roots), iconOptions: MENU_ICON_KEYS };
 }
 
 /* ---------------- 影响面与交接 ---------------- */
@@ -871,6 +895,8 @@ router.get('/api/system/users', (req, res) => {
          COUNT(*) AS total,
          SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
          SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled,
+         SUM(CASE WHEN roleId IS NOT NULL THEN 1 ELSE 0 END) AS withRole,
+         SUM(CASE WHEN roleId IS NULL THEN 1 ELSE 0 END) AS withoutRole,
          SUM(CASE WHEN status = 'active' AND createdAt >= ? THEN 1 ELSE 0 END) AS newThisMonth
        FROM systemUsers WHERE COALESCE(isService, 0) = 0`
     )
@@ -889,6 +915,8 @@ router.get('/api/system/users', (req, res) => {
       total: Number(counts.total || 0),
       active: Number(counts.active || 0),
       disabled: Number(counts.disabled || 0),
+      withRole: Number(counts.withRole || 0),
+      withoutRole: Number(counts.withoutRole || 0),
       newThisMonth: Number(counts.newThisMonth || 0)
     }
   });
@@ -1897,7 +1925,7 @@ router.post('/api/system/menus', (req, res) => {
         parentKey,
         label,
         shape.path,
-        text(body.icon),
+        normalizeMenuIcon(body.icon),
         text(body.groupKey) || 'main',
         Number.isFinite(sortOrder) ? sortOrder : 0,
         JSON.stringify(permissionKeys),
@@ -1980,7 +2008,7 @@ router.patch('/api/system/menus/:id', (req, res) => {
       parentKey,
       label,
       shape.path,
-      body.icon === undefined ? existing.icon : text(body.icon),
+      body.icon === undefined ? existing.icon : normalizeMenuIcon(body.icon),
       body.groupKey === undefined ? existing.groupKey : text(body.groupKey) || 'main',
       sortOrder,
       JSON.stringify(permissionKeys),

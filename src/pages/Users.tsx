@@ -227,12 +227,15 @@ export default function Users() {
 
       <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(154px,1fr))] gap-3">
         {[
-          { label: '全部账号', value: data?.counts?.total ?? 0, hint: '不含服务账号' },
-          { label: '启用', value: data?.counts?.active ?? 0, hint: '可正常登录' },
-          { label: '停用', value: data?.counts?.disabled ?? 0, hint: '会话与令牌已撤销' },
-          { label: '本月新增', value: data?.counts?.newThisMonth ?? 0, hint: '按创建时间统计' }
+          {
+            label: '账号总数',
+            value: data?.counts?.total ?? 0,
+            hint: '不含服务账号',
+            tip: `停用 ${data?.counts?.disabled ?? 0} · 未分配角色 ${data?.counts?.withoutRole ?? 0} · 本月新增 ${data?.counts?.newThisMonth ?? 0}`
+          },
+          { label: '启用', value: data?.counts?.active ?? 0, hint: '可正常登录', tip: '与账号总数同一口径，仅统计启用状态' }
         ].map((item) => (
-          <section key={item.label} className="panel px-4 py-[13px]">
+          <section key={item.label} className="panel px-4 py-[13px]" title={item.tip}>
             <p className="m-0 text-[length:var(--text-meta)] font-[600] tracking-[0.05em] text-[color:var(--ink-500)]">
               {item.label}
             </p>
@@ -392,6 +395,7 @@ export default function Users() {
                             disabled={isSelf}
                             ariaLabel={`调整 ${user.name} 的部门`}
                             triggerClassName="min-w-[132px]"
+                            size="sm"
                           />
                         )}
                       </td>
@@ -407,6 +411,7 @@ export default function Users() {
                               disabled={roleLocked}
                               ariaLabel={`调整 ${user.name} 的角色`}
                               triggerClassName="min-w-[136px]"
+                              size="sm"
                             />
                             {!editableRole ? (
                               <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)]">

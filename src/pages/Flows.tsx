@@ -101,6 +101,9 @@ export default function Flows() {
   const [resetting, setResetting] = useState(false);
   const [removingIndex, setRemovingIndex] = useState<number | null>(null);
   const [mirror, setMirror] = useState<LegacyMirrorResult | null>(null);
+  const [issues, setIssues] = useState<
+    { stepKey: string; sequence: number; field: string; code: string; message: string }[]
+  >([]);
 
   const editable = can('system:flow');
   const flows = data?.flows || [];
@@ -158,16 +161,31 @@ export default function Flows() {
 
   const save = async () => {
     if (!flow || !meta) return;
+    const payload = {
+      label: meta.label.trim(),
+      description: meta.description.trim(),
+      enabled: meta.enabled,
+      allowSelfApprove: meta.allowSelfApprove,
+      allowSkip: meta.allowSkip,
+      steps: steps.map((step) => toInputStep(step))
+    };
     setSaving(true);
     try {
-      const result = await api.saveApprovalFlow(flow.flowKey, {
-        label: meta.label.trim(),
-        description: meta.description.trim(),
-        enabled: meta.enabled,
-        allowSelfApprove: meta.allowSelfApprove,
-        allowSkip: meta.allowSkip,
-        steps: steps.map((step) => toInputStep(step))
-      });
+      // L1：保存前先做只读校验，并把页面滚动/聚焦到第一个出问题的节点
+      const check = await api.validateApprovalFlow(flow.flowKey, payload);
+      if (!check.ok) {
+        setIssues(check.issues);
+        const first = check.issues[0];
+        const index = steps.findIndex((step) => step.stepKey === first.stepKey);
+        const target = index >= 0 ? document.getElementById(`flow-step-${index}`) : null;
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const focusable = target?.querySelector<HTMLElement>('button, input, [role="combobox"]');
+        focusable?.focus();
+        toast(`有 ${check.issues.length} 处节点配置需要修正：${first.message}`, 'error');
+        return;
+      }
+      setIssues([]);
+      const result = await api.saveApprovalFlow(flow.flowKey, payload);
       setMirror(result.legacyMirror);
       await reload();
       await refreshSoft();
@@ -209,7 +227,7 @@ export default function Flows() {
       <PageHeader
         eyebrow="系统设置"
         title="审批流设置"
-        description="六个业务审批流：需求评审、项目变更、工控软件发布、任务验收、立项、上位机发布。调整只影响新发起的流程，进行中的流程保留发起时的节点快照。"
+        description="七个业务审批流：需求评审、项目变更、工控软件发布、任务验收、立项、项目结项、上位机发布。调整只影响新发起的流程，进行中的流程保留发起时的节点快照。"
         actions={
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-secondary" onClick={() => setResetting(true)} disabled={!editable || saving}>
@@ -225,6 +243,19 @@ export default function Flows() {
       />
 
       {!editable ? <DenyNotice>当前角色缺少「审批流设置（system:flow）」，只能查看节点链路。</DenyNotice> : null}
+
+      {issues.length ? (
+        <div className="mb-4 rounded-[10px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-4 py-[12px] text-[12px] leading-[1.7] text-[color:var(--danger-700)]" role="alert">
+          <strong className="block font-[650]">保存前校验未通过（{issues.length} 项），已定位到第一个问题节点</strong>
+          <ul className="m-0 mt-1 list-disc pl-5">
+            {issues.map((issue) => (
+              <li key={`${issue.stepKey}-${issue.field}-${issue.code}`}>
+                第 {issue.sequence || '—'} 个节点「{issue.stepKey || '未命名'}」：{issue.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <section className={PANEL}>
         <div className="grid grid-cols-[300px_minmax(0,1fr)] max-[1081px]:grid-cols-1">
@@ -381,7 +412,12 @@ export default function Flows() {
                 {steps.map((step, index) => (
                   <li
                     key={`${step.stepKey}-${index}`}
-                    className="grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 py-[11px]"
+                    id={`flow-step-${index}`}
+                    className={`grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3 rounded-[10px] border bg-[var(--surface)] px-3 py-[11px] ${
+                      issues.some((issue) => issue.stepKey === step.stepKey)
+                        ? 'border-[var(--danger-500)] ring-1 ring-[var(--danger-100)]'
+                        : 'border-[var(--line)]'
+                    }`}
                   >
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--accent-50)] text-[12px] font-[700] text-[var(--accent-700)]">
                       {index + 1}

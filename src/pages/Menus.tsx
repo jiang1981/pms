@@ -18,6 +18,7 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import { Select } from '../components/ui/select';
+import { MENU_ICON_KEYS, menuIconOf } from '../lib/menuIcons';
 import { Checkbox } from '../components/ui/checkbox';
 import { Badge, ConfirmDialog, EmptyState, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import { DirtyBar } from '../components/system-ui';
@@ -307,6 +308,10 @@ export default function Menus() {
                         )}
                         <div className="flex min-w-0 flex-col gap-[2px]">
                           <span className="flex items-center gap-[6px] text-[12.5px] font-[600] text-[color:var(--ink-900)]">
+                            {(() => {
+                              const RowIcon = menuIconOf(row.icon);
+                              return <RowIcon size={16} className="shrink-0 text-[color:var(--ink-500)]" aria-hidden="true" />;
+                            })()}
                             {row.label}
                             <code className="rounded-[4px] bg-[var(--surface-muted)] px-[5px] py-px text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
                               {row.key}
@@ -681,8 +686,16 @@ function MenuFormModal({
               placeholder="/system/audit"
             />
           </FormField>
-          <FormField label="图标" hint="Lucide 图标名，可留空">
-            <input className="input" value={form.icon} onChange={(event) => update({ icon: event.target.value })} placeholder="ListTree" />
+          <FormField label="图标" hint="只允许白名单内的 Lucide 图标，留空回退圆形">
+            <Select
+              value={form.icon}
+              options={[
+                { value: '', label: '默认（圆形）' },
+                ...MENU_ICON_KEYS.map((key) => ({ value: key, label: key }))
+              ]}
+              onChange={(value) => update({ icon: value })}
+              ariaLabel="菜单图标"
+            />
           </FormField>
           <FormField label="分组">
             <Select value={form.groupKey} options={GROUP_OPTIONS} onChange={(value) => update({ groupKey: value })} ariaLabel="菜单分组" />

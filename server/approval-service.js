@@ -9,6 +9,7 @@ import { ALL_PERMISSIONS, mergePermissions } from './rbac.js';
 import { findActiveMember } from './members.js';
 import { emptyStep, FLOW_CATALOG } from './approval-flow-catalog.js';
 import { defaultSteps as legacyDefaultSteps } from './flow-config.js';
+import { applyProjectClose } from './project-lifecycle.js';
 
 /**
  * P1 统一审批引擎（契约 approval-engine §4–§9）：
@@ -31,6 +32,7 @@ export const FLOW_BIZ_TYPES = {
   softwareRelease: ['softwareVersion'],
   taskAcceptance: ['taskAcceptance'],
   projectInitiation: ['project'],
+  projectClose: ['projectClose'],
   upgradePublish: ['upgradeRelease']
 };
 
@@ -227,6 +229,112 @@ function normalizeStepInput(raw, index) {
   return step;
 }
 
+/**
+ * L1：保存前只读校验（POST /api/system/approval-flows/:flowKey/validate）。
+ * 不写库；返回可定位到节点的问题清单，PUT 保存使用同一函数防止绕过前端。
+ */
+export function validateFlowDraft(flowKey, input = {}) {
+  const flowRow = loadFlowRow(flowKey);
+  if (!flowRow) throw fail(404, 'APPROVAL_FLOW_NOT_FOUND', '审批流不存在');
+  const existingSteps = loadFlowSteps(flowKey, { activeOnly: false });
+  const existingKeys = new Set(existingSteps.map((step) => step.stepKey));
+  const running = runningStepKeys(flowKey);
+  const roleKeys = new Set(db.prepare('SELECT key FROM systemRoles').all().map((row) => row.key));
+  const projectRoles = new Set(['owner', 'manager', 'member', 'test_lead']);
+  const rawSteps = Array.isArray(input.steps) ? input.steps : [];
+  const issues = [];
+  const push = (stepKey, sequence, field, code, message) =>
+    issues.push({ stepKey: stepKey || '', sequence: Number(sequence) || 0, field, code, message });
+
+  if (!rawSteps.length) {
+    push('', 0, 'steps', 'FLOW_NO_APPROVAL_NODE', '审批流至少需要一个节点');
+  }
+  const seen = new Set();
+  rawSteps.forEach((raw, index) => {
+    const stepKey = text(raw?.stepKey ?? raw?.key);
+    const sequence = index + 1;
+    const nodeType = raw?.nodeType === 'notify' ? 'notify' : 'approval';
+    if (!stepKey) push('', sequence, 'stepKey', 'FLOW_SEQUENCE_GAP', `第 ${sequence} 个节点缺少节点标识`);
+    else if (seen.has(stepKey)) push(stepKey, sequence, 'stepKey', 'FLOW_SEQUENCE_GAP', `节点标识「${stepKey}」重复`);
+    seen.add(stepKey);
+    if (Number(raw?.sequence) && Number(raw.sequence) !== sequence) {
+      push(stepKey, sequence, 'sequence', 'FLOW_SEQUENCE_GAP', `节点序号应为 ${sequence}，当前为 ${raw.sequence}`);
+    }
+    if (text(raw?.label).length < 2) push(stepKey, sequence, 'label', 'APPROVAL_FLOW_INVALID', '节点名称至少 2 个字');
+    const source = String(raw?.candidateSource || 'specified');
+    if (!['role', 'permission', 'projectMember', 'departmentManager', 'projectOwner', 'initiator', 'specified'].includes(source)) {
+      push(stepKey, sequence, 'candidateSource', 'FLOW_CANDIDATE_INVALID', `候选人来源不合法：${source}`);
+    }
+    if (nodeType === 'notify') {
+      const polluted =
+        (Array.isArray(raw?.checklist) && raw.checklist.filter(Boolean).length) ||
+        text(raw?.requiredPermission) ||
+        (Array.isArray(raw?.candidateRoleKeys) && raw.candidateRoleKeys.length) ||
+        (Array.isArray(raw?.candidatePermissions) && raw.candidatePermissions.length) ||
+        (Array.isArray(raw?.defaultReviewers) && raw.defaultReviewers.length);
+      if (polluted) {
+        push(stepKey, sequence, 'nodeType', 'FLOW_NOTIFY_FIELDS', '通知节点不能配置候选人、权限或评审要点');
+      }
+      return;
+    }
+    // specified 允许发起时再指定（P1 语义），只有按角色/权限选人时才要求默认候选非空
+    if (source === 'role') {
+      const keys = Array.isArray(raw?.candidateRoleKeys) ? raw.candidateRoleKeys.map(text).filter(Boolean) : [];
+      if (!keys.length) push(stepKey, sequence, 'candidateRoleKeys', 'FLOW_REVIEWER_EMPTY', '按角色选人时至少选择一个角色');
+      const invalid = keys.filter((key) => !roleKeys.has(key));
+      if (invalid.length) push(stepKey, sequence, 'candidateRoleKeys', 'FLOW_CANDIDATE_INVALID', `角色不存在：${invalid.join('、')}`);
+    }
+    if (source === 'permission') {
+      const keys = Array.isArray(raw?.candidatePermissions) ? raw.candidatePermissions.map(text).filter(Boolean) : [];
+      if (!keys.length) push(stepKey, sequence, 'candidatePermissions', 'FLOW_REVIEWER_EMPTY', '按权限选人时至少选择一个权限码');
+      const invalid = keys.filter((key) => !ALL_PERMISSIONS.includes(key));
+      if (invalid.length) {
+        push(stepKey, sequence, 'candidatePermissions', 'FLOW_CANDIDATE_INVALID', `权限码不存在：${invalid.join('、')}`);
+      }
+    }
+    if (source === 'projectMember') {
+      const keys = Array.isArray(raw?.candidateProjectRoles) ? raw.candidateProjectRoles.map(text).filter(Boolean) : [];
+      const invalid = keys.filter((key) => !projectRoles.has(key));
+      if (invalid.length) {
+        push(stepKey, sequence, 'candidateProjectRoles', 'FLOW_CANDIDATE_INVALID', `项目角色不存在：${invalid.join('、')}`);
+      }
+    }
+    const timeout = Number(raw?.timeoutHours ?? 48);
+    if (!Number.isFinite(timeout) || timeout < 0) {
+      push(stepKey, sequence, 'timeoutHours', 'FLOW_TIMEOUT_INVALID', '超时小时数不能小于 0');
+    }
+    const remind = Number(raw?.remindIntervalHours ?? 24);
+    if (!Number.isFinite(remind) || remind <= 0) {
+      push(stepKey, sequence, 'remindIntervalHours', 'FLOW_TIMEOUT_INVALID', '提醒间隔必须大于 0');
+    }
+  });
+  // 运行中节点被删除：只有原有节点不在草稿里时才算删除
+  for (const stepKey of existingKeys) {
+    if (running.has(stepKey) && !seen.has(stepKey)) {
+      const sequence = existingSteps.find((step) => step.stepKey === stepKey)?.sequence || 0;
+      push(stepKey, sequence, 'steps', 'FLOW_STEP_IN_USE', `节点「${stepKey}」还有进行中的审批，不能删除`);
+    }
+  }
+  if (!rawSteps.some((raw) => (raw?.nodeType === 'notify' ? false : true))) {
+    if (!issues.some((item) => item.code === 'FLOW_NO_APPROVAL_NODE')) {
+      push('', 0, 'steps', 'FLOW_NO_APPROVAL_NODE', '审批流至少需要一个审批节点');
+    }
+  }
+  issues.sort((a, b) => a.sequence - b.sequence);
+  return {
+    ok: issues.length === 0,
+    flowKey,
+    version: Number(flowRow.version) || 1,
+    issues,
+    steps: rawSteps.map((raw, index) => ({
+      stepKey: text(raw?.stepKey ?? raw?.key),
+      label: text(raw?.label),
+      sequence: index + 1,
+      nodeType: raw?.nodeType === 'notify' ? 'notify' : 'approval'
+    }))
+  };
+}
+
 function validateSteps(steps, maxSteps) {
   if (!steps.length) throw fail(400, 'APPROVAL_FLOW_INVALID', '审批流至少需要一个节点');
   if (steps.length > Math.min(Number(maxSteps) || 8, 8)) {
@@ -299,6 +407,13 @@ export function saveFlow(flowKey, input, ctx = {}) {
   if (!rawSteps) throw fail(400, 'APPROVAL_FLOW_INVALID', '请提交完整的节点列表');
   const steps = rawSteps.map((raw, index) => normalizeStepInput(raw, index));
   validateSteps(steps, maxSteps);
+  // L1：保存前校验与 /validate 同一口径，节点级问题直接返回可定位清单
+  const draftIssues = validateFlowDraft(flowKey, { steps: rawSteps });
+  if (!draftIssues.ok) {
+    throw fail(400, 'APPROVAL_FLOW_INVALID', draftIssues.issues[0]?.message || '审批流校验未通过', {
+      issues: draftIssues.issues
+    });
+  }
   const inUse = runningStepKeys(flowKey);
   for (const stepKey of inUse) {
     if (!steps.some((step) => step.stepKey === stepKey)) {
@@ -551,6 +666,12 @@ export function resolveCandidates(step, ctx = {}) {
   } else if (source === 'departmentManager') {
     const name = departmentManagerName(ctx.departmentId);
     if (name) names = [name];
+    // P2a：项目未归属部门或部门未设负责人时，回落到项目管理权限账号，避免结项链路无人可审
+    if (!names.length) {
+      names = accounts
+        .filter((account) => account.permissions.includes('project:settings'))
+        .map((account) => account.name);
+    }
   } else if (source === 'projectOwner') {
     const projectId = Number(ctx.projectId);
     if (Number.isInteger(projectId) && projectId > 0) {
@@ -734,6 +855,38 @@ const ADAPTERS = {
     },
     link(instance, biz) {
       return `/projects/${biz.projectId}`;
+    }
+  },
+  projectClose: {
+    load(bizId) {
+      const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(bizId));
+      if (!row) throw fail(404, 'NOT_FOUND', '项目不存在');
+      return {
+        ...row,
+        projectId: row.id,
+        departmentId: row.departmentId ?? null,
+        code: row.code,
+        title: row.name
+      };
+    },
+    onApproved(instance, biz) {
+      // 结项 / 中止 / 重启共用一个 flowKey，具体动作从实例快照的 meta.kind 读取
+      const snapshot = parse(instance.snapshot, {});
+      const kind = ['complete', 'abort', 'restart'].includes(snapshot?.meta?.kind)
+        ? snapshot.meta.kind
+        : 'complete';
+      applyProjectClose(biz.id, kind, {
+        actor: instance.finishedBy || 'system',
+        actorId: instance.initiatorId ?? null,
+        reason: snapshot?.meta?.reason || instance.finishNote || '',
+        approvalId: instance.id
+      });
+    },
+    onRejected() {},
+    onWithdrawn() {},
+    onCancelled() {},
+    link(instance, biz) {
+      return `/projects/${biz.id}`;
     }
   },
   softwareVersion: {
@@ -1179,7 +1332,11 @@ export function createInstance(input, ctx = {}) {
   if (running) throw fail(409, 'APPROVAL_ALREADY_RUNNING', '该业务单据已有进行中的审批');
 
   const stamp = nowIso();
-  const snapshot = snapshotOf(flowRow, steps);
+  // P2a：业务补充信息（如结项 kind=complete|abort|restart）随快照落盘，适配器写回时读取
+  const snapshot = {
+    ...snapshotOf(flowRow, steps),
+    ...(input?.meta && typeof input.meta === 'object' && !Array.isArray(input.meta) ? { meta: input.meta } : {})
+  };
   const title = text(input?.title) || `${biz.code || ''} ${biz.title || ''}`.trim() || `${flowRow.label} #${bizId}`;
   let instanceId;
   db.exec('BEGIN IMMEDIATE');

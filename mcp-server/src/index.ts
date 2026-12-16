@@ -217,7 +217,7 @@ async function scanMyTasks(options: {
           return;
         }
         try {
-          const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}`, options.tool));
+          const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, options.tool));
           const detail = asRecord(detailRaw.project);
           const flattened: JsonRecord[] = [];
           flattenTaskTree(detail.tasks, flattened);
@@ -391,7 +391,7 @@ server.registerTool(
   },
   async (args) =>
     guarded(async () => {
-      const raw = asRecord(await pms.get(`/api/projects/${args.projectId}`, 'get_project'));
+      const raw = asRecord(await pms.get(`/api/projects/${args.projectId}?full=1`, 'get_project'));
       const project = asRecord(raw.project);
       if (!isRecord(raw.project)) {
         return okResult({ project: null }, '未找到项目。');

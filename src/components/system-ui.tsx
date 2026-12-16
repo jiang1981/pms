@@ -152,6 +152,8 @@ export function PermissionMatrix({
   const [query, setQuery] = useState('');
   // M5：默认全部折叠，按域查看与修改
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // L2：有基线时默认只看变更，可切回全量
+  const [diffOnly, setDiffOnly] = useState(true);
   const visibleGroups = useMemo(() => visiblePermissionGroups(groups), [groups]);
   const selected = useMemo(() => new Set(value), [value]);
   const baselineSet = useMemo(() => new Set(baseline || []), [baseline]);
@@ -160,8 +162,14 @@ export function PermissionMatrix({
   const keyword = query.trim().toLowerCase();
 
   const filtered = useMemo(() => {
-    if (!keyword) return visibleGroups;
-    return visibleGroups
+    const changed = (key: string) => selected.has(key) !== baselineSet.has(key);
+    const base = baseline && diffOnly
+      ? visibleGroups
+          .map((group) => ({ ...group, permissions: group.permissions.filter((permission) => changed(permission.key)) }))
+          .filter((group) => group.permissions.length > 0)
+      : visibleGroups;
+    if (!keyword) return base;
+    return base
       .map((group) => ({
         ...group,
         permissions: group.permissions.filter((permission) =>
@@ -169,7 +177,7 @@ export function PermissionMatrix({
         )
       }))
       .filter((group) => group.permissions.length > 0);
-  }, [visibleGroups, keyword]);
+  }, [visibleGroups, keyword, baseline, diffOnly, selected, baselineSet]);
 
   const toggle = (key: string) => {
     if (disabled) return;
@@ -203,6 +211,16 @@ export function PermissionMatrix({
             <Badge tone="neutral">与已保存一致</Badge>
           )
         ) : null}
+        {baseline ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-pressed={diffOnly}
+            onClick={() => setDiffOnly((current) => !current)}
+          >
+            {diffOnly ? '只看变更' : '查看全量'}
+          </button>
+        ) : null}
         {searchable ? (
           <input
             className={`${INPUT} ml-auto w-[210px] max-[760px]:w-full`}
@@ -217,12 +235,14 @@ export function PermissionMatrix({
 
       {filtered.length === 0 ? (
         <p className={`${MUTED} m-0 rounded-[10px] border border-dashed border-[var(--line)] px-3 py-4 text-center`}>
-          没有匹配「{query}」的权限
+          {baseline && diffOnly && !addedCount && !removedCount
+            ? '与已保存的权限一致，没有未保存的变更'
+            : `没有匹配「${query}」的权限`}
         </p>
       ) : null}
 
       {filtered.map((group) => {
-        const open = keyword ? true : expanded.has(group.key);
+        const open = keyword || (baseline && diffOnly) ? true : expanded.has(group.key);
         const onCount = group.permissions.filter((permission) => selected.has(permission.key)).length;
         const allOn = onCount === group.permissions.length;
         const groupAdded = group.permissions.filter(

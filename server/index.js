@@ -122,6 +122,15 @@ import {
   withdrawProjectStartup
 } from './project-lifecycle.js';
 import {
+  blockingIssueCount,
+  closeCheck,
+  executeTransition,
+  projectCapabilities,
+  projectTransitions,
+  projectVersionOf,
+  unmetMilestoneCount
+} from './project-state-machine.js';
+import {
   assertChangeVisible,
   assertDepartmentAllowed,
   assertIssueVisible,
@@ -182,7 +191,8 @@ import {
   queryError
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
-import { auditContext } from './audit-write.js';
+import { auditContext, listActivity } from './audit-write.js';
+import { loadProjectSummary } from './project-summary.js';
 import {
   allowedBizTypesOf,
   approve,
@@ -205,6 +215,7 @@ import {
   saveFlow,
   skip,
   transfer,
+  validateFlowDraft,
   withdraw
 } from './approval-service.js';
 import { FLOW_CATALOG } from './approval-flow-catalog.js';
@@ -4279,18 +4290,38 @@ app.post(
     assertProjectChangeAllowed(project.id);
 
     const body = req.body || {};
+    submitProjectChange(req, project, { body });
+    res.status(201).json(projectPayload(req, project.id));
+  })
+);
+
+/**
+ * P2a：项目变更创建抽成可复用函数，旧 /changes 与 transition 的 change_period/change_structure 共用。
+ * allowDefaultChain=true 时（状态机入口）未传审批链/通知人，按流程定义默认候选自动补齐。
+ */
+function submitProjectChange(req, project, { body = {}, allowDefaultChain = false } = {}) {
     const reason = text(body.reason);
     if (reason.length < 4) throw httpError(400, '请填写变更原因，说明为什么要调整项目周期、任务分解或项目状态');
     const applicant = req.actorName;
     if (!MEMBERS.some((member) => member.name === applicant)) throw httpError(400, '变更发起人不是有效成员');
     const notifiers = uniqueNames(body.notifiers);
+    if (!notifiers.length && allowDefaultChain) notifiers.push(...uniqueNames([project.owner, applicant]));
     if (!notifiers.length) throw httpError(400, '请至少选择一位变更通知人');
     for (const name of notifiers) {
       if (!MEMBERS.some((member) => member.name === name)) throw httpError(400, `通知人 ${name} 不是有效成员`);
     }
 
     const chain = changeChain(project);
-    const inputs = Array.isArray(body.nodes) ? body.nodes : [];
+    const inputs = Array.isArray(body.nodes) && body.nodes.length
+      ? body.nodes
+      : allowDefaultChain
+        ? chain.map((role) => ({
+            roleKey: role.key,
+            reviewers: role.defaultReviewers?.length
+              ? role.defaultReviewers
+              : role.candidates?.slice(0, 1).map((candidate) => candidate.name) || []
+          }))
+        : [];
     if (inputs.length !== chain.length) {
       throw httpError(400, `变更审批链需包含 ${chain.map((role) => role.label).join('、')} 共 ${chain.length} 个节点`);
     }
@@ -4350,6 +4381,7 @@ app.post(
 
     const now = new Date().toISOString();
     const code = nextCode('projectChanges', 'PC', new Date().getFullYear());
+    let changeId = 0;
     db.exec('BEGIN');
     try {
       // 事务内再查一次，保证并发重复提交也只有一个能落库
@@ -4370,7 +4402,7 @@ app.post(
           triggerId || null,
           now
         );
-      const changeId = Number(created.lastInsertRowid);
+      changeId = Number(created.lastInsertRowid);
       const insertNode = db.prepare(`
         INSERT INTO projectChangeNodes
         (changeId, roleKey, roleLabel, sequence, nodeType, reviewers, decision, createdAt)
@@ -4436,9 +4468,12 @@ app.post(
       throw error;
     }
 
-    res.status(201).json(projectPayload(req, project.id));
-  })
-);
+    const created = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(changeId);
+    const firstNode = db
+      .prepare('SELECT roleKey FROM projectChangeNodes WHERE changeId = ? ORDER BY sequence LIMIT 1')
+      .get(changeId);
+    return { ...created, id: changeId, code, currentNode: firstNode?.roleKey || null, items };
+}
 
 app.post(
   '/api/projects/changes/:changeId/nodes/:nodeId/decision',
@@ -4669,7 +4704,67 @@ app.get(
   '/api/projects/:id',
   route((req, res) => {
     assertProjectVisible(req, req.params.id);
-    res.json(projectPayload(req, req.params.id));
+    // P2a：默认返回头 + ProjectSummary（包体可控）；?full=1 保留一个迭代的旧结构
+    const full = String(req.query.full ?? '') === '1' || String(req.query.full) === 'true';
+    const model = loadProjectSummary(req, req.params.id);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    if (full) {
+      res.json({
+        ...projectPayload(req, req.params.id),
+        summary: model.summary,
+        capabilities: model.capabilities,
+        actions: model.actions,
+        nextActions: model.nextActions,
+        version: model.version
+      });
+      return;
+    }
+    res.json({
+      project: model.head,
+      summary: model.summary,
+      capabilities: model.capabilities,
+      actions: model.actions,
+      nextActions: model.nextActions,
+      version: model.version,
+      full: false
+    });
+  })
+);
+
+/** A5：概览页签的最小数据集（结论 + 下一步 + 今日待办 + 最近动态） */
+app.get(
+  '/api/projects/:id/overview',
+  route((req, res) => {
+    const model = loadProjectSummary(req, req.params.id);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const acceptances = db
+      .prepare(
+        `SELECT a.id, a.taskId, a.applicant, a.appliedAt, t.title AS taskTitle
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE t.projectId = ? AND a.result = 'pending' ORDER BY a.appliedAt ASC LIMIT 5`
+      )
+      .all(Number(req.params.id));
+    const myTasks = db
+      .prepare(
+        `SELECT id, title, dueDate, progress, status FROM tasks
+         WHERE projectId = ? AND progress < 100 AND (assignee = ? OR assignees LIKE ?)
+         ORDER BY dueDate IS NULL, dueDate LIMIT 5`
+      )
+      .all(Number(req.params.id), req.actorName, `%${req.actorName}%`);
+    const recentActivity = listActivity({ projectId: Number(req.params.id), limit: 5 });
+    res.json({
+      project: model.head,
+      summary: model.summary,
+      verdict: model.summary.verdict,
+      nextActions: model.nextActions,
+      capabilities: model.capabilities,
+      today: {
+        acceptances,
+        myTasks,
+        startup: startupState(Number(req.params.id), req.actorName)
+      },
+      recentActivity
+    });
   })
 );
 
@@ -4821,6 +4916,45 @@ app.post(
   })
 );
 
+/**
+ * P2a（Q2=A）：自动完成条件满足但存在未达成里程碑或阻塞 Issue 时，不直接置为已完成，
+ * 而以项目负责人身份发起 projectClose 结项审批，由人工判断。
+ */
+function escalateAutoClose(req, projectId, operator = '') {
+  if (!unmetMilestoneCount(projectId) && !blockingIssueCount(projectId)) return null;
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project || project.status !== 'in_progress' || activeStartupRound(project.id)) return null;
+  const leaves = leafTasks(db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id));
+  if (!leaves.length || leaves.some((task) => Number(task.progress) < 100)) return null;
+  const owner = project.owner || operator;
+  if (!owner) return null;
+  const ownerReq = { ...req, actorName: owner };
+  try {
+    const result = executeTransition(
+      ownerReq,
+      project,
+      {
+        action: 'complete',
+        reason: '任务已全部完成，但存在未达成里程碑或阻塞 Issue，自动转结项审批'
+      },
+      {}
+    );
+    if (result.body.mode === 'approval') {
+      return { escalated: true, approvalId: result.body.approval?.id ?? null, projectId: project.id };
+    }
+  } catch (error) {
+    // 审批创建失败不能阻断原有交付节奏：记录后回落到自动完成
+    console.warn('[project] 自动完成转结项审批失败，回落到自动完成：', error?.message || error);
+    audit(
+      { name: 'system' },
+      'project_auto_close_fallback',
+      project.code,
+      `自动完成转结项审批失败：${String(error?.message || error).slice(0, 200)}`
+    );
+  }
+  return null;
+}
+
 app.post(
   '/api/acceptances/:id/decision',
   route((req, res) => {
@@ -4841,8 +4975,10 @@ app.post(
     });
     let autoCompleted = null;
     if (result === 'approved') {
-      const auto = syncProjectAutoComplete(task.projectId, req.actorName);
+      const escalated = escalateAutoClose(req, task.projectId, req.actorName);
+      const auto = escalated ? null : syncProjectAutoComplete(task.projectId, req.actorName);
       if (auto) autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+      if (escalated) autoCompleted = { ...escalated, projectName: project?.name || '' };
     }
     res.json({
       acceptance: { ...decided, evidence: classifyRows(safeJson(decided.evidence, [])) },
@@ -5651,7 +5787,58 @@ app.post(
 app.post(
   '/api/projects/:id/status',
   route(() => {
-    throw httpError(405, '项目状态需通过项目变更审批流转，请发起「项目变更」并由审批链确认');
+    // P2a：旧入口永久退场，统一指向 transition；不再以 405 让前端猜
+    throw httpError(410, '项目状态已统一到 POST /api/projects/:id/transition，请按服务端下发的 actions 调用', {
+      code: 'PROJECT_STATUS_GONE',
+      details: { useTransition: '/api/projects/:id/transition' }
+    });
+  })
+);
+
+/** 读取项目并校验可管理入口（状态机统一入口） */
+function projectForTransition(req) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+  assertProjectVisible(req, project.id);
+  return project;
+}
+
+app.post(
+  '/api/projects/:id/transition',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    const result = executeTransition(req, project, req.body || {}, {
+      createChange: (request, target, input) =>
+        submitProjectChange(request, target, {
+          body: {
+            ...(input.body || {}),
+            reason: input.reason,
+            items: input.items,
+            notifiers: input.body?.notifiers
+          },
+          allowDefaultChain: true
+        })
+    });
+    res.status(result.httpStatus).json({
+      ...result.body,
+      transitions: projectTransitions(req, db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id))
+    });
+  })
+);
+
+app.get(
+  '/api/projects/:id/transitions',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    res.json(projectTransitions(req, project));
+  })
+);
+
+app.post(
+  '/api/projects/:id/close-check',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    res.json({ ...closeCheck(project.id), capabilities: projectCapabilities(req, project) });
   })
 );
 
@@ -8099,6 +8286,7 @@ function teamViews(scope = null) {
        FROM teamMembers m
        JOIN systemUsers u ON u.id = m.userId
        JOIN systemRoles r ON r.id = u.roleId
+       WHERE COALESCE(u.isService, 0) = 0
        ORDER BY m.teamId, m.id`
     )
     .all();
@@ -8107,7 +8295,7 @@ function teamViews(scope = null) {
       `SELECT u.id AS userId, u.name, u.employeeId, u.status AS accountStatus,
               r.label AS roleLabel, r.key AS roleKey
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.id NOT IN (SELECT userId FROM teamMembers)
+       WHERE u.id NOT IN (SELECT userId FROM teamMembers) AND COALESCE(u.isService, 0) = 0
        ORDER BY u.id`
     )
     .all();
@@ -8699,6 +8887,14 @@ app.get(
   route((req, res) => {
     assertPermission(req, 'system:flow');
     res.json(previewCandidates({ ...req.query, flowKey: text(req.params.flowKey) }, approvalCtx(req)));
+  })
+);
+
+app.post(
+  '/api/system/approval-flows/:flowKey/validate',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    res.json(validateFlowDraft(text(req.params.flowKey), req.body || {}));
   })
 );
 

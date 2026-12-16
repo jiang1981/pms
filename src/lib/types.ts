@@ -1823,6 +1823,31 @@ export interface PendingRequirementChange {
   requirementTitle: string;
 }
 
+export interface ProjectSummaryView {
+  id: number;
+  code: string;
+  name: string;
+  owner: string;
+  status: string;
+  statusLabel: string;
+  subState?: string | null;
+  subStateLabel?: string;
+  priority?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  daysLeft?: number | null;
+  progress: { confirmed: number; self: number; expected: number | null };
+  health?: { tone: string; label: string; score?: number } | null;
+  taskStats?: { total: number; done: number; overdue: number };
+  milestoneStats?: { total: number; achieved: number; missed: number; dueSoon: number };
+  issueStats?: { open: number; blocking: number; overdue: number; p0p1: number };
+  verdict?: { tone: string; label: string; title: string; detail: string };
+  nextActions?: { key: string; label: string; href: string; tone: string }[];
+  capabilities?: Record<string, boolean>;
+  actions?: { action: string; label: string; enabled: boolean; reason?: string; mode: string }[];
+  version?: number;
+}
+
 export interface ProjectDetailData {
   project: Project;
   checkins: Checkin[];
@@ -1837,6 +1862,12 @@ export interface ProjectDetailData {
   pendingRequirementChanges: PendingRequirementChange[];
   pendingAcceptances: TaskAcceptance[];
   startup: ProjectStartupState;
+  /** P2a：详情头 + 概览骨架，服务端统一装配 */
+  summary?: ProjectSummaryView;
+  capabilities?: Record<string, boolean>;
+  nextActions?: ProjectSummaryView['nextActions'];
+  actions?: ProjectSummaryView['actions'];
+  version?: number;
 }
 
 export interface PermissionMeta {
@@ -2875,6 +2906,8 @@ export interface MenuRow {
 export interface MenuPayload {
   items: MenuRow[];
   tree: MenuRow[];
+  /** L6：服务端下发的图标白名单 */
+  iconOptions?: string[];
 }
 
 export interface TokenRow {

@@ -4,12 +4,17 @@ import { ConfirmDialog } from '../components/ui';
 
 /**
  * B4：统一未保存拦截。
- * - 页面级：脏态时拦截侧栏/站内链接点击与关闭/刷新，确认后再导航。
+ * - 页面级：脏态时拦截侧栏/站内链接点击、浏览器后退/前进与关闭/刷新，确认后再导航。
  * - 弹窗级：脏态时点遮罩/Esc/关闭先确认。
+ *
+ * 说明：应用使用 BrowserRouter（非 data router），react-router 的 useBlocker 在该模式下会抛错；
+ * 这里用等价实现满足同一行为——脏态 popstate 时立即 pushState 回原位并弹确认，
+ * 保存成功后由调用方刷新数据使 dirty 归零。
  */
 export function useUnsavedGuard(dirty: boolean, description = '当前页面有未保存的修改，离开会丢失。') {
   const navigate = useNavigate();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
 
   useEffect(() => {
     if (!dirty) {
@@ -33,13 +38,22 @@ export function useUnsavedGuard(dirty: boolean, description = '当前页面有�
       event.preventDefault();
       event.returnValue = '';
     };
+    // 浏览器前进/后退：地址已经变化，先恢复到原地址，再让用户确认目标
+    const onPopState = () => {
+      const intended = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (intended === currentUrl) return;
+      window.history.pushState(null, '', currentUrl);
+      setPendingHref(intended);
+    };
     document.addEventListener('click', onClick, true);
     window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('popstate', onPopState);
     return () => {
       document.removeEventListener('click', onClick, true);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('popstate', onPopState);
     };
-  }, [dirty]);
+  }, [dirty, currentUrl]);
 
   const dialog = (
     <ConfirmDialog

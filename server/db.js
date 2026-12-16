@@ -2583,11 +2583,18 @@ ensureColumn('projects', 'completedAt', 'TEXT');
 // P1 项目归档：只新增列、索引与 schema 版本，既有字段一律不改
 ensureColumn('projects', 'archivedAt', 'TEXT');
 ensureColumn('projects', 'archivedBy', 'TEXT');
+// P2a 项目状态机：乐观锁版本、暂停留痕与状态变更原因（只增列，不改既有字段）
+ensureColumn('projects', 'version', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('projects', 'pausedAt', 'TEXT');
+ensureColumn('projects', 'pauseReason', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('projects', 'statusChangedAt', 'TEXT');
+ensureColumn('projects', 'statusReason', "TEXT NOT NULL DEFAULT ''");
 db.exec(`
   CREATE TABLE IF NOT EXISTS schemaMeta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_projects_archived_status ON projects(archivedAt, status);
   CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner);
   CREATE INDEX IF NOT EXISTS idx_projects_status_updated ON projects(status, updatedAt);
+  CREATE INDEX IF NOT EXISTS idx_projects_status_changed ON projects(status, statusChangedAt);
 `);
 db.prepare(
   `INSERT INTO schemaMeta (key, value) VALUES ('projects', '2026.12.p1')

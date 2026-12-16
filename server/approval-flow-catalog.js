@@ -1,6 +1,6 @@
 /**
  * P1 审批流目录（契约 approval-engine §2.1 / §10.1）。
- * 六个 flowKey：三条旧流程迁入 + 任务验收 + 立项 + 上位机发布。
+ * P2a 新增 projectClose（结项 / 中止 / 重启），共七个 flowKey。
  * 这里只放不依赖数据库的定义常量，实例/节点运行态由 approval-service 负责。
  */
 
@@ -80,6 +80,60 @@ export const FLOW_CATALOG = {
         checklist: ['立项目标与部门目标一致', '资源投入与交付节奏已确认'],
         evidence: { attachmentRequired: '', trial: 'none' },
         timeoutHours: 72,
+        remindIntervalHours: 24,
+        maxRemind: 3
+      }
+    ]
+  },
+  projectClose: {
+    flowKey: 'projectClose',
+    label: '项目结项审批流程',
+    description: '结项 / 中止 / 重启共用的审批链：知会项目负责人 → 部门负责人确认 → 项目管理确认。',
+    bizType: 'projectClose',
+    enabled: 1,
+    allowSelfApprove: 0,
+    allowSkip: 0,
+    defaults: [
+      {
+        stepKey: 'owner_submit',
+        label: '知会项目负责人',
+        nodeType: 'notify',
+        candidateSource: 'projectOwner',
+        requiredPermission: '',
+        approvalMode: 'any',
+        skippable: false,
+        checklist: [],
+        evidence: { attachmentRequired: '', trial: 'none' },
+        timeoutHours: 0,
+        remindIntervalHours: 24,
+        maxRemind: 0
+      },
+      {
+        stepKey: 'dept_review',
+        label: '部门负责人确认',
+        nodeType: 'approval',
+        candidateSource: 'departmentManager',
+        requiredPermission: '',
+        approvalMode: 'any',
+        skippable: false,
+        checklist: ['结项/中止结论与项目实际状态一致'],
+        evidence: { attachmentRequired: '', trial: 'none' },
+        timeoutHours: 48,
+        remindIntervalHours: 24,
+        maxRemind: 3
+      },
+      {
+        stepKey: 'pm_review',
+        label: '项目管理确认',
+        nodeType: 'approval',
+        candidateSource: 'permission',
+        candidatePermissions: ['project:settings'],
+        requiredPermission: 'project:settings',
+        approvalMode: 'any',
+        skippable: false,
+        checklist: ['任务、验收、Issue 已确认处理口径'],
+        evidence: { attachmentRequired: '', trial: 'none' },
+        timeoutHours: 48,
         remindIntervalHours: 24,
         maxRemind: 3
       }

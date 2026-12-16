@@ -3,28 +3,18 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   ArrowUpRight,
   Bell,
-  BookOpenText,
   Check,
   ChevronDown,
   ChevronUp,
-  CircleAlert,
-  ClipboardCheck,
-  Cpu,
-  FolderKanban,
-  Gauge,
-  GitBranch,
-  HeartPulse,
-  Inbox,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   Settings,
-  Users,
-  UsersRound,
   X
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { menuIconOf } from '../lib/menuIcons';
 import { timeAgo } from '../lib/format';
 import { refreshInbox, useInbox } from '../lib/inbox';
 import { useSession } from '../lib/session';
@@ -181,26 +171,9 @@ type NavEntry = {
 };
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
-/** 服务端菜单的 icon 字符串 → lucide 组件；未知 icon 回落到工作台图标 */
-const MENU_ICONS: Record<string, typeof LayoutDashboard> = {
-  LayoutDashboard,
-  FolderKanban,
-  Inbox,
-  BookOpenText,
-  CircleAlert,
-  Cpu,
-  Bell,
-  UsersRound,
-  Gauge,
-  HeartPulse,
-  Users,
-  ClipboardCheck,
-  Settings,
-  GitBranch
-};
-
+/** L6：图标白名单集中到 lib/menuIcons，未知值回退 Circle */
 function iconOf(menu: MenuNode) {
-  return (menu.icon && MENU_ICONS[menu.icon]) || LayoutDashboard;
+  return menuIconOf(menu.icon);
 }
 
 function isGroup(menu: MenuNode) {

@@ -736,7 +736,9 @@ export const api = {
     owner?: string;
     priority?: string;
   }) => request<ProjectBulkResponse>('/api/projects/bulk', json('POST', input)),
-  getProject: (id: number | string) => request<ProjectDetailData>(`/api/projects/${id}`),
+  // P2a：默认精简头 + summary；?full=1 保留一个迭代的完整详情
+  getProject: (id: number | string, full = false) =>
+    request<ProjectDetailData>(`/api/projects/${id}${full ? '?full=1' : ''}`),
   createProject: (input: ProjectInput) =>
     request<{ project: Project }>('/api/projects', json('POST', input)),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
@@ -1161,7 +1163,7 @@ export const api = {
       page: number;
       pageSize: number;
       roles: RoleView[];
-      counts: { total: number; active: number; disabled: number; newThisMonth: number };
+      counts: { total: number; active: number; disabled: number; withRole: number; withoutRole: number; newThisMonth: number };
     }>(`/api/system/users${suffix ? `?${suffix}` : ''}`);
   },
   getSystemUser: (id: number) => request<UserDetailPayload>(`/api/system/users/${id}`),
@@ -1225,8 +1227,15 @@ export const api = {
   reorderSystemMenus: (items: { id: number; parentKey: string | null; sortOrder: number }[]) =>
     request<MenuPayload>('/api/system/menus/order', json('PUT', { items })),
 
-  /* ---------- P1 审批流定义（6 个 flowKey） ---------- */
+  /* ---------- P1 审批流定义（7 个 flowKey） ---------- */
   listApprovalFlows: () => request<ApprovalFlowsPayload>('/api/system/approval-flows'),
+  validateApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{
+      ok: boolean;
+      flowKey: string;
+      version: number;
+      issues: { stepKey: string; sequence: number; field: string; code: string; message: string }[];
+    }>(`/api/system/approval-flows/${flowKey}/validate`, json('POST', input)),
   saveApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
     request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
       `/api/system/approval-flows/${flowKey}`,

@@ -1138,7 +1138,7 @@ function TaskRow({
 export default function ProjectDetail() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data, loading, error, reload } = useApi(() => api.getProject(id!), [id]);
+  const { data, loading, error, reload } = useApi(() => api.getProject(id!, true), [id]);
   // 项目概览页签以驾驶舱为骨架：EVM、工时燃尽、预警与团队今日沿用驾驶舱接口
   const cockpit = useApi(() => api.getProjectCockpit(id!), [id]);
   const healthDetail = useApi(() => api.getProjectHealth(id!), [id]);
@@ -1776,6 +1776,8 @@ export default function ProjectDetail() {
   const acceptancePending = (data.pendingAcceptances ?? []).length;
   const closureRate = taskStats.total ? Math.round((taskStats.done / taskStats.total) * 100) : 0;
   const changeCount = hasReviewingChange ? 1 : 0;
+  // P2a：服务端详情头（summary）优先，旧页面数据作为兜底
+  const brief = data?.summary ?? null;
   const pmVerdict = buildPmVerdict({
     lifecycle: Boolean(health?.lifecycle),
     healthLabel: health?.label ?? project.health.label,
@@ -2553,6 +2555,62 @@ export default function ProjectDetail() {
 
       {tab === 'overview' && (
         <>
+      {/* P2a 详情头骨架：结论 + 下一步 + 4 个读数（服务端 summary 统一下发，1440×900 首屏可见） */}
+      {brief ? (
+        <section className="panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[13px]" aria-labelledby="project-brief-title">
+          <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+            <div className="min-w-[260px] flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-[650] ${
+                  brief.verdict?.tone === 'danger'
+                    ? 'bg-[var(--danger-50)] text-[var(--danger-700)]'
+                    : brief.verdict?.tone === 'warning'
+                      ? 'bg-[var(--warning-50)] text-[var(--warning-700)]'
+                      : 'bg-[var(--success-50)] text-[var(--success-700)]'
+                }`}>
+                  {brief.verdict?.label || '结论'}
+                </span>
+                <strong id="project-brief-title" className="text-[14px] font-[650] leading-[1.35] text-[var(--ink-900)]">
+                  {brief.verdict?.title || `${brief.name} · ${brief.statusLabel}`}
+                </strong>
+              </div>
+              <p className="mt-[5px] mb-0 line-clamp-2 text-[12px] leading-[1.55] text-[var(--ink-600)]">
+                {brief.verdict?.detail || '项目结论由服务端统一装配：进度、健康度、里程碑与 Issue 综合判断。'}
+              </p>
+              <div className="mt-[7px] flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                {brief.nextActions?.length ? (
+                  brief.nextActions.slice(0, 3).map((item) => (
+                    <a
+                      key={item.key}
+                      className="inline-flex items-center gap-1 text-[12px] font-[600] text-[var(--accent-700)] hover:underline"
+                      href={`/projects/${id}${item.href}`}
+                    >
+                      <ArrowUpRight size={12} aria-hidden="true" />
+                      {item.label}
+                    </a>
+                  ))
+                ) : (
+                  <span className="text-[12px] text-[var(--ink-500)]">当前没有需要你处理的事项</span>
+                )}
+              </div>
+            </div>
+            <dl className="m-0 grid shrink-0 grid-cols-4 gap-[10px] max-[1100px]:grid-cols-2">
+              {[
+                { label: '确认进度', value: `${brief.progress?.confirmed ?? 0}%`, note: `计划 ${brief.progress?.expected ?? 0}%` },
+                { label: '健康度', value: brief.health?.label || '—', note: brief.health?.tone === 'danger' ? '需干预' : '综合评估' },
+                { label: '里程碑', value: `${brief.milestoneStats?.achieved ?? 0}/${brief.milestoneStats?.total ?? 0}`, note: 'P2b 接入' },
+                { label: '未闭环 Issue', value: String(brief.issueStats?.open ?? 0), note: `阻塞 ${brief.issueStats?.blocking ?? 0}` }
+              ].map((metric) => (
+                <div key={metric.label} className="min-w-[86px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[7px]">
+                  <dt className="text-[11px] font-[600] text-[var(--ink-500)]">{metric.label}</dt>
+                  <dd className="m-0 mt-[2px] text-[16px] font-[650] leading-[1.2] text-[var(--ink-900)]">{metric.value}</dd>
+                  <dd className="m-0 text-[10.5px] leading-[1.4] text-[var(--ink-400)]">{metric.note}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+      ) : null}
       {/* 管理者首屏：先给结论与定性判断，再给可执行的行动清单 */}
       <section className={`pm-decision-panel panel mb-[18px] min-w-0 pm-decision-${pmVerdict.tone}`} aria-labelledby="pm-decision-title">
         <DetailCardHead

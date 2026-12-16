@@ -259,17 +259,19 @@ test.after(async () => {
   }
 });
 
-test('迁移：6 个 flowKey、schemaMeta、旧实例投影与备份可用', async () => {
+test('迁移：7 个 flowKey、schemaMeta、旧实例投影与备份可用', async () => {
   const flows = await api('/api/system/approval-flows');
   assert.equal(flows.status, 200);
-  assert.equal(flows.json.flows.length, 6);
+  assert.equal(flows.json.flows.length, 7);
   const byKey = new Map(flows.json.flows.map((flow) => [flow.flowKey, flow]));
   assert.equal(byKey.get('projectInitiation').enabled, false);
   assert.equal(byKey.get('upgradePublish').enabled, false);
   assert.equal(byKey.get('taskAcceptance').enabled, true);
+  assert.equal(byKey.get('projectClose').enabled, true);
+  assert.equal(byKey.get('projectClose').steps.length, 3);
   assert.ok(byKey.get('requirementReview').steps.length >= 1);
 
-  // 6 个 flowKey 均可配置：改 taskAcceptance 再恢复默认
+  // 7 个 flowKey 均可配置：改 taskAcceptance 再恢复默认
   const edited = await api('/api/system/approval-flows/taskAcceptance', {
     method: 'PUT',
     body: {
@@ -972,7 +974,7 @@ test('迁移幂等：同一数据目录重启服务无报错且实例数不重�
   const after = await querySql('SELECT COUNT(*) AS count FROM approvalInstances');
   assert.equal(Number(after[0].count), Number(before[0].count), '重复启动不应重复投影');
   const flows = await querySql('SELECT COUNT(*) AS count FROM approvalFlows');
-  assert.equal(Number(flows[0].count), 6);
+  assert.equal(Number(flows[0].count), 7);
   // 迁移后旧 URL 仍可用
   const legacy = await fetch(`${BASE}/api/health`);
   assert.equal(legacy.ok, true);
@@ -1692,3 +1694,444 @@ test('D8：历史需求变更/项目变更/验收在途数据可投影复测', a
     assert.ok(row.snapshot.includes('steps'), `D8：${table} 实例应带快照`);
   }
 });
+
+/* ------------------------------------------------------------------ */
+/* P2a：项目状态机、详情瘦身与遗留项                                     */
+/* ------------------------------------------------------------------ */
+
+let p2aAdminName = '';
+let p2aReviewer = null;
+
+async function adminDisplayName() {
+  if (!p2aAdminName) {
+    const rows = await querySql("SELECT name FROM systemUsers WHERE username = 'admin'");
+    p2aAdminName = rows[0]?.name || 'admin';
+  }
+  return p2aAdminName;
+}
+
+async function insertP2aProject(code, { status = 'planning', owner, taskProgress = 0, taskStatus = 'todo', departmentId = null } = {}) {
+  const name = owner || (await adminDisplayName());
+  await execSql(
+    `INSERT INTO projects (code, name, description, goal, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+     VALUES ('${code}', 'P2a 状态机 ${code}', '', '', '${name}', ${departmentId === null ? 'NULL' : departmentId}, '${status}', 'P2', '2026-12-01', '2027-03-31', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+     INSERT INTO tasks (projectId, title, assignee, assignees, priority, estimateDays, startDate, dueDate, progress, status, createdAt, updatedAt)
+     VALUES (last_insert_rowid(), '${code} 叶子任务', '${name}', '["${name}"]', 'P2', 3, '2026-12-01', '2027-01-15', ${taskProgress}, '${taskStatus}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');`
+  );
+  const rows = await querySql(`SELECT id FROM projects WHERE code = '${code}'`);
+  assert.ok(rows.length, `项目 ${code} 应创建成功`);
+  return Number(rows[0].id);
+}
+
+async function createP2aReviewer() {
+  const created = await createUser('P2A评审员', 'admin');
+  return created;
+}
+
+const seededUsers = new Map();
+
+/** 从初始凭据 CSV 读取种子账号（首次登录会自动改密并在对象内回写） */
+function seededUser(name) {
+  if (seededUsers.has(name)) return seededUsers.get(name);
+  const file = path.join(DATA_DIR, 'initial-credentials.csv');
+  const line = fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .find((item) => item.startsWith(`"${name}"`));
+  assert.ok(line, `初始凭据中缺少 ${name}`);
+  const [, , username, password] = line.match(/^"([^"]*)","([^"]*)","([^"]*)"/);
+  const user = { name, username, password };
+  seededUsers.set(name, user);
+  return user;
+}
+
+/** 逐节点通过：候选人按节点实际名单登录；评审要点取自流程定义（节点行只存已确认项） */
+async function approveAllNodes(instanceId) {
+  const flow = await api('/api/system/approval-flows/projectClose');
+  const checklistOf = (stepKey) =>
+    flow.json.flow.steps.find((step) => step.stepKey === stepKey)?.checklist || [];
+  let current = await api(`/api/approvals/${instanceId}`);
+  assert.equal(current.status, 200, JSON.stringify(current.json));
+  let guard = 0;
+  while (current.json.instance.status === 'running' && guard < 8) {
+    guard += 1;
+    const node = current.json.nodes.find((item) => item.status === 'pending');
+    assert.ok(node, `实例 ${instanceId} 应有 pending 节点`);
+    const candidates = (node.reviewers || []).map((item) => (typeof item === 'string' ? item : item.name));
+    assert.ok(candidates.length, `节点 ${node.stepKey} 应有候选人`);
+    const actor = candidates.includes('P2A评审员') ? p2aReviewer : seededUser(candidates[0]);
+    await withUser(actor, async () => {
+      const approved = await api(`/api/approvals/${instanceId}/approve`, {
+        method: 'POST',
+        body: {
+          nodeId: node.id,
+          expectedVersion: current.json.instance.version,
+          checklist: checklistOf(node.stepKey)
+        },
+        headers: { 'Idempotency-Key': `p2a-approve-${instanceId}-${node.id}` }
+      });
+      assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    });
+    current = await api(`/api/approvals/${instanceId}`);
+  }
+  assert.equal(current.json.instance.status, 'approved', JSON.stringify(current.json.instance));
+  return current.json.instance;
+}
+
+test('P2a-A1：旧 /status 410 指路，transition 下发 actions/capabilities', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2A-A1', { owner });
+
+  const legacy = await api(`/api/projects/${projectId}/status`, { method: 'POST', body: { status: 'in_progress' } });
+  assert.equal(legacy.status, 410);
+  assert.equal(legacy.json.code, 'PROJECT_STATUS_GONE');
+  assert.equal(legacy.json.details.useTransition, '/api/projects/:id/transition');
+
+  const transitions = await api(`/api/projects/${projectId}/transitions`);
+  assert.equal(transitions.status, 200);
+  const byAction = new Map(transitions.json.actions.map((item) => [item.action, item]));
+  assert.equal(transitions.json.status, 'planning');
+  assert.equal(byAction.get('start').enabled, true);
+  assert.equal(byAction.get('change_period').enabled, false);
+  assert.match(byAction.get('change_period').reason, /未锁定/);
+  assert.equal(transitions.json.capabilities.editPlan, true);
+  assert.equal(transitions.json.capabilities.manageTasks, true);
+
+  // 规划中不能暂停
+  const invalidPause = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'pause', reason: '规划中不应暂停' }
+  });
+  assert.equal(invalidPause.status, 409);
+  assert.equal(invalidPause.json.code, 'PROJECT_STATE_CONFLICT');
+
+  // 锁定后调整周期走变更
+  const changeInPlanning = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'change_period', reason: '规划中直接编辑即可', payload: { startDate: '2026-12-02', endDate: '2027-02-01' } }
+  });
+  assert.equal(changeInPlanning.status, 409);
+  assert.equal(changeInPlanning.json.code, 'PROJECT_NOT_LOCKED');
+  assert.equal(changeInPlanning.json.details.directEdit, true);
+
+  // 未知动作
+  const unknown = await api(`/api/projects/${projectId}/transition`, { method: 'POST', body: { action: 'archive' } });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.json.code, 'PROJECT_ACTION_INVALID');
+});
+
+test('P2a-A2：start/pause/resume 直达并带乐观锁与审计', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2A-A2', { owner });
+
+  const started = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'start' }
+  });
+  assert.equal(started.status, 200, JSON.stringify(started.json));
+  assert.equal(started.json.mode, 'direct');
+  assert.equal(started.json.project.status, 'in_progress');
+  assert.ok(started.json.version >= 2);
+
+  // version 过期 → 409
+  const stale = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'pause', reason: '乐观锁过期测试', expectedVersion: 1 }
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'PROJECT_VERSION_CONFLICT');
+
+  // 原因太短
+  const shortReason = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'pause', reason: '短' }
+  });
+  assert.equal(shortReason.status, 400);
+  assert.equal(shortReason.json.code, 'VALIDATION_ERROR');
+
+  const paused = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'pause', reason: '等待供应商确认接口协议' }
+  });
+  assert.equal(paused.status, 200, JSON.stringify(paused.json));
+  assert.equal(paused.json.project.status, 'on_hold');
+  const pauseRow = await querySql(`SELECT pauseReason, statusChangedAt FROM projects WHERE id = ${projectId}`);
+  assert.equal(pauseRow[0].pauseReason, '等待供应商确认接口协议');
+  assert.ok(pauseRow[0].statusChangedAt);
+
+  const resumed = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'resume' }
+  });
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json));
+  assert.equal(resumed.json.project.status, 'in_progress');
+
+  const audits = await querySql(
+    `SELECT action, detail FROM systemAuditLogs WHERE entityType = 'project' AND entityId = ${projectId} AND action = 'project_transition' ORDER BY id`
+  );
+  assert.ok(audits.length >= 3, `应记录 start/pause/resume 三次审计，实际 ${audits.length}`);
+  const events = await querySql(
+    `SELECT type FROM activityEvents WHERE projectId = ${projectId} AND type IN ('project.transition','project.paused','project.resumed')`
+  );
+  assert.ok(events.length >= 4, '应写入 transition/paused/resumed 事件');
+});
+
+test('P2a-A3：并发状态动作只允许一个成功', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2A-A3', { owner, status: 'in_progress' });
+
+  const [left, right] = await Promise.all([
+    api(`/api/projects/${projectId}/transition`, {
+      method: 'POST',
+      body: { action: 'pause', reason: '并发暂停请求 A' }
+    }),
+    api(`/api/projects/${projectId}/transition`, {
+      method: 'POST',
+      body: { action: 'pause', reason: '并发暂停请求 B' }
+    })
+  ]);
+  const codes = [left.status, right.status].sort();
+  assert.deepEqual(codes, [200, 409], `并发结果应为一成一败：${JSON.stringify([left.json, right.json])}`);
+  const row = await querySql(`SELECT status FROM projects WHERE id = ${projectId}`);
+  assert.equal(row[0].status, 'on_hold');
+});
+
+test('P2a-A4：close-check 阻断未完成任务，结项/中止/重启走 projectClose 审批', async () => {
+  const owner = await adminDisplayName();
+  p2aReviewer = await createP2aReviewer();
+  const projectId = await insertP2aProject('P2A-A4', { owner, status: 'in_progress' });
+
+  const blocked = await api(`/api/projects/${projectId}/close-check`, { method: 'POST', body: {} });
+  assert.equal(blocked.status, 200);
+  assert.equal(blocked.json.ok, false);
+  assert.ok(blocked.json.errors.some((item) => item.code === 'TASK_UNFINISHED'));
+
+  const completeBlocked = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'complete' }
+  });
+  assert.equal(completeBlocked.status, 409);
+  assert.equal(completeBlocked.json.code, 'CLOSE_CHECK_FAILED');
+
+  await execSql(`UPDATE tasks SET progress = 100, confirmedProgress = 100, status = 'done' WHERE projectId = ${projectId}`);
+  const ready = await api(`/api/projects/${projectId}/close-check`, { method: 'POST', body: {} });
+  assert.equal(ready.json.ok, true, JSON.stringify(ready.json));
+
+  const submitted = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'complete', reason: '任务已完成并自检通过' },
+    headers: { 'Idempotency-Key': 'p2a-close-complete-1' }
+  });
+  assert.equal(submitted.status, 202, JSON.stringify(submitted.json));
+  assert.equal(submitted.json.mode, 'approval');
+  assert.ok(submitted.json.approval.id);
+  assert.equal(submitted.json.approval.flowKey, 'projectClose');
+
+  // 同一项目同时只允许一个结项审批
+  const duplicate = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'complete' }
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.json.code, 'APPROVAL_IN_PROGRESS');
+
+  const instance = await approveAllNodes(submitted.json.approval.id);
+  assert.equal(instance.flowKey, 'projectClose');
+  const closed = await querySql(`SELECT status, completedAt, version FROM projects WHERE id = ${projectId}`);
+  assert.equal(closed[0].status, 'completed');
+  assert.ok(closed[0].completedAt);
+  const closedEvent = await querySql(
+    `SELECT type FROM activityEvents WHERE projectId = ${projectId} AND type = 'project.closed'`
+  );
+  assert.equal(closedEvent.length, 1, '结项应写 project.closed 事件');
+
+  // 中止：先造一个进行中项目 + 待验收
+  const abortId = await insertP2aProject('P2A-A4B', { owner, status: 'in_progress' });
+  const abortTask = await querySql(`SELECT id FROM tasks WHERE projectId = ${abortId}`);
+  await execSql(
+    `INSERT INTO taskAcceptances (taskId, applicant, result, reason, reviewer, appliedAt)
+     VALUES (${abortTask[0].id}, '${owner}', 'pending', '', '${owner}', '2026-12-01T00:00:00.000Z')`
+  );
+  const aborted = await api(`/api/projects/${abortId}/transition`, {
+    method: 'POST',
+    body: { action: 'abort', reason: '客户取消本期建设内容' },
+    headers: { 'Idempotency-Key': 'p2a-close-abort-1' }
+  });
+  assert.equal(aborted.status, 202, JSON.stringify(aborted.json));
+  await approveAllNodes(aborted.json.approval.id);
+  const abortRow = await querySql(`SELECT status FROM projects WHERE id = ${abortId}`);
+  assert.equal(abortRow[0].status, 'aborted');
+  const cancelled = await querySql(
+    `SELECT result FROM taskAcceptances WHERE taskId = ${abortTask[0].id}`
+  );
+  assert.equal(cancelled[0].result, 'cancelled', '中止应取消待验收');
+
+  // 重启：回到规划中并解锁基线
+  await execSql(
+    `UPDATE projects SET baselineLockedAt = '2026-12-01T00:00:00.000Z', baselineFinishDate = '2027-03-31', baselineBacHours = 120 WHERE id = ${abortId}`
+  );
+  const restarted = await api(`/api/projects/${abortId}/transition`, {
+    method: 'POST',
+    body: { action: 'restart', reason: '客户恢复本期建设内容' },
+    headers: { 'Idempotency-Key': 'p2a-close-restart-1' }
+  });
+  assert.equal(restarted.status, 202, JSON.stringify(restarted.json));
+  await approveAllNodes(restarted.json.approval.id);
+  const restartRow = await querySql(
+    `SELECT status, baselineLockedAt, baselineBacHours FROM projects WHERE id = ${abortId}`
+  );
+  assert.equal(restartRow[0].status, 'planning');
+  assert.equal(restartRow[0].baselineLockedAt, null);
+  assert.equal(restartRow[0].baselineBacHours, null);
+});
+
+test('P2a-A6：已锁定项目调整周期走 projectChange，重复提交被拒', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2A-A6', { owner, status: 'in_progress' });
+
+  const submitted = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: {
+      action: 'change_period',
+      reason: '客户要求提前一个月交付联调版本',
+      payload: { startDate: '2026-12-01', endDate: '2027-02-28' }
+    },
+    headers: { 'Idempotency-Key': 'p2a-change-period-1' }
+  });
+  assert.equal(submitted.status, 202, JSON.stringify(submitted.json));
+  assert.equal(submitted.json.mode, 'approval');
+  assert.equal(submitted.json.approval.flowKey, 'projectChange');
+  const changes = await querySql(
+    `SELECT status FROM projectChanges WHERE projectId = ${projectId} AND status = 'reviewing'`
+  );
+  assert.equal(changes.length, 1, '应生成一条在途项目变更');
+
+  const duplicate = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: {
+      action: 'change_period',
+      reason: '重复提交应被拦住',
+      payload: { startDate: '2026-12-05', endDate: '2027-03-01' }
+    }
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.json.code, 'CHANGE_IN_PROGRESS');
+});
+
+test('P2a-A7：自动完成遇阻塞 Issue 转结项审批，不直接置为已完成', async () => {
+  const owner = await adminDisplayName();
+  p2aReviewer = p2aReviewer || (await createP2aReviewer());
+  const projectId = await insertP2aProject('P2A-A7', {
+    owner,
+    status: 'in_progress',
+    taskProgress: 100,
+    taskStatus: 'done'
+  });
+  await execSql(`UPDATE tasks SET confirmedProgress = 100 WHERE projectId = ${projectId}`);
+  const task = await querySql(`SELECT id FROM tasks WHERE projectId = ${projectId}`);
+  await execSql(
+    `INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate, createdAt, updatedAt)
+     VALUES ('P2A-A7-ISS', ${projectId}, '联调阻塞', '', 'blocker', 'P0', 'open', '${owner}', '${owner}', '2027-01-10', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+     INSERT INTO taskAcceptances (taskId, applicant, result, reason, reviewer, appliedAt)
+     VALUES (${task[0].id}, '陈晨', 'pending', '', '${owner}', '2026-12-01T00:00:00.000Z');`
+  );
+  const acceptance = await querySql(`SELECT id FROM taskAcceptances WHERE taskId = ${task[0].id}`);
+  const decided = await api(`/api/acceptances/${acceptance[0].id}/decision`, {
+    method: 'POST',
+    body: { result: 'approved', reason: '自检通过' }
+  });
+  assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  assert.equal(decided.json.autoCompleted?.escalated, true, JSON.stringify(decided.json.autoCompleted));
+  const running = await querySql(
+    `SELECT id, status FROM approvalInstances WHERE projectId = ${projectId} AND flowKey = 'projectClose' AND status = 'running'`
+  );
+  assert.equal(running.length, 1, '应生成结项审批而不是直接完成');
+  const projectRow = await querySql(`SELECT status FROM projects WHERE id = ${projectId}`);
+  assert.equal(projectRow[0].status, 'in_progress', '审批未通过前项目保持进行中');
+});
+
+test('P2a-A5：详情瘦身与 ?full=1 兼容，单页签响应 ≤200KB', async () => {
+  const projectId = await writableProjectId();
+  const slim = await api(`/api/projects/${projectId}`);
+  assert.equal(slim.status, 200);
+  assert.ok(slim.json.project?.id, JSON.stringify(slim.json));
+  assert.ok(slim.json.summary?.verdict?.title);
+  assert.ok(Array.isArray(slim.json.nextActions));
+  assert.ok(Array.isArray(slim.json.actions));
+  assert.equal(slim.json.project.tasks, undefined, '瘦身后不应再带 tasks');
+  const slimBytes = Buffer.byteLength(JSON.stringify(slim.json));
+  assert.ok(slimBytes < 200 * 1024, `瘦身详情不应超过 200KB，实际 ${slimBytes}`);
+
+  const full = await api(`/api/projects/${projectId}?full=1`);
+  assert.equal(full.status, 200);
+  assert.ok(Array.isArray(full.json.project?.tasks), 'full=1 应保留旧结构');
+  assert.ok(full.json.summary?.verdict);
+
+  const overview = await api(`/api/projects/${projectId}/overview`);
+  assert.equal(overview.status, 200);
+  assert.ok(overview.json.verdict?.title);
+  assert.ok(Buffer.byteLength(JSON.stringify(overview.json)) < 200 * 1024);
+  assert.ok(overview.json.today && Array.isArray(overview.json.today.myTasks));
+});
+
+test('P2a-L1：审批流保存前校验可定位节点，非法通知节点被拒绝', async () => {
+  const draft = {
+    steps: [
+      {
+        stepKey: 'notify_bad',
+        label: '通知节点',
+        nodeType: 'notify',
+        candidateSource: 'specified',
+        checklist: ['不应出现在通知节点']
+      },
+      { stepKey: 'approval_ok', label: '审批节点', candidateSource: 'projectOwner' }
+    ]
+  };
+  const invalid = await api('/api/system/approval-flows/taskAcceptance', { method: 'PUT', body: draft });
+  assert.equal(invalid.status, 400, JSON.stringify(invalid.json));
+  assert.equal(invalid.json.code, 'APPROVAL_FLOW_INVALID');
+  assert.ok(
+    invalid.json.details.issues.some((item) => item.code === 'FLOW_NOTIFY_FIELDS' && item.stepKey === 'notify_bad'),
+    JSON.stringify(invalid.json.details)
+  );
+
+  const check = await api('/api/system/approval-flows/taskAcceptance/validate', { method: 'POST', body: draft });
+  assert.equal(check.status, 200);
+  assert.equal(check.json.ok, false);
+  assert.equal(check.json.issues[0].stepKey, 'notify_bad');
+  assert.equal(check.json.issues[0].sequence, 1);
+
+  const ok = await api('/api/system/approval-flows/taskAcceptance/validate', {
+    method: 'POST',
+    body: { steps: [{ stepKey: 'acceptance', label: '完成验收', candidateSource: 'projectOwner' }] }
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.ok, true, JSON.stringify(ok.json));
+  await api('/api/system/approval-flows/taskAcceptance/reset', { method: 'POST', body: {} });
+});
+
+test('P2a-L4/L6：账号数口径自洽，菜单图标白名单下发', async () => {
+  const users = await api('/api/system/users');
+  assert.equal(users.status, 200);
+  const counts = users.json.counts;
+  assert.equal(counts.withRole + counts.withoutRole, counts.total);
+  assert.equal(counts.active + counts.disabled, counts.total);
+  const disabledUsers = await querySql(
+    "SELECT COUNT(*) AS count FROM systemUsers WHERE status = 'disabled' AND COALESCE(isService, 0) = 0"
+  );
+  assert.equal(counts.disabled, Number(disabledUsers[0].count), '停用数与数据库同一口径');
+
+  const menus = await api('/api/system/menus');
+  assert.equal(menus.status, 200);
+  assert.ok(Array.isArray(menus.json.iconOptions));
+  assert.ok(menus.json.iconOptions.includes('FolderKanban'));
+  const badIcon = await api('/api/system/menus', {
+    method: 'POST',
+    body: { label: '图标白名单测试', key: 'p2a-icon-test', type: 'action', icon: 'NotAnIcon' }
+  });
+  assert.equal(badIcon.status, 201, JSON.stringify(badIcon.json));
+  const created = await querySql("SELECT icon FROM menus WHERE key = 'p2a-icon-test'");
+  assert.equal(created[0].icon, '', '非法图标应落空串，由前端回退 Circle');
+  await execSql("DELETE FROM menus WHERE key = 'p2a-icon-test'");
+});
+
