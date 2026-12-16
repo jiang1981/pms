@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { ApiError, api } from './api';
-import { setAccountRoles, setMemberDirectory } from './constants';
+import { ApiError, api, clearCsrfToken, setCsrfToken } from './api';
+import { setAccountRoles } from './constants';
+import { loadMemberDirectory, resetMemberDirectory } from './memberDirectory';
 import { setIdentity } from './identity';
 import type {
   Actor,
@@ -61,14 +62,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setAccountRoles(data.memberRoles || []);
   }, []);
 
-  // F3：成员目录改由服务端提供，替换前端硬编码花名册
+  // F3：成员目录改由服务端提供，替换前端硬编码花名册；加载在 authenticated 之前完成（R-B2）
   const loadMembers = useCallback(async () => {
-    try {
-      const data = await api.getMembers();
-      setMemberDirectory(data.members);
-    } catch {
-      /* 成员目录失败不阻塞会话；下拉保留种子兜底 */
-    }
+    await loadMemberDirectory();
   }, []);
 
   const clear = useCallback(() => {
@@ -76,6 +72,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setIdentity('');
     setAccountRoles([]);
+    resetMemberDirectory();
+    clearCsrfToken();
     setStatus('anonymous');
   }, []);
 
@@ -98,8 +96,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const data = await api.getSession();
         if (!active) return;
         applySession(data);
+        // 业务页挂载前加载成员目录，避免选择器拿到空目录或种子快照
+        await loadMembers();
+        if (!active) return;
         setStatus('authenticated');
-        void loadMembers();
       } catch (requestError) {
         if (!active) return;
         const apiError = requestError as ApiError;
@@ -137,7 +137,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const result = await api.login(input);
       setUser(result.user);
       setIdentity(result.user.name);
-      void loadMembers();
+      if (result.session?.csrfToken) setCsrfToken(result.session.csrfToken);
+      // 首登强制改密期间不拉成员目录（该请求会被 403），改密成功后再加载
       if (result.user.mustChangePassword) {
         setSession(null);
         setStatus('authenticated');
@@ -145,6 +146,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       const data = await api.getSession();
       applySession(data);
+      await loadMembers();
       setStatus('authenticated');
       return result.user;
     },
@@ -164,8 +166,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await api.changePassword(input);
       const data = await api.getSession();
       applySession(data);
+      await loadMembers();
       setStatus('authenticated');
-      void loadMembers();
     },
     [applySession, loadMembers]
   );

@@ -175,6 +175,7 @@ import {
   projectListItem,
   queryError
 } from './projects-query.js';
+import { isActiveMember, listActiveMembers } from './members.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
 import { buildRetrospective } from './retrospective.js';
@@ -398,17 +399,7 @@ app.post(
 app.get(
   '/api/members',
   route((req, res) => {
-    const members = db
-      .prepare(
-        `SELECT u.id, u.name, u.employeeId, u.email, u.departmentId, d.name AS departmentName,
-                r.key AS roleKey, r.label AS roleLabel
-         FROM systemUsers u
-         JOIN systemRoles r ON r.id = u.roleId
-         LEFT JOIN departments d ON d.id = u.departmentId
-         WHERE u.status = 'active' AND COALESCE(u.isService, 0) = 0
-         ORDER BY u.departmentId, u.id`
-      )
-      .all();
+    const members = listActiveMembers();
     res.setHeader('Cache-Control', 'no-store');
     res.json({ members });
   })
@@ -3444,8 +3435,8 @@ app.post(
       throw queryError(400, 'PROJECT_NAME_REQUIRED', '项目名称长度需在 2–80 个字符', { field: 'name' });
     }
     const owner = text(body.owner) || req.actorName;
-    if (!MEMBERS.some((member) => member.name === owner)) {
-      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+    if (!isActiveMember(owner)) {
+      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
     }
     const priority = text(body.priority) || 'P2';
     if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
@@ -3565,8 +3556,8 @@ app.post(
     if (action === 'set_owner') {
       owner = text(body.owner);
       if (!owner) throw queryError(400, 'INVALID_OWNER', '请选择新的负责人', { field: 'owner' });
-      if (!MEMBERS.some((member) => member.name === owner)) {
-        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+      if (!isActiveMember(owner)) {
+        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
       }
     }
     if (action === 'set_priority') {
@@ -3709,6 +3700,10 @@ app.post(
     if (name.length < 2) throw httpError(400, '请填写项目名称');
     // 负责人缺省时取当前操作人，避免落到与操作者无关的全局默认账号
     const owner = text(body.owner) || req.actorName;
+    // R-B1：详细创建同样校验负责人是启用成员，避免任意字符串落库
+    if (!isActiveMember(owner)) {
+      throw httpError(400, `项目负责人 ${owner} 不是启用的成员`, { field: 'owner' });
+    }
     const startDate = parseDateInput(body.startDate, '开始日期');
     const endDate = parseDateInput(body.endDate, '结束日期');
     requireDateRange(startDate, endDate);
@@ -3763,8 +3758,8 @@ app.post(
           }
           // 任务责任人必须来自花名册；一级任务未填时沿用项目负责人，子任务沿用操作人（与运行期拆解规则一致）
           const providedAssignee = text(item.assignee);
-          if (providedAssignee && !MEMBERS.some((member) => member.name === providedAssignee)) {
-            throw httpError(400, `任务责任人 ${providedAssignee} 不是有效成员`);
+          if (providedAssignee && !isActiveMember(providedAssignee)) {
+            throw httpError(400, `任务责任人 ${providedAssignee} 不是启用的成员`);
           }
           return {
             title,
@@ -9002,12 +8997,25 @@ app.post(
     if (existing.isService) throw httpError(409, '服务账号没有可重置的密码');
     const password = randomPassword(16);
     const now = new Date().toISOString();
-    db.prepare(
-      `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
-         failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
-    ).run(hashPassword(password), now, now, existing.id);
-    revokeUserSessions(existing.id);
-    const revoked = revokeUserTokens(existing.id, { by: req.user.name, reason: 'password_reset' });
+    // N4：密码、会话、令牌三者同事务，避免"密码已换但旧凭证仍有效"
+    let revoked = 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
+           failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
+      ).run(hashPassword(password), now, now, existing.id);
+      revokeUserSessions(existing.id);
+      revoked = revokeUserTokens(existing.id, { by: req.user.name, reason: 'password_reset' });
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        /* 保留原始错误 */
+      }
+      throw error;
+    }
     audit(req.actor, 'reset_password', existing.name, `重置临时密码并撤销会话与 ${revoked} 个令牌`);
     res.json({ ok: true, initialPassword: password, revokedTokens: revoked });
   })

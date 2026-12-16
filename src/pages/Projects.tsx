@@ -283,13 +283,19 @@ export default function Projects() {
     () => (state.view === 'board' ? api.getProjectBoard({ ...query, limit: 20 }) : api.getProjects(query)),
     [state.view, queryKey]
   );
-  const risk = useApi(() => api.getProjects({ page: 1, size: 1, mine: 'risk' }), [actor?.name]);
+  // 风险指标跟随部门筛选：本部门用户不传也由服务端按部门收敛，全局用户切换部门时同步
+  const risk = useApi(
+    () => api.getProjects({ page: 1, size: 1, mine: 'risk', departmentId: Number(state.departmentId) || undefined }),
+    [actor?.name, state.departmentId]
+  );
   const departmentOptions = useApi(() => api.getDepartments(), []);
 
   const listData = data && 'items' in data ? data : null;
   const boardData = data && 'groups' in data ? data : null;
   const counts: ProjectListCounts | null = listData?.counts ?? boardData?.totals ?? null;
   const items = listData?.items ?? [];
+  // 列表/看板切换时旧响应仍留在 data 里，按当前视图判断是否有可用数据，避免闪出错误空态
+  const viewDataPending = loading && (state.view === 'board' ? !boardData : !listData);
   // P0b：只有 dataScope=all 才能切换部门筛选，本部门用户固定看自己部门
   const canFilterDepartment = Boolean(listData?.canViewAll ?? boardData?.canViewAll);
 
@@ -789,7 +795,7 @@ export default function Projects() {
         </div>
       </div>
 
-      {loading && !data ? (
+      {viewDataPending ? (
         <div className="panel">
           <LoadingBlock label="正在加载项目…" />
         </div>

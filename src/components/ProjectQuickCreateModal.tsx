@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { MEMBERS, PRIORITIES, PRIORITY_META } from '../lib/constants';
+import { PRIORITIES, PRIORITY_META } from '../lib/constants';
+import { loadMemberDirectory, membersForScope, useMemberDirectory } from '../lib/memberDirectory';
 import type { Priority, ProjectListItem } from '../lib/types';
 import { Button } from './ui/button';
 import { FormField, Modal, Spinner } from './ui';
@@ -42,19 +43,20 @@ export function ProjectQuickCreateModal({
   const [error, setError] = useState('');
   const [fieldError, setFieldError] = useState('');
 
+  // R-B2：成员来自可订阅目录（服务端 active 成员），不再对种子花名册做快照；
   // F3：非全局档位只展示本部门成员，避免选到外部门负责人被服务端 403
-  const members = useMemo(() => {
-    const inScope =
-      actor?.dataScope === 'all' || !actor?.departmentId
-        ? MEMBERS
-        : MEMBERS.filter(
-            (member) => member.departmentId == null || member.departmentId === actor.departmentId
-          );
-    return (inScope.length ? inScope : MEMBERS).map((member) => ({
-      name: member.name,
-      employeeId: member.employeeId
-    }));
-  }, [actor?.dataScope, actor?.departmentId]);
+  const directory = useMemberDirectory();
+  const members = useMemo(
+    () =>
+      membersForScope(directory.members, actor).map((member) => ({
+        name: member.name,
+        role: member.roleLabel,
+        employeeId: member.employeeId || ''
+      })),
+    [directory.members, actor]
+  );
+  const directoryEmpty = directory.status === 'ready' && members.length === 0;
+  const directoryFailed = directory.status === 'error';
 
   useEffect(() => {
     if (!open) return;
@@ -143,8 +145,21 @@ export function ProjectQuickCreateModal({
             value={owner}
             mode="single"
             onChange={(value) => setOwner(String(value))}
-            placeholder="选择负责人"
+            placeholder={directory.status === 'loading' ? '成员加载中…' : '选择负责人'}
+            disabled={directory.status === 'loading' || directoryEmpty || directoryFailed}
           />
+          {(directoryFailed || directoryEmpty) && (
+            <p className="form-hint mt-1 flex flex-wrap items-center gap-2 text-[var(--danger-700)]">
+              {directoryFailed ? `成员目录加载失败：${directory.error || '请稍后重试'}` : '成员目录为空，无法选择负责人'}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void loadMemberDirectory()}
+              >
+                重新加载
+              </button>
+            </p>
+          )}
         </FormField>
 
         <FormField label="优先级">

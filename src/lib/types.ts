@@ -37,6 +37,18 @@ export interface Member {
   departmentName?: string | null;
 }
 
+/** `/api/members` 返回的成员目录行（R-S7：单一类型来源） */
+export interface MemberDirectoryRow {
+  id: number;
+  name: string;
+  employeeId?: string | null;
+  email?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  roleKey?: string;
+  roleLabel?: string;
+}
+
 export interface Health {
   key: string;
   label: string;

@@ -28,7 +28,7 @@ const AUDIT_RETENTION_DAYS = 180;
 
 /** 令牌作用域：<domain>:read / <domain>:write / *；system 域禁止签发给令牌 */
 export const TOKEN_DOMAINS = ['project', 'issue', 'requirement', 'software', 'daily', 'workspace'];
-const SCOPE_PATTERN = /^(\*|[a-z]+:(read|write))$/;
+const SCOPE_PATTERN = /^[a-z]+:(read|write)$/;
 
 function nowIso() {
   return new Date().toISOString();
@@ -44,12 +44,12 @@ function resolveExpiry(expiresAt) {
   return new Date(Math.min(parsed, max)).toISOString();
 }
 
-/** scopes 必须落在允许域内，且必须是用户 RBAC 权限的子集（system:* 一律拒绝） */
+/** scopes 必须落在允许域内，且必须是用户 RBAC 权限的子集（system:* 与通配 * 一律拒绝） */
 export function assertScopesAllowed(scopes, permissions = []) {
   const list = Array.isArray(scopes) ? scopes : [];
   for (const scope of list) {
+    if (scope === '*') throw new Error('不允许通配作用域 *，请显式列出所需域');
     if (!SCOPE_PATTERN.test(scope)) throw new Error(`令牌作用域不合法：${scope}`);
-    if (scope === '*') continue;
     const domain = scope.split(':')[0];
     if (!TOKEN_DOMAINS.includes(domain)) throw new Error(`令牌作用域不允许：${scope}`);
     if (permissions.length && !permissions.some((permission) => permission.startsWith(`${domain}:`))) {
@@ -205,7 +205,7 @@ function ensureServiceUser() {
   return Number(result.lastInsertRowid);
 }
 
-const SERVICE_SCOPES = ['project:read', 'issue:read', 'issue:write', 'workspace:read'];
+const SERVICE_SCOPES = ['project:read', 'issue:read', 'issue:write'];
 
 function saveServiceToken(token) {
   const userId = ensureServiceUser();
@@ -299,15 +299,23 @@ export function resolveBearerToken(token) {
   return { tokenId: row.id, userId: row.userId, kind: row.kind, scopes };
 }
 
+/**
+ * scope 路径映射白名单（N3）：未列出的路径默认拒绝。
+ * 只映射契约 §5.7.1 已有的域；workspace 仅保留给 /api/workspaces。
+ */
 const PATH_DOMAIN = [
-  [/^\/api\/projects/, 'project'],
-  [/^\/api\/tasks/, 'project'],
-  [/^\/api\/acceptances/, 'project'],
-  [/^\/api\/issues/, 'issue'],
-  [/^\/api\/requirements/, 'requirement'],
-  [/^\/api\/software/, 'software'],
-  [/^\/api\/daily-reports/, 'daily'],
-  [/^\/api\/reports/, 'daily']
+  [/^\/api\/projects(\/|$|\?)/, 'project'],
+  [/^\/api\/tasks(\/|$|\?)/, 'project'],
+  [/^\/api\/acceptances(\/|$|\?)/, 'project'],
+  [/^\/api\/temp-tasks(\/|$|\?)/, 'project'],
+  [/^\/api\/issues(\/|$|\?)/, 'issue'],
+  [/^\/api\/requirements(\/|$|\?)/, 'requirement'],
+  [/^\/api\/reviews(\/|$|\?)/, 'requirement'],
+  [/^\/api\/software(\/|$|\?)/, 'software'],
+  [/^\/api\/daily-reports(\/|$|\?)/, 'daily'],
+  [/^\/api\/reports(\/|$|\?)/, 'daily'],
+  [/^\/api\/weekly-reports(\/|$|\?)/, 'daily'],
+  [/^\/api\/workspaces(\/|$|\?)/, 'workspace']
 ];
 
 /** 令牌 scope 与 RBAC 取交集（B2）：Bearer 请求按域读/写收敛，越权 403 TOKEN_SCOPE_FORBIDDEN */
@@ -318,6 +326,7 @@ export function enforceTokenScopes(req, res, next) {
     '/api/health',
     '/api/auth/me',
     '/api/session',
+    '/api/session/inbox',
     '/api/menus',
     '/api/departments',
     '/api/members'
@@ -328,9 +337,11 @@ export function enforceTokenScopes(req, res, next) {
   }
   const scopes = Array.isArray(req.tokenScopes) ? req.tokenScopes : [];
   if (!scopes.length) return next(httpErrorForToken('令牌未授予任何作用域'));
-  if (scopes.includes('*')) return next();
   const hit = PATH_DOMAIN.find(([pattern]) => pattern.test(path));
-  const domain = hit ? hit[1] : 'workspace';
+  if (!hit) {
+    return next(httpErrorForToken(`路径 ${path} 不在令牌作用域白名单`));
+  }
+  const domain = hit[1];
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
   const allowed =
     scopes.includes(`${domain}:write`) || (!write && scopes.includes(`${domain}:read`));

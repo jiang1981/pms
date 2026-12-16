@@ -67,6 +67,7 @@ import type {
   AuthSessionInfo,
   LoginResult,
   MenuNode,
+  MemberDirectoryRow,
   SoftwareCounts,
   Task,
   TeamCockpitData,
@@ -118,19 +119,39 @@ function readCookie(name: string): string {
   return '';
 }
 
-/** 服务端返回过的 CSRF（Cookie 缺失时兜底），CSRF_FAILED 后刷新 */
-let csrfFallback = '';
+/** 当前会话的 CSRF 令牌（来自 /api/auth/me 或会话响应），Cookie 缺失时兜底 */
+let csrfToken = '';
+/** single-flight：并发 403 只补发一次 /auth/me，避免多标签互相覆盖令牌（R-I1） */
+let csrfInFlight: Promise<string> | null = null;
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token || '';
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = '';
+  csrfInFlight = null;
+}
 
 async function refreshCsrf(): Promise<string> {
+  if (csrfInFlight) return csrfInFlight;
+  const attempt = (async () => {
+    try {
+      const response = await fetch('/api/auth/me', { credentials: 'include' });
+      if (!response.ok) return '';
+      const payload = await response.json().catch(() => null);
+      const token = String(payload?.session?.csrfToken || readCookie('pms_csrf') || '');
+      if (token) csrfToken = token;
+      return token;
+    } catch {
+      return '';
+    }
+  })();
+  csrfInFlight = attempt;
   try {
-    const response = await fetch('/api/auth/me', { credentials: 'include' });
-    if (!response.ok) return '';
-    const payload = await response.json().catch(() => null);
-    const token = String(payload?.session?.csrfToken || readCookie('pms_csrf') || '');
-    if (token) csrfFallback = token;
-    return token;
-  } catch {
-    return '';
+    return await attempt;
+  } finally {
+    if (csrfInFlight === attempt) csrfInFlight = null;
   }
 }
 
@@ -143,7 +164,7 @@ async function request<T>(url: string, options: RequestInit = {}, allowRetry = t
     ...((options.headers as Record<string, string>) || {})
   };
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const csrf = readCookie('pms_csrf') || csrfFallback;
+    const csrf = readCookie('pms_csrf') || csrfToken;
     if (csrf) headers['x-pms-csrf'] = csrf;
   }
 
@@ -173,6 +194,8 @@ async function request<T>(url: string, options: RequestInit = {}, allowRetry = t
     if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry && method !== 'GET') {
       const token = await refreshCsrf();
       if (!token) {
+        // 刷新失败统一交给会话层跳登录（R-I2），避免停在"已登录"假象里反复失败
+        window.dispatchEvent(new CustomEvent('pms:unauthorized'));
         throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
       }
       return request<T>(url, options, false);
@@ -619,19 +642,7 @@ export const api = {
       json('POST', { content })
     ),
 
-  getMembers: () =>
-    request<{
-      members: {
-        id: number;
-        name: string;
-        employeeId: string | null;
-        email: string | null;
-        departmentId: number | null;
-        departmentName: string | null;
-        roleKey: string;
-        roleLabel: string;
-      }[];
-    }>('/api/members'),
+  getMembers: () => request<{ members: MemberDirectoryRow[] }>('/api/members'),
   getDepartments: () =>
     request<{
       departments: { id: number; name: string; parentId: number | null; managerId: number | null; managerName: string | null }[];

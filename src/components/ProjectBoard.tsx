@@ -23,6 +23,7 @@ function BoardCard({ project }: { project: ProjectListItem }) {
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
         <span className="project-code">{project.code}</span>
         <span className="inline-flex flex-wrap items-center gap-1">
+          {project.departmentName && <Badge tone="neutral">{project.departmentName}</Badge>}
           {project.archivedAt && <Badge tone="neutral">已归档</Badge>}
           <Badge tone={project.health.tone} dot>
             {project.health.label}

@@ -190,12 +190,13 @@ function createSession(req, row, remember) {
   const idleExpiresAt = new Date(created + idleMs).toISOString();
   const absoluteExpiresAt = new Date(created + absoluteMs).toISOString();
   db.prepare(
-    `INSERT INTO authSessions (id, tokenHash, userId, createdAt, lastSeenAt, idleExpiresAt, absoluteExpiresAt, ip, userAgent)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO authSessions (id, tokenHash, userId, createdAt, lastSeenAt, lastRenewedAt, idleExpiresAt, absoluteExpiresAt, ip, userAgent)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     sha256(token),
     row.id,
+    new Date(created).toISOString(),
     new Date(created).toISOString(),
     new Date(created).toISOString(),
     idleExpiresAt,
@@ -217,7 +218,7 @@ function loadSessionByToken(token) {
   const row = db
     .prepare(
       `SELECT s.id AS sessionId, s.tokenHash, s.createdAt AS sessionCreatedAt, s.lastSeenAt,
-              s.idleExpiresAt, s.absoluteExpiresAt, s.revokedAt, u.id AS id, u.status AS userStatus
+              s.lastRenewedAt, s.idleExpiresAt, s.absoluteExpiresAt, s.revokedAt, u.id AS id, u.status AS userStatus
        FROM authSessions s JOIN systemUsers u ON u.id = s.userId
        WHERE s.tokenHash = ?`
     )
@@ -242,33 +243,46 @@ function touchSession(req, res, session) {
   const idleMs = isRemember ? REMEMBER_IDLE_MS : IDLE_MS;
   const nextIdle = Math.min(now + idleMs, absolute);
   const lastSeen = Date.parse(session.lastSeenAt) || 0;
-  if (now - lastSeen >= TOUCH_INTERVAL_MS) {
-    db.prepare('UPDATE authSessions SET lastSeenAt = ?, idleExpiresAt = ? WHERE id = ?').run(
+  // lastSeenAt 只做活跃节流；Cookie 续期用独立的 lastRenewedAt（R-I3），
+  // 否则持续活跃时 now-lastSeen 永远小于 5 分钟，Cookie 不续期，8 小时后被整体登出。
+  const lastRenewed = Date.parse(session.lastRenewedAt) || 0;
+  const renewDue = now - lastRenewed >= COOKIE_REFRESH_MS;
+  if (now - lastSeen >= TOUCH_INTERVAL_MS || renewDue) {
+    db.prepare(
+      'UPDATE authSessions SET lastSeenAt = ?, idleExpiresAt = ?, lastRenewedAt = ? WHERE id = ?'
+    ).run(
       new Date(now).toISOString(),
       new Date(nextIdle).toISOString(),
+      renewDue ? new Date(now).toISOString() : session.lastRenewedAt || '',
       session.sessionId
     );
     session.lastSeenAt = new Date(now).toISOString();
     session.idleExpiresAt = new Date(nextIdle).toISOString();
+    if (renewDue) session.lastRenewedAt = new Date(now).toISOString();
   }
-  if (now - lastSeen >= COOKIE_REFRESH_MS) {
+  if (renewDue) {
     const cookies = parseCookies(req.get('cookie'));
     const maxAge = Math.max(1, Math.floor((nextIdle - now) / 1000));
     if (cookies[SESSION_COOKIE]) {
       setSessionCookie(req, res, cookies[SESSION_COOKIE], maxAge);
     }
     // CSRF Cookie 与会话同寿命（F1）：续期会话时同步续期 CSRF，避免 8 小时后写操作永久 403
-    if (cookies[CSRF_COOKIE]) {
-      setCsrfCookie(req, res, cookies[CSRF_COOKIE], maxAge);
-    }
+    const csrf = cookies[CSRF_COOKIE] || csrfForSession(session);
+    setCsrfCookie(req, res, csrf, maxAge);
   }
+}
+
+/** 派生稳定的 CSRF 令牌：同一会话多标签页/并发补发拿到同一个值，避免互相覆盖（R-I1） */
+function csrfForSession(session) {
+  if (!session?.tokenHash) return randomToken(32);
+  return crypto.createHash('sha256').update(`${session.tokenHash}|csrf`).digest('base64url').slice(0, 43);
 }
 
 /** 确保当前会话的 CSRF Cookie 存在且与会话同寿命；返回可用的 CSRF 令牌 */
 export function ensureCsrfCookie(req, res, session) {
   const cookies = parseCookies(req.get('cookie'));
   const existing = cookies[CSRF_COOKIE] || '';
-  const token = existing || randomToken(32);
+  const token = existing || csrfForSession(session);
   const idle = session?.idleExpiresAt ? Date.parse(session.idleExpiresAt) : Date.now() + IDLE_MS;
   const maxAge = Math.max(60, Math.floor((idle - Date.now()) / 1000));
   setCsrfCookie(req, res, token, maxAge);

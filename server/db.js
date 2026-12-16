@@ -2713,6 +2713,7 @@ function migrateAuthFoundation() {
       userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
       createdAt TEXT NOT NULL,
       lastSeenAt TEXT NOT NULL,
+      lastRenewedAt TEXT NOT NULL DEFAULT '',
       idleExpiresAt TEXT NOT NULL,
       absoluteExpiresAt TEXT NOT NULL,
       revokedAt TEXT,
@@ -2733,6 +2734,9 @@ function migrateAuthFoundation() {
     CREATE INDEX IF NOT EXISTS idx_loginAttempts_user ON loginAttempts(username, createdAt);
     CREATE INDEX IF NOT EXISTS idx_loginAttempts_ip ON loginAttempts(ip, createdAt);
   `);
+
+  // 会话滑动续期时间（R-I3）：与 lastSeenAt 解耦，避免持续活跃时永不续期
+  ensureColumn('authSessions', 'lastRenewedAt', "TEXT NOT NULL DEFAULT ''");
 
   // 登录名回填：优先 employeeId，其次姓名；冲突追加 -<id>
   const users = db.prepare('SELECT id, name, employeeId, username FROM systemUsers ORDER BY id').all();
@@ -2843,7 +2847,7 @@ function migrateAuthFoundation() {
 
   seedMenus(db);
   db.prepare(
-    `INSERT INTO schemaMeta (key, value) VALUES ('p0a', '2026.12.p0a')
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a', '2026.12.p0a.2')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run();
 }
@@ -2923,9 +2927,14 @@ function migrateMcpAuth() {
   db.prepare('UPDATE apiTokens SET expiresAt = ? WHERE expiresAt IS NULL').run(
     new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString()
   );
+  // N2：通配 * 令牌一律吊销（scope 层不允许"关掉开关"）
+  db.prepare(
+    `UPDATE apiTokens SET revokedAt = ?, revokedBy = 'migration', revokeReason = 'wildcard_scope'
+     WHERE revokedAt IS NULL AND scopes LIKE '%"*"%'`
+  ).run(new Date().toISOString());
 
   db.prepare(
-    `INSERT INTO schemaMeta (key, value) VALUES ('p0a.mcp', '2026.12.p0a.mcp')
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a.mcp', '2026.12.p0a.mcp.2')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run();
 }
@@ -3071,24 +3080,77 @@ function migrateDepartmentsAndScope() {
 
 /**
  * 启动迁移编排（契约 §2.3）：
- * 1. 首次升级前把当前库复制到 data/backups/；
+ * 1. 每次 schema 版本升级前把当前库快照到 data/backups/（先 WAL checkpoint，再复制并校验）；
  * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
  * 3. `schemaMeta` 与数据变更同事务落盘，避免"半成品"状态。
  */
+const P0_SCHEMA_VERSIONS = {
+  p0a: '2026.12.p0a.2',
+  'p0a.mcp': '2026.12.p0a.mcp.2',
+  p0b: '2026.12.p0b'
+};
+
+/** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
+function pendingSchemaVersions() {
+  const rows = db.prepare('SELECT key, value FROM schemaMeta').all();
+  const current = new Map(rows.map((row) => [row.key, row.value]));
+  return Object.entries(P0_SCHEMA_VERSIONS)
+    .filter(([key, version]) => current.get(key) !== version)
+    .map(([key]) => key);
+}
+
+/** WAL 模式下复制主库文件前必须 checkpoint，否则备份是空壳（N1） */
+function checkpointWal() {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch (error) {
+    console.warn('[db] WAL checkpoint 跳过：', error?.message || error);
+  }
+}
+
+/** 校验备份可打开且包含业务表，校验失败拒绝启动（N1） */
+function assertBackupUsable(target) {
+  const size = fs.existsSync(target) ? fs.statSync(target).size : 0;
+  if (size < 4096) throw new Error(`迁移前备份不可用：文件缺失或过小（${size} 字节）`);
+  let probe;
+  try {
+    probe = useNodeSqlite ? new nodeSqlite.DatabaseSync(target, { readOnly: true }) : new SqliteDatabase(target);
+    const row = probe
+      .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .get();
+    const count = Number(row?.count ?? 0);
+    if (count < 1) throw new Error('迁移前备份不可用：备份库中没有任何业务表');
+  } finally {
+    try {
+      probe?.close();
+    } catch {
+      /* 关闭失败不影响校验结论 */
+    }
+  }
+}
+
 function backupBeforeP0Migration() {
-  if (db.prepare("SELECT value FROM schemaMeta WHERE key = 'p0b'").get()) return;
+  const pending = pendingSchemaVersions();
+  if (!pending.length) return;
   const databaseFile = path.join(dataDir, 'pms.db');
   if (!fs.existsSync(databaseFile)) return;
   const backupDir = path.join(dataDir, 'backups');
   fs.mkdirSync(backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const target = path.join(backupDir, `pms-pre-p0-${stamp}.db`);
+  checkpointWal();
   fs.copyFileSync(databaseFile, target);
-  console.log(`[db] 迁移前备份：${target}`);
+  assertBackupUsable(target);
+  console.log(`[db] 迁移前备份：${target}（待升级 ${pending.join(', ')}）`);
 }
 
 function runP0Migrations() {
-  backupBeforeP0Migration();
+  try {
+    backupBeforeP0Migration();
+  } catch (error) {
+    console.error('[db] 迁移前备份校验失败，服务拒绝启动：', error);
+    process.exit(1);
+  }
   try {
     db.exec('BEGIN IMMEDIATE');
     migrateAuthFoundation();
