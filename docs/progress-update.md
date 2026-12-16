@@ -143,7 +143,7 @@
 双周点检记录：
 
 - 新增 `managementCheckins`：部门、项目、周期、进度快照、健康、里程碑信心、风险、行动项、点检人、时间。
-- 看板显示“已点检/待点检/逾期未点检”；点检写入 `projectEvents`，可在项目动态中追溯。
+- 看板显示“已点检/待点检/逾期未点检”；点检写入 `activityEvents`，可在项目动态中追溯。
 - 部门统计以点检时的快照为准，避免历史数据被后续修改后无法解释。
 
 ### 4.2 R5 周报
@@ -163,7 +163,7 @@
 ### 4.4 事件与审计
 
 - 新增事件类型：任务更新、验收、里程碑点检、项目状态更新、部门点检、周报确认/重开。
-- 全部进入 `projectEvents`；项目动态、周报、工作台共用同一事件源。
+- 全部进入 `activityEvents`；项目动态、周报、工作台共用同一事件源。
 
 数据落点（摘要）：
 
@@ -173,7 +173,7 @@
 | `milestoneCheckpoints` | `milestoneId,checkDate,result,confidence,progress,note,actor` |
 | `projectStatusUpdates` | `projectId,periodStart,periodEnd,state(on_track/at_risk/off_track),summary,risks,nextSteps,healthSource(auto/manual),actor,createdAt` |
 | `managementCheckins` | `departmentId,projectId,periodStart,periodEnd,progressSnapshot,health,milestoneConfidence,risks,actions,actor,createdAt` |
-| `projectEvents` | `projectId,type,actor,payload,createdAt`（动态/周报/工作台共用的通用事件表） |
+| `activityEvents` | `scopeType,scopeId,projectId?,type,actor,payload,createdAt`（动态/周报/工作台共用的通用事件表；`projectEvents` 仅历史别名） |
 | `weeklyReports`（P3） | `projectId,periodStart,periodEnd,cycle,status,generatedAt,lockedAt` |
 
 ---

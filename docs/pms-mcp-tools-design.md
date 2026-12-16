@@ -55,7 +55,7 @@ node dist/index.js
       "args": ["<repo>/mcp-server/dist/index.js"],
       "env": {
         "PMS_API_BASE_URL": "http://localhost:3001",
-        "PMS_MCP_ACTOR": "陈晨"
+        "PMS_MCP_TOKEN": "pms_pat_..."
       }
     }
   }
@@ -66,35 +66,33 @@ node dist/index.js
 
 ## 3. 认证与身份
 
-身份**只能**来自 MCP server 进程环境，工具入参中没有 `actor`/`user` 一类字段。
+身份**只能**来自每用户 `apiTokens` 的 Bearer 令牌；工具入参中没有 `actor`/`user` 一类字段，也不允许用环境变量直接指定姓名。
 
 | 环境变量 | 必填 | 默认 | 作用 |
 |---|---|---|---|
 | `PMS_API_BASE_URL` | 否 | `http://localhost:3001` | 后端地址，尾部 `/` 会被剥离 |
 | `PMS_MCP_TIMEOUT_MS` | 否 | `15000` | 单次请求超时（`AbortSignal.timeout`） |
-| `PMS_MCP_ACTOR` | 二选一 | 无 | 单用户模式：直接绑定系统用户名 |
-| `PMS_MCP_API_KEY` | 网关模式 | 无 | 当前实例使用的 Key |
-| `PMS_MCP_API_KEYS` | 网关模式 | 无 | JSON 对象，`{"pms_key_x":"陈晨"}` 形式的 Key → 系统用户名映射 |
+| `PMS_MCP_TOKEN` | 是 | 无 | 用户在 PMS 登录后签发的 `pms_pat_...` 明文令牌 |
+| `PMS_MCP_TOKEN_FILE` | 否 | 无 | 从 0600 文件读取令牌，优先于 `PMS_MCP_TOKEN` |
+| `PMS_MCP_CLIENT_NAME` | 否 | `pms-mcp-server/0.1.0` | 审计用客户端标识 |
 
-两种取身份的方式：
+规则：
 
-1. **单用户模式**：只配 `PMS_MCP_ACTOR`。
-2. **多用户网关模式**：配 `PMS_MCP_API_KEYS`，再用 `PMS_MCP_API_KEY` 指定本实例使用哪把 Key，命中映射后得到对应用户名；Key 未映射、JSON 非法或身份为空都会在启动阶段抛 `PmsConfigError`。
-
-最终所有 HTTP 请求都由 `PmsClient` 附加以下请求头：
+- 启动时必须存在令牌；缺失、格式不对直接 `PmsConfigError` 退出。
+- 所有 HTTP 请求由 `PmsClient` 附加：
 
 | 请求头 | 值 |
 |---|---|
 | `accept` | `application/json` |
-| `x-pms-user` | `encodeURIComponent(actor)` |
-| `x-pms-mcp-client` | `pms-mcp-server/0.1.0` |
+| `authorization` | `Bearer <PMS_MCP_TOKEN>` |
+| `x-pms-mcp-tool` | 当前工具名，用于后端 `mcpToolCalls` 审计 |
+| `x-request-id` | 单次工具调用 ID，便于串联日志 |
+| `x-pms-mcp-client` | `PMS_MCP_CLIENT_NAME` |
 | `content-type` | `application/json`（仅带 body 时） |
 
-要点：
-
-- `PMS_MCP_API_KEY` 只在 MCP 进程内用于查表，**不会**发给后端；后端仍按 `x-pms-user` 识别用户，复用现有 RBAC 与数据范围。
-- 没有 OAuth、Bearer Token、PAT 或会话协商；也没有按工具区分的密钥。
-- 工具返回的数据范围完全由后端 `x-pms-user` 对应角色的权限决定；越权/不可见统一映射为 `not_found_or_no_access`（见第 6 节）。
+- 服务端按令牌绑定用户；MCP 侧不解析、不传递用户姓名，不能通过工具参数或环境变量覆盖身份。
+- 令牌过期、撤销、用户停用分别返回 401；scope 不足返回 403；MCP 统一映射为 `not_found_or_no_access` 或明确错误（见第 6 节）。
+- 不再有 `PMS_MCP_ACTOR`、`PMS_MCP_API_KEY`、`PMS_MCP_API_KEYS`，也不再发送 `x-pms-user`。
 
 ---
 
@@ -335,7 +333,7 @@ node dist/index.js
 3. **工具覆盖窄**：仅 4 个工具；项目变更审批、需求评审、日报/点检、软件版本发布等写操作都没有暴露。
 4. **`get_project.links` 指向尚未实现的工具**（`list_project_tasks`、`list_issues`、`decide_project_change`），当前只是提示文本，调用会失败。
 5. **`create_issue` 无幂等键**：重复调用会产生多条记录。
-6. **无 MCP 侧审计与限流**：只透传 `x-pms-mcp-client` 请求头，依赖后端自身留痕。
+6. **MCP 侧审计与限流**：后端已规划 `mcpToolCalls`（身份、tokenId、目标实体、参数摘要、结果、耗时）；MCP 侧需传 `requestId` 与客户端标识，并遵守后端限流。
 7. **无 resources/prompts**：见第 8 节。
 
 ---
@@ -346,7 +344,7 @@ node dist/index.js
 
 | # | 议题 | 现状 | 备选方向与影响 | 状态 |
 |---|---|---|---|---|
-| 1 | 认证方式是否改为 PAT | 环境变量绑定用户 + `x-pms-user` 头；Key 仅做本地映射 | 改 PAT 需后端新增令牌签发/校验与用户绑定，并处理过期、吊销与审计；MCP 侧需改为携带 `Authorization` | 待定 |
+| 1 | 认证方式是否改为 PAT | **已确认**：每用户 `apiTokens` + Bearer；P0 契约 §5.7、§8 已更新 | 令牌签发/吊销/过期、scope 与审计由 PMS 负责；MCP 不再用 `x-pms-user` | 已确认 |
 | 2 | 传输是否改为 Streamable HTTP | 仅 stdio，单机子进程 | 改 HTTP 需增加会话管理、鉴权入口、多用户隔离与部署形态调整；客户端接入方式随之变化 | 待定 |
 | 3 | 工具集是否扩到「只读 11 个 + 草稿 2 个」 | 只读 3 个 + 写入 1 个 | 需逐项定义入参/出参、权限映射、错误码与分页，并明确哪些写操作只生成草稿、何时提交 | 待定 |
 | 4 | `checkin_task` 是否要做 | **未实现**（代码中不存在） | 若要写任务进度，需要点检语义、进度回写规则与幂等设计；与项目锁定/变更审批的冲突处理也要定 | 待定 |

@@ -101,7 +101,7 @@ Issue 贯穿方式：
 | `systemUsers / authSessions / roles / userRoles / menus / roleMenus` | 身份与系统管理 | 全部模块 |
 | `departments / teams / teamMembers` | 组织 | 权限、看板、周报、工作台 |
 | `requirements / requirementReviewNodes / projectRequirements` | 需求 | 项目、工作台、周报、MCP |
-| `projects / projectMembers` | 项目 | 看板、日报、周报、Issue、版本 |
+| `projects / projectMembers（P1）` | 项目 | 看板、日报、周报、Issue、版本 |
 | `tasks / taskAssignees / taskAcceptances` | 项目/交付 | 进度、EVM、健康度、周报、看板 |
 | `projectMilestones / milestoneCheckpoints` | 项目 | 健康度、看板、周报、工作台 |
 | `dailyReports / dailyReportItems` | 日报 | 周报、进度、工作台 |
@@ -121,7 +121,7 @@ Issue 贯穿方式：
 | 域 | 新增 |
 | --- | --- |
 | 身份 | `authSessions`、`loginAttempts`、`menus`、`roleMenus`、`userRoles`、`delegations` |
-| 组织 | `departments.managerId / parentId`、`teams.managerId`、`projectMembers` |
+| 组织 | `departments.managerId / parentId`、`teams.managerId`、`projectMembers`（P1） |
 | 需求 | `requirements.departmentId / requesterId`（评审节点已有） |
 | 链路 | `projectRequirements`；`issues.requirementId / taskId / softwareVersionId`；复用 `requirements.softwareVersionId`；`upgradeDeployments` |
 | 项目 | `projects.departmentId`、`projectMilestones`、`milestoneCheckpoints`、`projectStatusUpdates`、`managementCheckins` |
@@ -136,6 +136,8 @@ Issue 贯穿方式：
 
 - **一个实体只有一个写入模块**，其他模块通过 service 读取，禁止跨模块直接改表。
 - **事件统一**：原 `projectEvents` 扩展为 `activityEvents(scopeType, scopeId, projectId?, type, actor, payload, createdAt)`；项目、部门点检、周报、Issue、版本共用，不再各建动态表。
+- **成员冻结**：`projectMembers` 明确在 **P1** 落地；P0b 只用 `projects.owner` + 现有关系人（任务/需求/Issue/变更参与），不建成员表、不提前做项目角色。
+- **密码冻结**：以 P0 已实现的 Node `crypto.scrypt` 为准（`N=16384,r=8,p=1`）；requirements-baseline 中的 bcrypt/argon2 表述作废。
 - **待办不落库**：工作台待办实时派生，只存 `workItemStates`（稍后/完成/象限调整）。
 - **状态不复制**：项目健康、进度、验收状态只存源头；周报/看板/工作台读取时计算，避免双写。
 - **链路单一事实源**：需求—项目用 `projectRequirements`，问题用显式关联列，版本用 `softwareVersions.projectId` + 部署表；不另建“链路表”，读模型按关系聚合。`mergedRequirementIds` 只做历史兼容。
@@ -156,7 +158,7 @@ Issue 贯穿方式：
 - 权限码沿用现有 24 个；P1 增加 `system:menu`。
 - 数据范围规范为 5 档；旧 `involved → project`、`owned → self`。
 - 写权限与可见性分离：可见不代表可改；项目写操作仍要求负责人/项目成员 + 权限码。
-- 部门负责人默认对本部门项目只读；项目内写权限来自 `projectMembers`。
+- 部门负责人默认对本部门项目只读；项目内写权限 P1 后来自 `projectMembers`，P0b 仍来自 `projects.owner`。
 - 系统管理员暂保留 `all`（已确认）；P1 可再拆 `systemAdmin` 与 `superAdmin`。
 
 ### 3.2 三类管理者落库
@@ -238,6 +240,7 @@ server/modules/
 
 ### 5.2 前端分层
 
+- **统一规范**：所有页面与控件遵循 `/trae/shared/agv2_06e0c700e4376f897d9ebb1c389b6482a276a3dd/pms-requirements/frontend-style-guide.md` 的 token、控件规则、页面模板与加载/空/错状态；每期结束做一致性走查。
 - App Shell：会话、菜单、路由守卫、错误边界。
 - Pages：按 8 模块；Page 只编排，不写业务计算。
 - Feature Components：任务抽屉、里程碑、验收、周报、点检、升级通道。
@@ -440,7 +443,7 @@ server/modules/
 ### 7.1 与已完成 M1、进行中 P0a 的衔接
 
 - 已完成的是 **M1 项目列表/看板**（原 P1 契约）；程序阶段 P1 指系统管理，两者不是同一层。
-- M1 契约升级为 **P1.1（M1 契约 v1.1）**，回写：
+- M1 契约升级为 **P1.1（M1 契约 v1.1）**，全文见 `/trae/shared/agv2_06e0c700e4376f897d9ebb1c389b6482a276a3dd/pms-p1/pms-p1.1-contract.md`，回写：
   - 身份从 `x-pms-user` 改为会话（`dual` 过渡）；
   - 列表/看板增加 `departmentId` 字段与筛选、`dataScope`、`canViewAll` 语义；
   - 快速创建默认负责人部门；批量跨部门逐项拒绝；
@@ -468,6 +471,24 @@ server/modules/
 - **P3/P5**：周报与升级的 MCP 工具按域开放；审批、发布、回滚仍只允许 UI 人工操作。
 - **P5+**：沙盒执行独立立项，不与 P5 升级捆绑；只有跑代码/构建/测试/补丁时才引入隔离。
 
+### 7.4 本轮收口与待补
+
+**本轮已收口**：
+
+- P0 契约新增每用户 `apiTokens`、`mcpToolCalls`、令牌签发/吊销/过期与 Bearer 鉴权；服务令牌只给自动化。
+- MCP 实现说明改为 Bearer 令牌，不再使用 `PMS_MCP_ACTOR` / `x-pms-user`。
+- 冻结 `activityEvents`（`projectEvents` 只作历史别名）、`projectMembers` 放 P1、密码哈希用 scrypt。
+- 新写 P1.1 项目列表/看板契约，合并会话身份、部门字段、五档 dataScope、`canViewAll`、批量与快速创建部门规则、401/403。
+- 前端规范已产出：`/trae/shared/agv2_06e0c700e4376f897d9ebb1c389b6482a276a3dd/pms-requirements/frontend-style-guide.md`。
+
+**本轮未收口（下阶段前必须补）**：
+
+- P1 前：审批引擎实例/节点 API 与状态机；系统管理的菜单 CRUD、审批流配置、最后管理员保护、离职交接。
+- P2 前：项目状态机；里程碑/点检/项目状态更新/部门看板的接口、唯一键与聚合字段。
+- P3 前：日报部门快照；周报状态机、生成幂等、02:00/09:00 调度、异议/重开。
+- P5 前：升级通道/设备/回滚状态机；设备认证与项目完成豁免。
+- 全程：迁移回退卡、阶段冒烟/CI 门禁、前端一致性走查。
+
 ---
 
 ## 8. 风险、冲突统一与剩余确认
@@ -477,17 +498,19 @@ server/modules/
 | 冲突 | 统一结论 |
 | --- | --- |
 | 旧项目方案 P1/P2 与程序 P0–P5 重名 | 旧切片改称 M0–M5；M1=已完成的列表/看板；程序 P1=系统管理 |
-| `projectEvents` 只服务项目，部门点检/周报也要用 | 统一为 `activityEvents`，带 `scopeType/scopeId/projectId?` |
-| P0 契约 `department` 与 P1 契约 `canViewAll` 两套 | P1.1 增加 `dataScope`，`canViewAll` 仅 all 为 true |
+| `projectEvents` 只服务项目，部门点检/周报也要用 | 统一为 `activityEvents`；`projectEvents` 只作历史别名或删除，新写入一律 `activityEvents` |
+| P0 契约 `department` 与 P1 契约 `canViewAll` 两套 | P1.1 统一五档 `dataScope`，`canViewAll` 仅 all 为 true；P0b 旧值 `involved/owned` 映射 `project/self` |
+| 项目成员表何时建 | 冻结在 P1；P0b 只用 owner + 关系人，不建 `projectMembers` |
+| 密码哈希算法 | 以 P0 已实现的 `crypto.scrypt` 为准；bcrypt/argon2 表述作废 |
+| P1 契约仍是 header 身份 | 已新写 P1.1 全文，替换 `x-pms-user` 与缺省身份假设；M1 旧契约只作历史基线 |
 | `teamManager` 是否改名 | 保留 key，展示名「部门负责人」；不重命名，避免破坏种子与权限 |
 | 部门负责人能否看日报/周报 | P0b/P2 只做项目范围；日报/周报部门范围在 P3 |
-| 项目成员表何时建 | P1；P0b 只用 owner + 关系人 |
 | 验收是否走审批引擎 | 默认 1 节点，复用审批服务；不建独立验收引擎 |
 | 项目状态更新 vs 周报 | 状态更新是输入，周报是只读汇总，不重复录入 |
 | 项目点检 vs 部门点检 | 项目负责人周状态、部门负责人双周点检，两级记录分开 |
 | 需求—项目是单字段还是多对多 | 新增 `projectRequirements`；保留 `projects.requirementId/mergedRequirementIds` 只做兼容 |
 | MCP 继续用 header 还是令牌 | 用户 `apiTokens` 为主；服务令牌用于自动化；header 仅在 `dual` 过渡 |
-| P0 契约 MCP 只有服务令牌 | P0a 追加 `apiTokens` 用户令牌与 `mcpToolCalls` 审计；服务令牌保留给自动化 |
+| P0 契约 MCP 只有服务令牌 | 已更新为 P0a 补丁：每用户 `apiTokens` + `mcpToolCalls`；服务令牌只给自动化 |
 | Agent 能否代替人审批/发布 | 已确认不允许；只做草稿、提交、查询、非审批类更新 |
 | 沙盒是否用 Docker | MVP 不做沙盒，只用临时工作区；P5+ 才引入 `nsjail/cgroups` 或独立 VM，仍不用 Docker |
 

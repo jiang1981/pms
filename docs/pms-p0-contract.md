@@ -8,10 +8,12 @@
 
 | 切片 | 交付内容 | 不包含 |
 | --- | --- | --- |
-| **P0a** | 登录/登出/当前用户/改密接口、服务端会话、Cookie/CSRF、密码存储与防爆破、鉴权中间件、菜单表与下发、登录页与路由守卫、种子管理员、`x-pms-user` 双轨过渡 | 部门字段、项目部门归属、部门数据范围、菜单管理界面 |
+| **P0a** | 登录/登出/当前用户/改密接口、服务端会话、Cookie/CSRF、密码存储与防爆破、鉴权中间件、菜单表与下发、登录页与路由守卫、种子管理员、`x-pms-user` 双轨过渡；**MCP 每用户 `apiTokens` 与 `mcpToolCalls` 审计（P0a 补丁）** | 部门字段、项目部门归属、部门数据范围、菜单管理界面 |
 | **P0b** | `systemUsers.departmentId`、`projects.departmentId`、`dataScope=department`、项目可见性解析、P1 列表/看板部门筛选增量、批量与快速创建部门规则 | 菜单管理 UI、组织架构管理 UI、项目成员表 |
 
 P0b 依赖 P0a 的会话身份；P0a 可独立发布。
+
+> **P0a 补丁说明**：每用户 `apiTokens` 与 `mcpToolCalls` 是 P0a 的增量补丁，不改变已完成的登录、会话、CSRF、密码与菜单逻辑；只新增表、Bearer 分支、令牌管理接口与审计。已上线的 P0a 按本节追加迁移即可，不重做登录。
 
 ---
 
@@ -75,6 +77,49 @@ P0b 依赖 P0a 的会话身份；P0a 可独立发布。
 
 索引：`idx_loginAttempts_user (username, createdAt)`、`idx_loginAttempts_ip (ip, createdAt)`。
 
+#### `apiTokens`（P0a 补丁）
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | INTEGER PK | — |
+| `userId` | INTEGER | FK `systemUsers(id)`；令牌绑定的真实用户 |
+| `name` | TEXT | 令牌名称，1–64，便于用户识别 |
+| `tokenPrefix` | TEXT | 展示用前缀（如 `pms_pat_ab12`），不用于校验 |
+| `tokenHash` | TEXT UNIQUE | 明文令牌的 SHA-256；不存明文 |
+| `scopes` | TEXT(JSON) | 权限域数组，见 6.2；默认最小集 |
+| `expiresAt` | TEXT | 必填；默认 90 天，最长 365 天 |
+| `lastUsedAt` | TEXT | 最近调用时间；节流更新 |
+| `revokedAt` | TEXT | 撤销时间；NULL 表示有效 |
+| `revokedBy` | TEXT | 撤销人；本人或管理员 |
+| `revokeReason` | TEXT | 可选 |
+| `createdAt` | TEXT | 创建时间 |
+
+索引：`ux_apiTokens_hash (tokenHash)`、`idx_apiTokens_user (userId, revokedAt)`、`idx_apiTokens_expiry (expiresAt)`。
+
+#### `mcpToolCalls`（P0a 补丁）
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | INTEGER PK | — |
+| `requestId` | TEXT | 请求 ID，便于串联同一次 Agent 调用 |
+| `toolName` | TEXT | MCP 工具名 |
+| `actor` | TEXT | 审计身份：用户名或 `service:<name>` |
+| `actorType` | TEXT | `user` / `service` |
+| `actorUserId` | INTEGER | 用户令牌时必填；服务令牌为空 |
+| `tokenId` | INTEGER | `apiTokens.id`；服务令牌为空 |
+| `argsDigest` | TEXT | 参数摘要/脱敏后的关键字段，不存完整敏感内容 |
+| `entityType` | TEXT | 目标实体类型：requirement/project/issue/version/workspace 等 |
+| `entityId` | TEXT | 目标实体 ID |
+| `status` | TEXT | `success / failed / denied` |
+| `result` | TEXT | 结果摘要（成功返回的关键 ID/计数；失败错误信息），不存完整敏感正文 |
+| `errorCode` | TEXT | 失败码；成功为空 |
+| `durationMs` | INTEGER | 调用耗时 |
+| `client` | TEXT | MCP 客户端标识/版本 |
+| `ip` | TEXT | 来源 IP |
+| `createdAt` | TEXT | 调用时间 |
+
+索引：`idx_mcpToolCalls_actor (actorUserId, createdAt)`、`idx_mcpToolCalls_token (tokenId, createdAt)`、`idx_mcpToolCalls_entity (entityType, entityId)`、`idx_mcpToolCalls_status (status, createdAt)`。
+
 #### `menus` / `roleMenus`
 
 | 表 | 列 |
@@ -107,7 +152,7 @@ P0b 依赖 P0a 的会话身份；P0a 可独立发布。
 ### 2.3 迁移顺序与幂等
 
 1. 备份数据库（沿用现有启动备份）。
-2. 建 P0a 表/列/索引；回填 `username`。
+2. 建 P0a 表/列/索引（含 `authSessions`、`loginAttempts`、`apiTokens`、`mcpToolCalls`）；回填 `username`。
 3. 为所有 `systemUsers` 生成初始密码哈希（`passwordHash IS NULL` 时）；写凭据文件（见 11）。
 4. 种子菜单 + 按角色生成 `roleMenus`。
 5. 建 P0b 列/索引；回填部门；输出冲突报告。
@@ -219,6 +264,7 @@ CSRF：
 ```
 
 - 无会话 → 401 `UNAUTHENTICATED`；过期 → 401 `SESSION_EXPIRED`；撤销 → 401 `SESSION_REVOKED`。
+- Bearer 令牌调用时返回 `auth.mode='token'`、`tokenId`、`scopes`，不返回 `csrfToken`。
 
 ### 5.4 `POST /api/auth/change-password`
 
@@ -263,16 +309,86 @@ CSRF：
 
 无会话 → 401；`mustChangePassword=true` 时仍返回，但前端跳改密页。
 
-### 5.7 错误码汇总
+### 5.7 令牌管理（P0a 补丁）
+
+> 令牌用于 MCP/Agent，不替代浏览器会话；**必须用会话 + CSRF 签发**，不能用令牌给自己签发新令牌。服务令牌只给自动化/CI，见 8。
+
+#### 5.7.1 `POST /api/auth/tokens`
+
+- 认证：`pms_session` + `pms_csrf`；`mustChangePassword=1` 时拒绝。
+- 请求：
+
+```json
+{ "name": "Claude 设计助手", "scopes": ["requirements:read", "workspace:create", "workspace:submit"], "expiresInDays": 90 }
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `name` | string | 是 | 1–64；同名允许，但每人最多 20 个有效令牌 |
+| `scopes` | string[] | 是 | 非空；只能是 6.2 列出的 token scope，不能含 `system:*` |
+| `expiresInDays` | number | 否 | 默认 90；1–365 |
+
+- 响应 `201`（`Cache-Control: no-store`）：
+
+```json
+{
+  "token": "pms_pat_...",
+  "tokenInfo": {
+    "id": 7, "name": "Claude 设计助手", "tokenPrefix": "pms_pat_ab12",
+    "scopes": ["requirements:read", "workspace:create", "workspace:submit"],
+    "expiresAt": "2027-03-16T08:00:00.000Z", "createdAt": "2026-12-16T08:00:00.000Z"
+  }
+}
+```
+
+- **明文 `token` 只返回这一次**；服务端只存 SHA-256。令牌格式：`pms_pat_` + 32 字节 base64url。
+- `workspace:*` scope 在 P2.5 临时工作区上线前不可签发；P0 只开放需求/项目/任务/Issue/周报/升级只读等数据域 scope。
+- 错误：400 `TOKEN_NAME_REQUIRED`、`INVALID_TOKEN_SCOPE`、`INVALID_TOKEN_TTL`；403 `FORBIDDEN`（scope 超出本人权限）、`CSRF_FAILED`；409 `TOKEN_LIMIT_EXCEEDED`。
+
+#### 5.7.2 `GET /api/auth/tokens`
+
+- 认证：会话；返回本人令牌，不含 `tokenHash` 与明文。
+- 响应 `200`：
+
+```json
+{
+  "tokens": [
+    { "id": 7, "name": "Claude 设计助手", "tokenPrefix": "pms_pat_ab12", "scopes": ["requirements:read"], "expiresAt": "...", "revokedAt": null, "lastUsedAt": "...", "createdAt": "..." }
+  ]
+}
+```
+
+- 默认只返回未撤销且未过期；`includeRevoked=1` 可查历史。
+
+#### 5.7.3 `DELETE /api/auth/tokens/:id`
+
+- 认证：会话 + CSRF；只能撤销本人令牌；`system:user` 可撤销任意令牌。
+- 行为：写 `revokedAt/revokedBy/revokeReason`，立即失效；幂等，重复撤销返回 200。
+- 响应 `200 { "ok": true }`。
+- 错误：404 `TOKEN_NOT_FOUND`；403 `FORBIDDEN`。
+
+#### 5.7.4 令牌认证与过期
+
+- 请求头：`Authorization: Bearer pms_pat_...`；不接受 `x-pms-user` 与 `?user=`。
+- 服务端：SHA-256 查 `apiTokens` → 校验 `revokedAt IS NULL`、`expiresAt > now`、用户 `status=active` → 加载 `req.user/req.actor`，`req.authType='token'`、`req.tokenId`。
+- 令牌请求**不校验 CSRF**（无 Cookie 语义），但只允许数据 API；`/api/auth/change-password`、`/api/auth/tokens`、`/api/auth/logout` 拒绝令牌，返回 403 `TOKEN_NOT_ALLOWED`。
+- MCP 调用需带 `x-pms-mcp-tool`（工具名）、`x-request-id`、`x-pms-mcp-client`；服务端据此写 `mcpToolCalls`。缺失时 `toolName` 记为 `http:<method> <path>` 并告警。
+- `lastUsedAt` 每 60 秒最多更新一次；过期/撤销令牌不刷新。
+- 改密、管理员重置密码、停用用户 → 撤销该用户全部 `apiTokens`（写 `revokedAt/revokedBy`）。
+- 每个令牌按工具/分钟限流；超限 429 `TOKEN_RATE_LIMITED`。
+- 写操作仍走 `requirePermission`、dataScope、项目成员校验；scope 只做第一层收敛，不替代业务权限。
+
+### 5.8 错误码汇总
 
 | HTTP | code |
 | --- | --- |
-| 400 | `CREDENTIALS_REQUIRED`、`PASSWORD_POLICY_VIOLATION` |
-| 401 | `UNAUTHENTICATED`、`SESSION_EXPIRED`、`SESSION_REVOKED`、`INVALID_CREDENTIALS` |
-| 403 | `ACCOUNT_DISABLED`、`CSRF_FAILED`、`FORBIDDEN`、`DEPARTMENT_FORBIDDEN` |
-| 404 | `PROJECT_NOT_FOUND` 等业务码（沿用） |
+| 400 | `CREDENTIALS_REQUIRED`、`PASSWORD_POLICY_VIOLATION`、`TOKEN_NAME_REQUIRED`、`INVALID_TOKEN_SCOPE`、`INVALID_TOKEN_TTL` |
+| 401 | `UNAUTHENTICATED`、`SESSION_EXPIRED`、`SESSION_REVOKED`、`INVALID_CREDENTIALS`、`TOKEN_INVALID`、`TOKEN_EXPIRED`、`TOKEN_REVOKED`、`TOKEN_USER_DISABLED` |
+| 403 | `ACCOUNT_DISABLED`、`CSRF_FAILED`、`FORBIDDEN`、`DEPARTMENT_FORBIDDEN`、`TOKEN_SCOPE_FORBIDDEN`、`TOKEN_NOT_ALLOWED` |
+| 404 | `PROJECT_NOT_FOUND`、`TOKEN_NOT_FOUND` 等业务码（沿用） |
+| 409 | `TOKEN_LIMIT_EXCEEDED` |
 | 423 | `ACCOUNT_LOCKED` |
-| 429 | `TOO_MANY_ATTEMPTS` |
+| 429 | `TOO_MANY_ATTEMPTS`、`TOKEN_RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` |
 
 错误信封沿用 P1：`{ message, code, field?, details? }`。
@@ -285,17 +401,19 @@ CSRF：
 
 ```
 Cookie / Bearer / (dual: x-pms-user)
-  → loadAuthContext：会话 → 用户 → 角色 → 部门 → req.user / req.actor
+  → loadAuthContext：会话或 apiTokens → 用户 → 角色 → 部门 → req.user / req.actor
   → requireSession（白名单除外）
-  → requireCsrf（非 GET）
+  → requireCsrf（仅 Cookie 会话的非 GET）
+  → requireTokenScope（Bearer 时）
   → requirePermission / requireDataScope / requireProjectVisible
   → 业务 route
 ```
 
-- `req.actorName = req.user.name`；`req.actor = actorView(db, req.user.name)`；`req.sessionId`。
+- `req.actorName = req.user.name`；`req.actor = actorView(db, req.user.name)`；`req.sessionId`（Cookie）或 `req.tokenId`（Bearer）。
+- Bearer 不读 Cookie、不校验 CSRF；同一请求同时带 Cookie 和 Bearer 时以 Bearer 为准，`authType='token'`。
 - `route()` 不再调用旧的 `actorName(req)`；[index.js:218-230](/workspace/pms-pohu81ja/server/index.js#L218-L230) 删除或改为会话读取。
-- `requireSession` 白名单：`GET /api/health`、`POST /api/auth/login`、静态资源；其余 `/api/**` 全部需要会话。
-- `requireCsrf` 白名单：`POST /api/auth/login`、`POST /api/auth/logout`；其余写方法都需要。
+- `requireSession` 白名单：`GET /api/health`、`POST /api/auth/login`、静态资源；其余 `/api/**` 全部需要会话或令牌。
+- `requireCsrf` 白名单：`POST /api/auth/login`、`POST /api/auth/logout`；Bearer 请求整体跳过。
 - 服务端不返回 302；401/403 由前端处理。
 
 ### 6.2 权限码
@@ -325,6 +443,33 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 
 `project:viewAll` 语义：仅对 `dataScope=all` 生效；`department` 档位不得借此跨部门。
 
+**Token scope（P0a 补丁）**：只做 API 域收敛，不替代 RBAC/项目成员。
+
+| scope | 允许 |
+| --- | --- |
+| `requirements:read` / `requirements:write` | 需求读取 / 草稿与提交 |
+| `projects:read` / `projects:write` | 项目读取 / 非审批类更新 |
+| `tasks:read` / `tasks:write` | 任务读取 / 更新与进度 |
+| `issues:read` / `issues:write` | Issue 读取 / 创建与更新 |
+| `weekly:read` / `weekly:confirm` | 周报读取 / 本人确认 |
+| `upgrade:read` | 升级部署与设备状态只读 |
+| `workspace:create/read/write/submit` | 临时工作区生命周期、读写、提交设计稿 |
+| `repo:read` | 读取 allowlist 仓库 |
+
+- 不允许 `system:*`、审批决策、发布/回滚、删除、批量归档进入 token scope。
+- 签发时 scopes 必须是本人当前权限的子集；调用时取 scope 与 RBAC 的交集。
+- 服务令牌的 scope 由环境变量固定，不能通过 API 创建。
+
+### 6.2.1 令牌审计写入
+
+每个 MCP 工具调用（成功、失败、越权）必须写一条 `mcpToolCalls`：
+
+- `toolName`、`actor`、`actorType`、`actorUserId`、`tokenId`；
+- `entityType/entityId`（需求/项目/Issue/版本/工作区）；
+- `argsDigest`（参数名与关键值摘要，不存完整正文/密钥）；
+- `status`（success/failed/denied）、`result`、`errorCode`、`durationMs`、`requestId`、`client`、`ip`；
+- 写操作同时写业务审计与 `activityEvents`；审计失败不阻断只读调用，但写操作必须失败关闭（fail closed）。
+
 ### 6.3 数据范围（P0b）
 
 | dataScope | 项目可见 |
@@ -336,6 +481,8 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 | `self` | 我是负责人（项目域与 owned 同义，保留历史值） |
 
 写权限与可见性分离：可见不等于可改；写操作仍需权限码 + 负责人/全局判定。
+
+> 旧值兼容：P0b 可继续返回 `involved/owned`；P1.1 起统一为 `project/self`，`involved→project`、`owned→self`。`departmentAndSub` 在 P1 启用。
 
 旧代码中直接 `can(actor,'project:viewAll')` / `can(actor,'daily:viewAll')` 的判断必须替换为 `canViewAllProjects(actor)` / `canViewAllDaily(actor)`；后者要求 `dataScope=all`，`department` 档位不得因权限位绕过。
 
@@ -362,8 +509,8 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 | `PMS_TRUSTED_CIDRS` | `127.0.0.1/32,::1/128` | header 兜底允许的来源网段 |
 | `PMS_COOKIE_SECURE` | `auto` | `auto/1/0`；auto 按 HTTPS 判断 |
 | `PMS_ALLOW_IDENTITY_SWITCH` | `0` | 是否保留前端身份切换（仅开发） |
-| `PMS_SERVICE_TOKEN` | 空 | MCP/脚本用 Bearer 令牌 |
-| `PMS_SERVICE_ACTOR` | `mcp-service` | 服务令牌映射的审计身份 |
+| `PMS_SERVICE_TOKEN` | 空 | **仅自动化/CI** 的 Bearer 令牌；不代表具体用户 |
+| `PMS_SERVICE_ACTOR` | `service:automation` | 服务令牌映射的审计身份；不可配置成人名 |
 
 规则：
 
@@ -372,7 +519,8 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 - `header`：仅本地开发；仍校验用户存在且 `status=active`。
 - **立即移除**“缺失身份回落 `CURRENT_USER`”的行为，任何模式都不再默认成某个人。
 - 附件/下载：会话模式下浏览器自动带 Cookie，`?user=` 忽略；跨域场景用短时签名 URL（P1）。
-- MCP：`Authorization: Bearer <PMS_SERVICE_TOKEN>`，映射为服务 actor（`PMS_SERVICE_ACTOR` 默认 `mcp-service`，角色默认 `developer`，可配）；审计记录服务身份。
+- MCP：`Authorization: Bearer <用户 apiTokens 明文>`；按令牌绑定用户，审计写 `actor/tokenId`。服务令牌只给自动化/CI，审计为 `service:<name>`，不能冒充具体用户。
+- 令牌必须由本人在登录后签发（5.7）；管理员可在 P1 用户管理中代发/吊销；P0 至少支持本人签发与吊销。
 - 切换节奏：P0a 部署 `dual` + 前端改用会话 → 观察 header 兜底日志一个迭代 → 切 `session` → 删除 header 代码。
 - 前端 `localStorage['pms.identity']` 在登录成功后清空；身份切换 UI 默认隐藏。
 
@@ -380,7 +528,7 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 
 ## 9. 现有接口改造清单
 
-**所有 `/api/**` 业务接口的 `req.actor` 必须来自会话**，不再从请求头解析。按模块：
+**所有 `/api/**` 业务接口的 `req.actor` 必须来自会话或用户令牌**，不再从请求头解析。按模块：
 
 | 模块 | 路由数 | 代表路径 | 权限/说明 |
 | --- | --- | --- | --- |
@@ -408,7 +556,7 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 - `GET /api/health` 公开（存活探针）。
 - `/api/auth/*` 公开或仅需会话。
 - 未来的 `/api/upgrade/*` 用设备令牌，不用会话（P5）。
-- MCP 用服务令牌。
+- MCP/Agent 用用户 `apiTokens`；自动化/CI 用 `PMS_SERVICE_TOKEN`。
 
 ---
 
@@ -517,7 +665,7 @@ P1 再增加 `system:menu`。P0 不改权限码，只把判定身份换成会话
 | 身份前提 | “身份取 `x-pms-user`”改为“会话身份；`dual` 模式可临时 header 兜底” |
 | `GET /api/projects` 请求 | 增加 `departmentId`（number，可选）；`department` 档位只能省略或传本部门，否则 403 `DEPARTMENT_FORBIDDEN`；`all` 档位可传任意 |
 | `GET /api/projects` 响应 item | 增加 `departmentId: number\|null`、`departmentName: string\|null` |
-| 响应顶层 | 增加 `dataScope: 'all'\|'department'\|'involved'\|'owned'\|'self'`；`canViewAll` 仅在 `all` 时为 true |
+| 响应顶层 | 增加 `dataScope`；P0b 沿用旧值，P1.1 统一为 `all/departmentAndSub/department/project/self`（`involved→project`、`owned→self`）；`canViewAll` 仅在 `all` 时为 true |
 | `counts`/`total` | 先应用部门范围，再统计 |
 | `mine` | 不变；“我参与”跨部门项目仍可见（关系人） |
 | 看板 | 同样支持 `departmentId`；`totals` 按部门范围 |
@@ -549,7 +697,10 @@ P1 其余字段、分页、排序、`attention`、`mine` 语义不变。
 - [ ] `dual` 模式：无 Cookie + 受信 header 可用；无 Cookie 无 header → 401（不再落到默认用户）。
 - [ ] `session` 模式：header/`?user=` 完全忽略。
 - [ ] 附件/文档下载带 Cookie 成功，不再依赖 `?user=`。
-- [ ] MCP 用 `PMS_SERVICE_TOKEN` 成功，审计记录服务身份。
+- [ ] 用户令牌签发后只显示一次；Bearer 调用成功，`mcpToolCalls` 记录 actor/tokenId/目标实体/结果/耗时。
+- [ ] 令牌过期、撤销、用户停用、scope 不足分别返回 401/403，且审计记录失败码。
+- [ ] 服务令牌仅能用于自动化，审计为 `service:<name>`，不能冒充具体用户。
+- [ ] 令牌不能调用改密、签发/吊销令牌、登出接口（403 `TOKEN_NOT_ALLOWED`）。
 - [ ] 旧 localStorage 身份被清空；身份切换 UI 隐藏。
 
 ### 13.3 菜单与权限
@@ -594,8 +745,8 @@ P1 其余字段、分页、排序、`attention`、`mine` 语义不变。
 2. **`teamManager` 范围收紧**：P0b 将其 `dataScope` 从 `all` 改为 `department`，罗川/邵宁将只看到本部门项目；其负责/参与的其他部门项目仍可见。上线前用迁移报告核对，避免“项目消失”投诉。
 3. **详情子资源漏加可见性**：项目、需求、日报、Issue 的详情与导出接口必须统一走 `requireProjectVisible`/资源级可见性，否则列表收敛了、详情仍可越权。
 4. **附件与图片**：`<a href>`/`<img src>` 会带 Cookie，但跨域或新窗口场景需签名 URL；P0 先保证同源，P1 补签名。
-5. **MCP 断裂**：必须同步改 `mcp-server/src/pmsClient.ts` 使用服务令牌，或在 `dual` 窗口继续 header；否则自动化工具全部 401。
+5. **MCP 断裂**：必须同步改 `mcp-server/src/pmsClient.ts` 使用用户 Bearer 令牌；服务令牌只给自动化。否则会话模式切换后工具全部 401。
 6. **SQLite 单进程假设**：会话存 SQLite 可支持重启；若将来多实例，需改为共享存储或粘性会话。
 7. **本地开发 HTTPS/Cookie**：HTTP 下不能加 `Secure`；用环境变量区分，避免本地登录后 Cookie 不生效。
 8. **无账号成员会突然无法登录**：`actorView` 对未分配账号成员的回退必须移除；迁移时把所有 `MEMBERS` 补齐为 `systemUsers`，无法补齐的列入报告并由管理员创建，不能再用默认 developer 身份。
-9. **P1 契约回写**：P0b 落地后把 P1 契约升级为 P1.1，并在契约中标注“身份前提已变更”，避免后续开发继续按 header 实现。
+9. **P1 契约回写**：已新写 `pms-p1.1-contract.md`（会话身份、部门字段、五档 `dataScope`、`canViewAll`、批量/快速创建规则）；P0b 落地后按 P1.1 验收，旧 P1 仅作历史基线。

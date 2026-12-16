@@ -135,7 +135,7 @@
 
 | 领域 | 变更 |
 | --- | --- |
-| 身份与组织 | `systemUsers` 增加 `passwordHash / mustChangePassword / lastLoginAt / departmentId`；新增 `authSessions`；新增 `menus`、`roleMenus`，导航由服务端下发；`projects` 增加 `departmentId`；新增 `projectMembers(projectId,userId,role)`。 |
+| 身份与组织 | `systemUsers` 增加 `passwordHash / mustChangePassword / lastLoginAt / departmentId`；新增 `authSessions`；新增 `menus`、`roleMenus`，导航由服务端下发；`projects` 增加 `departmentId`；`projectMembers` 放 P1，P0b 不建。 |
 | 需求 | `requirements` 增加 `departmentId`、`requesterId`；保留现有评审节点；阶段事件可复用审计，不新增表。 |
 | 项目计划 | 新增 `projectMilestones(id,projectId,name,dueDate,baselineDate,status,weight,owner,completedAt)`；新增 `milestoneCheckpoints(id,milestoneId,checkDate,result,progress,note,actor)`。 |
 | 周报 | 新增 `weeklyReportPolicies(scopeType,scopeId,cycle)`、`weeklyReports(projectId,periodStart,periodEnd,cycle,status,generatedAt,lockedAt)`、`weeklyReportItems`、`weeklyReportConfirmations(reportId,userId,status,comment,decidedAt)`。 |
@@ -147,7 +147,7 @@
 
 ### 3.2 鉴权与权限模型
 
-- 登录：本地账号密码（bcrypt/argon2）→ 服务端会话（HttpOnly Cookie + `authSessions`，可撤销）；预留 OIDC/SSO。
+- 登录：本地账号密码（Node `crypto.scrypt`，`N=16384,r=8,p=1`）→ 服务端会话（HttpOnly Cookie + `authSessions`，可撤销）；预留 OIDC/SSO。
 - 请求上下文：`req.actor` 来自会话，不再信任 `x-pms-user`；迁移期可用开关保留 header 兼容。
 - 权限：`requirePermission(key)` + `requireDeptScope(deptId)` + `requireProjectRole(projectId, role)` 三类中间件；前端只做展示，服务端最终判定。
 - 数据范围：在现有 `all / owned / involved / self` 上增加 `department`；项目可见 = 全局 ∪ 本部门 ∪ 项目成员。
@@ -176,7 +176,7 @@
 
 | 期 | 内容 | 用户能感知到什么 | 依赖 | 对既有设计的影响 |
 | --- | --- | --- | --- | --- |
-| **P0 身份与权限底座** | 登录/会话、用户部门归属、服务端鉴权中间件、菜单下发、项目 `departmentId` 与成员 | 出现登录页；不同角色看到不同菜单；直接访问越权 URL 被拒；项目可按部门归属 | 无 | **P1 契约需升级**：身份从 header 改为会话，列表/看板增加部门筛选与权限校验；批量/快速创建接入权限服务。P2 详情按钮权限改由 capabilities 下发。 |
+| **P0 身份与权限底座** | 登录/会话、用户部门归属、服务端鉴权中间件、菜单下发、项目 `departmentId`；`projectMembers` 放 P1 | 出现登录页；不同角色看到不同菜单；直接访问越权 URL 被拒；项目可按部门归属 | 无 | **P1 契约需升级为 P1.1**：身份从 header 改为会话，列表/看板增加部门筛选与权限校验；批量/快速创建接入权限服务。P2 详情按钮权限改由 capabilities 下发。 |
 | **P1 系统管理完整化** | 用户/角色/菜单/权限/审批流管理界面；最后管理员保护；审计 | 管理员可新建角色、勾选菜单、调整审批节点，保存即生效，无需发版 | P0 | 审批流配置从「固定 3 条」扩展为注册表；旧流程继续可用。 |
 | **P1.5 问题闭环增强** | 项目级测试成员、问题推送（站内 + 邮件/IM 可选）、SLA/超期升级、提报人验证关闭 | 测试提问题后负责人立即收到通知；超期问题升级；提报人可验证关闭 | P0 | R6 以增强为主，不改 Issue 主模型与内置测试角色。 |
 | **P2 项目主线增强** | 里程碑与点检、部门项目看板、阶段催办 | 负责人可建里程碑并点检；部门经理看到本部门项目看板；里程碑延期进入风险 | P0/P1 | **P2 详情分层需调整**：任务页增加「里程碑」视图，抽屉关联里程碑；概览"下一步"加入点检；4 页签不变。P1 看板增加部门筛选。 |

@@ -1,6 +1,8 @@
 # 项目管理模块重构方案 v1
 
 > 本轮只出方案、不改代码。目标是在现有系统上分步落地，不推倒重来。
+>
+> **事件表已统一**：本文件中的 `projectEvents` 一律以 `activityEvents(scopeType, scopeId, projectId?, type, actor, payload, createdAt)` 为准；`projectEvents` 仅作历史别名，不再新增独立表。
 
 ## 0. 一页结论
 
@@ -264,14 +266,14 @@
 ### 4.4 数据模型
 
 - 新增表：
-  - `projectEvents(id, projectId, type, actor, payload, createdAt)`：项目动态唯一来源。
+  - `activityEvents(scopeType, scopeId, projectId?, type, actor, payload, createdAt)`：项目/部门点检/周报/Issue/版本动态的统一来源。
   - `savedViews(id, owner, scope, name, query, isDefault)`：列表视图收藏。
   - `projectStatusUpdates(id, projectId, health, note, actor, createdAt)`：每周一句话进展（拍板项 D10）。
-- 新增索引：`projects(status, updatedAt)`、`tasks(projectId, status)`、`taskAcceptances(result, appliedAt)`、`projectEvents(projectId, createdAt)`。
+- 新增索引：`projects(status, updatedAt)`、`tasks(projectId, status)`、`taskAcceptances(result, appliedAt)`、`activityEvents(projectId, createdAt)`。
 - 事件回填：从 `systemAuditLogs`、`workAuditLogs`、`taskAcceptances`、`projectChanges` 单向、幂等回填；没有来源的事件不造。
 - 状态枚举、`tasks.status`、双进度字段不动；只新增，不重命名、不删列。
 - 增加 `schemaMeta(version)`，迁移仍保持启动幂等 + 自动备份。
-- `checkins` 语义拆分渐进进行：先让动态只读 `projectEvents`，进度仍由 `checkins`/工时驱动。
+- `checkins` 语义拆分渐进进行：先让动态只读 `activityEvents`，进度仍由 `checkins`/工时驱动。
 
 ### 4.5 兼容与过渡
 
@@ -298,7 +300,7 @@
 | **P1 列表升级** | 服务端分页/筛选/排序；我的视图；列精简；快速创建 + 模板；批量改负责人/优先级/归档；看板视图 | 3 步内找到项目；周会直接看看板；批量调整负责人 | 1k 项目下列表 P95 < 300ms；批量失败项有原因 | 看板拖拽与状态机冲突，先只做"打开动作" |
 | **P2 详情分层与任务抽屉** | 5 页签 → 4 页签；概览 3 块；任务列表/看板 + 抽屉 + 行内编辑；日报内嵌；验收收件箱（证据、结构化退回、批量） | 处理任务不跳页；退回有记录；验收能批量 | 任务操作 0 次跳页；退回原因可统计 | 老用户习惯迁移；保留旧 tab 别名 |
 | **P3 状态机与权限收口** | transition 接口；"下一步"CTA；暂停/恢复直达；结项检查；capabilities；错误码；批量鉴权 | 少走变更审批；按钮明确下一步；越权入口消失 | 所有状态动作只经一个接口；前后端结论一致 | 触及审批逻辑，必须配回归清单 |
-| **P4 活动流与视图收藏** | `projectEvents` 建表与回填；动态页；日报二级视图；保存视图；项目状态周更新 | 历程可信、可按人筛选；每周一句话进展 | 动态与审计对账一致；无凭空事件 | 回填口径与历史数据缺口 |
+| **P4 活动流与视图收藏** | `activityEvents` 建表与回填；动态页；日报二级视图；保存视图；项目状态周更新 | 历程可信、可按人筛选；每周一句话进展 | 动态与审计对账一致；无凭空事件 | 回填口径与历史数据缺口 |
 | **P5 度量增强（可选）** | 健康度下钻解释；EVM 预测卡；只读时间线/路线图；复盘复用 | 风险有原因、路线图可汇报 | 指标与现有接口同源同值 | 算法不动，只改呈现 |
 
 发布策略：P1、P2 串行发布（P2 依赖 P1 的列表与视图基础）；P3 依赖 P2 的按钮落点；P4 可与 P3 并行开发、P3 之后发布。每期结束都能独立交付，不做大爆炸切换。
@@ -315,7 +317,7 @@
 | D4 | 项目成员模型 | A 隐式推导（owner + 任务责任人 + 需求参与人）；B 新增 `projectMembers` 与角色 | B 权限更准，但要迁移与维护界面 | 本轮 **A**，下一阶段再评估 B |
 | D5 | 身份收口 | A 继续 `x-pms-user`；B 同步接入登录/SSO | B 会阻断所有切片 | **A**，登录单独立项 |
 | D6 | 验收入口 | A 项目内收件箱 + 恢复 `/acceptances` 全局页；B 仅项目内 | A 跨项目验收效率高，需恢复一个旧路由 | **A** |
-| D7 | 动态数据来源 | A 新建 `projectEvents` 并回填；B 继续读审计日志前端拼装 | A 需一次回填与双写期；B 会持续不准 | **A** |
+| D7 | 动态数据来源 | A 新建 `activityEvents` 并回填；B 继续读审计日志前端拼装 | A 需一次回填与双写期；B 会持续不准 | **A** |
 | D8 | 兼容策略 | A 新旧接口并行一个迭代；B 直接替换 | A 成本高但可回滚；B 适合内部工具快速切换 | **A**（若接受短窗口可 B） |
 | D9 | 日报位置 | A 动态内二级视图；B 保留独立一级页签 | A 减页签、聚合动态；B 改动小 | **A** |
 | D10 | 项目周更新（一句话进展） | A 做；B 不做 | A 让健康度有叙事，新增一张表和一个编辑入口 | **A** |
