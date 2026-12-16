@@ -1,6 +1,6 @@
-# PMS 整体方案（R1–R8 收拢版）
+# PMS 整体方案（R1–R8 + 链路 + Agent MCP 收拢版）
 
-> 本轮不改代码。汇总 requirements-baseline、manager-model、progress-update、P0/P1 契约与项目模块重构方案，统一口径。
+> 本轮不改代码。汇总 requirements-baseline、manager-model、progress-update、P0/P1 契约与项目模块重构方案，并并入两条补充需求：业务链路可追溯、Agent MCP 扩展。
 > 现状：项目列表/看板重构（原 P1）已完成；P0a 登录会话正在实现，**本方案不假设代码已改完**；P0b 及之后未开始。
 
 ---
@@ -8,11 +8,13 @@
 ## 0. 一页结论
 
 - **产品**：工作台 + 8 个一级模块；一条端到端主线：需求 → 评审 → 项目 → 任务/里程碑 → 日报 → 周报 → 验收 → 发布 → 上位机升级；Issue 闭环贯穿全过程。
+- **链路**：需求 ↔ 项目 ↔ 问题 ↔ 版本/发布 ↔ 升级部署 建立显式关联；详情页、动态、API 都能按链路双向下钻。
+- **Agent**：扩展现有 MCP，从 4 个工具扩展到需求/项目/问题/版本/链路；工具调用绑定用户令牌或服务令牌，权限与审计与 UI 同源。
 - **权限**：RBAC + dataScope + 项目成员；三类管理者分别由组织关系、系统权限、项目关系识别，不用 `isManager`。
-- **审批**：一套「固定流程 + 可配顺序节点」的审批服务，覆盖需求评审、项目变更、验收、版本发布、上位机发布；启动确认仍是确认流程，不是审批。
+- **审批**：一套「固定流程 + 可配顺序节点」的审批服务，覆盖需求评审、项目变更、验收、版本发布、上位机发布；启动确认仍是确认流程，不是审批。Agent 默认只做草稿/提交，不代替审批发布。
 - **进度**：保留双进度、90% 封顶、日报唯一人工来源；任务百分比由系统算，里程碑由任务派生，部门双周点检只记录快照，不反向改数。
 - **技术**：模块化单体，Express 按领域拆模块；SQLite 在内网 100+ 用户、3 部门下够用，但必须 WAL、短事务、文件/制品出库；升级服务复用 Node 进程，磁盘制品 + 签名 + 灰度 + 回滚。
-- **分期**：P0 身份权限 → P1 系统管理与组织权限 → P1.5 问题闭环 → P2 里程碑与部门看板 → P3 周报 → P4 工作台 → P5 上位机升级。
+- **分期**：P0 身份权限 → P1 系统管理与组织权限 → P1.5 问题闭环 → P2 里程碑与部门看板 → P3 周报 → P4 工作台 → P5 上位机升级；链路在 P2 成型，MCP 工具随各域逐步开放。
 - **命名统一**：为避免与旧「项目模块 P1/P2」混淆，旧切片改称 **M0–M5**；已完成的项目列表/看板是 **M1**，程序阶段 P1 指系统管理。
 
 ---
@@ -65,6 +67,29 @@ Issue 贯穿方式：
 - 关闭需提报人或测试负责人验证；开放/超期 Issue 进入部门看板与周报。
 - Issue 不直接改任务进度；阻塞影响任务状态标记与风险，不替代验收。
 
+### 1.3 可追溯链路与下钻
+
+**主链**：需求 → 项目 → 问题 → 版本/发布 → 升级部署。
+
+| 关系 | 承载方式 | 说明 |
+| --- | --- | --- |
+| 需求 ↔ 项目 | `projectRequirements(projectId,requirementId,isPrimary)`；保留 `projects.requirementId/mergedRequirementIds` 兼容 | 支持合并立项；一条需求可对应多个项目，一个项目有主需求与附带需求 |
+| 需求 ↔ 版本 | 现有 `requirements.softwareVersionId` | 需求可直接指向目标/修复版本 |
+| 项目 ↔ 问题 | 现有 `issues.projectId` | 项目详情直接列出 Issue |
+| 项目 ↔ 版本 | 现有 `softwareVersions.projectId` | 项目完成后可登记/发布版本 |
+| 问题 ↔ 需求/任务/版本 | 新增 `issues.requirementId / taskId / softwareVersionId`（可空） | 问题可挂到更细的实体，便于定位和统计 |
+| 版本 ↔ 审批/制品/部署 | `softwareReviews`、`softwareArtifacts`、`upgradeChannelVersions`、`upgradeDeployments` | 发布审批、制品、灰度、回滚 |
+| 事件 ↔ 实体 | `activityEvents(scopeType,scopeId,projectId?,type,payload)` | 事件带目标，动态可点击回到实体 |
+
+**详情页下钻路径**：
+
+- 需求详情：关联项目（主/合并）、相关 Issue、涉及版本；点击进入项目/Issue/版本。
+- 项目详情：需求来源、交付版本、Issue 列表、升级部署；概览与交付页各有一个“链路”入口。
+- Issue 详情：所属需求/项目/任务/版本；修复后关联的发布版本与升级设备。
+- 版本详情：所属项目与需求链、修复的 Issue、审批实例、制品、部署通道/设备。
+- 动态：每条事件显示目标实体；支持“只看本链路”过滤。
+- 统一组件：`EntityLink` + `TraceBreadcrumb`；统一解析器 `GET /api/entities/:type/:id/links?depth=1..2`，详情响应也可内嵌 `links`。
+
 ---
 
 ## 2. 领域模型与新增表
@@ -75,18 +100,19 @@ Issue 贯穿方式：
 | --- | --- | --- |
 | `systemUsers / authSessions / roles / userRoles / menus / roleMenus` | 身份与系统管理 | 全部模块 |
 | `departments / teams / teamMembers` | 组织 | 权限、看板、周报、工作台 |
-| `requirements / requirementReviewNodes` | 需求 | 项目、工作台、周报 |
+| `requirements / requirementReviewNodes / projectRequirements` | 需求 | 项目、工作台、周报、MCP |
 | `projects / projectMembers` | 项目 | 看板、日报、周报、Issue、版本 |
 | `tasks / taskAssignees / taskAcceptances` | 项目/交付 | 进度、EVM、健康度、周报、看板 |
 | `projectMilestones / milestoneCheckpoints` | 项目 | 健康度、看板、周报、工作台 |
 | `dailyReports / dailyReportItems` | 日报 | 周报、进度、工作台 |
 | `weeklyReports / weeklyReportConfirmations` | 报表 | 部门看板、工作台 |
-| `issues / issueEvents` | 问题 | 健康度、看板、周报、工作台 |
-| `software / softwareVersions / softwareArtifacts / upgrade*` | 上位机 | 项目交付、发布、设备 |
+| `issues / issueEvents` | 问题 | 健康度、看板、周报、工作台；关联需求/任务/版本 |
+| `software / softwareVersions / softwareArtifacts / upgrade*` | 上位机 | 项目交付、发布、设备、Issue 修复版本 |
 | `approvalInstances / approvalNodes` | 审批 | 需求、项目变更、验收、版本、升级 |
-| `activityEvents` | 平台 | 项目动态、周报、工作台、审计 |
+| `activityEvents` | 平台 | 项目动态、周报、工作台、审计、链路 |
 | `notifications / notificationOutbox` | 平台 | 全部模块 |
 | `workItemStates` | 工作台 | 仅工作台；待办本身实时派生 |
+| `apiTokens / mcpToolCalls` | 平台/Agent | MCP 身份绑定与调用审计 |
 
 ### 2.2 新增表清单（按域）
 
@@ -95,12 +121,14 @@ Issue 贯穿方式：
 | 身份 | `authSessions`、`loginAttempts`、`menus`、`roleMenus`、`userRoles`、`delegations` |
 | 组织 | `departments.managerId / parentId`、`teams.managerId`、`projectMembers` |
 | 需求 | `requirements.departmentId / requesterId`（评审节点已有） |
+| 链路 | `projectRequirements`；`issues.requirementId / taskId / softwareVersionId`；复用 `requirements.softwareVersionId`；`upgradeDeployments` |
 | 项目 | `projects.departmentId`、`projectMilestones`、`milestoneCheckpoints`、`projectStatusUpdates`、`managementCheckins` |
 | 进度/报表 | `weeklyReportPolicies`、`weeklyReports`、`weeklyReportItems`、`weeklyReportConfirmations` |
-| 问题 | 复用 `issues / issueEvents`，补索引与订阅；不另建主表 |
-| 交付/升级 | `softwareArtifacts`、`upgradeChannels`、`upgradeChannelVersions`、`upgradeDevices`、`upgradeEvents` |
+| 问题 | 复用 `issues / issueEvents`，补关联列、索引与订阅；不另建主表 |
+| 交付/升级 | `softwareArtifacts`、`upgradeChannels`、`upgradeChannelVersions`、`upgradeDeployments`、`upgradeDevices`、`upgradeEvents` |
 | 审批 | `approvalInstances`、`approvalNodes`（新流程用；旧三条流程先适配） |
 | 平台 | `activityEvents`、`notificationOutbox`、`workItemStates`、`savedViews`（P1 可选） |
+| Agent | `apiTokens`、`mcpToolCalls` |
 
 ### 2.3 共用规则
 
@@ -108,6 +136,8 @@ Issue 贯穿方式：
 - **事件统一**：原 `projectEvents` 扩展为 `activityEvents(scopeType, scopeId, projectId?, type, actor, payload, createdAt)`；项目、部门点检、周报、Issue、版本共用，不再各建动态表。
 - **待办不落库**：工作台待办实时派生，只存 `workItemStates`（稍后/完成/象限调整）。
 - **状态不复制**：项目健康、进度、验收状态只存源头；周报/看板/工作台读取时计算，避免双写。
+- **链路单一事实源**：需求—项目用 `projectRequirements`，问题用显式关联列，版本用 `softwareVersions.projectId` + 部署表；不另建“链路表”，读模型按关系聚合。`mergedRequirementIds` 只做历史兼容。
+- **Agent 不绕过业务层**：MCP 只调 API/service，不直连数据库；身份、权限、审计与 UI 同一套。
 
 ---
 
@@ -197,7 +227,7 @@ Issue 贯穿方式：
 server/modules/
   auth/ org/ requirements/ projects/ tasks/ milestones/
   reports/ issues/ software/ upgrade/ approvals/ workbench/
-  notifications/ platform/
+  traceability/ notifications/ platform/
 ```
 
 - 每个模块：router + service + repository；跨模块只调 service，不直接写对方表。
@@ -242,6 +272,55 @@ server/modules/
 - 设备令牌认证；心跳记录当前版本、升级结果、失败原因；管理端可查看覆盖率。
 - 发布门禁：项目完成 + 版本审批通过 + 制品签名校验；回滚也留审计。
 
+### 5.7 Agent MCP
+
+**定位**：现有 `mcp-server`（stdio）继续作为 Agent 入口，只调用 PMS HTTP API；不直连 SQLite，不复制业务逻辑。
+
+**现有 4 个工具**（保留名称与语义）：
+
+| 工具 | 作用 |
+| --- | --- |
+| `get_my_workspace` | 读取我的工作台 |
+| `list_my_tasks` | 查询我的任务 |
+| `get_project` | 读取项目详情摘要（P2 增加链路链接） |
+| `create_issue` | 登记 Issue |
+
+**与现有工具的关系**：不重命名、不改变已有入参语义；`get_project` 只新增可选 `links` 字段，`create_issue` 只新增可选 `requirementId/taskId/softwareVersionId`；旧调用保持可用。
+
+**新增工具能力清单**（只列作用）：
+
+| 域 | 读工具 | 写工具 |
+| --- | --- | --- |
+| 需求 | `list_requirements`、`get_requirement` | `create_requirement`、`update_requirement_draft`、`submit_requirement` |
+| 项目 | `list_projects`、`get_project`、`get_project_timeline`、`get_project_health` | `create_project`、`update_project`（不含审批类状态） |
+| 任务/进度 | `list_project_tasks`、`get_task` | `create_task`、`update_task`、`add_task_progress`（写入当日日报条目） |
+| 问题 | `list_issues`、`get_issue` | `create_issue`、`update_issue`、`verify_issue` |
+| 版本/发布 | `list_software_versions`、`get_software_version` | `create_software_version`、`submit_version_review` |
+| 链路 | `get_entity_links`（需求/项目/问题/版本/部署） | 无 |
+| 部门/周报/工作台 | `get_department_board`（P2）、`list_weekly_reports`、`get_weekly_report`（P3）、`get_my_workspace` | `confirm_weekly_report`（P3，本人） |
+| 升级 | `list_upgrade_deployments`、`get_upgrade_device_status`（P5） | 无；发布/回滚仍走 UI 审批 |
+
+**明确不开放**（MVP）：
+
+- 用户、角色、菜单、权限、审批流配置等系统管理工具。
+- 代替人做审批决策、发布、回滚、删除、批量归档。
+- 任意 SQL、任意 HTTP 代理、绕过 service 的写表工具。
+
+**鉴权**：
+
+- 推荐每用户 `apiTokens`：`tokenHash、userId、scopes、expiresAt、revokedAt、lastUsedAt`；Agent 用 `PMS_MCP_TOKEN` 传入，服务端解析为用户身份。
+- 兼容服务令牌：`PMS_SERVICE_TOKEN` → `service:<name>` 审计身份，权限由绑定角色决定，仅用于自动化/CI。
+- `x-pms-user` 只在 `PMS_AUTH_MODE=dual` 且受信网段可用，不作为长期 Agent 身份。
+- 工具不接受 `actor` 参数覆盖身份；所有权限校验复用 HTTP 的 `requirePermission`、dataScope、项目成员。
+- Token 只显示一次，支持吊销、到期、按域 scope（如 `requirements:read`、`issues:write`）。
+
+**审计**：
+
+- 新增 `mcpToolCalls`：`id, requestId, toolName, actor, tokenId, argsDigest, entityType, entityId, status, durationMs, createdAt`。
+- 参数只存摘要/脱敏后的关键字段，不存完整敏感内容；写操作同时写业务审计与 `activityEvents`。
+- 按 token + 工具限流；写工具单独配额；异常/越权调用记录失败原因。
+- 链路工具只返回调用者可见的实体，避免通过 Agent 枚举全量数据。
+
 ---
 
 ## 6. 数据迁移与上线
@@ -249,7 +328,7 @@ server/modules/
 ### 6.1 顺序
 
 1. 备份数据库与文件目录。
-2. **P0a**：建认证/会话/菜单表，生成初始凭据，`PMS_AUTH_MODE=dual` 上线；前端切会话。
+2. **P0a**：建认证/会话/菜单表，生成初始凭据，`PMS_AUTH_MODE=dual` 上线；前端切会话；MCP 改用用户令牌并记录调用审计。
 3. 观察 header 兜底流量，切 `session`；移除默认用户回退。
 4. **P0b**：部门字段、项目部门、`teamManager` 收紧、列表/看板部门范围。
 5. P1：多角色、项目成员、菜单/审批流管理。
@@ -259,8 +338,9 @@ server/modules/
 
 - 旧路由：`/projects/new`、`/projects/:id/cockpit`、`?tab=documents|journey|daily`、`/acceptances` 保留重定向/别名。
 - 旧接口：P1 列表无参保持旧结构；新接口并行一个迭代。
-- 身份：`x-pms-user` 只在 `dual` 且受信网段可用；附件 `?user=` 在会话模式忽略；MCP 改服务令牌。
+- 身份：`x-pms-user` 只在 `dual` 且受信网段可用；附件 `?user=` 在会话模式忽略；MCP 改用户令牌（`apiTokens`），自动化用服务令牌。
 - 部门回填：`departments.lead → managerId`；`systemUsers.departmentId` 从 activeTeam/teamMembers；`projects.departmentId` 按负责人部门；无部门/冲突出报告。
+- 链路回填：`projects.requirementId` 与 `mergedRequirementIds` 拆入 `projectRequirements`（主需求 `isPrimary=1`，其余 0，去重）；Issue 的历史 `projectId` 保留，`requirementId/taskId/softwareVersionId` 允许为空、后续人工补挂；版本补 `projectId` 后再进入链路。
 - 迁移只增不删；归档/删除改软删；每阶段可回退（保留旧接口/旧字段一个迭代）。
 
 ### 6.3 P0a 进行中的注意事项
@@ -268,6 +348,7 @@ server/modules/
 - 本方案不假设 P0a 已完成；若实际实现的表名/字段与 P0 契约不同，以契约为准回写，不另起一套。
 - P0a 未完成前，P0b 的部门可见性不能上线；P1.1 也只能先写契约，不能按会话身份改列表实现。
 - 现有 M1 列表仍按 header 身份运行；P0a 完成后由 P1.1 统一切换。
+- MCP 必须在 P0a 内完成令牌绑定；否则 session 模式一切换，Agent 工具立即 401。P0a 若已在实现中，追加 `apiTokens/mcpToolCalls` 与鉴权分支，不改变已完成部分。
 
 ---
 
@@ -275,14 +356,14 @@ server/modules/
 
 | 阶段 | 内容 | 用户可感知 | 验收口径 | 依赖 |
 | --- | --- | --- | --- | --- |
-| **P0a**（进行中） | 登录/会话/CSRF/密码/菜单下发/种子账号 | 登录页、按角色菜单、401/403 | 登录/登出/锁定/改密/会话过期；无 header 默认用户；菜单与权限一致 | 无 |
+| **P0a**（进行中） | 登录/会话/CSRF/密码/菜单下发/种子账号；MCP 令牌绑定与调用审计（现有 4 工具） | 登录页、按角色菜单、401/403；Agent 仍可安全工作 | 登录/登出/锁定/改密/会话过期；无 header 默认用户；菜单与权限一致；MCP 无匿名调用 | 无 |
 | **P0b** | 部门、项目部门、department 范围、teamManager 收紧 | 部门负责人只看到本部门 + 自己负责/参与 | 部门回填报告；列表/看板/详情一致；跨部门拒绝 | P0a |
-| **P1** | 用户/角色/菜单/权限/审批流；多角色、projectMembers、代理最小版 | 管理员可配角色/菜单/流程；项目内可设经理/测试负责人 | 权限变更免发版；一人多角色；项目成员边界正确 | P0 |
-| **P1.5** | 问题闭环：测试成员、邮件/IM 推送、SLA、验证关闭 | 提报即通知；超期升级；提报人可验证 | 通知可达；SLA 生效；Issue 事件完整 | P0 |
-| **P2** | 里程碑、任务快速更新、项目状态、部门双周点检、部门看板、详情分层 | 任务 1 分钟更新；项目经理每周一句话；部门双周点检；看板可下钻 | 双进度/90% 不变；里程碑不双计权；点检留痕；详情 4 页签 | P0b/P1 |
-| **P3** | 周报自动汇总、责任人确认、落盘、部门查看 | 周报自动生成，确认后锁定 | 周报可回溯日报/任务/验收；确认记录完整 | P2 |
-| **P4** | 四象限工作台 | 一屏看清先做什么，可内联处理 | 待办来源齐全；计数一致；稍后/完成可用 | P3 |
-| **P5** | 制品库、升级服务、灰度、设备心跳、回滚 | 审批通过后正式推送；可灰度/回滚 | 签名校验；灰度比例；设备版本可追踪 | P1/P2 |
+| **P1** | 用户/角色/菜单/权限/审批流；多角色、projectMembers、代理最小版、`apiTokens` | 管理员可配角色/菜单/流程；项目内可设经理/测试负责人；可发 Agent 令牌 | 权限变更免发版；一人多角色；项目成员边界正确；令牌可吊销 | P0 |
+| **P1.5** | 问题闭环：测试成员、邮件/IM 推送、SLA、验证关闭；MCP Issue 工具 | 提报即通知；超期升级；提报人可验证；Agent 可查/建/更新问题 | 通知可达；SLA 生效；Issue 事件完整；Agent 越权被拒 | P0 |
+| **P2** | 里程碑、任务快速更新、项目状态、部门双周点检、部门看板、详情分层；链路关系与 `get_entity_links` | 任务 1 分钟更新；项目经理每周一句话；部门双周点检；看板可下钻；详情可沿链跳转 | 双进度/90% 不变；里程碑不双计权；点检留痕；详情 4 页签；链路双向可达 | P0b/P1 |
+| **P3** | 周报自动汇总、责任人确认、落盘、部门查看；MCP 周报工具 | 周报自动生成，确认后锁定；Agent 可读/本人确认 | 周报可回溯日报/任务/验收；确认记录完整 | P2 |
+| **P4** | 四象限工作台；MCP 工作台工具 | 一屏看清先做什么，可内联处理 | 待办来源齐全；计数一致；稍后/完成可用 | P3 |
+| **P5** | 制品库、升级服务、灰度、设备心跳、回滚；MCP 升级只读工具 | 审批通过后正式推送；可灰度/回滚；Agent 可查部署状态 | 签名校验；灰度比例；设备版本可追踪 | P1/P2 |
 
 ### 7.1 与已完成 M1、进行中 P0a 的衔接
 
@@ -305,6 +386,14 @@ server/modules/
 | 原 P4 | **M4** | 活动流与视图收藏（并入 P2/P3） |
 | 原 P5 | **M5** | 度量增强（并入 P2/P4） |
 
+### 7.3 链路与 MCP 的增量影响
+
+- **P0a（进行中）**：MCP 令牌绑定与 `mcpToolCalls` 审计应并入 P0a；否则会话切换后现有 4 个工具会 401。若 P0a 已提交但未含 MCP，作为 P0a 的补丁，不另起阶段。
+- **P1.1（M1 契约）**：只回写会话身份、`departmentId`、`dataScope`、批量/快速创建部门规则、401/403；**不**把链路字段塞进列表契约。MCP 通过独立接口，不影响 M1 列表结构。
+- **M1**：列表/看板不变；`get_project` 摘要的链路扩展放 P2，避免 M1 返工。
+- **P2**：建 `projectRequirements`、Issue 关联列、版本/部署关联；补历史数据回填；上线 `get_entity_links` 与详情页链路入口；`get_project` 返回 `links`。
+- **P3/P5**：周报与升级的 MCP 工具按域开放；审批、发布、回滚仍只允许 UI 人工操作（除非另行拍板）。
+
 ---
 
 ## 8. 风险、冲突统一与剩余确认
@@ -322,6 +411,10 @@ server/modules/
 | 验收是否走审批引擎 | 默认 1 节点，复用审批服务；不建独立验收引擎 |
 | 项目状态更新 vs 周报 | 状态更新是输入，周报是只读汇总，不重复录入 |
 | 项目点检 vs 部门点检 | 项目负责人周状态、部门负责人双周点检，两级记录分开 |
+| 需求—项目是单字段还是多对多 | 新增 `projectRequirements`；保留 `projects.requirementId/mergedRequirementIds` 只做兼容 |
+| MCP 继续用 header 还是令牌 | 用户 `apiTokens` 为主；服务令牌用于自动化；header 仅在 `dual` 过渡 |
+| P0 契约 MCP 只有服务令牌 | P0a 追加 `apiTokens` 用户令牌与 `mcpToolCalls` 审计；服务令牌保留给自动化 |
+| Agent 能否代替人审批/发布 | 默认不允许；只做草稿、提交、查询、非审批类更新（待拍板） |
 
 ### 8.2 主要风险
 
@@ -329,17 +422,21 @@ server/modules/
 2. **凭据分发**：P0a 全员初始密码必须可控分发；否则上线即全员锁死。
 3. **部门范围收紧**：罗川/邵宁从全局变本部门，需提前沟通并用迁移报告核对。
 4. **详情与子资源越权**：项目/需求/日报/Issue 的详情、导出、附件都要统一可见性校验。
-5. **MCP/脚本断裂**：header 切会话后需服务令牌；双轨窗口要有监控。
+5. **MCP/脚本断裂**：header 切会话后需用户令牌/服务令牌；双轨窗口要有监控。
 6. **升级安全**：制品签名、设备令牌、灰度与回滚必须同时上线，不能只做下载。
 7. **周报变成二次填表**：必须自动草稿，只让责任人确认；否则前功尽弃。
 8. **无自动化测试**：P0a 起至少补登录/权限/列表/详情/验收/周报六条冒烟；否则多期叠加回归风险高。
+9. **链路数据漂移**：合并立项/补录 Issue/版本回填若只写 JSON 或只写新表，会出现“详情看得到、动态点不到”；必须迁移 + 双读校验。
+10. **Agent 越权/令牌泄露**：MCP 令牌按用户、可吊销、限流；高危动作默认关闭；审计要能还原“谁通过哪个 Agent 做了什么”。
 
 ### 8.3 剩余需要确认的问题
 
-业务拍板已全部确认，剩余是实施口径：
+业务拍板已全部确认，新增两项 Agent 边界需要确认，其余是实施口径：
 
-1. **升级设备认证**：建议设备令牌（每台一码，可吊销），备选 IP 白名单；影响灰度与安全。
-2. **制品存储位置**：建议本地磁盘起步，NAS 备份；多现场再上对象存储/CDN。
-3. **周报生成时点**：建议项目配置周期，默认次周一 02:00 生成，09:00 前确认；影响部门查看节奏。
+1. **Agent 审批/发布边界**：A 只允许草稿、提交、查询、非审批类更新，审批/发布/回滚必须人工（建议）；B 允许绑定真人令牌 + 显式确认后审批；C 全自动。影响审计责任与误操作风险。
+2. **MCP 令牌粒度**：A 每用户令牌（建议）；B 共享服务令牌；C 两者并存。影响权限边界与吊销能力。
+3. **升级设备认证**：建议设备令牌（每台一码，可吊销），备选 IP 白名单；影响灰度与安全。
+4. **制品存储位置**：建议本地磁盘起步，NAS 备份；多现场再上对象存储/CDN。
+5. **周报生成时点**：建议项目配置周期，默认次周一 02:00 生成，09:00 前确认；影响部门查看节奏。
 
 如无异议，按 P0a → P0b → P1 推进，P1.1 契约与 P0a 实际实现同步回写。
