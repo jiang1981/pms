@@ -579,7 +579,18 @@ function appendCheckpointLocked(projectId, milestoneId, body = {}, ctx = {}) {
        WHERE id = ?`
     ).run(checkDate, now, ctx.actor || 'system', confidence, now, row.id);
   } else if (result === 'missed') {
-    db.prepare("UPDATE projectMilestones SET status = 'missed', updatedAt = ? WHERE id = ?").run(now, row.id);
+    db.prepare("UPDATE projectMilestones SET status = 'missed', confidence = ?, updatedAt = ? WHERE id = ?").run(
+      confidence,
+      now,
+      row.id
+    );
+  } else {
+    // 点检结果同步里程碑「信心」字段（at_risk 等），否则详情读数不更新
+    db.prepare('UPDATE projectMilestones SET confidence = ?, updatedAt = ? WHERE id = ?').run(
+      confidence,
+      now,
+      row.id
+    );
   }
   const checkpoint = db.prepare('SELECT * FROM milestoneCheckpoints WHERE id = ?').get(Number(info.lastInsertRowid));
   auditMilestone(ctx, 'milestone_checkpoint', Number(projectId), row.id, null, {

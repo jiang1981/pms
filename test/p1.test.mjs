@@ -2792,20 +2792,64 @@ test('P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期', a
 
   const sunday = new Date('2026-12-20T10:00:00+08:00');
   const single = statusUpdateWindowOptions(sunday);
-  assert.equal(single.options.length, 1);
+  assert.equal(single.options.length, 2);
   assert.equal(single.options[0].key, 'current');
+  assert.equal(single.options[1].key, 'previous', '非周一也允许补交上一周期');
+  assert.equal(single.current.key, 'current', '非周一默认仍是本周');
 
   const projectId = await insertP2aProject('P2C-B3', { status: 'in_progress' });
   const rejected = await api(`/api/projects/${projectId}/status-updates`, {
     method: 'POST',
     body: {
-      periodStart: '2026-12-07',
+      periodStart: '2026-11-30',
       state: 'on_track',
-      summary: '尝试写入非当前周期应被拒绝'
+      summary: '尝试写入过早周期应被拒绝'
     }
   });
   assert.equal(rejected.status, 409);
   assert.equal(rejected.json.code, 'STATUS_UPDATE_PERIOD_CLOSED');
+
+  // P2 终验：补交上一期必须可保存（详情页入口随时可能出现）
+  const previous = statusUpdateWindowOptions().options.find((option) => option.key === 'previous');
+  assert.ok(previous, '应提供补交上一周期窗口');
+  const backfilled = await api(`/api/projects/${projectId}/status-updates`, {
+    method: 'POST',
+    body: {
+      periodStart: previous.periodStart,
+      state: 'on_track',
+      summary: '补交上一期项目周状态，窗口应允许保存'
+    }
+  });
+  assert.equal(backfilled.status, 200, JSON.stringify(backfilled.json));
+  assert.equal(backfilled.json.item.periodStart, previous.periodStart);
+});
+
+test('P2e-T10：里程碑点检同步信心字段并可在详情读到', async () => {
+  const projectId = await insertP2aProject('P2E-CONFIDENCE', { status: 'in_progress' });
+  const now = new Date().toISOString();
+  await execSql(
+    `INSERT INTO projectMilestones (projectId, name, status, confidence, source, createdAt, updatedAt)
+     VALUES (${projectId}, '信心同步里程碑', 'planned', 'medium', 'manual', '${now}', '${now}')`
+  );
+  const milestoneId = Number(
+    (await querySql(`SELECT id FROM projectMilestones WHERE projectId = ${projectId} ORDER BY id DESC LIMIT 1`))[0].id
+  );
+  const before = await api(`/api/projects/${projectId}/milestones`);
+  assert.equal(before.status, 200, JSON.stringify(before.json));
+  assert.equal(before.json.items.find((item) => item.id === milestoneId)?.confidence, 'medium');
+
+  const checkpoint = await api(`/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'at_risk', confidence: 'low', note: '风险上升' }
+  });
+  assert.equal(checkpoint.status, 201, JSON.stringify(checkpoint.json));
+
+  const after = await api(`/api/projects/${projectId}/milestones`);
+  assert.equal(
+    after.json.items.find((item) => item.id === milestoneId)?.confidence,
+    'low',
+    '点检信心必须写回 projectMilestones.confidence'
+  );
 });
 
 /* ------------------------------------------------------------------ */

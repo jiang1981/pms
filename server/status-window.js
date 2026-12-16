@@ -45,21 +45,18 @@ export function statusUpdateWeekWindow(now = new Date(), offsetWeeks = 0) {
 }
 
 /**
- * P2c：周一 09:00 后同时给出“补交上一周期”和“本周”两个窗口，默认补交上一周期。
- * 其他时刻只有本周窗口。
+ * P2c/P2 终验：始终给出“本周”和“补交上一周期”两个窗口，默认补交上一周期仅在
+ * 周一 09:00 后成立；其它时刻默认本周，但允许补交上一周期（详情页入口可能随时出现）。
  */
 export function statusUpdateWindowOptions(now = new Date()) {
   const thisWeek = statusUpdateWeekWindow(now, 0);
   const previousWeek = statusUpdateWeekWindow(now, -1);
   const mondayAfterNine = now.getDay() === 1 && now.getHours() >= 9;
-  const options = mondayAfterNine
-    ? [
-        { key: 'previous', label: '补交上一周期', ...previousWeek },
-        { key: 'current', label: '本周', ...thisWeek }
-      ]
-    : [{ key: 'current', label: '本周', ...thisWeek }];
+  const currentOption = { key: 'current', label: '本周', ...thisWeek };
+  const previousOption = { key: 'previous', label: '补交上一周期', ...previousWeek };
+  const options = mondayAfterNine ? [previousOption, currentOption] : [currentOption, previousOption];
   return {
-    current: mondayAfterNine ? { ...previousWeek, key: 'previous' } : { ...thisWeek, key: 'current' },
+    current: mondayAfterNine ? previousOption : currentOption,
     options
   };
 }

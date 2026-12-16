@@ -122,6 +122,7 @@ import { useToast } from '../components/Toast';
 import '../components/requirement-flow.css';
 
 import { DETAIL_TABS, resolveDetailTab, type DetailTab } from '../lib/detail-tabs';
+import { acceptanceDecision } from '../lib/acceptance-flow';
 
 /** 概览列表区块统一最多展示条数，超出截断并给「查看全部」，不再限高内部滚动 */
 const OVERVIEW_LIST_LIMIT = 5;
@@ -1280,7 +1281,7 @@ export default function ProjectDetail() {
     [id, tab, activityView, activityRange, activityType, activityPerson, activityLinked]
   );
   const recentActivity = useApi(
-    () => (tab === 'overview' ? api.getProjectActivity(id!, { size: 5 }) : Promise.resolve(null)),
+    () => (tab === 'overview' ? api.getProjectActivity(id!, { size: 3 }) : Promise.resolve(null)),
     [id, tab]
   );
   const delivery = useApi(
@@ -1344,21 +1345,31 @@ export default function ProjectDetail() {
   };
 
   /** P2e 交付页：批量通过 / 退回（退回必须填写原因） */
-  const decideAcceptances = async (ids: number[], result: 'approved' | 'returned', reason = '') => {
-    if (!ids.length) return;
-    if (result === 'returned' && !reason.trim()) {
+  const decideAcceptances = (ids: number[], result: 'approved' | 'returned', reason = '', confirmed = false) => {
+    const step = acceptanceDecision({ ids, result, reason, confirmed });
+    if (step.kind === 'noop') return;
+    if (step.kind === 'need-reason') {
       setReturnTarget(ids);
       return;
     }
-    if (result === 'approved' && ids.length > 1) {
+    if (step.kind === 'confirm') {
       setConfirmDialog({
-        title: `通过 ${ids.length} 项验收？`,
+        title: `通过 ${step.ids.length} 项验收？`,
         description: '通过后对应任务确认进度将变为 100%，该动作不可撤销。',
-        confirmLabel: `通过 ${ids.length} 项`,
-        onConfirm: () => decideAcceptances(ids, result, reason)
+        confirmLabel: `通过 ${step.ids.length} 项`,
+        // 确认后直接执行，不能再回到确认分支（否则弹窗自循环）
+        onConfirm: () => decideAcceptances(step.ids, result, reason, true)
       });
       return;
     }
+    void runAcceptanceDecision(step.ids, result, reason);
+  };
+
+  const runAcceptanceDecision = async (
+    ids: number[],
+    result: 'approved' | 'returned',
+    reason = ''
+  ) => {
     const titleById = new Map(
       [...(delivery.data?.acceptance.pending ?? []), ...(delivery.data?.acceptance.returned ?? [])].map((item) => [
         item.id,
@@ -2940,7 +2951,7 @@ export default function ProjectDetail() {
         <>
       {/* P2a 详情头骨架：结论 + 下一步 + 4 个读数（服务端 summary 统一下发，1440×900 首屏可见） */}
       {brief ? (
-        <section className="panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[13px]" aria-labelledby="project-brief-title">
+        <section className="overview-panel panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[13px]" aria-labelledby="project-brief-title">
           <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
             <div className="min-w-[260px] flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -2996,7 +3007,7 @@ export default function ProjectDetail() {
       ) : null}
       {/* P2b 项目周状态：一句话叙事，不覆盖健康分；周五 18:00 截止 */}
       {brief ? (
-        <section className="panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[11px]" aria-label="项目周状态">
+        <section className="overview-panel panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[11px]" aria-label="项目周状态">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <span className="text-[11px] font-[650] tracking-[0.04em] text-[var(--ink-400)]">WEEKLY STATUS</span>
@@ -3058,7 +3069,7 @@ export default function ProjectDetail() {
         </section>
       ) : null}
       {/* P2e 概览固定顺序：结论 + 下一步 + 4 读数（上方）→ 今日待办 → 最近动态 → 折叠的进度/资源 */}
-      <section className="panel mb-[14px] min-w-0" aria-labelledby="today-todo-title">
+      <section className="overview-panel panel mb-[14px] min-w-0" aria-labelledby="today-todo-title">
         <DetailCardHead
           kicker="TODAY"
           title="今日待办"
@@ -3073,7 +3084,7 @@ export default function ProjectDetail() {
             )
           }
         />
-        <div className="px-[var(--overview-list-inset)] pt-[14px] pb-[15px]">
+        <div className="overview-today-body px-[var(--overview-list-inset)] pt-[14px] pb-[15px]">
           {overviewFeed.error ? (
             <ErrorBlock message={overviewFeed.error} onRetry={overviewFeed.reload} />
           ) : todayItems.length ? (
@@ -3101,7 +3112,7 @@ export default function ProjectDetail() {
         </div>
       </section>
 
-      <section className="panel mb-[14px] min-w-0" aria-labelledby="recent-activity-title">
+      <section className="overview-panel panel mb-[14px] min-w-0" aria-labelledby="recent-activity-title">
         <DetailCardHead
           kicker="ACTIVITY"
           title="最近动态"
@@ -3114,14 +3125,14 @@ export default function ProjectDetail() {
             </button>
           }
         />
-        <div className="px-[var(--overview-list-inset)] pt-[14px] pb-[15px]">
+        <div className="overview-activity-body px-[var(--overview-list-inset)] pt-[14px] pb-[15px]">
           {recentActivity.error ? (
             <ErrorBlock message={recentActivity.error} onRetry={recentActivity.reload} />
           ) : recentActivity.loading && !recentActivity.data ? (
             <LoadingBlock label="加载最近动态…" />
           ) : recentActivity.data?.items?.length ? (
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {recentActivity.data.items.slice(0, 5).map((event) => (
+              {recentActivity.data.items.slice(0, 3).map((event) => (
                 <li key={event.id} className="flex items-center gap-2 rounded-[8px] px-1 py-1.5">
                   <span className="inline-flex h-[20px] shrink-0 items-center rounded-full bg-[var(--surface-muted)] px-2 text-[11px] font-[650] text-[var(--ink-600)]">
                     {event.groupLabel}

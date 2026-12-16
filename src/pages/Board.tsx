@@ -207,6 +207,14 @@ function DrillDrawer({
   const data = drill.data;
   const [dirty, setDirty] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** X / 关闭按钮与 Esc、遮罩共用同一脏态拦截 */
+  const requestClose = () => {
+    if (!dirty) {
+      onClose();
+      return;
+    }
+    setConfirmOpen(true);
+  };
   return (
     <Drawer
       open
@@ -232,7 +240,7 @@ function DrillDrawer({
               </div>
             ) : null}
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="关闭">
+          <button className="icon-button" onClick={requestClose} aria-label="关闭">
             <X size={16} />
           </button>
         </header>
