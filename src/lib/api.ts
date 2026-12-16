@@ -98,10 +98,14 @@ import type {
   AuditRowV2,
   DataScopeOption,
   DepartmentOption,
+  EntityGraphPayload,
+  EntityLinksPayload,
+  EntityType,
   LegacyMirrorResult,
   MenuPayload,
   MenuRow,
   PermissionGroup,
+  ProjectRequirementsPayload,
   SystemUserRowV2,
   TokenIssuePayload,
   TokenRow,
@@ -1388,7 +1392,55 @@ export const api = {
     return request<{ items: AuditRowV2[]; total: number; page: number; pageSize: number }>(
       `/api/system/audit-logs${suffix ? `?${suffix}` : ''}`
     );
-  }
+  },
+
+  /* ---------- P2d 可追溯链路 ---------- */
+  getEntityLinks: (
+    type: EntityType,
+    id: number | string,
+    query: { types?: string; direction?: 'in' | 'out' | 'both'; page?: number; size?: number } = {}
+  ) => {
+    const params = new URLSearchParams({ depth: '1' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityLinksPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  getEntityGraph: (type: EntityType, id: number | string, query: { types?: string } = {}) => {
+    const params = new URLSearchParams({ depth: '2' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityGraphPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  createEntityLink: (
+    type: EntityType,
+    id: number | string,
+    input: { targetType: EntityType; targetId: number; relation: string; note?: string; isPrimary?: boolean }
+  ) => request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+    `/api/entities/${type}/${id}/links`,
+    json('POST', input)
+  ),
+  deleteEntityLink: (
+    type: EntityType,
+    id: number | string,
+    relation: string,
+    targetType: EntityType,
+    targetId: number
+  ) =>
+    request<void>(
+      `/api/entities/${type}/${id}/links/${encodeURIComponent(`${relation}:${targetType}:${targetId}`)}`,
+      json('DELETE')
+    ),
+  getProjectRequirements: (projectId: number | string) =>
+    request<ProjectRequirementsPayload>(`/api/projects/${projectId}/requirements`),
+  addProjectRequirement: (projectId: number | string, input: { requirementId: number; isPrimary?: boolean; note?: string }) =>
+    request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+      `/api/projects/${projectId}/requirements`,
+      json('POST', input)
+    ),
+  removeProjectRequirement: (projectId: number | string, requirementId: number) =>
+    request<void>(`/api/projects/${projectId}/requirements/${requirementId}`, json('DELETE'))
 };
 
 export function attachmentUrl(storedName: string) {

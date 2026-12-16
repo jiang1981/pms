@@ -23,7 +23,8 @@ const TABLES = [
   'milestoneCheckpoints',
   'projectStatusUpdates',
   'managementCheckins',
-  'managementCheckinReminders'
+  'managementCheckinReminders',
+  'projectRequirements'
 ];
 
 async function openDb(file) {

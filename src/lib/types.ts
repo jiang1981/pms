@@ -794,6 +794,10 @@ export interface Issue {
   statusMeta: { label: string; tone: Tone };
   isOverdue: boolean;
   daysLeft: number | null;
+  requirementId?: number | null;
+  taskId?: number | null;
+  softwareVersionId?: number | null;
+  links?: IssueLinkSummary;
 }
 
 export interface IssueCounts {
@@ -3215,4 +3219,84 @@ export interface ApprovalFlowsPayload {
 export interface LegacyMirrorResult {
   status: 'mirrored' | 'skipped' | 'no-legacy';
   reason?: string;
+}
+
+/* ---------- P2d 可追溯链路 ---------- */
+
+export type EntityType =
+  | 'requirement'
+  | 'project'
+  | 'task'
+  | 'issue'
+  | 'version'
+  | 'milestone'
+  | 'software'
+  | 'approval';
+
+export interface EntityRef {
+  type: EntityType;
+  id: number;
+  code?: string | null;
+  title: string;
+  status?: string | null;
+  href: string;
+  projectId?: number | null;
+}
+
+export interface EntityLinkItem extends EntityRef {
+  relation: string;
+  direction: 'in' | 'out';
+  meta: Record<string, unknown>;
+}
+
+export interface EntityLinkGroups {
+  type: EntityType;
+  count: number;
+}
+
+export interface EntityLinksPayload {
+  root: EntityRef;
+  links: EntityLinkItem[];
+  groups: EntityLinkGroups[];
+  total: number;
+  page: number;
+  size: number;
+  truncated: boolean;
+  permissions: { canLink: boolean; canUnlink: boolean };
+  generatedAt: string;
+}
+
+export interface EntityGraphPayload {
+  root: EntityRef;
+  nodes: (EntityRef & { depth: number })[];
+  edges: { from: string; to: string; relation: string }[];
+  truncated: boolean;
+  limits: { maxNodes: number; maxEdges: number };
+}
+
+export interface ProjectRequirementItem {
+  requirementId: number;
+  code: string;
+  title: string;
+  status: string;
+  isPrimary: boolean;
+  proposer: string;
+  expectedDate: string | null;
+  linkedBy: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface ProjectRequirementsPayload {
+  items: ProjectRequirementItem[];
+  primaryRequirementId: number | null;
+  legacy: { requirementId: number | null; mergedRequirementIds: number[]; inSync: boolean };
+  permissions: { canLink: boolean; canUnlink: boolean };
+}
+
+/** Issue 关联摘要随详情/列表一起返回 */
+export interface IssueLinkSummary {
+  requirement: { id: number; code: string; title: string; status: string } | null;
+  task: { id: number; title: string; status: string; projectId: number | null } | null;
+  version: { id: number; version: string; status: string } | null;
 }

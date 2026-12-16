@@ -25,6 +25,7 @@ import DetailKicker from '../components/DetailKicker';
 import IssueFormModal from '../components/IssueFormModal';
 import IssueNotes from '../components/IssueNotes';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import TraceLinksPanel from '../components/TraceLinksPanel';
 import {
   STAGE_CELL,
   STAGE_FACT,
@@ -201,7 +202,20 @@ export default function IssueDetail() {
       { label: '初始类型', value: initialType },
       { label: '初始严重程度', value: initialSeverity },
       { label: '关联项目', value: projectFact },
-      { label: '关联需求', value: '未记录（Issue 无需求关联字段）' }
+      {
+        label: '关联需求',
+        value: issue.links?.requirement
+          ? `${issue.links.requirement.code} · ${issue.links.requirement.title}`
+          : '未关联需求'
+      },
+      {
+        label: '关联任务',
+        value: issue.links?.task ? issue.links.task.title : '未关联任务'
+      },
+      {
+        label: '修复版本',
+        value: issue.links?.version ? issue.links.version.version : '未关联版本'
+      }
     ],
     extra: issue.projectId ? (
       <Link
@@ -844,6 +858,8 @@ export default function IssueDetail() {
 
           {/* 处理记录输入区留在概览，作为协作入口；历程 tab 只读留痕 */}
           <IssueNotes issueId={issue.id} notes={notes} toast={toast} onChanged={reload} />
+
+          <TraceLinksPanel type="issue" id={issue.id} types="project,requirement,task,version" />
             </>
           )}
 

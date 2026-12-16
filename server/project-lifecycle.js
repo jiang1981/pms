@@ -707,14 +707,25 @@ export function unfinishedLeaves(tasks) {
   return leafTasks(tasks).filter((task) => Number(task.progress) < 100);
 }
 
-/** 项目完成时，把该项目关联（含合并立项）的需求进度自动推进为「已完成」 */
-export function syncRequirementCompletion(project) {
-  if (project.status !== 'completed') return 0;
-  const ids = new Set(
+/** P2d：关系表优先、旧列兜底，避免回填前后行为分叉 */
+export function projectRequirementIds(project) {
+  const ids = db
+    .prepare('SELECT requirementId FROM projectRequirements WHERE projectId = ?')
+    .all(project.id)
+    .map((row) => Number(row.requirementId))
+    .filter((value) => Number.isInteger(value) && value > 0);
+  if (ids.length) return new Set(ids);
+  return new Set(
     [project.requirementId, ...safeJson(project.mergedRequirementIds, [])]
       .map((value) => Number(value))
       .filter((value) => Number.isFinite(value) && value > 0)
   );
+}
+
+/** 项目完成时，把该项目关联（含合并立项）的需求进度自动推进为「已完成」 */
+export function syncRequirementCompletion(project) {
+  if (project.status !== 'completed') return 0;
+  const ids = projectRequirementIds(project);
   if (!ids.size) return 0;
   const now = new Date().toISOString();
   let count = 0;
@@ -765,11 +776,7 @@ export function notifyReleaseHint(project, operator = '') {
     .prepare('SELECT COUNT(*) AS count FROM softwareVersions WHERE projectId = ?')
     .get(project.id).count;
   if (linked) return 0;
-  const ids = new Set(
-    [project.requirementId, ...safeJson(project.mergedRequirementIds, [])]
-      .map((value) => Number(value))
-      .filter((value) => Number.isFinite(value) && value > 0)
-  );
+  const ids = projectRequirementIds(project);
   const recipients = new Set([project.owner].filter(Boolean));
   for (const id of ids) {
     const proposer = db.prepare('SELECT proposer FROM requirements WHERE id = ?').get(id)?.proposer;

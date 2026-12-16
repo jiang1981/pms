@@ -2792,3 +2792,265 @@ test('P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期', a
   assert.equal(rejected.status, 409);
   assert.equal(rejected.json.code, 'STATUS_UPDATE_PERIOD_CLOSED');
 });
+
+/* ------------------------------------------------------------------ */
+/* P2d 可追溯链路                                                       */
+/* ------------------------------------------------------------------ */
+
+async function restartServer() {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => child.once('exit', resolve));
+  }
+  spawnServer();
+  await waitForHealth();
+}
+
+async function p2dRequirement(code, status = 'approved') {
+  await execSql(
+    `INSERT INTO requirements (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria, status, createdAt, updatedAt)
+     VALUES ('${code}', 'P2d 链路需求 ${code}', '', '业务需求', 'P2', '内部提出', '陈晨', '', '', '${status}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z')`
+  );
+  const rows = await querySql(`SELECT id FROM requirements WHERE code = '${code}'`);
+  return Number(rows[0].id);
+}
+
+test('P2d-T1：关系表回填、Issue 唯一需求回填与逐项目对账 100%', async () => {
+  const owner = await adminDisplayName();
+  const reqA = await p2dRequirement('P2D-REQ-A');
+  const reqB = await p2dRequirement('P2D-REQ-B');
+  const reqC = await p2dRequirement('P2D-REQ-C');
+  await execSql(`
+    INSERT INTO projects (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, createdAt, updatedAt)
+    VALUES ('P2D-T1-MULTI', 'P2d 多需求回填', '', '', ${reqA}, '[${reqB},${reqB}]', '${owner}', 'in_progress', 'P2', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, createdAt, updatedAt)
+    VALUES ('P2D-ISS-MULTI', last_insert_rowid(), '多需求项目 Issue', 'x', 'risk', 'P2', 'open', '${owner}', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    INSERT INTO projects (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, createdAt, updatedAt)
+    VALUES ('P2D-T1-SINGLE', 'P2d 单需求回填', '', '', ${reqC}, '[]', '${owner}', 'in_progress', 'P2', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, createdAt, updatedAt)
+    VALUES ('P2D-ISS-SINGLE', last_insert_rowid(), '单需求项目 Issue', 'x', 'risk', 'P2', 'open', '${owner}', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+  `);
+  const multi = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T1-MULTI'"))[0].id);
+  const single = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T1-SINGLE'"))[0].id);
+
+  await restartServer();
+  await loginAs('admin', adminPassword);
+
+  const multiLinks = await querySql(
+    `SELECT requirementId, isPrimary FROM projectRequirements WHERE projectId = ${multi} ORDER BY isPrimary DESC, id`
+  );
+  assert.equal(multiLinks.length, 2, '主需求 + 合并需求都应回填（重复 ID 去重）');
+  assert.equal(Number(multiLinks[0].isPrimary), 1);
+  assert.equal(Number(multiLinks[0].requirementId), reqA);
+  assert.equal(Number(multiLinks[1].requirementId), reqB);
+
+  const singleLinks = await querySql(
+    `SELECT requirementId, isPrimary FROM projectRequirements WHERE projectId = ${single}`
+  );
+  assert.equal(singleLinks.length, 1);
+  assert.equal(Number(singleLinks[0].isPrimary), 1);
+
+  const issues = await querySql(
+    `SELECT code, requirementId FROM issues WHERE code IN ('P2D-ISS-MULTI', 'P2D-ISS-SINGLE')`
+  );
+  const multiIssue = issues.find((row) => row.code === 'P2D-ISS-MULTI');
+  const singleIssue = issues.find((row) => row.code === 'P2D-ISS-SINGLE');
+  assert.equal(multiIssue.requirementId, null, '多需求项目不得误填 Issue 需求');
+  assert.equal(Number(singleIssue.requirementId), reqC, '唯一需求项目应回填 Issue');
+
+  const reportRows = await querySql("SELECT value FROM schemaMeta WHERE key = 'p2.trace.backfill'");
+  const report = JSON.parse(reportRows[0].value);
+  assert.equal(report.reconciliation.mismatched, 0, '关系表与旧列必须 100% 对账');
+  assert.ok(report.issueBackfilled >= 1);
+
+  // 幂等：再次重启不新增关系、不重复事件
+  const before = Number((await querySql('SELECT COUNT(*) AS count FROM projectRequirements'))[0].count);
+  await restartServer();
+  await loginAs('admin', adminPassword);
+  const after = Number((await querySql('SELECT COUNT(*) AS count FROM projectRequirements'))[0].count);
+  assert.equal(after, before, '迁移重复执行不得重复回填');
+
+  const listed = await api(`/api/projects/${single}/requirements`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  assert.equal(listed.json.primaryRequirementId, reqC);
+  assert.equal(listed.json.items.find((item) => item.requirementId === reqC).isPrimary, true);
+  assert.equal(listed.json.legacy.inSync, true);
+});
+
+test('P2d-T2：links 权限裁剪（可见根 + 不可见相邻实体不返回不计数）', async () => {
+  const owner = await adminDisplayName();
+
+  const guest = await createUser('P2D链路访客', 'guest');
+  // 访客是成员（项目可见），但 self 档位下项目内他人 Issue 不可见 → 相邻实体被裁剪
+  await execSql(`
+    INSERT INTO projects (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, createdAt, updatedAt)
+    VALUES ('P2D-T2-MEMBER', 'P2d 成员项目', '', '', NULL, '[]', '${owner}', 'in_progress', 'P2', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+    VALUES (last_insert_rowid(), ${guest.id}, 'P2D链路访客', 'member', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, createdAt, updatedAt)
+    VALUES ('P2D-ISS-HIDDEN', last_insert_rowid(), '成员看不到的 Issue', 'x', 'risk', 'P2', 'open', '${owner}', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+  `);
+  const memberProject = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T2-MEMBER'"))[0].id);
+  const hiddenIssue = Number((await querySql("SELECT id FROM issues WHERE code = 'P2D-ISS-HIDDEN'"))[0].id);
+  const invisibleProject = Number(
+    (await querySql("SELECT id FROM projects WHERE code = 'P2D-T1-SINGLE'"))[0].id
+  );
+
+  const adminHidden = await api(`/api/entities/project/${memberProject}/links`);
+  assert.equal(adminHidden.status, 200);
+  assert.ok(
+    adminHidden.json.links.some((item) => item.type === 'issue' && item.id === hiddenIssue),
+    '管理员应看到项目内 Issue'
+  );
+
+  await withUser(guest, async () => {
+    const denied = await api(`/api/entities/project/${invisibleProject}/links`);
+    assert.equal(denied.status, 404, JSON.stringify(denied.json));
+    assert.equal(denied.json.code, 'ENTITY_NOT_FOUND');
+
+    const trimmed = await api(`/api/entities/project/${memberProject}/links`);
+    assert.equal(trimmed.status, 200, JSON.stringify(trimmed.json));
+    assert.equal(trimmed.json.root.type, 'project');
+    assert.equal(
+      trimmed.json.links.some((item) => item.type === 'issue'),
+      false,
+      '不可见 Issue 不得出现在链路中'
+    );
+    assert.deepEqual(trimmed.json.groups, [], '被裁剪实体不计入分组计数');
+  });
+});
+
+test('P2d-T3：depth 上限、类型白名单与八类实体解析', async () => {
+  const invalid = await api('/api/entities/project/1/links?depth=3');
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.code, 'INVALID_ARGUMENT');
+
+  const unknown = await api('/api/entities/foo/1/links');
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.json.code, 'LINK_TYPE_INVALID');
+
+  const projectId = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T1-SINGLE'"))[0].id);
+  const graph = await api(`/api/entities/project/${projectId}/links?depth=2`);
+  assert.equal(graph.status, 200, JSON.stringify(graph.json));
+  assert.equal(graph.json.limits.maxNodes, 50);
+  assert.equal(graph.json.limits.maxEdges, 100);
+  assert.ok(graph.json.nodes.length <= 50);
+  assert.ok(graph.json.edges.length <= 100);
+  assert.equal(typeof graph.json.truncated, 'boolean');
+  assert.ok(graph.json.edges.every((edge) => edge.from.includes(':') && edge.to.includes(':')));
+
+  const requirementId = Number((await querySql("SELECT id FROM requirements WHERE code = 'P2D-REQ-C'"))[0].id);
+  const requirementLinks = await api(`/api/entities/requirement/${requirementId}/links`);
+  assert.equal(requirementLinks.status, 200);
+  assert.ok(requirementLinks.json.root.href.startsWith('/requirements/'));
+
+  const issueId = Number((await querySql("SELECT id FROM issues WHERE code = 'P2D-ISS-SINGLE'"))[0].id);
+  const issueLinks = await api(`/api/entities/issue/${issueId}/links`);
+  assert.equal(issueLinks.status, 200);
+  assert.ok(issueLinks.json.root.href.startsWith('/issues/'));
+  assert.ok(issueLinks.json.links.some((item) => item.type === 'requirement'), 'Issue 应解析出关联需求');
+
+  const version = (await querySql('SELECT id, softwareId FROM softwareVersions ORDER BY id LIMIT 1'))[0];
+  const versionLinks = await api(`/api/entities/version/${Number(version.id)}/links`);
+  assert.equal(versionLinks.status, 200, JSON.stringify(versionLinks.json));
+  assert.ok(versionLinks.json.root.href.includes('/software/'));
+
+  const softwareLinks = await api(`/api/entities/software/${Number(version.softwareId)}/links`);
+  assert.equal(softwareLinks.status, 200);
+  assert.ok(softwareLinks.json.links.some((item) => item.type === 'version'));
+
+  const task = (await querySql('SELECT id FROM tasks ORDER BY id LIMIT 1'))[0];
+  const taskLinks = await api(`/api/entities/task/${Number(task.id)}/links`);
+  assert.equal(taskLinks.status, 200);
+  assert.ok(taskLinks.json.links.some((item) => item.type === 'project'));
+
+  const milestone = (await querySql('SELECT id FROM projectMilestones ORDER BY id LIMIT 1'))[0];
+  if (milestone) {
+    const milestoneLinks = await api(`/api/entities/milestone/${Number(milestone.id)}/links`);
+    assert.equal(milestoneLinks.status, 200);
+    assert.ok(milestoneLinks.json.links.some((item) => item.type === 'project'));
+  }
+
+  const approval = (await querySql('SELECT id FROM approvalInstances ORDER BY id LIMIT 1'))[0];
+  if (approval) {
+    const approvalLinks = await api(`/api/entities/approval/${Number(approval.id)}/links`);
+    assert.equal(approvalLinks.status, 200);
+  }
+
+  // 开关默认开启，环境变量关闭时只影响入口
+  assert.equal(p2Flag('trace'), true);
+  process.env.PMS_P2_TRACE = '0';
+  assert.equal(p2Flag('trace'), false);
+  delete process.env.PMS_P2_TRACE;
+});
+
+test('P2d-T4：四类实体跳转、链路写入与主需求解除保护', async () => {
+  const single = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T1-SINGLE'"))[0].id);
+  const reqC = Number((await querySql("SELECT id FROM requirements WHERE code = 'P2D-REQ-C'"))[0].id);
+  const reqB = Number((await querySql("SELECT id FROM requirements WHERE code = 'P2D-REQ-B'"))[0].id);
+
+  const linked = await api(`/api/entities/project/${single}/links`, {
+    method: 'POST',
+    body: { targetType: 'requirement', targetId: reqB, relation: 'projectRequirement', note: '回归关联' }
+  });
+  assert.equal(linked.status, 201, JSON.stringify(linked.json));
+
+  const duplicated = await api(`/api/entities/project/${single}/links`, {
+    method: 'POST',
+    body: { targetType: 'requirement', targetId: reqB, relation: 'projectRequirement' }
+  });
+  assert.equal(duplicated.status, 409);
+  assert.equal(duplicated.json.code, 'LINK_EXISTS');
+
+  const legacy = await querySql(`SELECT mergedRequirementIds FROM projects WHERE id = ${single}`);
+  assert.ok(JSON.parse(legacy[0].mergedRequirementIds).map(Number).includes(reqB), '旧列需双写');
+
+  const notAllowed = await api(`/api/entities/project/${single}/links`, {
+    method: 'POST',
+    body: { targetType: 'issue', targetId: 1, relation: 'projectIssue' }
+  });
+  assert.equal(notAllowed.status, 400);
+  assert.equal(notAllowed.json.code, 'LINK_NOT_ALLOWED');
+
+  // Issue 关联需求：项目已关联该需求，允许写入并生成链路事件
+  const issueId = Number((await querySql("SELECT id FROM issues WHERE code = 'P2D-ISS-SINGLE'"))[0].id);
+  const patched = await api(`/api/issues/${issueId}`, {
+    method: 'PATCH',
+    body: { requirementId: reqB }
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  assert.equal(patched.json.issue.links.requirement.id, reqB);
+  const events = await querySql(
+    `SELECT COUNT(*) AS count FROM activityEvents WHERE type = 'issue.linked' AND scopeId = '${issueId}'`
+  );
+  assert.ok(Number(events[0].count) >= 1, 'Issue 关联变更需写 activityEvents');
+
+  const issueLinks = await api(`/api/entities/issue/${issueId}/links`);
+  assert.equal(issueLinks.status, 200);
+  const types = new Set(issueLinks.json.links.map((item) => item.type));
+  assert.ok(types.has('project') && types.has('requirement'));
+
+  const primaryBlocked = await api(
+    `/api/entities/project/${single}/links/${encodeURIComponent(`projectRequirement:requirement:${reqC}`)}`,
+    { method: 'DELETE' }
+  );
+  assert.equal(primaryBlocked.status, 409);
+  assert.equal(primaryBlocked.json.code, 'PRIMARY_REQUIREMENT_REQUIRED');
+
+  const unlinkMerged = await api(
+    `/api/entities/project/${single}/links/${encodeURIComponent(`projectRequirement:requirement:${reqB}`)}`,
+    { method: 'DELETE' }
+  );
+  assert.equal(unlinkMerged.status, 204);
+
+  // 解除主需求（此时仅剩一条）后旧列同步清空
+  const unlinkPrimary = await api(
+    `/api/entities/project/${single}/links/${encodeURIComponent(`projectRequirement:requirement:${reqC}`)}`,
+    { method: 'DELETE' }
+  );
+  assert.equal(unlinkPrimary.status, 204);
+  const cleared = await querySql(`SELECT requirementId FROM projects WHERE id = ${single}`);
+  assert.equal(cleared[0].requirementId, null);
+  const remaining = await querySql(`SELECT COUNT(*) AS count FROM projectRequirements WHERE projectId = ${single}`);
+  assert.equal(Number(remaining[0].count), 0);
+});

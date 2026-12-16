@@ -41,6 +41,7 @@ import RequirementForm, { type RequirementFormSubmitInput } from '../components/
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import TraceLinksPanel from '../components/TraceLinksPanel';
 import DetailKicker from '../components/DetailKicker';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
@@ -1600,6 +1601,12 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
+
+          <TraceLinksPanel
+            type="requirement"
+            id={requirement.id}
+            types="project,issue,version,approval"
+          />
             </>
           )}
 

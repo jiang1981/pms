@@ -191,7 +191,7 @@ import {
   queryError
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
-import { auditContext, emitActivity, listActivity } from './audit-write.js';
+import { auditContext, auditWrite, emitActivity, listActivity } from './audit-write.js';
 import { loadProjectSummary } from './project-summary.js';
 import {
   appendCheckpoint,
@@ -210,6 +210,15 @@ import {
   getManagementCheckins,
   runManagementCheckinReminders
 } from './management-checkin-service.js';
+import {
+  addProjectRequirement,
+  buildEntityLinks,
+  createEntityLink,
+  deleteEntityLink,
+  listProjectRequirements,
+  removeProjectRequirement,
+  validateIssueLinks
+} from './entity-links.js';
 import {
   allowedBizTypesOf,
   approve,
@@ -557,9 +566,15 @@ const LICENSE_TYPES = ['永久授权', '订阅授权', '试用授权', '开源�
 function issueRows() {
   return db
     .prepare(
-      `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus
+      `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
+              r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
+              t.title AS taskTitle, t.status AS taskStatus,
+              v.version AS versionLabel, v.status AS versionStatus
        FROM issues i
        LEFT JOIN projects p ON p.id = i.projectId
+       LEFT JOIN requirements r ON r.id = i.requirementId
+       LEFT JOIN tasks t ON t.id = i.taskId
+       LEFT JOIN softwareVersions v ON v.id = i.softwareVersionId
        ORDER BY i.updatedAt DESC`
     )
     .all();
@@ -575,7 +590,33 @@ function issueView(issue) {
     typeLabel: ISSUE_TYPES[issue.type]?.label || '风险',
     statusMeta: ISSUE_STATUS[issue.status] || ISSUE_STATUS.open,
     isOverdue: Boolean(active && issue.dueDate && issue.dueDate < today),
-    daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null
+    daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null,
+    // 关联摘要供列表/详情直接渲染，避免首屏再发 links 请求
+    links: {
+      requirement: issue.requirementId
+        ? {
+            id: Number(issue.requirementId),
+            code: issue.requirementCode || '',
+            title: issue.requirementTitle || '',
+            status: issue.requirementStatus || ''
+          }
+        : null,
+      task: issue.taskId
+        ? {
+            id: Number(issue.taskId),
+            title: issue.taskTitle || '',
+            status: issue.taskStatus || '',
+            projectId: issue.projectId ?? null
+          }
+        : null,
+      version: issue.softwareVersionId
+        ? {
+            id: Number(issue.softwareVersionId),
+            version: issue.versionLabel || '',
+            status: issue.versionStatus || ''
+          }
+        : null
+    }
   };
 }
 
@@ -3852,6 +3893,16 @@ app.post(
         ).run(result.lastInsertRowid, now, row.id);
       }
 
+      // P2d：关系表是唯一关系源，旧列同时双写一个迭代（契约 T2）
+      const linkRequirement = db.prepare(
+        `INSERT OR IGNORE INTO projectRequirements
+         (projectId, requirementId, isPrimary, linkedBy, note, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, '', ?, ?)`
+      );
+      linked.forEach((row, index) => {
+        linkRequirement.run(result.lastInsertRowid, row.id, index === 0 ? 1 : 0, req.actorName, now, now);
+      });
+
       // 项目日期由任务日期派生：先自底向上收敛父任务，再按所有任务的最早开始/最晚截止更新项目
       recalcTaskDatesForProject(result.lastInsertRowid);
       recalcProjectDates(result.lastInsertRowid);
@@ -5988,6 +6039,64 @@ app.post(
   })
 );
 
+// P2d 可追溯链路：关闭 PMS_P2_TRACE 后新入口整体 404，已产生的数据保留
+app.use('/api/entities', (req, res, next) => {
+  if (p2Flag('trace')) return next();
+  next(httpError(404, '可追溯链路已关闭', { code: 'P2_TRACE_DISABLED' }));
+});
+app.use('/api/projects/:id/requirements', (req, res, next) => {
+  if (p2Flag('trace')) return next();
+  next(httpError(404, '可追溯链路已关闭', { code: 'P2_TRACE_DISABLED' }));
+});
+
+app.get(
+  '/api/entities/:type/:id/links',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildEntityLinks(req, req.params.type, req.params.id, req.query));
+  })
+);
+
+app.post(
+  '/api/entities/:type/:id/links',
+  route((req, res) => {
+    res.status(201).json({
+      link: createEntityLink(req, req.params.type, req.params.id, req.body || {})
+    });
+  })
+);
+
+app.delete(
+  '/api/entities/:type/:id/links/:linkId',
+  route((req, res) => {
+    deleteEntityLink(req, req.params.type, req.params.id, req.params.linkId);
+    res.status(204).end();
+  })
+);
+
+app.get(
+  '/api/projects/:id/requirements',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listProjectRequirements(req, req.params.id));
+  })
+);
+
+app.post(
+  '/api/projects/:id/requirements',
+  route((req, res) => {
+    res.status(201).json({ link: addProjectRequirement(req, req.params.id, req.body || {}) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/requirements/:requirementId',
+  route((req, res) => {
+    removeProjectRequirement(req, req.params.id, req.params.requirementId);
+    res.status(204).end();
+  })
+);
+
 // P2 回滚开关：关闭后新入口整体不可用，已产生的数据保留
 app.use('/api/projects/:id/milestones', (req, res, next) => {
   if (p2Flag('milestone')) return next();
@@ -6451,6 +6560,14 @@ app.post(
       if (!project) throw httpError(404, '关联项目不存在');
       assertProjectVisible(req, projectId);
     }
+    // 链路字段：只传任务时自动补项目；需求必须已关联项目；版本跨项目仅提示不阻断
+    const links = validateIssueLinks(req, {
+      projectId,
+      requirementId: body.requirementId,
+      taskId: body.taskId,
+      softwareVersionId: body.softwareVersionId
+    });
+    projectId = links.projectId;
 
     const now = new Date().toISOString();
     const code = nextCode('issues', 'ISS', new Date().getFullYear());
@@ -6461,13 +6578,16 @@ app.post(
     const result = db
       .prepare(
         `INSERT INTO issues
-         (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+         (code, projectId, requirementId, taskId, softwareVersionId, title, description, type, severity, status, owner, reporter, dueDate,
           resolution, resolvedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, '', NULL, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, '', NULL, ?, ?)`
       )
       .run(
         code,
         projectId,
+        links.requirementId,
+        links.taskId,
+        links.softwareVersionId,
         title,
         description,
         Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : 'risk',
@@ -6478,6 +6598,33 @@ app.post(
         now,
         now
       );
+    if (links.requirementId || links.taskId || links.softwareVersionId) {
+      emitActivity({
+        scopeType: 'issue',
+        scopeId: String(result.lastInsertRowid),
+        projectId,
+        type: 'issue.linked',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: {
+          target: {
+            type: links.requirementId ? 'requirement' : links.taskId ? 'task' : 'version',
+            id: links.requirementId || links.taskId || links.softwareVersionId
+          },
+          requirementId: links.requirementId,
+          taskId: links.taskId,
+          softwareVersionId: links.softwareVersionId
+        },
+        createdAt: now
+      });
+      auditWrite({
+        ...req.auditContext,
+        action: 'link_issue_entity',
+        entityType: 'issue',
+        entityId: String(result.lastInsertRowid),
+        detail: `创建时关联需求 ${links.requirementId || '-'} / 任务 ${links.taskId || '-'} / 版本 ${links.softwareVersionId || '-'}`
+      });
+    }
 
     const issue = issueRows().find((item) => item.id === Number(result.lastInsertRowid));
     logIssueEvent(Number(result.lastInsertRowid), req.actorName, 'create', {
@@ -6506,7 +6653,18 @@ app.patch(
 
     // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
     // 状态流转与解决说明属于协作动作，仍按 issue:update 权限放行。
-    const INFO_FIELDS = ['title', 'description', 'type', 'severity', 'projectId', 'dueDate', 'owner'];
+    const INFO_FIELDS = [
+      'title',
+      'description',
+      'type',
+      'severity',
+      'projectId',
+      'dueDate',
+      'owner',
+      'requirementId',
+      'taskId',
+      'softwareVersionId'
+    ];
     const touchesInfo = INFO_FIELDS.some((field) => body[field] !== undefined);
     const ownerInput = text(body.owner);
     const touchesCollaboration = body.status !== undefined || body.resolution !== undefined;
@@ -6536,6 +6694,9 @@ app.patch(
     const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
     const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
+    // 链路字段：与创建同一套校验；只改关联项时项目保持不变
+    const links = validateIssueLinks(req, body, existing);
+    projectId = links.projectId;
     // 负责人：提交值优先；未提交时保持原值，不随关联项目变化而覆盖。
     const owner = ownerInput || existing.owner;
     const dueDate =
@@ -6550,10 +6711,14 @@ app.patch(
     const resolvedAt = isSettled ? existing.resolvedAt || now : null;
 
     db.prepare(
-      `UPDATE issues SET projectId = ?, title = ?, description = ?, type = ?, severity = ?, status = ?,
+      `UPDATE issues SET projectId = ?, requirementId = ?, taskId = ?, softwareVersionId = ?,
+       title = ?, description = ?, type = ?, severity = ?, status = ?,
        owner = ?, dueDate = ?, resolution = ?, resolvedAt = ?, updatedAt = ? WHERE id = ?`
     ).run(
       projectId,
+      links.requirementId,
+      links.taskId,
+      links.softwareVersionId,
       title,
       description,
       type,
@@ -6576,7 +6741,10 @@ app.patch(
       type: '类型',
       severity: '严重程度',
       projectId: '关联项目',
-      dueDate: '目标解决日期'
+      dueDate: '目标解决日期',
+      requirementId: '关联需求',
+      taskId: '关联任务',
+      softwareVersionId: '修复版本'
     };
     const infoChanges = [];
     if (title !== existing.title) infoChanges.push(INFO_LABELS.title);
@@ -6585,8 +6753,52 @@ app.patch(
     if (severity !== existing.severity) infoChanges.push(INFO_LABELS.severity);
     if (projectId !== existing.projectId) infoChanges.push(INFO_LABELS.projectId);
     if (dueDate !== existing.dueDate) infoChanges.push(INFO_LABELS.dueDate);
+    if ((links.requirementId ?? null) !== (existing.requirementId ?? null)) infoChanges.push(INFO_LABELS.requirementId);
+    if ((links.taskId ?? null) !== (existing.taskId ?? null)) infoChanges.push(INFO_LABELS.taskId);
+    if ((links.softwareVersionId ?? null) !== (existing.softwareVersionId ?? null)) {
+      infoChanges.push(INFO_LABELS.softwareVersionId);
+    }
     if (infoChanges.length) {
       logIssueEvent(existing.id, req.actorName, 'update', { detail: infoChanges.join('、') });
+    }
+    if (
+      (links.requirementId ?? null) !== (existing.requirementId ?? null) ||
+      (links.taskId ?? null) !== (existing.taskId ?? null) ||
+      (links.softwareVersionId ?? null) !== (existing.softwareVersionId ?? null)
+    ) {
+      emitActivity({
+        scopeType: 'issue',
+        scopeId: String(existing.id),
+        projectId,
+        type: 'issue.linked',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: {
+          target: {
+            type: links.requirementId && links.requirementId !== existing.requirementId
+              ? 'requirement'
+              : links.taskId && links.taskId !== existing.taskId
+                ? 'task'
+                : 'version',
+            id: (links.requirementId !== existing.requirementId ? links.requirementId : null) ||
+              (links.taskId !== existing.taskId ? links.taskId : null) ||
+              links.softwareVersionId
+          },
+          requirementId: links.requirementId,
+          taskId: links.taskId,
+          softwareVersionId: links.softwareVersionId
+        },
+        createdAt: now
+      });
+      auditWrite({
+        ...req.auditContext,
+        action: 'link_issue_entity',
+        entityType: 'issue',
+        entityId: String(existing.id),
+        detail: `关联变更：${infoChanges.filter((label) =>
+          ['关联需求', '关联任务', '修复版本'].includes(label)
+        ).join('、') || '链路字段'}`
+      });
     }
     if (owner !== existing.owner) {
       logIssueEvent(existing.id, req.actorName, 'owner', {

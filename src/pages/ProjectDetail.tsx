@@ -90,6 +90,7 @@ import ProjectChangeModal from '../components/ProjectChangeModal';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
 import ReportEditorModal from '../components/ReportEditorModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import TraceLinksPanel from '../components/TraceLinksPanel';
 import DetailKicker from '../components/DetailKicker';
 import EChart from '../components/EChart';
 import { Tabs } from '../components/Tabs';
@@ -3694,6 +3695,15 @@ export default function ProjectDetail() {
             </section>
           </aside>
         </div>
+      )}
+
+      {tab === 'overview' && (
+        <TraceLinksPanel
+          type="project"
+          id={project.id}
+          types="requirement,issue,version,milestone,approval"
+          className="mt-[18px]"
+        />
       )}
 
       {tab === 'tasks' && (
