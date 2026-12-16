@@ -1,6 +1,6 @@
 # PMS 整体方案（R1–R8 + 链路 + Agent MCP 收拢版）
 
-> 本轮不改代码。汇总 requirements-baseline、manager-model、progress-update、P0/P1 契约与项目模块重构方案，并并入补充需求：业务链路可追溯、Agent MCP 扩展、无 Docker 的 MCP 沙盒。
+> 本轮不改代码。汇总 requirements-baseline、manager-model、progress-update、P0/P1 契约与项目模块重构方案，并并入补充需求：业务链路可追溯、Agent MCP 扩展、无 Docker 的 MCP 临时工作区与 P5+ 沙盒。
 > 现状：项目列表/看板重构（原 P1）已完成；P0a 登录会话正在实现，**本方案不假设代码已改完**；P0b 及之后未开始。
 
 ---
@@ -9,12 +9,12 @@
 
 - **产品**：工作台 + 8 个一级模块；一条端到端主线：需求 → 评审 → 项目 → 任务/里程碑 → 日报 → 周报 → 验收 → 发布 → 上位机升级；Issue 闭环贯穿全过程。
 - **链路**：需求 ↔ 项目 ↔ 问题 ↔ 版本/发布 ↔ 升级部署 建立显式关联；详情页、动态、API 都能按链路双向下钻。
-- **Agent**：扩展现有 MCP，从 4 个工具扩展到需求/项目/问题/版本/链路；工具调用绑定用户令牌或服务令牌，权限与审计与 UI 同源。设计类任务用无 Docker 的独立 worker VM 沙盒，只读代码、回传设计稿。
+- **Agent**：扩展现有 MCP，从 4 个工具扩展到需求/项目/问题/版本/链路；工具调用绑定用户令牌或服务令牌，权限与审计与 UI 同源。设计类任务先用低权限临时工作区（只读代码、回传设计稿）；沙盒执行放 P5+。
 - **权限**：RBAC + dataScope + 项目成员；三类管理者分别由组织关系、系统权限、项目关系识别，不用 `isManager`。
 - **审批**：一套「固定流程 + 可配顺序节点」的审批服务，覆盖需求评审、项目变更、验收、版本发布、上位机发布；启动确认仍是确认流程，不是审批。Agent 默认只做草稿/提交，不代替审批发布。
 - **进度**：保留双进度、90% 封顶、日报唯一人工来源；任务百分比由系统算，里程碑由任务派生，部门双周点检只记录快照，不反向改数。
 - **技术**：模块化单体，Express 按领域拆模块；SQLite 在内网 100+ 用户、3 部门下够用，但必须 WAL、短事务、文件/制品出库；升级服务复用 Node 进程，磁盘制品 + 签名 + 灰度 + 回滚。
-- **分期**：P0 身份权限 → P1 系统管理与组织权限 → P1.5 问题闭环 → P2 里程碑与部门看板 → P2.5 MCP 沙盒设计闭环 → P3 周报 → P4 工作台 → P5 上位机升级 → P5+ 完整沙盒执行；链路在 P2 成型，MCP 工具随各域逐步开放。
+- **分期**：P0 身份权限 → P1 系统管理与组织权限 → P1.5 问题闭环 → P2 里程碑与部门看板 → P2.5 MCP 临时工作区 → P3 周报 → P4 工作台 → P5 上位机升级 → P5+ 沙盒执行；链路在 P2 成型，MCP 工具随各域逐步开放。
 - **命名统一**：为避免与旧「项目模块 P1/P2」混淆，旧切片改称 **M0–M5**；已完成的项目列表/看板是 **M1**，程序阶段 P1 指系统管理。
 
 ---
@@ -113,7 +113,8 @@ Issue 贯穿方式：
 | `notifications / notificationOutbox` | 平台 | 全部模块 |
 | `workItemStates` | 工作台 | 仅工作台；待办本身实时派生 |
 | `apiTokens / mcpToolCalls` | 平台/Agent | MCP 身份绑定与调用审计 |
-| `codeRepositories / sandboxWorkers / sandboxJobs / sandboxArtifacts` | Agent/平台 | MCP 沙盒、需求附件、审计 |
+| `codeRepositories / workspaceJobs / workspaceArtifacts` | Agent/平台 | MCP 临时工作区、需求附件、审计 |
+| `sandboxWorkers`（P5+） | Agent/平台 | 沙盒执行扩容 |
 
 ### 2.2 新增表清单（按域）
 
@@ -129,7 +130,7 @@ Issue 贯穿方式：
 | 交付/升级 | `softwareArtifacts`、`upgradeChannels`、`upgradeChannelVersions`、`upgradeDeployments`、`upgradeDevices`、`upgradeEvents` |
 | 审批 | `approvalInstances`、`approvalNodes`（新流程用；旧三条流程先适配） |
 | 平台 | `activityEvents`、`notificationOutbox`、`workItemStates`、`savedViews`（P1 可选） |
-| Agent | `apiTokens`、`mcpToolCalls`、`codeRepositories`、`sandboxWorkers`、`sandboxJobs`、`sandboxArtifacts` |
+| Agent | `apiTokens`、`mcpToolCalls`、`codeRepositories`、`workspaceJobs`、`workspaceArtifacts`；P5+ 加 `sandboxWorkers` |
 
 ### 2.3 共用规则
 
@@ -322,73 +323,71 @@ server/modules/
 - 按 token + 工具限流；写工具单独配额；异常/越权调用记录失败原因。
 - 链路工具只返回调用者可见的实体，避免通过 Agent 枚举全量数据。
 
-### 5.8 MCP 沙盒（无 Docker）
+### 5.8 MCP 临时工作区与沙盒执行
 
-**定位**：Agent 领到需求后，在隔离工作区拉取项目代码、阅读、编写设计方案，再回传为需求文档/附件。沙盒是 **MCP 的受控能力**，不是通用远程开发机；默认只读代码、只写设计文档，不执行任意命令。
+**结论**：MVP 只需要「临时工作区」，不需要沙盒。沙盒执行是 P5+ 的独立项，只有要跑代码、构建、测试、生成补丁时才引入。
+
+#### 5.8.1 临时工作区（P2.5，MVP）
+
+**定位**：Agent 领到需求后，在低权限临时目录拉取代码、阅读、写设计稿，再回传需求草稿/附件。只读代码、只写文档，**不执行 shell、构建、测试，不提交代码**。
 
 **后端形态**：
 
-- 专用 worker 虚拟机 **1–2 台起步**，**不与 pms 同机**；pms 通过内网 HTTP + mTLS/任务令牌调用 worker 的 sandbox agent，worker 不直连 pms 数据库。
-- 不引入 Docker：直接用独立 VM + 系统用户 + cgroups/namespace，减少容器运行时与内核共享面；worker agent 以专用服务账号运行，建/删用户走受控 helper，不接受 Agent 任意系统参数。
-- 每任务独立系统用户 `sbx-<jobId>` + 工作目录 `/srv/sandbox/<jobId>`；任务结束即销毁，不复用目录。
-- 隔离优先级：`nsjail` / `bubblewrap` > `systemd-run` 临时 scope + cgroups v2 + `rlimit`；统一加 `NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`ProtectHome`、`TasksMax`。
-- 资源上限：默认 2 vCPU / 4 GB / 10 GB 磁盘 / TTL 60 分钟（最长 2 小时）；超时先 SIGTERM 再 SIGKILL。
-- 网络：默认 deny；`iptables/nftables` 按任务 uid/cgroup 只放行内网 Git 镜像/仓库与 pms 产物上传端点；禁止公网、禁止访问宿主机网段、禁止访问 pms 内网端口。
-- 仓库：worker 保留 **裸镜像**，任务从本地镜像克隆；必须走远端时用 **短期只读令牌/部署密钥**，按仓库 allowlist，分支固定。
-- 清理：TTL 定时器 + 启动对账扫描；杀进程、删用户/目录、清临时文件、吊销令牌；产物只保留在 pms 附件区。
+- 跑在 **一个普通工作节点或现有构建机** 上即可，不要求独立 worker VM，不要求 `nsjail/cgroups`。
+- 低权限服务账号 `pms-workspace`；每任务独立临时目录 `/var/lib/pms/workspaces/<jobId>`，权限 `0700`，任务结束删除，不复用。
+- 仓库：本地 **裸镜像** 优先；必须走远端时用 **短期只读令牌/部署密钥**，仓库 allowlist、分支固定。
+- 出网：默认拒绝，只放行内网 Git；工作区服务与 pms API 同机时产物走 localhost，不同机时仅额外放行 pms 上传端点；不监听公网端口。
+- 配额：单任务磁盘 5 GB、文件数 20,000、TTL 60 分钟；每用户 1 个活跃工作区，全局 2–4 个；超时/超额直接终止。
+- 清理：定时器 + 启动对账；删目录、清临时文件、吊销令牌；产物只留在 pms 附件区。
+
+**最低配置建议**：4 vCPU / 8 GB 内存 / 100 GB 可用磁盘，2–4 并发；可与构建机复用，但构建任务忙时让路。100+ 用户、3 部门下按每天 10–20 个设计任务足够，不需要为 MVP 采购新机器。
 
 **新增表**：
 
 - `codeRepositories`：仓库 allowlist、地址、默认分支、认证引用（不存明文）、启用状态。
-- `sandboxWorkers`：worker 地址、容量、状态、心跳。
-- `sandboxJobs`：需求/项目、发起人、token、仓库/分支/commit、状态、worker、系统用户、工作目录、资源、TTL、错误码。
-- `sandboxArtifacts`：job、文件名、MIME、大小、SHA-256、存储路径、对应 `attachments`。
-- `mcpToolCalls` 增加 `sandboxJobId/artifactId` 目标；不另建审计表。
+- `workspaceJobs`：需求/项目、发起人、token、仓库/分支/commit、状态、工作目录、配额、TTL、错误码。
+- `workspaceArtifacts`：job、文件名、MIME、大小、SHA-256、存储路径、对应 `attachments`。
+- `mcpToolCalls` 增加 `workspaceJobId/artifactId` 目标；`sandboxWorkers` 只在 P5+ 引入。
 
 **MCP 工具（只列能力）**：
 
 | 工具 | 作用 |
 | --- | --- |
-| `create_sandbox` | 为某需求创建隔离工作区，绑定发起人、仓库、TTL |
-| `get_sandbox` | 查看状态、剩余时间、资源用量 |
-| `destroy_sandbox` | 主动销毁并清理 |
+| `create_workspace` | 为某需求创建临时工作区，绑定发起人、仓库、TTL |
+| `get_workspace` | 查看状态、剩余时间、磁盘/文件数 |
+| `destroy_workspace` | 主动销毁并清理 |
 | `list_repositories` | 列出 allowlist 仓库 |
-| `clone_repo` | 从镜像/内网 Git 拉取指定分支到工作区 |
+| `clone_repo` | 从镜像/内网 Git 拉取指定分支 |
 | `list_files` / `search_code` | 浏览目录、按关键词检索代码 |
 | `read_file` | 读取工作区文本文件（限大小/路径） |
-| `write_file` | 仅在工作区写设计文档/笔记（文本，限大小） |
-| `submit_design` | 提交设计稿与附件到需求，生成草稿而非直接终稿 |
+| `write_file` | 仅写设计文档/笔记（文本，限大小） |
+| `submit_design` | 提交设计稿与附件到需求，生成草稿 |
 
-**MVP 边界**：只读代码、只写设计文档；不提供 shell、构建、测试、代码提交；设计稿必须人工确认后才成为需求正式附件。
+**安全要点**：
 
-**安全边界**：
+- 工具只认每用户 `apiTokens`，不接收 `actor` 覆盖；`create_workspace` 校验需求可见性与项目成员关系；scope 至少 `workspace:create/read/write/submit`、`repo:read`。
+- 无任意 shell、无任意 HTTP 代理、无公网；`clone_repo` 只允许 allowlist；`read_file/write_file` 禁止路径穿越与符号链接逃逸。
+- 不注入 pms 数据库、会话、审批或制品密钥；仓库令牌按 job 发放、只读、短 TTL。
+- 产物仅 `md/txt/pdf/png/jpg`，单文件 10 MB、单任务 50 MB；禁止可执行文件与压缩炸弹；文件名净化并计算 SHA-256。
+- 审计：每次工具调用写 `mcpToolCalls`；`workspaceJobs` 记录仓库、commit、起止、磁盘/文件数、退出原因；`submit_design` 校验需求可编辑后写附件与 `activityEvents`。
+- 仓库内容是**不可信输入**：可能有提示注入；工作区无密钥，设计稿必须人工确认后才可成为需求正式附件。
 
-- 工具只认每用户 `apiTokens`，**不接收 `actor` 覆盖**；`create_sandbox` 校验需求可见性与项目成员关系；令牌 scope 至少 `sandbox:create/read/write/submit`、`repo:read`。
-- 无任意 shell、无任意 HTTP 代理、无公网；`clone_repo` 只允许 allowlist；`read_file` 禁止路径穿越与符号链接逃逸。
-- 不挂载宿主机目录，不暴露 pms 内网端口；仓库令牌按 job 发放、只读、短 TTL；沙盒环境不注入 pms 数据库、会话、审批或制品密钥。
-- 产物限制：默认仅 `md/txt/pdf/png/jpg`，单文件 10 MB、单任务 50 MB；禁止可执行文件与压缩炸弹；文件名净化，保存后计算 SHA-256。
-- 审计：每次工具调用写 `mcpToolCalls`；`sandboxJobs` 记录仓库、commit、起止、资源、退出原因；`submit_design` 先校验需求可见/可编辑，再写需求附件与 `activityEvents`。
-- 并发：每用户 1 个活跃沙盒，全局 4 个（2 台 worker × 2）；队列上限 20，超出返回 `SANDBOX_BUSY`；夜间强制回收，孤儿任务对账。
-- 仓库内容是**不可信输入**：Agent 可能被注释/文档提示注入；沙盒无密钥、产物需人工确认后才可作为需求正式附件。
+#### 5.8.2 沙盒执行（P5+，独立项）
 
-**容量估算（100+ 用户、3 部门）**：
+- **触发条件**：只有需要运行代码、构建、测试、生成补丁/MR 草稿时才做；MVP 不做。
+- **隔离升级**：引入 `nsjail/bubblewrap` 或 cgroups v2 + `rlimit`，必要时专用 worker VM；仍无 Docker。
+- **部署边界**：worker VM 不与 pms 同机；每任务独立系统用户/目录；网络默认 deny，只放行内网 Git/制品端点；TTL 与资源上限更严格；构建类默认 1 VM 同时 1 个 job。
+- **表与工具**：新增 `sandboxWorkers`，`workspaceJobs` 增加 `mode=sandbox`；新增 `run_build`、`run_test`、`submit_patch` 等工具；仍不自动合并、不自动发布。
+- **扩容**：P5+ 再按实际构建任务评估 2 台 8 vCPU/16 GB/200 GB 级别的 worker；MVP 不预留。
 
-- 设计类任务按每天 10–20 个、单任务 30–60 分钟估算；MVP **2 台 worker**，每台 8 vCPU / 16 GB / 200 GB SSD，可跑 2 个并发沙盒。
-- 峰值超过 4 个并发时排队；若排队持续超过 15 分钟再加第 3 台。完整执行阶段（构建/测试）按 **1 台 VM 同时 1 个 job** 降载。
-- 仓库镜像 1–2 个主仓起步，预留 50–100 GB；工作区按任务清理，不做长期盘。
+#### 5.8.3 分期与降级
 
-**分期与依赖**：
-
-- **P0a 必须先完成 `apiTokens` + `mcpToolCalls`**；没有身份与审计，不开放沙盒。
-- **P2.5（P2 后独立切片）**：最小闭环——`create_sandbox`、`clone_repo`、`read_file/list_files/search_code`、`write_file`、`submit_design`；只读代码，只回传设计稿。
-- **P5+（升级之后单独立项）**：完整沙盒执行——允许在工作区改代码、跑构建/测试、生成补丁或 MR 草稿；仍不自动合并、不自动发布。与 P5 升级不捆绑上线。
-
-**降级方案**：
-
-- 无 `nsjail/bubblewrap`：用 `systemd-run` 临时 scope + cgroups v2 + `setrlimit` + `timeout`，保留独立用户/目录与网络命名空间。
-- 无 cgroups v2：**一台 VM 同时只跑 1 个 job**，仅靠独立用户 + `ulimit` + 超时 + VM 快照/重装隔离；并发降到 1–2。
-- 内核不支持 user namespace：只做 VM 级隔离，关闭代码执行，仅保留拉取/阅读/写设计稿。
-- 内网 Git：优先 HTTPS + 短期只读令牌；不支持令牌则用只读部署密钥；自签证书需导入 worker CA。Git 不可达时，用受控上传 ZIP + 校验和，仍走同一套 allowlist 与产物限制。
+- **P0a 必须先完成 `apiTokens` + `mcpToolCalls`**；没有身份与审计，不开放工作区。
+- **P2.5**：临时工作区 + 设计稿回传；不改 M1 列表和链路模型。
+- **P5+**：沙盒执行独立立项，不与 P5 升级捆绑。
+- 无本地镜像：内网 Git 用 HTTPS + 短期只读令牌；不支持则用只读部署密钥；自签证书导入工作节点 CA。
+- 无配额工具：定时 `du`/文件数检查 + 超限终止，不依赖 cgroups。
+- P5+ 无 `nsjail/bubblewrap`：降级 `systemd-run` + cgroups；再不行一台 VM 只跑 1 个 job，靠 VM 快照/重装隔离。
 
 ---
 
@@ -401,7 +400,7 @@ server/modules/
 3. 观察 header 兜底流量，切 `session`；移除默认用户回退。
 4. **P0b**：部门字段、项目部门、`teamManager` 收紧、列表/看板部门范围。
 5. P1：多角色、项目成员、菜单/审批流管理。
-6. **P2.5**：部署 worker VM 与沙盒 agent，先只开设计闭环；P5+ 再开代码执行。
+6. **P2.5**：在普通工作节点/构建机部署临时工作区服务，只开设计闭环；P5+ 再评估沙盒执行与独立 worker。
 7. P3–P5 按阶段推进。
 
 ### 6.2 兼容
@@ -419,7 +418,7 @@ server/modules/
 - P0a 未完成前，P0b 的部门可见性不能上线；P1.1 也只能先写契约，不能按会话身份改列表实现。
 - 现有 M1 列表仍按 header 身份运行；P0a 完成后由 P1.1 统一切换。
 - MCP 必须在 P0a 内完成令牌绑定；否则 session 模式一切换，Agent 工具立即 401。P0a 若已在实现中，追加 `apiTokens/mcpToolCalls` 与鉴权分支，不改变已完成部分。
-- P0a 只做令牌/审计，不包含沙盒 worker；沙盒在 P2.5 独立部署，避免把认证阶段拖成基础设施项目。
+- P0a 只做令牌/审计，不包含工作区或沙盒；临时工作区在 P2.5 部署在普通节点，P5+ 才评估沙盒隔离。
 
 ---
 
@@ -432,11 +431,11 @@ server/modules/
 | **P1** | 用户/角色/菜单/权限/审批流；多角色、projectMembers、代理最小版、`apiTokens` | 管理员可配角色/菜单/流程；项目内可设经理/测试负责人；可发 Agent 令牌 | 权限变更免发版；一人多角色；项目成员边界正确；令牌可吊销 | P0 |
 | **P1.5** | 问题闭环：测试成员、邮件/IM 推送、SLA、验证关闭；MCP Issue 工具 | 提报即通知；超期升级；提报人可验证；Agent 可查/建/更新问题 | 通知可达；SLA 生效；Issue 事件完整；Agent 越权被拒 | P0 |
 | **P2** | 里程碑、任务快速更新、项目状态、部门双周点检、部门看板、详情分层；链路关系与 `get_entity_links` | 任务 1 分钟更新；项目经理每周一句话；部门双周点检；看板可下钻；详情可沿链跳转 | 双进度/90% 不变；里程碑不双计权；点检留痕；详情 4 页签；链路双向可达 | P0b/P1 |
-| **P2.5** | MCP 沙盒最小闭环：worker、拉码、阅读、写设计稿、回传需求附件 | Agent 可在隔离环境读代码并产出设计稿；人工确认后入需求 | 无 Docker；无公网；只读代码；资源/TTL/审计生效；产物可追溯 | P0a/P2 |
+| **P2.5** | MCP 临时工作区：低权限账号、临时目录、拉码、阅读、写设计稿、回传需求附件 | Agent 可在临时目录读代码并产出设计稿；人工确认后入需求 | 无沙盒/无 Docker；只读代码；无 shell/构建；配额/TTL/审计生效 | P0a/P1 |
 | **P3** | 周报自动汇总、责任人确认、落盘、部门查看；MCP 周报工具 | 周报自动生成，确认后锁定；Agent 可读/本人确认 | 周报可回溯日报/任务/验收；确认记录完整 | P2 |
 | **P4** | 四象限工作台；MCP 工作台工具 | 一屏看清先做什么，可内联处理 | 待办来源齐全；计数一致；稍后/完成可用 | P3 |
 | **P5** | 制品库、升级服务、灰度、设备心跳、回滚；MCP 升级只读工具 | 审批通过后正式推送；可灰度/回滚；Agent 可查部署状态 | 签名校验；灰度比例；设备版本可追踪 | P1/P2 |
-| **P5+** | 完整沙盒执行：改代码、构建/测试、补丁/MR 草稿（单独立项） | Agent 可在沙盒完成可验证改动，但不自动合并/发布 | 构建可复现；无密钥；补丁需人工评审；资源隔离达标 | P2.5 |
+| **P5+** | 沙盒执行：改代码、构建/测试、补丁/MR 草稿（单独立项） | Agent 可在隔离沙盒完成可验证改动，但不自动合并/发布 | 隔离生效；构建可复现；无密钥；补丁需人工评审 | P2.5 |
 
 ### 7.1 与已完成 M1、进行中 P0a 的衔接
 
@@ -465,9 +464,9 @@ server/modules/
 - **P1.1（M1 契约）**：只回写会话身份、`departmentId`、`dataScope`、批量/快速创建部门规则、401/403；**不**把链路字段塞进列表契约。MCP 通过独立接口，不影响 M1 列表结构。
 - **M1**：列表/看板不变；`get_project` 摘要的链路扩展放 P2，避免 M1 返工。
 - **P2**：建 `projectRequirements`、Issue 关联列、版本/部署关联；补历史数据回填；上线 `get_entity_links` 与详情页链路入口；`get_project` 返回 `links`。
-- **P2.5**：沙盒最小闭环，不改 M1 列表和链路模型；只新增 worker、`sandboxJobs/Artifacts`、提交设计稿附件；依赖 P0a 的令牌与审计。
+- **P2.5**：MCP 临时工作区，不改 M1 列表和链路模型；只新增 `codeRepositories/workspaceJobs/workspaceArtifacts` 与设计稿附件；依赖 P0a 的令牌与审计，不需要独立 VM。
 - **P3/P5**：周报与升级的 MCP 工具按域开放；审批、发布、回滚仍只允许 UI 人工操作。
-- **P5+**：完整沙盒执行独立立项，不与 P5 升级捆绑；默认只出补丁/MR 草稿。
+- **P5+**：沙盒执行独立立项，不与 P5 升级捆绑；只有跑代码/构建/测试/补丁时才引入隔离。
 
 ---
 
@@ -490,7 +489,7 @@ server/modules/
 | MCP 继续用 header 还是令牌 | 用户 `apiTokens` 为主；服务令牌用于自动化；header 仅在 `dual` 过渡 |
 | P0 契约 MCP 只有服务令牌 | P0a 追加 `apiTokens` 用户令牌与 `mcpToolCalls` 审计；服务令牌保留给自动化 |
 | Agent 能否代替人审批/发布 | 已确认不允许；只做草稿、提交、查询、非审批类更新 |
-| 沙盒是否用 Docker | 不用；专用 worker VM + 独立系统用户 + cgroups/namespace；宿主与 pms 分离 |
+| 沙盒是否用 Docker | MVP 不做沙盒，只用临时工作区；P5+ 才引入 `nsjail/cgroups` 或独立 VM，仍不用 Docker |
 
 ### 8.2 主要风险
 
@@ -504,15 +503,16 @@ server/modules/
 8. **无自动化测试**：P0a 起至少补登录/权限/列表/详情/验收/周报六条冒烟；否则多期叠加回归风险高。
 9. **链路数据漂移**：合并立项/补录 Issue/版本回填若只写 JSON 或只写新表，会出现“详情看得到、动态点不到”；必须迁移 + 双读校验。
 10. **Agent 越权/令牌泄露**：MCP 令牌按用户、可吊销、限流；高危动作默认关闭；审计要能还原“谁通过哪个 Agent 做了什么”。
-11. **沙盒逃逸/内核漏洞**：worker 最小化安装、及时打补丁、无 Docker、无宿主机敏感挂载；沙盒网段与 pms/办公网隔离。
-12. **仓库令牌与提示注入**：令牌按 job、只读、短 TTL；仓库内容视为不可信，沙盒无密钥，设计稿人工确认后才入需求。
-13. **清理失败与资源耗尽**：TTL 强杀 + 定时对账；每用户/全局并发上限；孤儿 job 告警，避免 VM 被占满。
+11. **工作区目录逃逸**：`read_file/write_file` 必须防路径穿越与符号链接；工作区使用独立低权限账号与 `0700` 目录，不执行代码。
+12. **仓库令牌与提示注入**：令牌按 job、只读、短 TTL；仓库内容视为不可信，工作区无密钥，设计稿人工确认后才入需求。
+13. **清理失败与磁盘耗尽**：TTL 终止 + 定时对账；每用户/全局并发上限；磁盘/文件数配额，孤儿 job 告警，避免占满工作节点。
+14. **P5+ 沙盒风险**：一旦执行代码，逃逸、内核漏洞、构建资源耗尽风险显著上升；必须独立立项、独立验收，不与 MVP 混做。
 
 ### 8.3 剩余需要确认的问题
 
-业务与技术拍板已确认（含 Agent 边界、每用户令牌、设备令牌、制品本地盘 + NAS、周报时点）。仅沙盒实施口径待确认：
+业务与技术拍板已确认（含 Agent 边界、每用户令牌、设备令牌、制品本地盘 + NAS、周报时点）。仅临时工作区实施口径待确认：
 
-1. **沙盒 worker 规格与网段**：建议 2 台 8 vCPU/16 GB/200 GB，独立 VLAN，仅放行内网 Git 与 pms 上传端点；影响并发与安全。
+1. **MVP 工作节点最低配置与放置**：建议 4 vCPU/8 GB/100 GB 可用磁盘，2–4 并发；可复用现有构建机，不需要独立 VM；影响并发与构建机排期。
 2. **内网 Git 认证**：优先 HTTPS + 短期只读令牌；不支持则用只读部署密钥；影响 clone 实现与密钥管理。
 3. **设计稿是否直接入需求**：建议 `submit_design` 只生成草稿，需人工确认后转为正式附件；影响 Agent 产出责任。
 
