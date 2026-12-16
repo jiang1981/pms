@@ -1854,8 +1854,52 @@ export interface SessionProfile {
   employeeId: string;
   email: string;
   roleLabel: string;
+  /** P0b 后为真实主部门；P0a 先返回 null */
+  departmentId?: number | null;
+  departmentName?: string | null;
   createdAt: string;
   lastActiveAt: string;
+}
+
+/** 服务端下发的菜单节点；path 为空表示纯分组 */
+export interface MenuNode {
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey?: string;
+  sortOrder?: number;
+  permissionKeys: string[];
+  permissionMode?: 'any' | 'all';
+  children: MenuNode[];
+}
+
+/** 会话用户：登录接口与 /api/auth/me 的返回结构 */
+export interface AuthUser {
+  id: number;
+  name: string;
+  username: string;
+  roleKey: string;
+  roleLabel: string;
+  dataScope: DataScope;
+  permissions: string[];
+  departmentId: number | null;
+  departmentName: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface AuthSessionInfo {
+  expiresAt: string | null;
+  idleExpiresAt: string | null;
+  csrfToken?: string;
+}
+
+export interface LoginResult {
+  user: AuthUser;
+  session: AuthSessionInfo;
+  menus: MenuNode[];
+  workspace: Workspace;
 }
 
 export interface WorkspaceTeam {
@@ -1884,11 +1928,15 @@ export interface SessionInbox {
 
 export interface SessionData {
   actor: Actor;
+  user: AuthUser;
   profile: SessionProfile | null;
   workspace: Workspace;
   permissionGroups: PermissionGroup[];
   permissions: string[];
-  accounts: AccountOption[];
+  menus: MenuNode[];
+  auth: { mode: 'session' | 'header' | null; expiresAt: string | null; idleExpiresAt: string | null };
+  /** 花名册角色目录：只用于展示成员角色标签，不含账号状态 */
+  memberRoles: { name: string; roleLabel: string }[];
 }
 
 export interface RoleView {

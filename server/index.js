@@ -135,6 +135,21 @@ import {
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
 import {
+  authContext,
+  changePasswordForUser,
+  csrfTokenOf,
+  endSession,
+  login,
+  menusFor,
+  provisionAccount,
+  requireCsrf,
+  requirePasswordChanged,
+  requireSession,
+  startSession,
+  startSessionCleanup,
+  userPayload
+} from './auth.js';
+import {
   boardProjects,
   isPagedQuery,
   listProjects,
@@ -214,6 +229,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
+// 反向代理/HTTPS 场景下由 x-forwarded-proto 判断 Secure Cookie
+app.set('trust proxy', true);
 app.use(express.json({ limit: '16mb' }));
 
 const route = (handler) => (req, res, next) => {
@@ -224,32 +241,100 @@ const route = (handler) => (req, res, next) => {
   }
 };
 
-function actorName(req) {
-  const raw = (req.get('x-pms-user') || '').trim();
-  if (!raw) return CURRENT_USER.name;
-  try {
-    return decodeURIComponent(raw) || CURRENT_USER.name;
-  } catch {
-    return raw;
-  }
-}
-
-app.use('/api', (req, res, next) => {
-  req.actorName = actorName(req);
-  req.actor = actorView(db, req.actorName);
-  next();
-});
-
 /**
- * 附件下载是浏览器直接打开链接，不会携带 x-pms-user。
- * 链接上用 ?user= 声明当前身份（与身份切换器同级别的客户端声明，不是新增信任来源），
- * 仅附件下载路由使用；带该参数时按声明身份做可见性校验。
+ * P0a 身份链路：会话优先，dual/header 模式下允许受信网段的 header 兜底。
+ * 业务路由统一用 req.actor / req.actorName；缺失身份不再回落到默认用户。
  */
-function withAttachmentViewer(req) {
-  const claimed = text(req.query.user);
-  if (!claimed) return req;
-  return { actorName: claimed, actor: actorView(db, claimed) };
-}
+app.use('/api', authContext);
+app.use('/api', requireSession);
+app.use('/api', requireCsrf);
+app.use('/api', requirePasswordChanged);
+
+/** ---------------- P0a 认证接口 ---------------- */
+
+app.post(
+  '/api/auth/login',
+  route((req, res) => {
+    const body = req.body || {};
+    const username = text(body.username).slice(0, 64);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!username || !password) {
+      throw httpError(400, '请输入账号与密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    if (password.length > 72) {
+      throw httpError(400, '密码最多 72 位', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = login({ username, password, remember: Boolean(body.remember), req });
+    const payload = startSession(req, res, result);
+    const workspace = resolveWorkspace(result.user.id, result.user.activeTeamId);
+    payload.workspace = workspace;
+    payload.user.departmentName = workspace.current?.deptName ?? null;
+    audit(
+      { name: result.user.name },
+      'auth_login',
+      result.user.name,
+      `会话登录 ${result.session.id} · ${result.user.roleLabel}`
+    );
+    res.json(payload);
+  })
+);
+
+app.post(
+  '/api/auth/logout',
+  route((req, res) => {
+    const actor = req.actor;
+    endSession(req, res);
+    if (actor) audit(actor, 'auth_logout', actor.name, '退出当前会话');
+    res.json({ ok: true });
+  })
+);
+
+app.get(
+  '/api/auth/me',
+  route((req, res) => {
+    const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+    const user = userPayload(req.user);
+    user.departmentName = workspace.current?.deptName ?? null;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      user,
+      session: {
+        expiresAt: req.session?.absoluteExpiresAt || null,
+        idleExpiresAt: req.session?.idleExpiresAt || null,
+        csrfToken: csrfTokenOf(req)
+      }
+    });
+  })
+);
+
+app.post(
+  '/api/auth/change-password',
+  route((req, res) => {
+    const body = req.body || {};
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!currentPassword || !newPassword) {
+      throw httpError(400, '请填写当前密码与新密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = changePasswordForUser(req.user, {
+      currentPassword,
+      newPassword,
+      req,
+      res,
+      sessionId: req.session?.sessionId
+    });
+    audit({ name: req.user.name }, 'auth_change_password', req.user.name, '修改登录密码');
+    res.json({ ok: true, ...result });
+  })
+);
+
+app.get(
+  '/api/menus',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ menus: menusFor(req.user) });
+  })
+);
 
 function assertPermission(req, permission) {
   if (can(req.actor, permission)) return;
@@ -1882,7 +1967,7 @@ app.get(
     const record = db.prepare('SELECT id, docName FROM requirements WHERE docStored = ?').get(storedName);
     if (!record) throw httpError(404, '需求文档不存在');
     // 凭存储名反查需求后按需求可见性校验（参与该需求，或该需求所属项目可见）
-    assertRequirementVisible(withAttachmentViewer(req), record.id);
+    assertRequirementVisible(req, record.id);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始需求文档已不在服务器上');
     res.download(file, record.docName || storedName, (error) => {
@@ -5085,7 +5170,7 @@ app.get(
       }))
       .find((entry) => entry.doc);
     if (!target) throw httpError(404, '项目文档不存在');
-    assertProjectVisible(withAttachmentViewer(req), target.projectId);
+    assertProjectVisible(req, target.projectId);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始项目文档已不在服务器上');
     res.download(file, text(target.doc.docName) || storedName, (error) => {
@@ -8164,51 +8249,51 @@ function resolveWorkspace(userId, activeTeamId) {
 }
 
 function sessionPayload(req) {
-  const accounts = db
+  const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+  const user = userPayload(req.user);
+  user.departmentName = workspace.current?.deptName ?? null;
+  // 花名册角色目录：只用于展示成员角色标签，不包含账号状态与会话信息
+  const memberRoles = db
     .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel
+      `SELECT u.name, r.label AS roleLabel
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.status = 'active'
-       ORDER BY u.id`
+       WHERE u.status = 'active' ORDER BY u.id`
     )
     .all();
-  const profileRow = db
-    .prepare(
-      `SELECT u.employeeId, u.email, u.createdAt, u.lastActiveAt, r.label AS roleLabel,
-              u.id AS userId, u.activeTeamId
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId WHERE u.name = ?`
-    )
-    .get(req.actorName);
-
-  const workspace = profileRow
-    ? resolveWorkspace(profileRow.userId, profileRow.activeTeamId)
-    : { current: null, teams: [] };
 
   return {
     actor: req.actor,
-    profile: profileRow
-      ? {
-          employeeId: profileRow.employeeId || '',
-          email: profileRow.email || '',
-          roleLabel: profileRow.roleLabel || req.actor.roleLabel,
-          createdAt: profileRow.createdAt || '',
-          lastActiveAt: profileRow.lastActiveAt || ''
-        }
-      : null,
+    user,
+    profile: {
+      employeeId: req.user.employeeId || '',
+      email: req.user.email || '',
+      roleLabel: req.user.roleLabel,
+      departmentId: null,
+      departmentName: workspace.current?.deptName ?? null,
+      createdAt: req.user.createdAt || '',
+      lastActiveAt: req.user.lastActiveAt || ''
+    },
     workspace,
     permissionGroups: PERMISSION_GROUPS,
     permissions: ALL_PERMISSIONS,
-    accounts
+    menus: menusFor(req.user),
+    auth: {
+      mode: req.authMode,
+      expiresAt: req.session?.absoluteExpiresAt || null,
+      idleExpiresAt: req.session?.idleExpiresAt || null
+    },
+    memberRoles
   };
 }
 
 app.get(
   '/api/session',
   route((req, res) => {
-    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE name = ?').run(
+    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE id = ?').run(
       new Date().toISOString(),
-      req.actorName
+      req.user.id
     );
+    res.setHeader('Cache-Control', 'no-store');
     res.json(sessionPayload(req));
   })
 );
@@ -8221,8 +8306,7 @@ app.post(
     const targetId = Number(teamId);
     if (!targetId || !Number.isFinite(targetId)) throw httpError(400, 'teamId 必填');
 
-    const userRow = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(req.actorName);
-    if (!userRow) throw httpError(404, '用户不存在');
+    const userRow = { id: req.user.id };
 
     const member = db
       .prepare('SELECT teamId FROM teamMembers WHERE userId = ? AND teamId = ?')
@@ -8508,10 +8592,12 @@ app.post(
     const now = new Date().toISOString();
     const extraPermissions =
       body.extraPermissions === undefined ? [] : normalizeUserExtraPermissions(body.extraPermissions);
+    // P0a：新账号必须可登录，生成登录名与一次性初始密码，首次登录强制改密
+    const credential = provisionAccount({ name, employeeId: text(body.employeeId) });
     const result = db
       .prepare(
-        `INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
+        `INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, username, passwordHash, passwordUpdatedAt, mustChangePassword, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, 1, ?, ?)`
       )
       .run(
         name,
@@ -8519,6 +8605,9 @@ app.post(
         text(body.email),
         role.id,
         JSON.stringify(extraPermissions),
+        credential.username,
+        credential.passwordHash,
+        now,
         now,
         now
       );
@@ -8531,7 +8620,11 @@ app.post(
     const created = db
       .prepare('SELECT * FROM systemUsers WHERE id = ?')
       .get(result.lastInsertRowid);
-    res.status(201).json({ user: { ...created, roleKey: role.key, roleLabel: role.label }, ...rbacPayload() });
+    res.status(201).json({
+      user: { ...created, roleKey: role.key, roleLabel: role.label },
+      initialPassword: credential.password,
+      ...rbacPayload()
+    });
   })
 );
 
@@ -8682,6 +8775,9 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || (String(error.message).includes('UNIQUE constraint') ? 409 : 500);
   if (status >= 500) console.error(error);
+  if (error.headers && typeof error.headers === 'object') {
+    for (const [name, value] of Object.entries(error.headers)) res.setHeader(name, value);
+  }
   const payload = {
     message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
   };
@@ -8741,6 +8837,7 @@ repairDuplicateReportApplications();
 backfillProjectBaselines();
 startSnapshotScheduler();
 startAlertScheduler();
+startSessionCleanup();
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

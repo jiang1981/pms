@@ -29,6 +29,8 @@ import {
   MEMBER_DEPARTMENTS
 } from './rbac.js';
 import { CURRENT_USER, assigneeColumns } from './domain.js';
+import { hashPassword, randomPassword } from './password.js';
+import { seedMenus } from './menus.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -2683,3 +2685,151 @@ backfillTaskAssignees();
 function backfillProjectCompletedAt() {
   db.prepare("UPDATE projects SET completedAt = updatedAt WHERE status = 'completed' AND completedAt IS NULL").run();
 }
+
+/**
+ * P0a：身份底座迁移。
+ * 只新增用户凭据列、会话/登录尝试表与菜单表，不改业务表结构。
+ * 幂等：已有 passwordHash 的账号不覆盖密码；重复启动不会重复打印初始密码。
+ */
+function migrateAuthFoundation() {
+  for (const [name, definition] of Object.entries({
+    username: 'TEXT',
+    passwordHash: 'TEXT',
+    passwordUpdatedAt: 'TEXT',
+    mustChangePassword: 'INTEGER NOT NULL DEFAULT 0',
+    failedLoginCount: 'INTEGER NOT NULL DEFAULT 0',
+    lockedUntil: 'TEXT',
+    lastLoginAt: 'TEXT'
+  })) {
+    ensureColumn('systemUsers', name, definition);
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS authSessions (
+      id TEXT PRIMARY KEY,
+      tokenHash TEXT NOT NULL UNIQUE,
+      userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
+      createdAt TEXT NOT NULL,
+      lastSeenAt TEXT NOT NULL,
+      idleExpiresAt TEXT NOT NULL,
+      absoluteExpiresAt TEXT NOT NULL,
+      revokedAt TEXT,
+      ip TEXT NOT NULL DEFAULT '',
+      userAgent TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_authSessions_user ON authSessions(userId, revokedAt);
+    CREATE INDEX IF NOT EXISTS idx_authSessions_expiry ON authSessions(idleExpiresAt);
+
+    CREATE TABLE IF NOT EXISTS loginAttempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
+      success INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_loginAttempts_user ON loginAttempts(username, createdAt);
+    CREATE INDEX IF NOT EXISTS idx_loginAttempts_ip ON loginAttempts(ip, createdAt);
+  `);
+
+  // 登录名回填：优先 employeeId，其次姓名；冲突追加 -<id>
+  const users = db.prepare('SELECT id, name, employeeId, username FROM systemUsers ORDER BY id').all();
+  const taken = new Set(
+    users
+      .map((user) => (user.username || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const adminRow = db
+    .prepare(
+      `SELECT u.id FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+       WHERE r.key = 'admin' ORDER BY u.id LIMIT 1`
+    )
+    .get();
+  const assign = db.prepare('UPDATE systemUsers SET username = ?, updatedAt = ? WHERE id = ?');
+
+  const claim = (row, preferred) => {
+    const base = String(preferred || row.employeeId || row.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '');
+    const fallback = base || `user-${row.id}`;
+    let candidate = fallback;
+    if (taken.has(candidate)) candidate = `${fallback}-${row.id}`;
+    taken.add(candidate);
+    assign.run(candidate, new Date().toISOString(), row.id);
+  };
+
+  const adminUsername = String(process.env.PMS_ADMIN_USERNAME || 'admin')
+    .trim()
+    .toLowerCase();
+  for (const user of users) {
+    if (user.username) continue;
+    claim(user, user.id === adminRow?.id ? adminUsername : '');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_systemUsers_username ON systemUsers(username)');
+
+  const mode = String(process.env.PMS_INITIAL_PASSWORD_MODE || 'random').toLowerCase();
+  const generated = [];
+  if (mode !== 'none') {
+    const rows = db
+      .prepare(
+        `SELECT id, name, username, status, passwordHash FROM systemUsers
+         WHERE passwordHash IS NULL AND status = 'active' ORDER BY id`
+      )
+      .all();
+    const updatePassword = db.prepare(
+      `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
+         failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
+    );
+    const stamp = new Date().toISOString();
+    for (const row of rows) {
+      const isAdmin = row.id === adminRow?.id;
+      const englishMode = mode === 'env' ? String(process.env.PMS_INITIAL_PASSWORD || '').trim() : '';
+      const password =
+        (isAdmin ? String(process.env.PMS_ADMIN_INITIAL_PASSWORD || '').trim() : '') ||
+        englishMode ||
+        randomPassword(isAdmin ? 20 : 16);
+      updatePassword.run(hashPassword(password), stamp, stamp, row.id);
+      generated.push({ ...row, password, isAdmin });
+    }
+  }
+
+  const adminCredential = generated.find((row) => row.isAdmin);
+  if (adminCredential) {
+    const line = `账号：${adminCredential.username}\n初始密码：${adminCredential.password}\n首次登录后必须修改密码，修改成功后请删除本文件。\n`;
+    fs.writeFileSync(path.join(dataDir, 'initial-credentials-admin.txt'), line, { mode: 0o600 });
+    try {
+      fs.chmodSync(path.join(dataDir, 'initial-credentials-admin.txt'), 0o600);
+    } catch {
+      /* 文件系统不支持 chmod 时保持默认权限 */
+    }
+    console.log(
+      `[auth] 种子管理员初始凭据（仅本次打印，请立即保存）：${adminCredential.username} / ${adminCredential.password}`
+    );
+  }
+
+  const others = generated.filter((row) => !row.isAdmin);
+  if (others.length) {
+    const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      'name,username,tempPassword',
+      ...others.map((row) => [row.name, row.username, row.password].map(quote).join(','))
+    ];
+    const file = path.join(dataDir, 'initial-credentials.csv');
+    fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch {
+      /* 文件系统不支持 chmod 时保持默认权限 */
+    }
+    console.log(`[auth] 已为 ${others.length} 位成员生成初始密码：data/initial-credentials.csv（0600）`);
+  }
+
+  seedMenus(db);
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('p0a', '2026.12.p0a')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+migrateAuthFoundation();

@@ -1,3 +1,4 @@
+import { getIdentity } from './identity';
 import type {
   AcceptanceStatus,
   AccountOption,
@@ -106,7 +107,13 @@ export function employeeIdOf(name: string): string {
   return MEMBERS.find((member) => member.name === name)?.employeeId ?? '';
 }
 
-export const CURRENT_USER = MEMBERS[0];
+/** 当前登录用户：姓名取会话身份，其余字段沿用花名册（头像色、工号） */
+export const CURRENT_USER: Member = {
+  ...MEMBERS[0],
+  get name() {
+    return getIdentity() || MEMBERS[0].name;
+  }
+};
 
 export const CATEGORIES = ['业务需求', '产品优化', '技术需求'];
 export const SOURCES = ['客户反馈', '内部提出', '市场调研', '运营反馈'];
@@ -286,10 +293,10 @@ export function getMember(name?: string | null): Member {
   );
 }
 
-const accountRoles = new Map<string, AccountOption>();
+const accountRoles = new Map<string, { name: string; roleLabel: string }>();
 
-/** 会话加载后写入，人员身份一律取自系统角色 */
-export function setAccountRoles(accounts: AccountOption[]) {
+/** 会话加载后写入成员角色标签，只用于展示，不代表登录身份 */
+export function setAccountRoles(accounts: { name: string; roleLabel: string }[]) {
   accountRoles.clear();
   accounts.forEach((account) => accountRoles.set(account.name, account));
 }

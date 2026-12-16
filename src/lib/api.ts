@@ -1,4 +1,3 @@
-import { getIdentity } from './identity';
 import type {
   Alert,
   AlertRunResult,
@@ -64,6 +63,10 @@ import type {
   RoleView,
   SessionData,
   SessionInbox,
+  AuthUser,
+  AuthSessionInfo,
+  LoginResult,
+  MenuNode,
   SoftwareCounts,
   Task,
   TeamCockpitData,
@@ -87,32 +90,75 @@ export class ApiError extends Error {
   code?: string;
   field?: string;
   details?: unknown;
+  /** 423/429 等限流响应的剩余等待秒数 */
+  retryAfter?: number;
 
-  constructor(message: string, status: number, payload?: { code?: string; field?: string; details?: unknown } | null) {
+  constructor(
+    message: string,
+    status: number,
+    payload?: { code?: string; field?: string; details?: unknown } | null,
+    retryAfter?: number
+  ) {
     super(message);
     this.status = status;
     this.code = payload?.code;
     this.field = payload?.field;
     this.details = payload?.details;
+    this.retryAfter = retryAfter;
   }
 }
 
-async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const identity = getIdentity();
+/** 读取非 HttpOnly 的 CSRF Cookie，写请求需要回填到 x-pms-csrf */
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const value = part.trim();
+    if (value.startsWith(prefix)) return decodeURIComponent(value.slice(prefix.length));
+  }
+  return '';
+}
+
+const AUTH_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/auth/change-password'];
+
+async function request<T>(url: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {})
+  };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = readCookie('pms_csrf');
+    if (csrf) headers['x-pms-csrf'] = csrf;
+  }
+
   const response = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(identity ? { 'x-pms-user': encodeURIComponent(identity) } : {}),
-      ...(options.headers || {})
-    }
+    credentials: 'include',
+    headers
   });
 
   const contentType = response.headers.get('content-type') || '';
   const payload = contentType.includes('application/json') ? await response.json() : null;
 
   if (!response.ok) {
-    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status, payload);
+    const retryAfterHeader = Number(response.headers.get('retry-after') || payload?.details?.retryAfter);
+    const error = new ApiError(
+      payload?.message || '请求失败，请稍后重试',
+      response.status,
+      payload,
+      Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader : undefined
+    );
+
+    // 会话失效：登录/鉴权接口自身除外，其余接口统一派发事件由 SessionProvider 跳登录
+    if (response.status === 401 && !AUTH_PATHS.includes(url.split('?')[0])) {
+      window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+    }
+    // CSRF 令牌可能已被轮换：刷新会话后重试一次
+    if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry && method !== 'GET') {
+      await fetch('/api/auth/me', { credentials: 'include' });
+      return request<T>(url, options, false);
+    }
+    throw error;
   }
   return payload as T;
 }
@@ -905,6 +951,17 @@ export const api = {
     request<{ unread: number }>('/api/notifications/read-all', json('POST')),
 
   getSession: () => request<SessionData>('/api/session'),
+  login: (input: { username: string; password: string; remember?: boolean }) =>
+    request<LoginResult>('/api/auth/login', json('POST', input)),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', json('POST')),
+  getMe: () =>
+    request<{ user: AuthUser; session: AuthSessionInfo }>('/api/auth/me'),
+  changePassword: (input: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean; user: AuthUser; session: AuthSessionInfo }>(
+      '/api/auth/change-password',
+      json('POST', input)
+    ),
+  getMenus: () => request<{ menus: MenuNode[] }>('/api/menus'),
   switchWorkspace: (teamId: number) =>
     request<{ ok: boolean; workspace: Workspace }>('/api/session/workspace', json('POST', { teamId })),
   getSessionInbox: () => request<SessionInbox>('/api/session/inbox'),
@@ -986,18 +1043,13 @@ export function attachmentUrl(storedName: string) {
   return `/api/software/attachments/${encodeURIComponent(storedName)}`;
 }
 
-/** 下载链接由浏览器直接打开，不会带 x-pms-user，用 user 参数声明当前身份 */
-function viewerQuery() {
-  const identity = getIdentity();
-  return identity ? `?user=${encodeURIComponent(identity)}` : '';
-}
-
+/** 下载链接由浏览器直接打开，同源请求会自动携带会话 Cookie */
 export function requirementDocUrl(storedName: string) {
-  return `/api/requirements/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/requirements/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export function projectDocUrl(storedName: string) {
-  return `/api/projects/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/projects/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export type { RequirementStatus };

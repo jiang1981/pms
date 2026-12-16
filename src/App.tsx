@@ -2,6 +2,8 @@ import { lazy, ReactNode, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
+import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
 import { useSession } from './lib/session';
 import { EmptyState, LoadingBlock } from './components/ui';
 
@@ -104,11 +106,46 @@ function RequirePermission({
   return <>{children}</>;
 }
 
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { status, user } = useSession();
+  const location = useLocation();
+  if (status === 'loading') {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[var(--page-surface)]">
+        <LoadingBlock label="正在校验登录状态…" />
+      </div>
+    );
+  }
+  if (status === 'anonymous') {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
+  if (user?.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+  return <>{children}</>;
+}
+
 export default function App() {
   return (
     <Suspense fallback={<div className="page"><LoadingBlock label="正在加载页面…" /></div>}>
     <Routes>
-      <Route element={<Layout />}>
+      <Route path="/login" element={<Login />} />
+      <Route
+        path="/change-password"
+        element={
+          <RequireAuth>
+            <ChangePassword />
+          </RequireAuth>
+        }
+      />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
         <Route index element={<Dashboard />} />
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
