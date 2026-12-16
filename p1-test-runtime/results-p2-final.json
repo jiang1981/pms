@@ -1,0 +1,134 @@
+[
+  {
+    "id": "P2F-01",
+    "area": "性能",
+    "title": "20 项目列表真实 SQL 装配 ≤10 且不增长",
+    "steps": [
+      "20 项目 GET /api/projects",
+      "增至 22 项目复测"
+    ],
+    "expected": "summarySqlCount ≤10 且两次相等",
+    "actual": "项目=20→22; list total=20; meta20={\"summary\":7,\"request\":34}; meta22={\"summary\":7,\"request\":34}",
+    "status": "PASS",
+    "note": "requestSqlCount 为整请求固定成本，单独记录"
+  },
+  {
+    "id": "P2F-02",
+    "area": "性能",
+    "title": "看板真实 SQL 装配 ≤10 且不增长",
+    "steps": [
+      "20 项目 GET /api/projects/board",
+      "22 项目复测"
+    ],
+    "expected": "summarySqlCount ≤10 且两次相等",
+    "actual": "board20={\"summary\":7,\"request\":46}; board22={\"summary\":7,\"request\":46}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-06",
+    "area": "迁移",
+    "title": "存量任务进度回填幂等",
+    "steps": [
+      "读取源库首次回填 marker",
+      "复制主库连续启动两次",
+      "比对 marker 与任务工时"
+    ],
+    "expected": "源库首次回填 changed>0；再次启动 changed=0；任务工时不变",
+    "actual": "源 marker={\"at\":\"2026-12-16T10:32:33.371Z\",\"scanned\":14,\"changed\":14,\"hoursPerDay\":8}; 首次={\"at\":\"2026-12-16T10:39:27.776Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 二次={\"at\":\"2026-12-16T10:39:30.213Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 未回填残留=0; 校验和一致=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-03",
+    "area": "详情",
+    "title": "详情默认瘦身 + 任务页签独立接口",
+    "steps": [
+      "GET /api/projects/4",
+      "GET ?full=1",
+      "GET /:id/tasks"
+    ],
+    "expected": "默认无任务树；full=1 与 tasks 接口任务总数一致",
+    "actual": "slim.full=false slimTasks=null; full 树任务=11; api count=11; api 树任务=11",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-07",
+    "area": "看板",
+    "title": "window 时间窗 current/30/60/90/custom",
+    "steps": [
+      "GET board window=current/30/90/custom",
+      "window=abc",
+      "custom 反向区间"
+    ],
+    "expected": "合法 200 且回显 window；非法 400 INVALID_WINDOW",
+    "actual": "current={\"key\":\"current\",\"from\":\"2026-12-13\",\"to\":\"2026-12-26\",\"applied\":false}; 30={\"key\":\"30\",\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"applied\":true}; custom={\"key\":\"custom\",\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"applied\":true}; bad=400 INVALID_WINDOW; badCustom=400 INVALID_WINDOW",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-04",
+    "area": "看板",
+    "title": "点检 CSV 导出全量（>100 行不截断）",
+    "steps": [
+      "插入 150 条同周期点检",
+      "GET export type=checkins"
+    ],
+    "expected": "200；导出行数 ≥150；首行口径、次行表头",
+    "actual": "status=200; 数据行=152; header=项目编号,项目名称,周期起,周期止,结论,健康分,确认进度,里程碑达成,Issu",
+    "status": "PASS",
+    "note": "period=2026-12-13~2026-12-26"
+  },
+  {
+    "id": "P2F-05",
+    "area": "验收",
+    "title": "重复验收决策 409",
+    "steps": [
+      "首次 approved",
+      "再次 approved"
+    ],
+    "expected": "首次 200；重复 409 ACCEPTANCE_ALREADY_DECIDED",
+    "actual": "200 / 409 ACCEPTANCE_ALREADY_DECIDED；acceptance=4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-08",
+    "area": "动态",
+    "title": "验收事件实时落库与 linked=1 链路筛选",
+    "steps": [
+      "验收通过后查 activityEvents",
+      "GET activity?linked=1"
+    ],
+    "expected": "存在 acceptance.approved；linked 结果只含链路分组",
+    "actual": "items=21; 非链路组=无; acceptance 事件=4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2F-09",
+    "area": "点检",
+    "title": "点检锚点默认值与未开始拒绝",
+    "steps": [
+      "读取初始备份 appConfig",
+      "锚点=2027-01-04 时提交点检"
+    ],
+    "expected": "默认锚点 2027-01-04；未开始提交 409 CHECKIN_NOT_STARTED",
+    "actual": "默认=2027-01-04; board=200 period=2027-01-04; 提交=409 CHECKIN_NOT_STARTED",
+    "status": "PASS",
+    "note": "测试后已恢复锚点 2026-11-01"
+  },
+  {
+    "id": "P2F-10",
+    "area": "UI",
+    "title": "抽屉样式进入全局 base.css",
+    "steps": [
+      "检查构建产物 CSS 选择器"
+    ],
+    "expected": "主 CSS（index-*.css）包含 .drawer-*",
+    "actual": "css=Notifications-D6oYDT7T.css,ProjectRetrospective-Bsqs3ovE.css,TeamCockpit-CZNEmjlp.css,TraceLinksPanel-Bshki2YG.css,change-timeline-BnPQTbeu.css,index-CDN9z0pc.css,requirement-detail-CJ1EpoGK.css,requirement-flow-Dpad82wz.css; 含 drawer 的=index-CDN9z0pc.css",
+    "status": "PASS",
+    "note": ""
+  }
+]

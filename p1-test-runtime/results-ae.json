@@ -9,7 +9,7 @@
       "查看详情与通知"
     ],
     "expected": "201，实例 running，首节点 pending，通知首节点",
-    "actual": "创建=201 id=3; 首节点=pending; 周扬通知数=13",
+    "actual": "创建=201 id=2; 首节点=pending; 周扬通知数=12",
     "status": "PASS",
     "evidence": [
       11,
@@ -149,7 +149,7 @@
       "同 Idempotency-Key + 同请求体重放"
     ],
     "expected": "200 同实例，replayed=true",
-    "actual": "200; replayed=true; id=3",
+    "actual": "200; replayed=true; id=2",
     "status": "PASS",
     "evidence": [
       44
@@ -336,11 +336,11 @@
     "area": "审批引擎",
     "title": "删除在用节点",
     "steps": [
-      "有 running 实例时删除节点"
+      "有 running 实例时 PUT 删除 scadaEngineer"
     ],
     "expected": "409 APPROVAL_STEP_IN_USE",
-    "actual": "400 APPROVAL_FLOW_INVALID",
-    "status": "FAIL",
+    "actual": "409 APPROVAL_STEP_IN_USE",
+    "status": "PASS",
     "evidence": [
       79
     ],

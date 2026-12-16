@@ -265,7 +265,7 @@
       "POST status=disabled force=false"
     ],
     "expected": "409 USER_HAS_OPEN_WORK，返回影响面",
-    "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":4}",
+    "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":2}",
     "status": "PASS",
     "evidence": [
       56,
@@ -303,7 +303,7 @@
       "DELETE /api/system/users/3（周扬）"
     ],
     "expected": "409 USER_IN_USE",
-    "actual": "409 USER_IN_USE，references={\"projects\":1,\"tasks\":7,\"issues\":3,\"requirements\":1,\"software\":3,\"dailyReports\":0,\"approvals\":2,\"departments\":0,\"memberships\":1}",
+    "actual": "409 USER_IN_USE，references={\"projects\":1,\"tasks\":7,\"issues\":3,\"requirements\":1,\"software\":3,\"dailyReports\":0,\"approvals\":1,\"departments\":0,\"memberships\":1}",
     "status": "PASS",
     "evidence": [
       63
@@ -452,7 +452,7 @@
       "再次读取会话"
     ],
     "expected": "permissionsVersion 变化，权限生效",
-    "actual": "版本 2026-12-16T09:45:21.168Z → 2026-12-16T09:45:21.182Z; 新权限包含 requirement:review=true",
+    "actual": "版本 2026-12-16T10:33:09.371Z → 2026-12-16T10:33:09.385Z; 新权限包含 requirement:review=true",
     "status": "PASS",
     "evidence": [
       88,
@@ -651,7 +651,7 @@
       "GET 我的令牌"
     ],
     "expected": "201，明文只返回一次；列表不含明文/hash",
-    "actual": "签发=201 前缀=pms_pat_Ik1BCK2C; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "actual": "签发=201 前缀=pms_pat_u89RiVuZ; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
     "status": "PASS",
     "evidence": [
       118,

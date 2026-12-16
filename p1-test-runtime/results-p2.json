@@ -93,7 +93,7 @@
       "按节点清单完成 projectClose 审批"
     ],
     "expected": "创建 projectClose 实例；通过后项目 aborted",
-    "actual": "transition=202 inst=2 审批=dept_review:邵宁:200 > pm_review:陈晨:200 实例=approved 项目=aborted",
+    "actual": "transition=202 inst=13 审批=dept_review:邵宁:200 > pm_review:陈晨:200 实例=approved 项目=aborted",
     "status": "PASS",
     "note": ""
   },
@@ -117,7 +117,7 @@
       "GET milestones"
     ],
     "expected": "每项含 progress/leafCount，summary 存在",
-    "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":0,\"dueSoon\":0,\"nextDueDate\":\"2027-01-01\",\"nextName\":\"联调与灰度验收\"}",
+    "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":1,\"dueSoon\":0,\"nextDueDate\":\"2026-11-29\",\"nextName\":\"方案与交互设计\"}",
     "status": "PASS",
     "note": ""
   },
@@ -196,7 +196,7 @@
       "下钻项目4"
     ],
     "expected": "progress 完全一致",
-    "actual": "list={\"confirmed\":0,\"self\":0,\"expected\":63}; drill={\"confirmed\":0,\"self\":0,\"expected\":63}",
+    "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}",
     "status": "PASS",
     "note": ""
   },
@@ -208,7 +208,7 @@
       "GET export type=projects"
     ],
     "expected": "200 text/csv，带 BOM 与表头",
-    "actual": "status=200; bom=true; 首行=# 口径：当前显示所选部门及下级（1 个部门）…；第二行 18 列（编号/名称/部门/负责人/状态/…/更新时间）",
+    "actual": "status=200; bom=true; header=# 口径：当前显示所选部门�",
     "status": "PASS",
     "note": ""
   },
@@ -273,7 +273,7 @@
       "查 schemaMeta p2.trace.backfill"
     ],
     "expected": "存在回填报告（计数/时间）",
-    "actual": "{\"at\":\"2026-12-16T09:42:32.224Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
+    "actual": "{\"at\":\"2026-12-16T10:32:33.369Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
     "status": "PASS",
     "note": ""
   }

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
 const RT = '/workspace/pms-28ibeemc/p1-test-runtime';
-const SRC = `${RT}/data10`;
+const SRC = `${RT}/data-p2f`;
 const DATA = `${RT}/data10-flags2`;
 const OUT = RT;
 const results = [];
@@ -41,7 +41,7 @@ const say = (r) => `${r.status}${code(r) ? ' ' + code(r) : ''}`;
 async function start(port, env) {
   BASE = `http://127.0.0.1:${port}`;
   const child = spawn('node', ['server/index.js'], {
-    cwd: '/workspace/pms-28ibeemc/p2-test',
+    cwd: '/workspace/pms-28ibeemc/p2-final',
     env: { ...process.env, PMS_DATA_DIR: DATA, PORT: String(port), ...env },
     stdio: 'ignore'
   });
