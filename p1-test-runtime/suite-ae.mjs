@@ -281,6 +281,8 @@ ok24 ? pass('AE-24', '审批引擎', '代理候选人', ['罗川代理给周扬'
 if (deleg.json?.delegation?.id || deleg.json?.id) await S.luochuan.del(`/api/approval-delegations/${deleg.json?.delegation?.id || deleg.json?.id}`);
 
 // AE-25 令牌审批
+const existing25 = await admin.get('/api/auth/tokens');
+for (const t of existing25.json?.items || []) if (String(t.name || '').startsWith('approve-token')) await admin.del(`/api/auth/tokens/${t.id}`);
 const tok25 = await admin.post('/api/auth/tokens', { name: 'approve-token', scopes: ['approvals:read'], expiresInDays: 7 });
 const d25 = await detail(i17);
 const cur25 = nodeOf(d25, d25.json.instance.currentStepKey);
@@ -314,7 +316,7 @@ ok11 ? pass('AE-11', '审批引擎', '跳过节点', ['可跳过节点 skip + �
 // AE-27 删除在途节点 / AE-28 改配置不影响在途
 const flowNow = (await admin.get('/api/system/approval-flows/requirementReview')).json.flow;
 const putBody = (steps) => ({ label: flowNow.label, description: flowNow.description, enabled: flowNow.enabled, maxSteps: flowNow.maxSteps, allowSelfApprove: flowNow.allowSelfApprove, allowSkip: flowNow.allowSkip, steps });
-const stepsWithout2 = flowNow.steps.filter((s) => s.stepKey !== 'scadaEngineer').map((s) => ({ ...s }));
+const stepsWithout2 = flowNow.steps.filter((s) => s.stepKey !== 'scadaEngineer').map((s, i) => ({ ...s, sequence: i + 1 }));
 r = await admin.put('/api/system/approval-flows/requirementReview', putBody(stepsWithout2));
 r.status === 409 && code(r) === 'APPROVAL_STEP_IN_USE'
   ? pass('AE-27', '审批引擎', '删除在用节点', ['有 running 实例时 PUT 删除 scadaEngineer'], '409 APPROVAL_STEP_IN_USE', say(r), [r.seq])
@@ -335,8 +337,8 @@ const reset28 = await admin.post('/api/system/approval-flows/requirementReview/r
 // AE-10 通知节点
 const flow10 = (await admin.get('/api/system/approval-flows/requirementReview')).json.flow;
 const withNotify = flow10.steps.flatMap((s) => s.stepKey === 'proposerLead'
-  ? [s, { stepKey: 'notifyLead', label: '知会室主任', nodeType: 'notify', candidateSource: 'specified', defaultReviewers: ['苏禾'] }]
-  : [s]).map((s) => ({ ...s }));
+  ? [s, { stepKey: 'notifyLead', label: '知会室主任', nodeType: 'notify' }]
+  : [s]).map((s, i) => ({ ...s, sequence: i + 1 }));
 const put10 = await admin.put('/api/system/approval-flows/requirementReview', putBody(withNotify));
 const req10 = await newRequirement();
 const nodes10 = [

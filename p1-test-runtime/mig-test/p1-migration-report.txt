@@ -1,6 +1,6 @@
-PMS P1 迁移报告 2026-12-16T04:49:49.406Z
+PMS P1 迁移报告 2026-12-16T09:42:32.216Z
 
-新增流程定义：6
+新增流程定义：7
 旧实例投影：{"requirement":0,"requirementChange":0,"projectChange":0,"softwareVersion":1,"taskAcceptance":0}
 启动对账：检查 1 条，修复 0 条
 项目 owner 成员行：4

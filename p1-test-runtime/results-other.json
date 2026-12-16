@@ -39,7 +39,7 @@
       "IM 未配置时检查发件箱"
     ],
     "expected": "无 im 待发/死信，站内通知正常",
-    "actual": "im 行=0；dead=0；站内通知=71；outbox 总数=0",
+    "actual": "im 行=0；dead=0；站内通知=91；outbox 总数=0",
     "status": "PASS",
     "evidence": [
       15
@@ -88,7 +88,7 @@
       "执行系统管理全量写操作后核对 action"
     ],
     "expected": "22 个 action 全部出现",
-    "actual": "全部出现；actorType=user",
+    "actual": "全部出现；actorType=system/user",
     "status": "PASS",
     "evidence": [],
     "note": ""
@@ -114,7 +114,7 @@
       "Bearer 调用写/读接口后查 mcpToolCalls"
     ],
     "expected": "记录身份、令牌、目标实体、结果",
-    "actual": "4 行；样例 tool=http:POST /api/approvals/6/approve actor=林一 tokenId=17 status=denied http=403",
+    "actual": "4 行；样例 tool=http:POST /api/approvals/7/approve actor=林一 tokenId=17 status=denied http=403",
     "status": "PASS",
     "evidence": [],
     "note": ""
@@ -127,7 +127,7 @@
       "抽查 create_user 审计行"
     ],
     "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
-    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=d0eeb89a-6ad2-4052-9c4e-2bee087bfca5 ip=::ffff:127.0.0.1",
+    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=9459638a-d9a5-42bb-9278-adb212fbe4f2 ip=::ffff:127.0.0.1",
     "status": "PASS",
     "evidence": [],
     "note": ""

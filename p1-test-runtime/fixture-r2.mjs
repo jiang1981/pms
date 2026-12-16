@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-const BASE='http://127.0.0.1:3313'; const DB='data5-fix/pms.db';
+const BASE='http://127.0.0.1:3313'; const DB=process.env.PMS_TEST_DB || 'data10-fix/pms.db';
 class C{constructor(l){this.l=l;this.c=new Map();this.s=null;}async req(m,p,b){const h={};if(b!==undefined)h['Content-Type']='application/json';if(this.s&&m!=='GET')h['x-pms-csrf']=this.s;if(this.c.size)h.Cookie=[...this.c].map(([k,v])=>k+'='+v).join('; ');const r=await fetch(BASE+p,{method:m,headers:h,body:b===undefined?undefined:JSON.stringify(b)});for(const raw of r.headers.getSetCookie()){const [x]=raw.split(';');const i=x.indexOf('=');this.c.set(x.slice(0,i),x.slice(i+1));}let j=null;try{j=await r.json();}catch{}if(j?.session?.csrfToken)this.s=j.session.csrfToken;const hs=r.headers.get('x-pms-csrf');if(hs)this.s=hs;return{status:r.status,json:j};}}
 const admin=new C('admin'); await admin.req('POST','/api/auth/login',{username:'admin',password:'Admin@12345'});
 const zy=new C('zhouyang'); await zy.req('POST','/api/auth/login',{username:'zhouyang',password:'Passw0rd@2026'});

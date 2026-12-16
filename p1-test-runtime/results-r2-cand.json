@@ -10,7 +10,7 @@
       "恢复默认"
     ],
     "expected": "7 种来源均可解析",
-    "actual": "role:200[陈晨|周扬|谭静|吴畏|邹楠|首登改密用户|测试用户一|回归指派乙|回归首登乙|回归指派mxpnkvcw|回归指派mxpnl0pc|回归指派mxpnl6gi|回归指派mxpnlh71|回归指派mxpnlmfh|回归指派mxpnlq2v|回归指派mxpnluno]; permission:200[陈晨|周扬|顾行|岑野|罗川|谭静|吴畏|邹楠|邵宁|首登改密用户|审计测试员|测试用户一|回归指派乙|回归首登乙|回归指派mxpnkvcw|回归指派mxpnl0pc|回归指派mxpnl6gi|回归指派mxpnlh71|回归指派mxpnlmfh|回归指派mxpnlq2v]; projectMember:200[陈晨]; departmentManager:200[罗川]; projectOwner:200[陈晨]; initiator:200[]; specified:200[周扬]；initiator(allowSelfApprove=true)=林一",
+    "actual": "role:200[陈晨|周扬|谭静|吴畏|邹楠|首登改密用户|测试用户一]; permission:200[陈晨|周扬|顾行|岑野|罗川|谭静|吴畏|邹楠|邵宁|首登改密用户|审计测试员|测试用户一]; projectMember:200[陈晨]; departmentManager:200[罗川]; projectOwner:200[陈晨]; initiator:200[]; specified:200[周扬]；initiator(allowSelfApprove=true)=林一",
     "status": "PASS",
     "evidence": [],
     "note": "默认 allowSelfApprove=0 时 initiator 按自审禁令剔除；开启后正常解析，属策略预期"

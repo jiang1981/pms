@@ -1,0 +1,17 @@
+[
+  {
+    "id": "LK-01",
+    "area": "链路",
+    "title": "实体链路查询/深度/写删",
+    "steps": [
+      "GET depth1",
+      "depth3",
+      "POST projectRequirement:4",
+      "DELETE 复合 linkId"
+    ],
+    "expected": "200；depth3 400；创建 201；删除 204",
+    "actual": "GET=200 total=11; depth3=400 INVALID_ARGUMENT; preDel=204; post=201; del=204",
+    "status": "PASS",
+    "note": "create 返回数字 id，DELETE 需 relation:targetId 复合键"
+  }
+]

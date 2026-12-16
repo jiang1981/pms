@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+const B='http://127.0.0.1:3311';
+const r=await fetch(B+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'shaoning',password:'Passw0rd@2026'})});
+const c=r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');const j=await r.json();const s=j.session.csrfToken;
+const issue=async(n)=>{const x=await fetch(B+'/api/auth/tokens',{method:'POST',headers:{'content-type':'application/json',cookie:c,'x-pms-csrf':s},body:JSON.stringify({name:n,scopes:['requirement:read'],expiresInDays:7})});return{status:x.status,json:await x.json().catch(()=>null)};};
+const list=await (await fetch(B+'/api/auth/tokens',{headers:{cookie:c}})).json();
+for(const t of list.items||[]) await fetch(B+`/api/auth/tokens/${t.id}`,{method:'DELETE',headers:{cookie:c,'x-pms-csrf':s}});
+const five=[];for(let i=0;i<5;i++) five.push(await issue('r2-limit-'+i));
+const six=await issue('r2-limit-5');
+const out=[{id:'SY-31',area:'令牌',title:'令牌超过 5 个',steps:['同一用户连续签发 6 个令牌'],expected:'第 6 个 429 TOKEN_LIMIT_EXCEEDED',actual:`${five.map(x=>x.status).join(',')} → ${six.status}/${six.json?.code}`,status:six.status===429&&six.json?.code==='TOKEN_LIMIT_EXCEEDED'?'PASS':'FAIL',evidence:[],note:'改用既有密码复测；suite 未做密码回退'}];
+fs.writeFileSync('results-p1-sy31.json',JSON.stringify(out,null,2));console.log(out);
