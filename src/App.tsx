@@ -24,6 +24,8 @@ const ReportDetail = lazy(() => import('./pages/ReportDetail'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
 const Flows = lazy(() => import('./pages/Flows'));
+const Menus = lazy(() => import('./pages/Menus'));
+const Tokens = lazy(() => import('./pages/Tokens'));
 const TeamCockpit = lazy(() => import('./pages/TeamCockpit'));
 const TeamMembers = lazy(() => import('./pages/TeamMembers'));
 const DailyReview = lazy(() => import('./pages/DailyReview'));
@@ -231,6 +233,15 @@ export default function App() {
             </RequirePermission>
           }
         />
+        <Route
+          path="system/menus"
+          element={
+            <RequirePermission permission="system:menu">
+              <Menus />
+            </RequirePermission>
+          }
+        />
+        <Route path="system/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

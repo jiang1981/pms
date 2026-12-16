@@ -3,587 +3,826 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  Bell,
   GitBranch,
   ListChecks,
   Plus,
   RotateCcw,
   Save,
   ShieldAlert,
-  Trash2
+  Trash2,
+  UserRound
 } from 'lucide-react';
-import { api, type FlowStepInput } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import { MemberPicker } from '../components/MemberPicker';
 import { Select } from '../components/ui/select';
-import type { FlowStep, FlowView } from '../lib/types';
-import { Badge, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import { Checkbox } from '../components/ui/checkbox';
+import { Badge, ConfirmDialog, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
+import { DenyNotice, INPUT, MUTED, PANEL, PANEL_HEAD, PANEL_SUB, PANEL_TITLE } from '../components/system-ui';
+import type { ApprovalFlowStepV2, ApprovalFlowV2, LegacyMirrorResult, RoleView } from '../lib/types';
 
-const headerActionsClass = 'flex flex-wrap gap-2';
-const toolbarClass =
-  'panel mb-[14px] flex items-center gap-[18px] rounded-[12px]! px-[13px] py-[10px] shadow-[var(--shadow-sm)]!';
-const toolbarSegmentedClass =
-  'segmented segmented-strip flex-wrap!';
-const tabButtonClass = 'gap-[7px]!';
-const flowModifiedClass =
-  'rounded-full bg-[var(--gold-100)] px-[6px] py-px text-[length:var(--text-meta)] not-italic font-[600] text-[var(--gold-700)]';
-const summaryClass =
-  'panel mb-[18px] grid grid-cols-[260px_minmax(0,1fr)_auto] items-center gap-[18px] px-5 py-4 max-[1181px]:grid-cols-1';
-const summaryTitleClass =
-  'm-0 [font-family:var(--font-display)] text-[14px] text-[color:var(--ink-900)]';
-const summaryDescClass = 'mb-0 mt-[5px] text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
-const chainColClass = 'min-w-0';
-const chainClass =
-  'flex flex-nowrap items-center gap-[5px] overflow-x-auto pb-1 [scrollbar-width:thin]';
-const chainStepClass = 'inline-flex shrink-0 items-center gap-[5px]';
-const chainArrowClass = 'text-[var(--ink-300)]';
-const chainNodeClass =
-  'inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] py-[5px] pl-[6px] pr-[11px] text-[length:var(--text-meta)] font-[600] text-[color:var(--ink-800)]';
-const chainNodeRunningClass = 'border-[#e2c88f] bg-[#fbf5e8]';
-const chainIndexClass =
-  'inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-[var(--accent-600)] text-[length:var(--text-meta)] text-white';
-const chainIndexRunningClass = 'bg-[var(--gold-600)]';
-const chainRunningClass = 'not-italic text-[length:var(--text-meta)] text-[var(--gold-700)]';
-const readonlyClass =
-  'panel mb-4 flex items-center gap-[9px] px-4 py-[13px] text-[11px] text-[color:var(--ink-600)] [&_svg]:text-[var(--gold-600)]';
-const stepsClass = 'flex flex-col gap-[14px]';
-const stepClass = 'p-[16px_18px_18px]';
-const stepHeadClass = 'flex items-start gap-3 border-b border-[var(--line)] pb-[14px]';
-const sequenceClass =
-  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-50)] [font-family:var(--font-display)] text-[13px] font-bold text-[var(--accent-600)]';
-const stepTitleClass = 'flex min-w-0 flex-1 flex-col gap-1';
-const labelInputClass =
-  'input border-0! bg-transparent! pl-0! [font-family:var(--font-display)] text-[14px]! font-bold text-[color:var(--ink-900)]! shadow-none! focus:rounded-none! focus:border-b! focus:border-[var(--accent-200)]! focus:bg-transparent! focus:shadow-none!';
-const stepMetaClass = 'pl-px text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
-const stepToolsClass = 'flex shrink-0 items-center gap-[6px]';
-const defaultsClass = 'grid gap-[7px]';
-const defaultsNoteClass = 'm-0 text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
-const switchesClass =
-  'mt-1 flex flex-wrap items-center gap-4 rounded-[11px] border border-[var(--line)] bg-[var(--field-bg)] px-[13px] py-[11px]';
-const switchClass =
-  'inline-flex cursor-pointer items-center gap-2 text-[length:var(--text-meta)] text-[color:var(--ink-700)] has-[button:disabled]:cursor-default has-[button:disabled]:opacity-60';
-const runningClass = 'ml-auto inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[var(--gold-700)]';
-const checklistClass = 'mt-[14px]';
-const checklistHeadClass =
-  'flex items-center gap-2 text-[color:var(--ink-900)] [&_.btn]:ml-auto';
-const checklistTitleClass = 'text-[11px] font-bold tracking-[0.05em]';
-const checklistHintClass = 'text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
-const checklistRowClass = 'mt-2 flex items-center gap-2';
-const checklistEmptyClass = 'mb-0 mt-[9px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
-const flowAddClass = 'self-start';
-const confirmClass =
-  'm-0 flex items-start gap-[10px] text-[11.5px] leading-[1.7] text-[color:var(--ink-700)] [&_svg]:mt-[2px] [&_svg]:shrink-0 [&_svg]:text-[var(--danger-600)]';
+const SOURCE_OPTIONS: { value: ApprovalFlowStepV2['candidateSource']; label: string; hint: string }[] = [
+  { value: 'role', label: '按角色', hint: '命中候选角色的启用账号' },
+  { value: 'permission', label: '按权限', hint: '拥有指定权限码的账号' },
+  { value: 'projectMember', label: '项目成员', hint: '项目内指定角色（负责人/经理/成员/测试负责人）' },
+  { value: 'departmentManager', label: '部门负责人', hint: '项目所属部门的负责人' },
+  { value: 'projectOwner', label: '项目负责人', hint: '当前单据所属项目的负责人' },
+  { value: 'initiator', label: '发起人本人', hint: '只由发起人处理（需允许自审）' },
+  { value: 'specified', label: '指定人', hint: '发起时显式指定评审人' }
+];
 
-type DraftStep = FlowStep & { keyDraft: string };
+const PROJECT_ROLES = [
+  { key: 'owner', label: '负责人' },
+  { key: 'manager', label: '项目经理' },
+  { key: 'member', label: '成员' },
+  { key: 'test_lead', label: '测试负责人' }
+];
 
-function toDraft(flow: FlowView): DraftStep[] {
-  return flow.steps.map((step) => ({
-    ...step,
-    checklist: [...step.checklist],
-    defaultReviewers: [...step.defaultReviewers],
-    keyDraft: step.key
-  }));
+interface FlowMeta {
+  label: string;
+  description: string;
+  enabled: boolean;
+  allowSelfApprove: boolean;
+  allowSkip: boolean;
 }
 
-function toInput(steps: DraftStep[]): FlowStepInput[] {
-  return steps.map((step, index) => ({
-    key: step.keyDraft.trim(),
-    label: step.label.trim(),
-    sequence: index + 1,
-    duty: step.duty,
-    candidateSource: step.candidateSource,
-    requiredPermission: step.requiredPermission,
-    defaultReviewers: step.defaultReviewers,
-    skippable: step.skippable,
-    active: true,
+function metaOf(flow: ApprovalFlowV2): FlowMeta {
+  return {
+    label: flow.label,
+    description: flow.description,
+    enabled: flow.enabled,
+    allowSelfApprove: flow.allowSelfApprove,
+    allowSkip: flow.allowSkip
+  };
+}
+
+function toInputStep(step: ApprovalFlowStepV2) {
+  return {
+    stepKey: step.stepKey,
+    label: step.label,
     nodeType: step.nodeType,
-    checklist: step.checklist.map((item) => item.trim()).filter(Boolean),
-    evidence: {
-      attachmentRequired: step.evidence.attachmentRequired.trim(),
-      trial: step.evidence.trial
-    }
-  }));
+    candidateSource: step.candidateSource,
+    candidateRoleKeys: step.candidateRoleKeys,
+    candidatePermissions: step.candidatePermissions,
+    candidateProjectRoles: step.candidateProjectRoles,
+    defaultReviewers: step.defaultReviewers,
+    requiredPermission: step.requiredPermission,
+    skippable: step.skippable,
+    checklist: step.checklist,
+    evidence: step.evidence,
+    timeoutHours: step.timeoutHours,
+    remindIntervalHours: step.remindIntervalHours,
+    maxRemind: step.maxRemind
+  };
 }
 
-function permissionLabel(options: { key: string; label: string }[], key: string) {
-  if (!key) return '不限';
-  return options.find((option) => option.key === key)?.label || key;
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-const MAX_DEFAULT_REVIEWERS = 5;
+function sourceLabel(source: string) {
+  return SOURCE_OPTIONS.find((option) => option.value === source)?.label || source;
+}
 
 export default function Flows() {
-  const { can } = useSession();
+  const { can, refresh } = useSession();
   const { toast } = useToast();
-  const { data, loading, error, reload } = useApi(() => api.getFlows(), []);
-  const [activeKey, setActiveKey] = useState('requirement');
-  const [draft, setDraft] = useState<DraftStep[]>([]);
+  const { data, loading, error, reload } = useApi(() => api.listApprovalFlows(), []);
+  const [activeKey, setActiveKey] = useState('requirementReview');
+  const [meta, setMeta] = useState<FlowMeta | null>(null);
+  const [steps, setSteps] = useState<ApprovalFlowStepV2[]>([]);
   const [saving, setSaving] = useState(false);
-  const [resetting, setResetting] = useState<FlowView | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [addingType, setAddingType] = useState<'approval' | 'notify' | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [mirror, setMirror] = useState<LegacyMirrorResult | null>(null);
 
+  const editable = can('system:flow');
   const flows = data?.flows || [];
-  const flow = useMemo(
-    () => flows.find((item) => item.key === activeKey) || flows[0] || null,
-    [flows, activeKey]
+  const flow = flows.find((item) => item.flowKey === activeKey) || flows[0] || null;
+  const roles = useApi(
+    () =>
+      can('system:role')
+        ? api.listSystemRoles()
+        : Promise.resolve({ roles: [] as RoleView[], permissionGroups: [], dataScopes: [], tokenScopes: [] }),
+    [can('system:role')]
   );
-  const flowSignature = flow ? JSON.stringify(flow.steps) : '';
 
   useEffect(() => {
     if (!flow) return;
-    if (flow.key !== activeKey) setActiveKey(flow.key);
-    setDraft(toDraft(flow));
+    if (flow.flowKey !== activeKey) setActiveKey(flow.flowKey);
+    setMeta(metaOf(flow));
+    setSteps(flow.steps.map((step) => ({ ...step })));
+    setMirror(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flowSignature]);
+  }, [flow?.flowKey, flow?.version]);
 
-  const editable = can('system:flow');
+  const baseline = useMemo(
+    () =>
+      flow
+        ? JSON.stringify({ meta: metaOf(flow), steps: flow.steps.map((step) => toInputStep(step)) })
+        : '',
+    [flow]
+  );
+  const current = useMemo(
+    () => (meta ? JSON.stringify({ meta, steps: steps.map((step) => toInputStep(step)) }) : ''),
+    [meta, steps]
+  );
+  const dirty = Boolean(baseline && current && baseline !== current);
+  const singleFlow = flow && flows.length === 1;
 
-  if (loading) return <LoadingBlock label="正在读取审批流配置…" />;
-  if (error) return <ErrorBlock message={error} onRetry={reload} />;
-  if (!flow) return <ErrorBlock message="暂无可编辑的审批流" />;
-
-  const dirty =
-    JSON.stringify(toInput(draft)) !== JSON.stringify(toInput(toDraft(flow)));
-
-  const update = (index: number, patch: Partial<DraftStep>) => {
-    setDraft((current) => current.map((step, position) => (position === index ? { ...step, ...patch } : step)));
+  const updateStep = (index: number, step: ApprovalFlowStepV2) => {
+    setSteps((currentSteps) => currentSteps.map((item, position) => (position === index ? step : item)));
   };
 
-  const move = (index: number, delta: number) => {
-    setDraft((current) => {
+  const moveStep = (index: number, delta: number) => {
+    setSteps((currentSteps) => {
       const target = index + delta;
-      if (target < 0 || target >= current.length) return current;
-      const next = [...current];
+      if (target < 0 || target >= currentSteps.length) return currentSteps;
+      const next = [...currentSteps];
       const [item] = next.splice(index, 1);
       next.splice(target, 0, item);
       return next;
     });
   };
 
-  const remove = (index: number) => {
-    setDraft((current) => current.filter((_, position) => position !== index));
-  };
-
-  const addStep = (nodeType: FlowStep['nodeType']) => {
-    const stamp = Date.now().toString(36);
-    const notifyNode = nodeType === 'notify';
-    setDraft((current) => [
-      ...current,
-      {
-        key: `step${stamp}`,
-        keyDraft: `step${stamp}`,
-        label: notifyNode ? '新通知节点' : '新评审节点',
-        sequence: current.length + 1,
-        duty: '',
-        candidateSource: 'member',
-        requiredPermission: '',
-        defaultReviewers: [],
-        skippable: notifyNode ? false : true,
-        active: true,
-        nodeType,
-        checklist: [],
-        evidence: { attachmentRequired: '', trial: 'none' }
-      }
-    ]);
+  const removeStep = (index: number) => {
+    setSteps((currentSteps) => currentSteps.filter((_, position) => position !== index));
   };
 
   const save = async () => {
+    if (!flow || !meta) return;
     setSaving(true);
     try {
-      const result = await api.updateFlow(flow.key, toInput(draft));
+      const result = await api.saveApprovalFlow(flow.flowKey, {
+        label: meta.label.trim(),
+        description: meta.description.trim(),
+        enabled: meta.enabled,
+        allowSelfApprove: meta.allowSelfApprove,
+        allowSkip: meta.allowSkip,
+        steps: steps.map((step) => toInputStep(step))
+      });
+      setMirror(result.legacyMirror);
       await reload();
-      setDraft(toDraft(result.flow));
-      toast(`「${flow.label}」已更新，进行中的流程保持原节点快照`);
+      await refresh();
+      toast(
+        result.legacyMirror?.status === 'skipped'
+          ? '审批流已保存；旧链路节点集合不一致，已保留旧配置'
+          : '审批流已保存，新发起的流程使用新节点'
+      );
     } catch (saveError) {
-      toast((saveError as Error).message, 'error');
+      toast(errorText(saveError), 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const reset = async () => {
-    if (!resetting) return;
+    if (!flow) return;
     setSaving(true);
     try {
-      const result = await api.resetFlow(resetting.key);
-      setDraft(toDraft(result.flow));
-      setResetting(null);
+      const result = await api.resetApprovalFlow(flow.flowKey);
+      setMirror(result.legacyMirror);
       await reload();
-      toast(`「${resetting.label}」已恢复默认链路`);
+      await refresh();
+      setResetting(false);
+      toast(`「${flow.label}」已恢复默认链路`);
     } catch (resetError) {
-      toast((resetError as Error).message, 'error');
+      toast(errorText(resetError), 'error');
     } finally {
       setSaving(false);
     }
   };
+
+  if (loading && !data) return <LoadingBlock label="正在读取审批流定义…" />;
+  if (error && !data) return <ErrorBlock message={error} onRetry={reload} />;
+  if (!flow || !meta) return <ErrorBlock message="暂无可配置的审批流" />;
 
   return (
     <div className="page">
       <PageHeader
         eyebrow="系统设置"
         title="审批流设置"
-        description="维护需求评审、项目变更、工控软件发布的节点链路、评审要点与证据要求。节点分审批节点与通知节点：通知节点到达即自动完成、只发通知不阻塞流程。调整只影响新发起的流程，进行中的流程保留当时快照。"
+        description="六个业务审批流：需求评审、项目变更、工控软件发布、任务验收、立项、上位机发布。调整只影响新发起的流程，进行中的流程保留发起时的节点快照。"
         actions={
-          <div className={headerActionsClass}>
-            <button className="btn btn-secondary" onClick={() => setResetting(flow)} disabled={!editable}>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-secondary" onClick={() => setResetting(true)} disabled={!editable || saving}>
               <RotateCcw size={15} />
               恢复默认
             </button>
-            <button
-              className="btn btn-primary"
-              disabled={!editable || !dirty || saving}
-              onClick={save}
-            >
+            <button className="btn btn-primary" onClick={save} disabled={!editable || !dirty || saving}>
               <Save size={15} />
-              保存变更
+              {saving ? '保存中…' : '保存变更'}
             </button>
           </div>
         }
       />
 
-      <div className={toolbarClass}>
-        <div className={toolbarSegmentedClass}>
-          {flows.map((item) => (
-            <button
-              key={item.key}
-              className={`${tabButtonClass} ${item.key === flow.key ? 'active' : ''}`}
-              onClick={() => setActiveKey(item.key)}
-            >
-              {item.label}
-              <span className="count">{item.steps.length}</span>
-              {item.modified ? <em className={flowModifiedClass}>已自定义</em> : null}
-            </button>
-          ))}
-        </div>
-      </div>
+      {!editable ? <DenyNotice>当前角色缺少「审批流设置（system:flow）」，只能查看节点链路。</DenyNotice> : null}
 
-      <div className={`panel ${summaryClass}`}>
-        <div>
-          <h2 className={summaryTitleClass}>{flow.label}</h2>
-          <p className={summaryDescClass}>{flow.description}</p>
-        </div>
-        <div className={chainColClass}>
-          <div className={chainClass}>
-            {draft.map((step, index) => (
-              <span className={chainStepClass} key={`${step.key}-${index}`}>
-                {index > 0 ? (
-                  <ArrowRight size={13} className={chainArrowClass} aria-hidden="true" />
-                ) : null}
-                <span className={`${chainNodeClass} ${step.running ? chainNodeRunningClass : ''}`}>
-                  <b className={`${chainIndexClass} ${step.running ? chainIndexRunningClass : ''}`}>
-                    {index + 1}
-                  </b>
-                  {step.nodeType === 'notify' ? '通知 · ' : ''}
-                  {step.label}
-                  {step.running ? <em className={chainRunningClass}>{step.running} 个在跑</em> : null}
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-        {dirty ? <Badge tone="warning">有未保存修改</Badge> : flow.modified ? <Badge tone="info">已自定义</Badge> : <Badge tone="neutral">默认链路</Badge>}
-      </div>
+      <section className={PANEL}>
+        <div className="grid grid-cols-[300px_minmax(0,1fr)] max-[1081px]:grid-cols-1">
+          <aside className="border-b border-[var(--line)] p-2 min-[1082px]:border-b-0 min-[1082px]:border-r">
+            {flows.map((item) => {
+              const running = item.steps.reduce((total, step) => total + (step.running || 0), 0);
+              const active = item.flowKey === flow.flowKey;
+              return (
+                <button
+                  key={item.flowKey}
+                  type="button"
+                  onClick={() => {
+                    if (dirty && item.flowKey !== flow.flowKey) {
+                      toast('当前流程有未保存修改，请先保存或恢复默认后再切换', 'error');
+                      return;
+                    }
+                    setActiveKey(item.flowKey);
+                  }}
+                  aria-current={active ? 'true' : undefined}
+                  className={`mt-[3px] flex w-full flex-col gap-[4px] rounded-[10px] border px-3 py-[10px] text-left transition-[background,border-color] duration-[160ms] ${
+                    active
+                      ? 'border-[var(--accent-200)] bg-[var(--accent-50)] shadow-[inset_3px_0_0_var(--accent-600)]'
+                      : 'border-transparent hover:bg-[var(--surface-soft)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-[6px] text-[12.5px] font-[600] text-[color:var(--ink-900)]">
+                    {item.label}
+                    {item.modified ? <Badge tone="info">已自定义</Badge> : null}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-[6px] text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
+                    <Badge tone={item.enabled ? 'success' : 'neutral'} dot>
+                      {item.enabled ? '启用' : '停用'}
+                    </Badge>
+                    <span>{item.steps.length} 个节点</span>
+                    {running ? <span className="text-[var(--warning-700)]">{running} 个进行中</span> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </aside>
 
-      {!editable ? (
-        <div className={`panel ${readonlyClass}`}>
-          <ShieldAlert size={16} />
-          <span>当前角色没有「审批流设置」权限，仅可查看链路。请让系统管理员在角色设置中开放。</span>
-        </div>
-      ) : null}
-
-      <div className={stepsClass}>
-        {draft.map((step, index) => (
-          <section className={`panel ${stepClass}`} key={`${step.key}-${index}`}>
-            <header className={stepHeadClass}>
-              <span className={sequenceClass}>{index + 1}</span>
-              <div className={stepTitleClass}>
-                <input
-                  className={`input ${labelInputClass}`}
-                  value={step.label}
-                  disabled={!editable}
-                  onChange={(event) => update(index, { label: event.target.value })}
-                />
-                <span className={stepMetaClass}>
-                  {step.nodeType === 'notify'
-                    ? `通知节点 · 通知对象 ${step.defaultReviewers.length} 人`
-                    : `${step.candidateSource === 'projectOwner' ? '项目负责人' : '阶段命名，评审人由提出人挑选'}${
-                        step.defaultReviewers.length ? ` · 默认 ${step.defaultReviewers.join('、')}` : ''
-                      } · ${permissionLabel(data?.permissionOptions || [], step.requiredPermission)}`}
-                </span>
+          <div className="min-w-0 px-5 pb-5 pt-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className={PANEL_TITLE}>{meta.label}</h2>
+                <p className={PANEL_SUB}>
+                  业务类型 {flow.bizType} · 版本 v{flow.version} · {flow.modified ? '已自定义' : '默认链路'}
+                </p>
               </div>
-              <div className={stepToolsClass}>
-                <Badge tone={step.nodeType === 'notify' ? 'info' : 'neutral'}>
-                  {step.nodeType === 'notify' ? '通知节点' : '审批节点'}
-                </Badge>
-                {step.skippable && step.nodeType !== 'notify' ? <Badge tone="neutral">可跳过</Badge> : null}
-                {editable ? (
-                  <>
-                    <button
-                      className="icon-button"
-                      aria-label="上移"
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp size={15} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label="下移"
-                      disabled={index === draft.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown size={15} />
-                    </button>
-                    <button className="icon-button" aria-label="删除节点" onClick={() => remove(index)}>
-                      <Trash2 size={15} />
-                    </button>
-                  </>
-                ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {dirty ? <Badge tone="warning">有未保存修改</Badge> : null}
+                <label className="inline-flex items-center gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[7px] text-[12px] text-[color:var(--ink-700)]">
+                  <Checkbox
+                    checked={meta.enabled}
+                    disabled={!editable}
+                    onCheckedChange={(checked) => setMeta({ ...meta, enabled: checked === true })}
+                  />
+                  启用该流程
+                </label>
               </div>
-            </header>
-
-            <div className="form-grid mt-[14px]">
-              <FormField label="节点标识" hint="保存后作为流程快照的 roleKey">
-                <input
-                  className="input"
-                  value={step.keyDraft}
-                  disabled={!editable}
-                  onChange={(event) => update(index, { keyDraft: event.target.value })}
-                />
-              </FormField>
-              {step.nodeType !== 'notify' ? (
-                <>
-                  <FormField label="候选人来源" hint="评审人不按岗位预筛，由提出人在发起时挑选">
-                    <Select
-                      value={step.candidateSource}
-                      disabled={!editable}
-                      options={[
-                        { value: 'member', label: '阶段命名（全体花名册成员可选）' },
-                        { value: 'projectOwner', label: '按项目负责人' }
-                      ]}
-                      onChange={(value) => update(index, { candidateSource: value })}
-                      ariaLabel="候选人来源"
-                    />
-                  </FormField>
-                  <FormField label="所需权限" hint="只有拥有该权限的启用账号才会成为候选">
-                    <Select
-                      value={step.requiredPermission}
-                      disabled={!editable}
-                      options={(data?.permissionOptions || []).map((option) => ({
-                        value: option.key,
-                        label: option.label
-                      }))}
-                      onChange={(value) => update(index, { requiredPermission: value })}
-                      ariaLabel="所需权限"
-                    />
-                  </FormField>
-                </>
-              ) : null}
-              <FormField
-                label={step.nodeType === 'notify' ? '通知对象' : '默认候选人'}
-                hint={
-                  step.nodeType === 'notify'
-                    ? '通知节点到达后自动给这些人发通知，不阻塞流程、无需任何人决策'
-                    : '发起评审时该节点自动带上这些人，最多 5 位；提出人仍可改选、加选或全部换掉'
-                }
-                span={2}
-              >
-                <div className={defaultsClass}>
-                  {step.nodeType !== 'notify' && step.candidateSource === 'projectOwner' ? (
-                    <p className={defaultsNoteClass}>该节点由项目负责人审批，不设默认候选人</p>
-                  ) : (
-                    <>
-                      <MemberPicker
-                        members={data?.members || []}
-                        value={step.defaultReviewers}
-                        disabled={!editable}
-                        max={MAX_DEFAULT_REVIEWERS}
-                        disabledHint={
-                          step.nodeType === 'notify' ? '当前身份不可调整通知对象' : '当前身份不可调整默认候选人'
-                        }
-                        onChange={(names) =>
-                          update(index, {
-                            defaultReviewers: (names as string[]).slice(0, MAX_DEFAULT_REVIEWERS)
-                          })
-                        }
-                      />
-                      <p className={defaultsNoteClass}>
-                        {step.defaultReviewers.length
-                          ? `已选 ${step.defaultReviewers.length} 位：${step.defaultReviewers.join('、')}`
-                          : step.nodeType === 'notify'
-                            ? '未选通知对象，发起流程时需补充'
-                            : '未设默认候选人，发起时由提出人自己挑选'}
-                      </p>
-                    </>
-                  )}
-                </div>
-              </FormField>
-              {step.nodeType !== 'notify' ? (
-                <>
-                  <FormField label="节点职责 / 确认重点" span={2}>
-                    <input
-                      className="input"
-                      placeholder="一句话说明该节点把关什么"
-                      value={step.duty}
-                      disabled={!editable}
-                      onChange={(event) => update(index, { duty: event.target.value })}
-                    />
-                  </FormField>
-                  <FormField label="通过需上传的证据" hint="留空表示不需要附件" span={2}>
-                    <input
-                      className="input"
-                      placeholder="例如：系统测试报告 / 试流报告"
-                      value={step.evidence.attachmentRequired}
-                      disabled={!editable}
-                      onChange={(event) =>
-                        update(index, {
-                          evidence: { ...step.evidence, attachmentRequired: event.target.value }
-                        })
-                      }
-                    />
-                  </FormField>
-                </>
-              ) : null}
             </div>
 
-            {step.nodeType !== 'notify' ? (
-              <>
-                <div className={switchesClass}>
-                  <label className={switchClass}>
-                    <Checkbox
-                      className="h-[15px] w-[15px]"
-                      checked={step.skippable}
+            <div className="mt-3 flex flex-wrap items-center gap-[6px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[10px]">
+              {steps.length === 0 ? <span className={MUTED}>还没有节点</span> : null}
+              {steps.map((step, index) => (
+                <span key={`${step.stepKey}-${index}`} className="inline-flex items-center gap-[6px]">
+                  {index > 0 ? <ArrowRight size={13} className="text-[color:var(--ink-300)]" /> : null}
+                  <span
+                    className={`inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border py-[4px] pl-[6px] pr-[10px] text-[length:var(--text-meta)] font-[600] ${
+                      step.running
+                        ? 'border-[var(--warning-100)] bg-[var(--warning-50)] text-[var(--warning-700)]'
+                        : 'border-[var(--accent-200)] bg-[var(--accent-50)] text-[color:var(--ink-800)]'
+                    }`}
+                  >
+                    <b className="inline-flex h-[17px] w-[17px] items-center justify-center rounded-full bg-[var(--accent-600)] text-[10px] text-white">
+                      {index + 1}
+                    </b>
+                    {step.nodeType === 'notify' ? '通知 · ' : ''}
+                    {step.label}
+                  </span>
+                </span>
+              ))}
+            </div>
+
+            {mirror ? (
+              <div className="mt-3 rounded-[10px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-3 py-[10px] text-[12px] leading-[1.6] text-[color:var(--warning-700)]">
+                {mirror.status === 'skipped'
+                  ? '旧链路镜像已跳过：新旧节点集合不一致，旧审批流配置保持原样，避免在途节点取不到定义。'
+                  : mirror.status === 'mirrored'
+                    ? '旧审批流配置已同步镜像。'
+                    : '该流程没有旧链路配置，无需镜像。'}
+              </div>
+            ) : null}
+
+            <div className="mt-4 grid gap-4">
+              <div className="rounded-[10px] border border-[var(--line)] bg-[var(--field-bg)] p-3">
+                <div className="form-grid">
+                  <FormField label="流程名称" required>
+                    <input
+                      className="input"
+                      value={meta.label}
                       disabled={!editable}
-                      onCheckedChange={(value) => update(index, { skippable: value === true })}
+                      onChange={(event) => setMeta({ ...meta, label: event.target.value })}
                     />
-                    <span>发起时允许跳过</span>
-                  </label>
-                  <label className={switchClass}>
-                    <Checkbox
-                      className="h-[15px] w-[15px]"
-                      checked={step.evidence.trial === 'required'}
+                  </FormField>
+                  <FormField label="流程说明">
+                    <input
+                      className="input"
+                      value={meta.description}
                       disabled={!editable}
-                      onCheckedChange={(value) =>
-                        update(index, { evidence: { ...step.evidence, trial: value === true ? 'required' : 'none' } })
-                      }
+                      onChange={(event) => setMeta({ ...meta, description: event.target.value })}
                     />
-                    <span>通过需提交试流结论</span>
+                  </FormField>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-[12px] text-[color:var(--ink-700)]">
+                    <Checkbox
+                      checked={meta.allowSelfApprove}
+                      disabled={!editable || singleFlow}
+                      onCheckedChange={(checked) => setMeta({ ...meta, allowSelfApprove: checked === true })}
+                    />
+                    允许发起人自审
                   </label>
-                  {step.running ? (
-                    <span className={runningClass}>
-                      <GitBranch size={13} />
-                      {step.running} 个流程正停在该节点，暂时不能删除
-                    </span>
+                  <label className="inline-flex items-center gap-2 text-[12px] text-[color:var(--ink-700)]">
+                    <Checkbox
+                      checked={meta.allowSkip}
+                      disabled={!editable || singleFlow}
+                      onCheckedChange={(checked) => setMeta({ ...meta, allowSkip: checked === true })}
+                    />
+                    允许发起时跳过可跳过节点
+                  </label>
+                  {editable ? (
+                    <div className="ml-auto flex flex-wrap gap-2">
+                      <button className="btn btn-secondary btn-sm" onClick={() => setAddingType('approval')} disabled={steps.length >= 8}>
+                        <Plus size={13} />
+                        新增审批节点
+                      </button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => setAddingType('notify')} disabled={steps.length >= 8}>
+                        <Bell size={13} />
+                        新增通知节点
+                      </button>
+                    </div>
                   ) : null}
                 </div>
+              </div>
 
-                <div className={checklistClass}>
-                  <div className={checklistHeadClass}>
-                    <ListChecks size={15} />
-                    <strong className={checklistTitleClass}>评审要点清单</strong>
-                    <span className={checklistHintClass}>{step.checklist.length} 项 · 通过前需逐项确认</span>
-                    {editable ? (
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        disabled={step.checklist.length >= 8}
-                        onClick={() => update(index, { checklist: [...step.checklist, ''] })}
-                      >
-                        <Plus size={13} />
-                        添加要点
+              {steps.length === 0 ? (
+                <p className={`${MUTED} m-0 rounded-[10px] border border-dashed border-[var(--line)] px-3 py-6 text-center`}>
+                  还没有节点。审批流至少需要一个审批节点。
+                </p>
+              ) : null}
+
+              <ol className="m-0 flex list-none flex-col gap-3 p-0">
+                {steps.map((step, index) => (
+                  <li
+                    key={`${step.stepKey}-${index}`}
+                    className="grid grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 py-[11px]"
+                  >
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[var(--accent-50)] text-[12px] font-[700] text-[var(--accent-700)]">
+                      {index + 1}
+                    </span>
+                    <div className="flex min-w-0 flex-col gap-[3px]">
+                      <span className="flex flex-wrap items-center gap-2 text-[12.5px] font-[600] text-[color:var(--ink-900)]">
+                        {step.label}
+                        <Badge tone={step.nodeType === 'notify' ? 'info' : 'neutral'}>
+                          {step.nodeType === 'notify' ? '通知节点' : '审批节点'}
+                        </Badge>
+                        {step.running ? <Badge tone="warning">{step.running} 个在跑</Badge> : null}
+                        {step.skippable ? <Badge tone="neutral">可跳过</Badge> : null}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
+                        <span>候选人：{step.nodeType === 'notify' ? '指定通知对象' : sourceLabel(step.candidateSource)}</span>
+                        <span>所需权限：{step.requiredPermission || '不限'}</span>
+                        <span>超时：{step.timeoutHours || 0}h / 提醒 {step.remindIntervalHours}h × {step.maxRemind}</span>
+                        <span>要点 {step.checklist.length} 项</span>
+                      </span>
+                      {step.defaultReviewers.length ? (
+                        <span className="inline-flex items-center gap-[5px] text-[length:var(--text-meta)] text-[color:var(--ink-600)]">
+                          <UserRound size={12} />
+                          默认：{step.defaultReviewers.join('、')}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button className="icon-button" aria-label="上移" disabled={!editable || index === 0} onClick={() => moveStep(index, -1)}>
+                        <ArrowUp size={14} />
                       </button>
-                    ) : null}
+                      <button
+                        className="icon-button"
+                        aria-label="下移"
+                        disabled={!editable || index === steps.length - 1}
+                        onClick={() => moveStep(index, 1)}
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => setEditingIndex(index)} disabled={!editable}>
+                        编辑
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label="删除节点"
+                        disabled={!editable || Boolean(step.running)}
+                        title={step.running ? '还有进行中的审批停在该节点，不能删除' : '删除节点'}
+                        onClick={() => removeStep(index)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="flex flex-wrap items-center gap-4 rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[10px] text-[length:var(--text-meta)] text-[color:var(--ink-600)]">
+                <span className="inline-flex items-center gap-[5px]">
+                  <GitBranch size={13} />
+                  保存只影响新实例；在途节点使用发起时快照。
+                </span>
+                <span className="inline-flex items-center gap-[5px]">
+                  <ListChecks size={13} />
+                  通知节点到达即完成，不阻塞流程。
+                </span>
+                <span className="inline-flex items-center gap-[5px] text-[var(--warning-700)]">
+                  <ShieldAlert size={13} />
+                  运行中节点不能删除。
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <StepEditor
+        open={addingType !== null || editingIndex !== null}
+        step={editingIndex !== null ? steps[editingIndex] : null}
+        nodeType={addingType || 'approval'}
+        flowKey={flow.flowKey}
+        permissionOptions={data?.permissionOptions || []}
+        members={data?.members || []}
+        roleOptions={roles.data?.roles || []}
+        onClose={() => {
+          setAddingType(null);
+          setEditingIndex(null);
+        }}
+        onSave={(step) => {
+          if (editingIndex !== null) updateStep(editingIndex, step);
+          else setSteps((currentSteps) => [...currentSteps, step]);
+          setAddingType(null);
+          setEditingIndex(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={resetting}
+        onClose={() => setResetting(false)}
+        title="恢复默认审批流"
+        confirmText="确认恢复"
+        description={`「${flow.label}」的自定义节点将被默认链路覆盖，进行中的流程不受影响。`}
+        onConfirm={reset}
+      />
+    </div>
+  );
+}
+
+function emptyStep(nodeType: 'approval' | 'notify', flowKey: string): ApprovalFlowStepV2 {
+  return {
+    stepKey: `${nodeType === 'notify' ? 'notify' : 'step'}${Date.now().toString(36)}${flowKey.slice(0, 2)}`,
+    label: nodeType === 'notify' ? '新通知节点' : '新审批节点',
+    sequence: 1,
+    nodeType,
+    candidateSource: 'specified',
+    candidateRoleKeys: [],
+    candidatePermissions: [],
+    candidateProjectRoles: [],
+    defaultReviewers: [],
+    requiredPermission: '',
+    approvalMode: 'any',
+    skippable: false,
+    checklist: [],
+    evidence: { attachmentRequired: '', trial: 'none' },
+    timeoutHours: 48,
+    remindIntervalHours: 24,
+    maxRemind: 3,
+    active: true
+  };
+}
+
+function StepEditor({
+  open,
+  step,
+  nodeType,
+  flowKey,
+  permissionOptions,
+  members,
+  roleOptions,
+  onClose,
+  onSave
+}: {
+  open: boolean;
+  step: ApprovalFlowStepV2 | null;
+  nodeType: 'approval' | 'notify';
+  flowKey: string;
+  permissionOptions: { key: string; label: string }[];
+  members: { name: string; role: string }[];
+  roleOptions: RoleView[];
+  onClose: () => void;
+  onSave: (step: ApprovalFlowStepV2) => void;
+}) {
+  const [draft, setDraft] = useState<ApprovalFlowStepV2>(() => step || emptyStep(nodeType, flowKey));
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(step ? { ...step } : emptyStep(nodeType, flowKey));
+    setError('');
+  }, [open, step, nodeType, flowKey]);
+
+  const update = (patch: Partial<ApprovalFlowStepV2>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const submit = () => {
+    if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,40}$/.test(draft.stepKey)) {
+      setError('节点标识需为 2–41 位字母开头，仅含字母、数字、下划线或短横线。');
+      return;
+    }
+    if (draft.label.trim().length < 2) {
+      setError('节点名称至少 2 个字。');
+      return;
+    }
+    if (draft.nodeType === 'approval' && draft.candidateSource === 'specified' && !draft.defaultReviewers.length) {
+      setError('指定人节点建议至少保留一个默认候选人，或在发起时由发起人显式指定。');
+    }
+    onSave({
+      ...draft,
+      label: draft.label.trim(),
+      stepKey: draft.stepKey.trim(),
+      checklist: draft.checklist.map((item) => item.trim()).filter(Boolean)
+    });
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={step ? `编辑节点 · ${step.label}` : nodeType === 'notify' ? '新增通知节点' : '新增审批节点'}
+      subtitle="节点按序号顺序执行；通知节点到达即完成，不阻塞流程。"
+      width={720}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn-primary" onClick={submit}>
+            保存节点
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="form-grid">
+          <FormField label="节点名称" required>
+            <input className="input" value={draft.label} onChange={(event) => update({ label: event.target.value })} />
+          </FormField>
+          <FormField label="节点标识" required hint="保存后用于实例快照，创建后不建议修改">
+            <input className="input" value={draft.stepKey} onChange={(event) => update({ stepKey: event.target.value })} />
+          </FormField>
+          <FormField label="节点类型">
+            <Select
+              value={draft.nodeType}
+              options={[
+                { value: 'approval', label: '审批节点' },
+                { value: 'notify', label: '通知节点' }
+              ]}
+              onChange={(value) => update({ nodeType: value as 'approval' | 'notify' })}
+              ariaLabel="节点类型"
+            />
+          </FormField>
+          {draft.nodeType === 'approval' ? (
+            <FormField label="候选人来源">
+              <Select
+                value={draft.candidateSource}
+                options={SOURCE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                onChange={(value) => update({ candidateSource: value as ApprovalFlowStepV2['candidateSource'] })}
+                ariaLabel="候选人来源"
+              />
+            </FormField>
+          ) : null}
+        </div>
+
+        {draft.nodeType === 'approval' ? (
+          <>
+            {draft.candidateSource === 'role' ? (
+              <FormField label="候选角色" hint="拥有这些角色的启用账号可以成为候选人">
+                <div className="flex flex-wrap gap-2">
+                  {draft.candidateRoleKeys.map((key) => (
+                    <span key={key} className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] px-[9px] py-[3px] text-[length:var(--text-meta)]">
+                      {roleOptions.find((role) => role.key === key)?.label || key}
+                      <button
+                        type="button"
+                        className="border-0 bg-transparent p-0"
+                        aria-label={`移除角色 ${key}`}
+                        onClick={() => update({ candidateRoleKeys: draft.candidateRoleKeys.filter((item) => item !== key) })}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  <div className="w-[240px]">
+                    <Select
+                      value=""
+                      options={roleOptions
+                        .filter((role) => !draft.candidateRoleKeys.includes(role.key))
+                        .map((role) => ({ value: role.key, label: role.label }))}
+                      onChange={(value) => value && update({ candidateRoleKeys: [...draft.candidateRoleKeys, value] })}
+                      placeholder="添加候选角色…"
+                      disabled={!roleOptions.length}
+                      ariaLabel="添加候选角色"
+                    />
                   </div>
-                  {step.checklist.map((item, itemIndex) => (
-                    <div className={checklistRowClass} key={itemIndex}>
-                      <input
-                        className="input flex-1"
-                        value={item}
-                        disabled={!editable}
-                        placeholder="例如：已把测试结果上传至 SVN 目录"
-                        onChange={(event) =>
-                          update(index, {
-                            checklist: step.checklist.map((value, position) =>
-                              position === itemIndex ? event.target.value : value
-                            )
+                </div>
+              </FormField>
+            ) : null}
+
+            {draft.candidateSource === 'permission' ? (
+              <FormField label="候选权限" hint="任一权限命中的账号都可以成为候选人">
+                <div className="flex flex-wrap gap-2">
+                  {draft.candidatePermissions.map((key) => (
+                    <span key={key} className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-200)] bg-[var(--accent-50)] px-[9px] py-[3px] text-[length:var(--text-meta)]">
+                      {key}
+                      <button
+                        type="button"
+                        className="border-0 bg-transparent p-0"
+                        aria-label={`移除权限 ${key}`}
+                        onClick={() => update({ candidatePermissions: draft.candidatePermissions.filter((item) => item !== key) })}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  <div className="w-[240px]">
+                    <Select
+                      value=""
+                      options={permissionOptions
+                        .filter((option) => option.key && !draft.candidatePermissions.includes(option.key))
+                        .map((option) => ({ value: option.key, label: option.label }))}
+                      onChange={(value) => value && update({ candidatePermissions: [...draft.candidatePermissions, value] })}
+                      placeholder="添加候选权限…"
+                      ariaLabel="添加候选权限"
+                    />
+                  </div>
+                </div>
+              </FormField>
+            ) : null}
+
+            {draft.candidateSource === 'projectMember' ? (
+              <FormField label="项目角色" hint="项目内拥有这些角色的成员">
+                <div className="flex flex-wrap gap-3">
+                  {PROJECT_ROLES.map((role) => (
+                    <label key={role.key} className="inline-flex items-center gap-2 text-[12px] text-[color:var(--ink-700)]">
+                      <Checkbox
+                        checked={draft.candidateProjectRoles.includes(role.key)}
+                        onCheckedChange={(checked) =>
+                          update({
+                            candidateProjectRoles:
+                              checked === true
+                                ? [...new Set([...draft.candidateProjectRoles, role.key])]
+                                : draft.candidateProjectRoles.filter((item) => item !== role.key)
                           })
                         }
                       />
-                      {editable ? (
-                        <button
-                          className="icon-button"
-                          aria-label="删除要点"
-                          onClick={() =>
-                            update(index, { checklist: step.checklist.filter((_, position) => position !== itemIndex) })
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      ) : null}
-                    </div>
+                      {role.label}
+                    </label>
                   ))}
-                  {!step.checklist.length ? (
-                    <p className={checklistEmptyClass}>未配置要点，评审人只需给出结论。</p>
-                  ) : null}
                 </div>
-              </>
-            ) : (
-              <div className={switchesClass}>
-                {step.running ? (
-                  <span className={runningClass}>
-                    <GitBranch size={13} />
-                    {step.running} 个流程正停在该节点，暂时不能删除
-                  </span>
-                ) : null}
-                <span className={runningClass}>通知节点到达即自动完成，不需要任何人审批</span>
-              </div>
-            )}
-          </section>
-        ))}
+              </FormField>
+            ) : null}
 
-        {editable ? (
-          <div className={headerActionsClass}>
-            <button
-              className={`btn btn-secondary ${flowAddClass}`}
-              disabled={draft.length >= 8}
-              onClick={() => addStep('approval')}
-            >
-              <Plus size={15} />
-              新增审批节点（最多 8 个，当前 {draft.length} 个）
-            </button>
-            <button
-              className={`btn btn-secondary ${flowAddClass}`}
-              disabled={draft.length >= 8}
-              onClick={() => addStep('notify')}
-            >
-              <Plus size={15} />
-              新增通知节点
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      <Modal
-        open={Boolean(resetting)}
-        onClose={() => setResetting(null)}
-        title="恢复默认审批流"
-        width={460}
-        footer={
-          <>
-            <button className="btn btn-ghost" onClick={() => setResetting(null)}>
-              取消
-            </button>
-            <button className="btn btn-danger" disabled={saving} onClick={reset}>
-              {saving ? '恢复中…' : '确认恢复'}
-            </button>
+            <div className="form-grid">
+              <FormField label="所需权限" hint="候选人还必须拥有该权限码">
+                <Select
+                  value={draft.requiredPermission}
+                  options={permissionOptions.map((option) => ({ value: option.key, label: option.label }))}
+                  onChange={(value) => update({ requiredPermission: value })}
+                  ariaLabel="所需权限"
+                />
+              </FormField>
+              <FormField label="超时（小时）" hint="0 表示不设超时">
+                <input
+                  className="input"
+                  type="number"
+                  value={draft.timeoutHours}
+                  onChange={(event) => update({ timeoutHours: Math.max(0, Number(event.target.value) || 0) })}
+                />
+              </FormField>
+              <FormField label="提醒间隔（小时）">
+                <input
+                  className="input"
+                  type="number"
+                  value={draft.remindIntervalHours}
+                  onChange={(event) => update({ remindIntervalHours: Math.max(1, Number(event.target.value) || 1) })}
+                />
+              </FormField>
+              <FormField label="最多提醒次数">
+                <input
+                  className="input"
+                  type="number"
+                  value={draft.maxRemind}
+                  onChange={(event) => update({ maxRemind: Math.max(0, Number(event.target.value) || 0) })}
+                />
+              </FormField>
+            </div>
           </>
-        }
-      >
-        <p className={confirmClass}>
-          <RotateCcw size={18} />
-          「{resetting?.label}」的自定义节点将被默认链路覆盖，进行中的流程不受影响。
-        </p>
-      </Modal>
-    </div>
+        ) : null}
+
+        <FormField
+          label={draft.nodeType === 'notify' ? '通知对象' : '默认候选人'}
+          hint={draft.nodeType === 'notify' ? '通知节点到达后自动通知这些人' : '发起时自动带上，最多 20 位；发起人仍可调整'}
+        >
+          <MemberPicker
+            members={members}
+            value={draft.defaultReviewers}
+            max={20}
+            onChange={(names) => update({ defaultReviewers: (names as string[]).slice(0, 20) })}
+            disabledHint="当前身份不可调整候选人"
+          />
+        </FormField>
+
+        {draft.nodeType === 'approval' ? (
+          <>
+            <div className="flex flex-wrap items-center gap-4 rounded-[10px] border border-[var(--line)] bg-[var(--field-bg)] px-3 py-[10px]">
+              <label className="inline-flex items-center gap-2 text-[12px] text-[color:var(--ink-700)]">
+                <Checkbox
+                  checked={draft.skippable}
+                  onCheckedChange={(checked) => update({ skippable: checked === true })}
+                />
+                发起时允许跳过
+              </label>
+              <label className="inline-flex items-center gap-2 text-[12px] text-[color:var(--ink-700)]">
+                <Checkbox
+                  checked={draft.evidence.trial === 'required'}
+                  onCheckedChange={(checked) =>
+                    update({ evidence: { ...draft.evidence, trial: checked === true ? 'required' : 'none' } })
+                  }
+                />
+                通过需提交试流结论
+              </label>
+              <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)]">审批模式：任一评审人通过（P1 契约）</span>
+            </div>
+
+            <FormField label="通过需上传的证据" hint="留空表示不需要附件">
+              <input
+                className="input"
+                value={draft.evidence.attachmentRequired}
+                onChange={(event) =>
+                  update({ evidence: { ...draft.evidence, attachmentRequired: event.target.value } })
+                }
+                placeholder="例如：系统测试报告"
+              />
+            </FormField>
+
+            <section>
+              <div className="mb-2 flex items-center gap-2">
+                <strong className="text-[12px] font-[700] text-[color:var(--ink-900)]">评审要点清单</strong>
+                <span className={MUTED}>{draft.checklist.length} 项 · 通过前逐项确认</span>
+                <button
+                  className="btn btn-ghost btn-sm ml-auto"
+                  disabled={draft.checklist.length >= 8}
+                  onClick={() => update({ checklist: [...draft.checklist, ''] })}
+                >
+                  <Plus size={13} />
+                  添加要点
+                </button>
+              </div>
+              {draft.checklist.map((item, index) => (
+                <div key={index} className="mb-2 flex items-center gap-2">
+                  <input
+                    className="input flex-1"
+                    value={item}
+                    placeholder="例如：已把测试结果上传至指定目录"
+                    onChange={(event) =>
+                      update({
+                        checklist: draft.checklist.map((value, position) =>
+                          position === index ? event.target.value : value
+                        )
+                      })
+                    }
+                  />
+                  <button
+                    className="icon-button"
+                    aria-label="删除要点"
+                    onClick={() => update({ checklist: draft.checklist.filter((_, position) => position !== index) })}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+              {!draft.checklist.length ? <p className={MUTED}>未配置要点，评审人只需给出结论。</p> : null}
+            </section>
+          </>
+        ) : null}
+
+        {error ? <p className="field-error m-0">{error}</p> : null}
+      </div>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { safeJson } from './domain.js';
+import { auditWrite, emitActivity } from './audit-write.js';
 import { defaultSteps } from './flow-config.js';
 import { FLOW_CATALOG, LEGACY_FLOW_ALIAS } from './approval-flow-catalog.js';
 
@@ -473,14 +474,15 @@ function replaceNodes(instanceId, nodes) {
 
 /**
  * 把一份旧业务单据投影成统一实例；已存在则更新状态与节点。
- * 返回实例 id。terminal 实例遇到重新发起（旧链重建）时新建一条 attempt。
+ * 返回实例 id。terminal 实例遇到重新发起（旧链重建）时新建一条 attempt；
+ * 对账修复传 forceReuse=true 时始终回到最近一条实例上纠正（N2）。
  */
 export function projectLegacyBundle(bundle, options = {}) {
   if (!bundle || !bundle.nodes.length) return null;
-  if (options.transaction === false) return projectLegacyBundleInner(bundle);
+  if (options.transaction === false) return projectLegacyBundleInner(bundle, options);
   db.exec('BEGIN IMMEDIATE');
   try {
-    const instanceId = projectLegacyBundleInner(bundle);
+    const instanceId = projectLegacyBundleInner(bundle, options);
     db.exec('COMMIT');
     return instanceId;
   } catch (error) {
@@ -493,14 +495,14 @@ export function projectLegacyBundle(bundle, options = {}) {
   }
 }
 
-function projectLegacyBundleInner(bundle) {
+function projectLegacyBundleInner(bundle, options = {}) {
   if (!bundle || !bundle.nodes.length) return null;
   const latest = db
     .prepare(
       `SELECT * FROM approvalInstances WHERE legacyTable = ? AND legacyId = ? ORDER BY id DESC LIMIT 1`
     )
     .get(bundle.legacyTable, bundle.legacyId);
-  const reusable = latest && (latest.status === 'running' || bundle.status !== 'running');
+  const reusable = latest && (options.forceReuse || latest.status === 'running' || bundle.status !== 'running');
   let instanceId;
   const stamp = nowIso();
   const currentStepKey = bundle.status === 'running' ? currentStepOf(bundle.nodes) : null;
@@ -648,11 +650,13 @@ export function projectAllLegacyInstances({ transaction = false, strict = false 
 /**
  * 启动对账（I2）：逐条比较旧表与统一实例的状态/节点数/节点结论，
  * 发现漂移（灰度期切回 unified、投影失败等）立即重投影修复。
+ * N2：漂移在最近一条实例上原地纠正（不新建 attempt），并写审计与事件留痕。
  */
 export function reconcileLegacyInstances({ transaction = false, strict = false } = {}) {
   let checked = 0;
   let repaired = 0;
   const failures = [];
+  const repairedIds = [];
   for (const bizType of Object.keys(BUNDLES)) {
     for (const id of legacyBusinessIds(bizType)) {
       const bundle = legacyBundle(bizType, id);
@@ -675,8 +679,16 @@ export function reconcileLegacyInstances({ transaction = false, strict = false }
         expected.some((value, index) => value !== actual[index]);
       if (!drifted) continue;
       try {
-        projectLegacyBundle(bundle, { transaction });
+        const instanceId = projectLegacyBundle(bundle, {
+          transaction,
+          // 终态漂移回到原实例纠正；只有确实不存在实例时才会新建
+          forceReuse: Boolean(latest)
+        });
         repaired += 1;
+        if (instanceId) {
+          repairedIds.push(instanceId);
+          recordReconcile(bundle, latest, instanceId, { status: bundle.status, currentStepKey });
+        }
       } catch (error) {
         failures.push({ bizType, bizId: id, message: error?.message || String(error) });
         if (strict) continue;
@@ -688,7 +700,50 @@ export function reconcileLegacyInstances({ transaction = false, strict = false }
     const summary = failures.map((item) => `${item.bizType}#${item.bizId}：${item.message}`).join('；');
     throw new Error(`旧链路对账失败 ${failures.length} 条：${summary}`);
   }
-  return { checked, repaired, failures };
+  return { checked, repaired, failures, repairedIds };
+}
+
+/** N2：对账修复写 systemAuditLogs + approval.projection_reconciled 事件，保留旧/新实例 id */
+function recordReconcile(bundle, latest, instanceId, after) {
+  const stamp = nowIso();
+  const before = latest
+    ? {
+        instanceId: latest.id,
+        status: latest.status,
+        currentStepKey: latest.currentStepKey || null
+      }
+    : null;
+  const detail = before
+    ? `旧链路对账修正实例 #${latest.id}：${latest.status || '未知'} → ${after.status}`
+    : `旧链路对账补建实例 #${instanceId}（${after.status}）`;
+  auditWrite({
+    actor: 'system',
+    actorType: 'system',
+    action: 'reconcile_legacy_instance',
+    entityType: 'approval',
+    entityId: String(instanceId),
+    target: `${bundle.bizType}#${bundle.bizId}`,
+    detail,
+    before,
+    after: { instanceId, ...after },
+    createdAt: stamp
+  });
+  emitActivity({
+    scopeType: 'approval',
+    scopeId: `approval:${instanceId}`,
+    type: 'approval.projection_reconciled',
+    actor: 'system',
+    actorType: 'system',
+    payload: {
+      legacyTable: bundle.legacyTable,
+      legacyId: bundle.legacyId,
+      previousInstanceId: before?.instanceId ?? null,
+      instanceId,
+      before,
+      after
+    },
+    createdAt: stamp
+  });
 }
 
 /** 旧接口写完业务后调用：按业务实体同步统一实例 */

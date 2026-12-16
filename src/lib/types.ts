@@ -2758,3 +2758,201 @@ export interface NotifyChannelStatus {
 }
 
 
+
+/* ------------------------------------------------------------------ */
+/* P1 系统管理（契约 pms-p1-system-contract）                          */
+/* ------------------------------------------------------------------ */
+
+/** P1 五档数据范围 */
+export type DataScopeV2 = 'all' | 'departmentAndSub' | 'department' | 'project' | 'self';
+
+export interface DataScopeOption {
+  key: DataScopeV2;
+  label: string;
+  hint: string;
+}
+
+export interface TokenScopeOption {
+  key: string;
+  label: string;
+  hint: string;
+}
+
+export interface SystemUserRowV2 {
+  id: number;
+  name: string;
+  username: string;
+  employeeId: string;
+  email: string;
+  roleId: number;
+  roleKey: string;
+  roleLabel: string;
+  departmentId: number | null;
+  departmentName: string | null;
+  status: 'active' | 'disabled' | 'service';
+  dataScope: DataScopeV2;
+  extraPermissions: string[];
+  permissionKeys: string[];
+  isService: boolean;
+  mustChangePassword: boolean;
+  lastActiveAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  offboardedAt: string | null;
+  offboardedBy: string;
+  offboardReason: string;
+  inRoster: boolean;
+}
+
+export interface UserImpact {
+  ownedProjects: { id: number; code: string; name: string; status: string }[];
+  openTasks: number;
+  pendingApprovals: number;
+  managedDepartments: { id: number; name: string }[];
+  ownedIssues: number;
+  projectMemberships: number;
+  tokens: number;
+  sessions: number;
+}
+
+export interface AuditRowV2 {
+  id: number;
+  actor: string;
+  actorId: number | null;
+  actorType: string;
+  action: string;
+  target: string;
+  entityType: string;
+  entityId: string;
+  detail: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  ip: string;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface UserDetailPayload {
+  user: SystemUserRowV2;
+  impact: UserImpact;
+  blocking: boolean;
+  audit: AuditRowV2[];
+}
+
+export interface DepartmentOption {
+  id: number;
+  name: string;
+  parentId?: number | null;
+  managerId?: number | null;
+  managerName?: string | null;
+}
+
+export interface MenuRow {
+  id: number;
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey: string;
+  type: 'group' | 'page' | 'action';
+  permissionKeys: string[];
+  permissionMode: 'any' | 'all';
+  sortOrder: number;
+  visible: boolean;
+  status: 'active' | 'disabled';
+  roleIds: number[];
+  roleKeys: string[];
+  roleLabels: string[];
+  bindingHint: string;
+  createdAt: string;
+  updatedAt: string;
+  children?: MenuRow[];
+}
+
+export interface MenuPayload {
+  items: MenuRow[];
+  tree: MenuRow[];
+}
+
+export interface TokenRow {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  userId: number;
+  userName: string;
+  kind: string;
+  scopes: string[];
+  status: 'active' | 'expired' | 'revoked';
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedBy: string;
+  revokeReason: string;
+  lastUsedAt: string | null;
+  rotatedFrom: number | null;
+  createdAt: string;
+}
+
+export interface TokenIssuePayload {
+  ok: boolean;
+  id: number;
+  token: { id: number; name: string; tokenPrefix: string; scopes: string[]; expiresAt: string };
+  plaintext: string;
+  warning: string;
+  note?: string;
+}
+
+export interface ApprovalFlowStepV2 {
+  stepKey: string;
+  label: string;
+  sequence: number;
+  nodeType: 'approval' | 'notify';
+  candidateSource:
+    | 'role'
+    | 'permission'
+    | 'projectMember'
+    | 'departmentManager'
+    | 'projectOwner'
+    | 'initiator'
+    | 'specified';
+  candidateRoleKeys: string[];
+  candidatePermissions: string[];
+  candidateProjectRoles: string[];
+  defaultReviewers: string[];
+  requiredPermission: string;
+  approvalMode: 'any';
+  skippable: boolean;
+  checklist: string[];
+  evidence: FlowEvidence;
+  timeoutHours: number;
+  remindIntervalHours: number;
+  maxRemind: number;
+  active: boolean;
+  running?: number;
+}
+
+export interface ApprovalFlowV2 {
+  flowKey: string;
+  label: string;
+  description: string;
+  bizType: string;
+  version: number;
+  enabled: boolean;
+  maxSteps: number;
+  allowSelfApprove: boolean;
+  allowSkip: boolean;
+  modified: boolean;
+  updatedAt: string;
+  steps: ApprovalFlowStepV2[];
+}
+
+export interface ApprovalFlowsPayload {
+  flows: ApprovalFlowV2[];
+  permissionOptions: { key: string; label: string }[];
+  members: { name: string; role: string }[];
+}
+
+export interface LegacyMirrorResult {
+  status: 'mirrored' | 'skipped' | 'no-legacy';
+  reason?: string;
+}

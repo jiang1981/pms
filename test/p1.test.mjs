@@ -1085,15 +1085,21 @@ test('B1：创建审批业务鉴权、发起人取会话、specified 不回退�
   assert.equal(rows[0].status, 'approved');
   assert.equal(rows[0].reviewer, '评审甲', '业务 reviewer 应为真实决策人');
 
-  // 发件箱生产者：审批创建/推进/通过应写入外发通道待投递行（I4）
+  // N1：默认部署（IM 未配置）审批通知只落站内，不写发件箱、不产生死信
   const outbox = await querySql(
     "SELECT COUNT(*) AS count FROM notificationOutbox WHERE templateKey IN ('approval_todo','approval_approved')"
   );
-  assert.ok(Number(outbox[0].count) > 0, '审批通知应写入通知发件箱');
+  assert.equal(Number(outbox[0].count), 0, '未接通通道不应入队');
+  const deadBefore = await querySql("SELECT COUNT(*) AS count FROM notificationOutbox WHERE status = 'dead'");
+  assert.equal(Number(deadBefore[0].count), 0, '默认配置下死信数应为 0');
 
-  // 发件箱扫描：未接通通道重试 3 次后进入死信并写事件（I4）
+  // 存量 pending 行（N1 之前写入的）在通道未接通时改为 waiting_channel，不计 attempts、不进死信
+  await execSql(
+    `INSERT INTO notificationOutbox (channel, recipient, templateKey, payload, status, attempts, lastError, nextRetryAt, createdAt)
+     VALUES ('im', '评审甲', 'approval_todo', '{}', 'pending', 0, '', '2000-01-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
   const pending = await querySql("SELECT id FROM notificationOutbox WHERE status = 'pending' ORDER BY id LIMIT 1");
-  assert.ok(pending.length, '应有待投递的外发通知');
+  assert.ok(pending.length, '应有一条模拟的存量待投递行');
   const outboxId = Number(pending[0].id);
   const scanScript = `
     process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
@@ -1114,13 +1120,14 @@ test('B1：创建审批业务鉴权、发起人取会话、specified 不回退�
   });
   await new Promise((resolve) => scan.once('exit', resolve));
   const scanResult = JSON.parse(scanOutput.trim().split('\n').filter((line) => line.trim().startsWith('[')).pop());
-  assert.ok(scanResult.some((item) => item.retried >= 1 || item.dead >= 1), scanOutput);
-  const deadRow = await querySql(`SELECT status, attempts FROM notificationOutbox WHERE id = ${outboxId}`);
-  assert.equal(deadRow[0].status, 'dead', '重试 3 次后应进入死信');
+  assert.ok(scanResult.some((item) => item.parked >= 1), scanOutput);
+  const parkedRow = await querySql(`SELECT status, attempts FROM notificationOutbox WHERE id = ${outboxId}`);
+  assert.equal(parkedRow[0].status, 'waiting_channel', '未接通通道应转为等待通道，而不是死信');
+  assert.equal(Number(parkedRow[0].attempts), 0, '等待通道不累加重试次数');
   const deadEvents = await querySql(
-    "SELECT type FROM activityEvents WHERE type = 'notification.dead_letter'"
+    "SELECT COUNT(*) AS count FROM activityEvents WHERE type = 'notification.dead_letter'"
   );
-  assert.ok(deadEvents.length >= 1);
+  assert.equal(Number(deadEvents[0].count), 0, '未接通通道不应写死信事件');
 
   // 全部审批节点 skipped 直接拒绝，不能“发起即通过”（放在通过之后，避免在途节点锁定流程定义）
   await saveFlow(
@@ -1146,6 +1153,93 @@ test('B1：创建审批业务鉴权、发起人取会话、specified 不回退�
   });
   assert.equal(allSkipped.status, 400, JSON.stringify(allSkipped.json));
   assert.equal(allSkipped.json.code, 'APPROVAL_STATE_INVALID');
+});
+
+test('审批流恢复默认：旧 member 候选人来源归一为 specified', async () => {
+  await loginAs('admin', adminPassword);
+  await cancelRunningApprovals('requirementReview');
+  const result = await api('/api/system/approval-flows/requirementReview/reset', { method: 'POST' });
+  assert.equal(result.status, 200, JSON.stringify(result.json));
+  const sources = result.json.flow.steps.map((step) => step.candidateSource);
+  const allowed = ['role', 'permission', 'projectMember', 'departmentManager', 'projectOwner', 'initiator', 'specified'];
+  assert.ok(sources.length > 0);
+  assert.ok(sources.every((source) => allowed.includes(source)), sources.join(','));
+});
+
+test('N2：终态漂移在原实例上纠正并写审计/事件', async () => {
+  await loginAs('admin', adminPassword);
+  const requirementId = await insertRequirement('REQ-N2-DRIFT', 'reviewing');
+  await execSql(
+    `INSERT INTO requirementReviewNodes
+       (requirementId, roleKey, roleLabel, sequence, nodeType, skipped, skipReason, reviewers, decision, note, checklist, createdAt)
+     VALUES (${requirementId}, 'b1a', 'B1 评审节点', 1, 'approval', 0, '', '["评审甲"]', 'pending', '', '[]', '2026-12-01T00:00:00.000Z')`
+  );
+  const syncScript = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    await import('./server/db.js');
+    const mod = await import('./server/approval-legacy.js');
+    process.stdout.write(JSON.stringify({ instanceId: mod.syncLegacyBusiness('requirement', ${requirementId}) }));
+  `;
+  const sync = spawn(process.execPath, ['--input-type=module', '-e', syncScript], { cwd: ROOT });
+  let syncOutput = '';
+  let syncError = '';
+  sync.stdout.on('data', (chunk) => {
+    syncOutput += chunk.toString();
+  });
+  sync.stderr.on('data', (chunk) => {
+    syncError += chunk.toString();
+  });
+  await new Promise((resolve) => sync.once('exit', resolve));
+  assert.ok(syncOutput.trim(), `投影子进程无输出：${syncError}`);
+  const syncJson = syncOutput.trim().split('\n').filter((line) => line.trim().startsWith('{')).pop();
+  assert.ok(syncJson, `投影子进程输出无法解析：${syncOutput}`);
+  const instanceId = Number(JSON.parse(syncJson).instanceId);
+  assert.ok(Number.isInteger(instanceId) && instanceId > 0, `投影实例失败：${syncOutput}`);
+
+  // 模拟终态漂移：统一实例被改成 withdrawn，旧表仍是 running
+  await execSql(`UPDATE approvalInstances SET status = 'withdrawn' WHERE id = ${instanceId}`);
+
+  // 重启触发启动对账：应回到原实例纠正，而不是新建 attempt
+  const reconcileScript = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    await import('./server/db.js');
+    process.stdout.write(JSON.stringify({ done: true }));
+  `;
+  const reconcile = spawn(process.execPath, ['--input-type=module', '-e', reconcileScript], { cwd: ROOT });
+  let reconcileOutput = '';
+  let reconcileError = '';
+  reconcile.stdout.on('data', (chunk) => {
+    reconcileOutput += chunk.toString();
+  });
+  reconcile.stderr.on('data', (chunk) => {
+    reconcileError += chunk.toString();
+  });
+  await new Promise((resolve) => reconcile.once('exit', resolve));
+  assert.ok(reconcileOutput.includes('旧链路对账'), `启动对账未执行：${reconcileOutput}${reconcileError}`);
+  assert.ok(
+    reconcileOutput.includes(`实例 ${instanceId}`),
+    `对账报告应列出实例 id：${reconcileOutput}`
+  );
+  const instances = await querySql(
+    `SELECT id, status FROM approvalInstances WHERE legacyTable = 'requirementReviewNodes' AND legacyId = ${requirementId} ORDER BY id`
+  );
+  assert.equal(instances.length, 1, '漂移修复不应新建 attempt');
+  assert.equal(instances[0].id, instanceId);
+  assert.equal(instances[0].status, 'running', '原实例应被纠正回 running');
+
+  const auditRows = await querySql(
+    `SELECT action, entityId FROM systemAuditLogs WHERE action = 'reconcile_legacy_instance' AND entityId = '${instanceId}'`
+  );
+  assert.ok(auditRows.length >= 1, '对账修复应写审计');
+  const events = await querySql(
+    "SELECT payload FROM activityEvents WHERE type = 'approval.projection_reconciled'"
+  );
+  assert.ok(events.length >= 1, '对账修复应写事件');
+  assert.ok(JSON.parse(events[0].payload).instanceId === instanceId);
+  // 释放流程定义锁：该实例仍在 running 时后续用例不能重定义 b1a 节点
+  await cancelRunningApprovals('requirementReview');
 });
 
 test('B2：授予型接口不得超出自身权限，禁止自改角色/附加权限', async () => {
@@ -1276,6 +1370,7 @@ test('B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定
 
 test('重要项：离职交接与代理作用于在途审批，收件箱与决策一致', async () => {
   await loginAs('admin', adminPassword);
+  await cancelRunningApprovals('requirementReview');
   await saveFlow('requirementReview', [
     {
       stepKey: 'i1a',

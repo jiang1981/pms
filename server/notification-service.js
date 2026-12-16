@@ -191,7 +191,9 @@ function sendIm(payload, onResult = null) {
 function deliverImRow(rowId, payload) {
   sendIm(payload, (ok, error) => {
     try {
-      const row = db.prepare('SELECT attempts FROM notificationOutbox WHERE id = ?').get(Number(rowId));
+      const row = db
+        .prepare('SELECT attempts, recipient, templateKey, channel FROM notificationOutbox WHERE id = ?')
+        .get(Number(rowId));
       if (!row) return;
       const attempts = Number(row.attempts || 0) + 1;
       if (ok) {
@@ -199,7 +201,17 @@ function deliverImRow(rowId, payload) {
         return;
       }
       if (attempts >= OUTBOX_BACKOFF_MINUTES.length) {
-        markDeadLetter({ id: rowId, attempts, ...payload, channel: 'im' }, error);
+        // N7：死信事件显式带收件人与模板，不再被通知正文覆盖
+        markDeadLetter(
+          {
+            id: rowId,
+            attempts,
+            channel: row.channel || 'im',
+            recipient: row.recipient || '',
+            templateKey: row.templateKey || ''
+          },
+          error
+        );
         return;
       }
       updateOutbox(rowId, {
@@ -215,8 +227,9 @@ function deliverImRow(rowId, payload) {
 }
 
 /**
- * 一次投递可勾选多个通道：站内直接落库；IM/邮件/信鸿统一写发件箱（I4），
- * 未接通通道以 pending 行落库，由扫描器按 1/5/15 分钟重试并在第 3 次进入死信。
+ * 一次投递可勾选多个通道：站内直接落库；IM/邮件/信鸿统一写发件箱（I4）。
+ * N1：只有已接通的通道才入队；未接通通道只计数为 waiting，不产生 pending 行，
+ * 因此默认部署（IM 未配置）不会把审批通知堆成死信。
  */
 export function dispatchNotification({ recipients = [], channels = ['inbox'], ...payload }) {
   const targets = Array.from(new Set(recipients.filter(Boolean)));
@@ -228,11 +241,12 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
         notify({ ...payload, recipient });
         delivered += 1;
       }
-      return { key: channel.key, label: channel.label, ready: true, delivered, queued: 0 };
+      return { key: channel.key, label: channel.label, ready: true, delivered, queued: 0, waiting: 0 };
     }
     let delivered = 0;
     let queued = 0;
     let skipped = 0;
+    let waiting = 0;
     for (const recipient of targets) {
       if (recipient === payload.sender) continue;
       const pref = preferenceOf(recipient, payload.kind);
@@ -243,16 +257,20 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
           continue;
         }
       }
+      // N1：通道未接通（IM 未配置 / 邮件与信鸿待接入）时不入队
+      if (!channel.ready) {
+        waiting += 1;
+        continue;
+      }
       const quiet = withinQuietHours(pref);
       const id = enqueueOutbox({
         channel: channel.key,
         recipient,
         templateKey: payload.kind || '',
-        payload: { title: payload.title || '', body: payload.body || '', link: payload.link || '' },
-        lastError: channel.ready ? '' : `${channel.label}通道待接入`
+        payload: { title: payload.title || '', body: payload.body || '', link: payload.link || '' }
       });
       queued += 1;
-      if (channel.key === 'im' && channel.ready && !quiet) deliverImRow(id, payload);
+      if (channel.key === 'im' && !quiet) deliverImRow(id, payload);
     }
     if (channel.key === 'im' && channel.ready) {
       return {
@@ -261,6 +279,7 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
         ready: true,
         delivered: queued,
         queued: 0,
+        waiting,
         skipped,
         note: '已提交 IM 投递'
       };
@@ -271,8 +290,9 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
       ready: channel.ready,
       delivered,
       queued,
+      waiting,
       skipped,
-      note: channel.ready ? '已提交 IM 投递' : `${channel.label}通道待接入，已进入发件箱`
+      note: channel.ready ? '已提交 IM 投递' : `${channel.label}通道待接入，未入队`
     };
   });
 }
@@ -280,9 +300,22 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
 /**
  * 发件箱扫描（I4）：到期的 pending/failed 行按 1/5/15 分钟重试，
  * 第 3 次仍不可投递则置 dead 并写 notification.dead_letter 事件。
+ * N1：未接通通道的存量行改为 waiting_channel（不计 attempts、不进死信）；
+ * 通道接通后一次性回填为 pending 并立即投递。
  */
 export function scanNotificationOutbox(now = new Date()) {
   const stamp = now.toISOString();
+  let promoted = 0;
+  const parkedRows = db
+    .prepare("SELECT * FROM notificationOutbox WHERE status = 'waiting_channel' ORDER BY id LIMIT 200")
+    .all();
+  for (const row of parkedRows) {
+    const channel = NOTIFY_CHANNELS.find((item) => item.key === row.channel);
+    if (!channel?.ready) continue;
+    updateOutbox(row.id, { status: 'pending', attempts: Number(row.attempts || 0), lastError: '', nextRetryAt: stamp });
+    promoted += 1;
+  }
+
   const rows = db
     .prepare(
       `SELECT * FROM notificationOutbox
@@ -293,23 +326,16 @@ export function scanNotificationOutbox(now = new Date()) {
   let retried = 0;
   let dead = 0;
   let dispatched = 0;
+  let parked = 0;
   for (const row of rows) {
     const channel = NOTIFY_CHANNELS.find((item) => item.key === row.channel);
-    const attempts = Number(row.attempts || 0);
     if (!channel || !channel.ready) {
-      const nextAttempts = attempts + 1;
-      if (nextAttempts >= OUTBOX_BACKOFF_MINUTES.length) {
-        markDeadLetter({ ...row, attempts: nextAttempts }, `${row.channel} 通道待接入，重试 ${nextAttempts} 次`);
-        dead += 1;
-        continue;
-      }
       updateOutbox(row.id, {
-        status: 'failed',
-        attempts: nextAttempts,
-        lastError: `${channel?.label || row.channel}通道待接入`,
-        nextRetryAt: new Date(Date.now() + OUTBOX_BACKOFF_MINUTES[nextAttempts] * 60 * 1000).toISOString()
+        status: 'waiting_channel',
+        attempts: Number(row.attempts || 0),
+        lastError: `${channel?.label || row.channel}通道待接入，暂停投递`
       });
-      retried += 1;
+      parked += 1;
       continue;
     }
     if (channel.key === 'im') {
@@ -317,7 +343,7 @@ export function scanNotificationOutbox(now = new Date()) {
       dispatched += 1;
     }
   }
-  return { scanned: rows.length, retried, dead, dispatched };
+  return { scanned: rows.length, retried, dead, dispatched, parked, promoted };
 }
 
 let outboxTimer = null;
@@ -340,10 +366,12 @@ export function channelSummary(results) {
   const delivered = results.filter((item) => item.ready);
   const pending = results.filter((item) => !item.ready);
   const names = delivered.reduce((total, item) => total + item.delivered, 0);
+  const waiting = results.reduce((total, item) => total + (Number(item.waiting) || 0), 0);
   return {
     delivered: names,
+    waiting,
     pendingChannels: pending.map((item) => item.label),
-    note: pending.length ? `${pending.map((item) => item.label).join('、')}通道待接入` : ''
+    note: pending.length ? `${pending.map((item) => item.label).join('、')}通道待接入，未入队` : ''
   };
 }
 

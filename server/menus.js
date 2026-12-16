@@ -20,7 +20,10 @@ const MENUS = [
   { key: 'system', parentKey: null, label: '系统', path: null, icon: 'Settings', groupKey: 'system', sortOrder: 90, permissionKeys: [] },
   { key: 'system-roles', parentKey: 'system', label: '角色设置', path: '/system/roles', icon: 'Settings', groupKey: 'system', sortOrder: 10, permissionKeys: ['system:role'] },
   { key: 'system-users', parentKey: 'system', label: '用户管理', path: '/system/users', icon: 'Users', groupKey: 'system', sortOrder: 20, permissionKeys: ['system:user'] },
-  { key: 'system-flows', parentKey: 'system', label: '审批流设置', path: '/system/flows', icon: 'GitBranch', groupKey: 'system', sortOrder: 30, permissionKeys: ['system:flow'] }
+  { key: 'system-flows', parentKey: 'system', label: '审批流设置', path: '/system/flows', icon: 'GitBranch', groupKey: 'system', sortOrder: 30, permissionKeys: ['system:flow'] },
+  { key: 'system-menus', parentKey: 'system', label: '菜单管理', path: '/system/menus', icon: 'ListTree', groupKey: 'system', sortOrder: 40, permissionKeys: ['system:menu'] },
+  // 令牌页先给所有登录用户（管理自己的令牌），「全部令牌」页签再按 system:token 收敛
+  { key: 'system-tokens', parentKey: 'system', label: 'API 令牌', path: '/system/tokens', icon: 'KeyRound', groupKey: 'system', sortOrder: 50, permissionKeys: [] }
 ];
 
 const now = () => new Date().toISOString();

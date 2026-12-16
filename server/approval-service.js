@@ -426,13 +426,21 @@ function mirrorToLegacyFlow(flowKey, steps, stamp) {
 export function resetFlow(flowKey, ctx = {}) {
   const entry = FLOW_CATALOG[flowKey];
   if (!entry) throw fail(404, 'APPROVAL_FLOW_NOT_FOUND', '审批流不存在');
+  // 旧 flow-config 用 member 表示“按默认评审人”，统一引擎用 specified；
+  // 恢复默认时必须归一，否则 reset 会被 validateSteps 拒绝。
+  const normalizeSource = (source) => {
+    if (source === 'member') return 'specified';
+    if (source === 'projectOwner') return 'projectOwner';
+    if (['role', 'permission', 'projectMember', 'departmentManager', 'initiator', 'specified'].includes(source)) return source;
+    return 'specified';
+  };
   const defaults = entry.defaults
     ? entry.defaults
     : legacyDefaultSteps(entry.legacyAlias).map((step) => ({
         stepKey: step.key,
         label: step.label,
         nodeType: step.nodeType,
-        candidateSource: step.candidateSource,
+        candidateSource: normalizeSource(step.candidateSource),
         defaultReviewers: step.defaultReviewers,
         requiredPermission: step.requiredPermission,
         skippable: step.skippable,
@@ -1010,7 +1018,7 @@ function currentNodeOf(instanceId) {
 function notifyApproval({ recipients, kind, title, body, link, actor = 'system' }) {
   const targets = unique(recipients).filter((name) => name && name !== actor);
   if (!targets.length) return 0;
-  // 审批通知同时生产站内与发件箱（I4）：未接通外发通道由发件箱重试/死信兜底
+  // 审批通知固定生产站内；IM 等外发通道仅在接通后入队（N1，未接通不计入死信）
   dispatchNotification({
     recipients: targets,
     channels: ['inbox', 'im'],

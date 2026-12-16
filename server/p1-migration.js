@@ -604,14 +604,20 @@ export function runP1Migrations() {
       '',
       `新增流程定义：${createdFlows}`,
       `旧实例投影：${JSON.stringify(projected)}`,
-      `启动对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条`,
+      `启动对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条${
+        reconcile.repairedIds?.length ? `（实例 ${reconcile.repairedIds.join('、')}）` : ''
+      }`,
       `项目 owner 成员行：${members}`,
       `dataScope 归一角色数：${scopeChanges}`,
       '',
       '说明：旧表与旧列全部保留；PMS_APPROVAL_ENGINE=legacy 可回滚读写。'
     ]);
   } else if (reconcile.repaired > 0) {
-    console.log(`[p1] 旧链路对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条漂移实例`);
+    console.log(
+      `[p1] 旧链路对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条漂移实例${
+        reconcile.repairedIds?.length ? `（实例 ${reconcile.repairedIds.join('、')}）` : ''
+      }`
+    );
   }
   return { createdFlows, projected, members, scopeChanges, firstRun, reconcile };
 }

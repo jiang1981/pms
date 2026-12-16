@@ -84,6 +84,23 @@ import type {
   RetrospectiveData,
   NotifyChannelStatus
 } from './types';
+import type {
+  ApprovalFlowV2,
+  ApprovalFlowsPayload,
+  AuditRowV2,
+  DataScopeOption,
+  DepartmentOption,
+  LegacyMirrorResult,
+  MenuPayload,
+  MenuRow,
+  PermissionGroup,
+  SystemUserRowV2,
+  TokenIssuePayload,
+  TokenRow,
+  TokenScopeOption,
+  UserDetailPayload,
+  UserImpact
+} from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -470,6 +487,52 @@ export interface AccountInput {
   extraPermissions?: string[];
   status?: 'active' | 'disabled';
 }
+
+/** P1 用户创建/编辑入参（system-admin §S1–S9） */
+export interface SystemUserInput {
+  name?: string;
+  username?: string;
+  employeeId?: string;
+  email?: string;
+  roleId?: number;
+  departmentId?: number | null;
+  extraPermissions?: string[];
+  status?: 'active' | 'disabled';
+  passwordMode?: 'generate' | 'manual';
+  password?: string;
+}
+
+export interface SystemUserQuery {
+  keyword?: string;
+  roleId?: number | null;
+  departmentId?: number | null;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MenuInput {
+  key?: string;
+  parentKey?: string | null;
+  label?: string;
+  path?: string | null;
+  icon?: string;
+  groupKey?: string;
+  type?: 'group' | 'page' | 'action';
+  permissionKeys?: string[];
+  permissionMode?: 'any' | 'all';
+  sortOrder?: number;
+  visible?: boolean;
+  status?: 'active' | 'disabled';
+  roleIds?: number[];
+}
+
+export interface TokenIssueInput {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number;
+}
+
 
 export interface FlowStepInput {
   key: string;
@@ -1083,7 +1146,127 @@ export const api = {
   updateFlow: (flowKey: string, steps: FlowStepInput[]) =>
     request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}`, json('PATCH', { steps })),
   resetFlow: (flowKey: string) =>
-    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST'))
+    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST')),
+
+  /* ---------- P1 系统管理：用户 ---------- */
+  listSystemUsers: (query: SystemUserQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{
+      items: SystemUserRowV2[];
+      total: number;
+      page: number;
+      pageSize: number;
+      roles: RoleView[];
+    }>(`/api/system/users${suffix ? `?${suffix}` : ''}`);
+  },
+  getSystemUser: (id: number) => request<UserDetailPayload>(`/api/system/users/${id}`),
+  createSystemUser: (input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2; initialPassword: string }>('/api/system/users', json('POST', input)),
+  updateSystemUser: (id: number, input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2 }>(`/api/system/users/${id}`, json('PATCH', input)),
+  resetUserPassword: (id: number, input: { mode: 'generate' | 'manual'; password?: string }) =>
+    request<{
+      ok: boolean;
+      userId: number;
+      initialPassword?: string;
+      mustChangePassword: boolean;
+      sessionsRevoked: number;
+      tokensRevoked: number;
+    }>(`/api/system/users/${id}/reset-password`, json('POST', input)),
+  getUserImpact: (id: number) =>
+    request<{ impact: UserImpact; blocking: boolean }>(`/api/system/users/${id}/impact`),
+  setUserStatus: (
+    id: number,
+    input: { status: 'active' | 'disabled'; reason?: string; transferTo?: number | null; force?: boolean }
+  ) => request<{ user: SystemUserRowV2; status: string }>(`/api/system/users/${id}/status`, json('POST', input)),
+  offboardUser: (id: number, input: { transferTo: number; reason?: string; scope?: string[] }) =>
+    request<{ user: SystemUserRowV2; transferred: unknown; sessionsRevoked: number; tokensRevoked: number }>(
+      `/api/system/users/${id}/offboard`,
+      json('POST', input)
+    ),
+  deleteSystemUser: (id: number) => request<{ ok: boolean }>(`/api/system/users/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：角色与权限 ---------- */
+  listSystemRoles: () =>
+    request<{
+      roles: RoleView[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+    }>('/api/system/roles'),
+  listSystemPermissions: () =>
+    request<{
+      groups: PermissionGroup[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+      permissions: string[];
+    }>('/api/system/permissions'),
+  createSystemRole: (input: RoleInput) =>
+    request<{ role: RoleView; roles: RoleView[] }>('/api/system/roles', json('POST', input)),
+  updateSystemRole: (id: number, input: Partial<RoleInput>) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}`, json('PATCH', input)),
+  updateRolePermissions: (id: number, input: { permissions: string[]; dataScope?: string }) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}/permissions`, json('PUT', input)),
+  deleteSystemRole: (id: number) => request<{ ok: boolean; roles: RoleView[] }>(`/api/system/roles/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：菜单 ---------- */
+  listSystemMenus: () => request<MenuPayload>('/api/system/menus'),
+  createSystemMenu: (input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>('/api/system/menus', json('POST', input)),
+  updateSystemMenu: (id: number, input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>(`/api/system/menus/${id}`, json('PATCH', input)),
+  deleteSystemMenu: (id: number) => request<MenuPayload>(`/api/system/menus/${id}`, json('DELETE')),
+  reorderSystemMenus: (items: { id: number; parentKey: string | null; sortOrder: number }[]) =>
+    request<MenuPayload>('/api/system/menus/order', json('PUT', { items })),
+
+  /* ---------- P1 审批流定义（6 个 flowKey） ---------- */
+  listApprovalFlows: () => request<ApprovalFlowsPayload>('/api/system/approval-flows'),
+  saveApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}`,
+      json('PUT', input)
+    ),
+  resetApprovalFlow: (flowKey: string) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}/reset`,
+      json('POST')
+    ),
+
+  /* ---------- P1 令牌 ---------- */
+  listMyTokens: () => request<{ items: TokenRow[] }>('/api/auth/tokens'),
+  issueToken: (input: TokenIssueInput) =>
+    request<TokenIssuePayload>('/api/auth/tokens', json('POST', input)),
+  revokeMyToken: (id: number) => request<{ ok: boolean; id: number }>(`/api/auth/tokens/${id}`, json('DELETE')),
+  rotateToken: (id: number, input: { expiresInDays?: number } = {}) =>
+    request<TokenIssuePayload & { rotatedFrom: number }>(`/api/auth/tokens/${id}/rotate`, json('POST', input)),
+  listAllTokens: (query: { userId?: number; status?: string; expiringInDays?: number; page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: TokenRow[]; total: number; page: number; pageSize: number }>(
+      `/api/system/tokens${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  revokeAdminToken: (id: number, reason: string) =>
+    request<{ ok: boolean; id: number }>(`/api/system/tokens/${id}`, json('DELETE', { reason })),
+
+  listAuditLogs: (query: { page?: number; pageSize?: number; entityType?: string; action?: string } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: AuditRowV2[]; total: number; page: number; pageSize: number }>(
+      `/api/system/audit-logs${suffix ? `?${suffix}` : ''}`
+    );
+  }
 };
 
 export function attachmentUrl(storedName: string) {

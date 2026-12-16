@@ -38,6 +38,15 @@ export default function Login() {
   const [remember, setRemember] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [lockedSeconds, setLockedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (lockedSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockedSeconds((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockedSeconds]);
 
   useEffect(() => {
     document.title = '登录 · Insight 项目管理平台';
@@ -79,11 +88,20 @@ export default function Login() {
     if (submitting) return;
     setSubmitting(true);
     setError('');
+    setLockedSeconds(0);
     try {
       const user = await login({ username: username.trim(), password, remember });
       navigate(user.mustChangePassword ? '/change-password' : next, { replace: true });
     } catch (requestError) {
+      const apiError = requestError as ApiError;
       setError(describeError(requestError));
+      if (apiError?.code === 'ACCOUNT_LOCKED' || apiError?.code === 'TOO_MANY_ATTEMPTS') {
+        const seconds =
+          apiError.retryAfter ??
+          Number(apiError.details && (apiError.details as { retryAfter?: number }).retryAfter) ??
+          (apiError.code === 'TOO_MANY_ATTEMPTS' ? 15 * 60 : 0);
+        if (Number.isFinite(seconds) && seconds > 0) setLockedSeconds(Number(seconds));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -126,6 +144,8 @@ export default function Login() {
                   autoComplete="username"
                   autoFocus
                   placeholder="姓名拼音或工号"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'login-error' : undefined}
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                 />
@@ -144,6 +164,8 @@ export default function Login() {
                   type="password"
                   autoComplete="current-password"
                   placeholder="请输入密码"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'login-error' : undefined}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -157,29 +179,46 @@ export default function Login() {
 
             {error && (
               <p
+                id="login-error"
                 className="m-0 rounded-[9px] border border-solid border-[var(--danger-100)] bg-[var(--danger-50)] px-3 py-2 text-[12px] leading-relaxed text-[color:var(--danger-text-on-tint)]"
                 role="alert"
               >
                 {error}
+                {lockedSeconds > 0 ? `（剩余 ${Math.ceil(lockedSeconds / 60)} 分钟可重试）` : ''}
               </p>
             )}
 
-            <Button className="mt-1 w-full" variant="primary" type="submit" disabled={submitting}>
+            <Button
+              className="mt-1 w-full"
+              variant="primary"
+              type="submit"
+              disabled={submitting || lockedSeconds > 0}
+            >
               {submitting ? (
                 <>
                   <Loader2 size={16} className="animate-spin" /> 正在登录…
                 </>
               ) : (
                 <>
-                  <KeyRound size={16} /> 登录
+                  <KeyRound size={16} /> {lockedSeconds > 0 ? `请等待 ${Math.ceil(lockedSeconds / 60)} 分钟` : '登录'}
                 </>
               )}
             </Button>
           </form>
 
-          <div className="mt-6 flex items-start gap-2 rounded-[10px] bg-[var(--accent-50)] px-3 py-2.5 text-[11.5px] leading-relaxed text-[color:var(--ink-600)]">
-            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[color:var(--accent-600)]" />
-            <span>连续输错 5 次将锁定账号 15 分钟；若忘记密码，请联系系统管理员重置。</span>
+          <div className="mt-6 flex flex-col gap-2 rounded-[10px] bg-[var(--accent-50)] px-3 py-2.5 text-[11.5px] leading-relaxed text-[color:var(--ink-600)]">
+            <span className="flex items-start gap-2">
+              <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[color:var(--accent-600)]" />
+              <span>连续输错 5 次将锁定账号 15 分钟；若忘记密码，请联系系统管理员重置。</span>
+            </span>
+            <details className="pl-[23px]">
+              <summary className="cursor-pointer text-[color:var(--accent-700)]">如何找回账号或密码？</summary>
+              <ol className="mb-0 mt-1 list-decimal pl-4">
+                <li>联系本部门负责人或系统管理员，说明姓名与工号。</li>
+                <li>管理员在「系统设置 · 用户管理」中重置密码，会得到一次性临时密码。</li>
+                <li>用临时密码登录后，系统会强制要求设置新密码。</li>
+              </ol>
+            </details>
           </div>
         </div>
 
