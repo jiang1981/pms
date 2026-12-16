@@ -69,9 +69,8 @@ function groupByProject(rows) {
  * 一次读取项目、任务、依赖、Issue、验收、日报、健康历史与备注，20 个项目固定 8 条 SQL，
  * 后续逐项目计算全部在内存完成，不再产生 N+1。
  */
-function loadHealthDataset(ids, day) {
-  const list = Array.from(new Set((ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0)));
-  const empty = {
+function emptyHealthDataset() {
+  return {
     projects: new Map(),
     tasks: new Map(),
     deps: new Map(),
@@ -81,6 +80,19 @@ function loadHealthDataset(ids, day) {
     histories: new Map(),
     notes: new Map()
   };
+}
+
+function mergeHealthDataset(target, source) {
+  for (const key of ['projects', 'tasks', 'deps', 'issues', 'acceptances', 'histories', 'notes']) {
+    for (const [id, value] of source[key]) target[key].set(id, value);
+  }
+  // 日报窗口是全局数据，只保留首次加载结果，避免重复请求时数组翻倍
+  if (!target.reports.length) target.reports = source.reports;
+}
+
+function loadHealthDataset(ids, day) {
+  const list = Array.from(new Set((ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0)));
+  const empty = emptyHealthDataset();
   if (!list.length) return empty;
   const placeholders = list.map(() => '?').join(',');
   const projects = db
@@ -134,6 +146,29 @@ function loadHealthDataset(ids, day) {
     histories: groupByProject(histories),
     notes: new Map(notes.map((row) => [Number(row.projectId), row]))
   };
+}
+
+/**
+ * 请求级健康度数据集：同一请求内多次批量计算（列表上下文 + 摘要装配）共用一次预取。
+ * 缺项目时只补查缺的那部分，已加载数据不再重复查。
+ */
+export function ensureHealthDataset(req, projectIds, date) {
+  const ids = Array.from(
+    new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  if (!req) return loadHealthDataset(ids, day);
+  let store = req.__healthDataset;
+  if (!store || store.day !== day) {
+    store = { day, ids: new Set(), data: emptyHealthDataset() };
+    req.__healthDataset = store;
+  }
+  const missing = ids.filter((id) => !store.ids.has(id));
+  if (missing.length) {
+    mergeHealthDataset(store.data, loadHealthDataset(missing, day));
+    for (const id of missing) store.ids.add(id);
+  }
+  return store.data;
 }
 
 function number(value, fallback = 0) {
@@ -934,14 +969,14 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
  * 8 条 SQL 预取全部输入，逐项目在内存计算；完成/中止/暂停直接短路。
  * 返回 Map<projectId, health>，不写历史快照。
  */
-export function computeProjectHealthBatch(projectIds, date) {
+export function computeProjectHealthBatch(projectIds, date, req = null) {
   const ids = Array.from(
     new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const result = new Map();
   if (!ids.length) return result;
-  const data = loadHealthDataset(ids, day);
+  const data = ensureHealthDataset(req, ids, day);
   for (const id of ids) {
     const project = data.projects.get(id);
     if (!project) {

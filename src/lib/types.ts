@@ -2046,6 +2046,8 @@ export interface DepartmentBoardResponse {
     statusUpdate: { coverage: number | null; done: number };
     tasks: { overdue: number; blocked: number };
     generatedAt: string;
+    /** 时间窗：current=当前双周（不过滤），30/60/90/custom 影响里程碑/Issue/验收 */
+    window?: { key: string; from: string; to: string; applied: boolean };
     freshness: string | null;
     basis?: 'filtered' | 'all';
     filtered?: boolean;
@@ -2110,6 +2112,24 @@ export interface ProjectDetailData {
   nextActions?: ProjectSummaryView['nextActions'];
   actions?: ProjectSummaryView['actions'];
   version?: number;
+}
+
+/** P2 架构验收：任务页签独立接口（详情默认不再下发任务树） */
+export interface ProjectTasksPayload {
+  projectId: number;
+  items: Task[];
+  tasks: Task[];
+  count: number;
+  taskStats: TaskStats;
+  rollup: {
+    bac: number;
+    ac: number;
+    remaining: number;
+    confirmedProgress: number;
+    selfProgress: number;
+  };
+  isLocked: boolean;
+  structureLocked: boolean;
 }
 
 /** P2e 概览页签：结论 + 下一步 + 今日待办 + 最近动态 */

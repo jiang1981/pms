@@ -13,7 +13,7 @@ import {
   buildCheckinSnapshot,
   checkinHistory,
   checkinPeriodAt,
-  getManagementCheckins
+  managementCheckinsForExport
 } from './management-checkin-service.js';
 import { auditWrite } from './audit-write.js';
 import { computeProjectHealth } from './health.js';
@@ -172,16 +172,21 @@ function bacTotalsBatch(projectIds) {
   );
 }
 
-function issueTotals(projectIds) {
+function issueTotals(projectIds, window = null) {
   if (!projectIds.length) return { open: 0, p0p1: 0, overdue: 0, blocking: 0 };
   const placeholders = projectIds.map(() => '?').join(',');
   const row = db
     .prepare(
-      `SELECT type, severity, status, dueDate FROM issues WHERE projectId IN (${placeholders})`
+      `SELECT type, severity, status, dueDate, createdAt FROM issues WHERE projectId IN (${placeholders})`
     )
     .all(...projectIds);
   const today = toDateStr();
-  const open = row.filter((item) => !['resolved', 'closed'].includes(item.status));
+  const inWindow = (item) => {
+    if (!window?.applied) return true;
+    const date = item.dueDate || String(item.createdAt || '').slice(0, 10);
+    return Boolean(date) && date >= window.from && date <= window.to;
+  };
+  const open = row.filter((item) => !['resolved', 'closed'].includes(item.status) && inWindow(item));
   return {
     open: open.length,
     p0p1: open.filter((item) => ['P0', 'P1'].includes(item.severity)).length,
@@ -190,20 +195,25 @@ function issueTotals(projectIds) {
   };
 }
 
-function acceptanceTotals(projectIds) {
+function acceptanceTotals(projectIds, window = null) {
   if (!projectIds.length) return { pending: 0, projects: 0 };
   const placeholders = projectIds.map(() => '?').join(',');
   const rows = db
     .prepare(
-      `SELECT a.result, t.projectId FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+      `SELECT a.result, a.appliedAt, t.projectId FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
        WHERE t.projectId IN (${placeholders})`
     )
     .all(...projectIds);
-  const pending = rows.filter((row) => row.result === 'pending');
+  const inWindow = (row) => {
+    if (!window?.applied) return true;
+    const date = String(row.appliedAt || '').slice(0, 10);
+    return Boolean(date) && date >= window.from && date <= window.to;
+  };
+  const pending = rows.filter((row) => row.result === 'pending' && inWindow(row));
   return { pending: pending.length, projects: new Set(pending.map((row) => row.projectId)).size };
 }
 
-function milestoneTotals(projectIds) {
+function milestoneTotals(projectIds, window = null) {
   if (!projectIds.length) return { achieved: 0, missed: 0, rate: null, dueSoon: 0 };
   const placeholders = projectIds.map(() => '?').join(',');
   const rows = db
@@ -211,7 +221,11 @@ function milestoneTotals(projectIds) {
       `SELECT status, dueDate FROM projectMilestones
        WHERE projectId IN (${placeholders}) AND status != 'cancelled'`
     )
-    .all(...projectIds);
+    .all(...projectIds)
+    .filter((row) => {
+      if (!window?.applied) return true;
+      return Boolean(row.dueDate) && row.dueDate >= window.from && row.dueDate <= window.to;
+    });
   const achieved = rows.filter((row) => row.status === 'achieved').length;
   const today = toDateStr();
   const soon = toDateStr(addDays(today, 14));
@@ -371,11 +385,45 @@ function groupLanes(rows, groupBy) {
     });
 }
 
+/**
+ * 时间窗（契约 department-board §2/§3.1）：
+ * current=当前双周（不过滤、仅回显）；30/60/90 按今天回溯；custom 需 from/to。
+ * 只影响时间相关指标（里程碑 / Issue / 验收）。
+ */
+function parseWindow(query, period, today) {
+  const key = String(query.window || 'current').trim() || 'current';
+  if (!['current', '30', '60', '90', 'custom'].includes(key)) {
+    throw httpError(400, 'window 只支持 current / 30 / 60 / 90 / custom', {
+      code: 'INVALID_WINDOW',
+      field: 'window'
+    });
+  }
+  if (key === 'current') {
+    return { key, from: period.periodStart, to: period.periodEnd, applied: false };
+  }
+  if (key === 'custom') {
+    const from = String(query.from || '');
+    const to = String(query.to || '');
+    const valid = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+    if (!valid(from) || !valid(to) || from > to) {
+      throw httpError(400, 'window=custom 需要合法的 from/to（YYYY-MM-DD，from ≤ to）', {
+        code: 'INVALID_WINDOW',
+        field: 'from'
+      });
+    }
+    return { key, from, to, applied: true };
+  }
+  const days = Number(key);
+  return { key, from: toDateStr(addDays(today, -(days - 1))), to: today, applied: true };
+}
+
 /** 部门看板主查询：一次装配指标与泳道，保证同源 */
 export function buildDepartmentBoard(req, departmentId, query = {}) {
   const includeSub = String(query.includeSub ?? '1') !== '0';
   const access = resolveBoardScope(req, departmentId, { includeSub });
-  const period = checkinPeriodAt(query.period || toDateStr());
+  const today = toDateStr();
+  const period = checkinPeriodAt(query.period || today);
+  const window = parseWindow(query, period, today);
   const activeStatuses = ['planning', 'in_progress', 'on_hold', 'completed', 'aborted'];
   const placeholders = access.departmentIds.map(() => '?').join(',');
   const projectRows = db
@@ -443,10 +491,10 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       score: healthScore(item.health)
     }));
   const projectIds = filtered.map((item) => item.id);
-  const milestone = milestoneTotals(projectIds);
+  const milestone = milestoneTotals(projectIds, window);
   const checkins = checkinCoverage(filtered, period);
-  const issues = issueTotals(projectIds);
-  const acceptance = acceptanceTotals(projectIds);
+  const issues = issueTotals(projectIds, window);
+  const acceptance = acceptanceTotals(projectIds, window);
   const statusCoverage = statusUpdateCoverage(filtered);
   const tasks = taskRiskOf(projectIds);
   const projectPlaceholders = projectIds.map(() => '?').join(',');
@@ -496,6 +544,7 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       statusUpdate: statusCoverage,
       tasks,
       generatedAt,
+      window: { key: window.key, from: window.from, to: window.to, applied: window.applied },
       basis: 'filtered',
       filtered: Boolean(queryNorm.owner || queryNorm.status.length || queryNorm.health || queryNorm.mineCheckin || queryNorm.q),
       freshness: freshness?.latest || null
@@ -509,6 +558,7 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       owner: queryNorm.owner || null,
       mineCheckin: queryNorm.mineCheckin ? 1 : 0,
       q: queryNorm.q,
+      window: window.key,
       groupBy: query.groupBy === 'owner' ? 'owner' : 'status',
       sort: String(query.sort || 'attention')
     },
@@ -673,14 +723,27 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
   } else if (type === 'checkins') {
     name = '点检清单';
     header = ['项目编号', '项目名称', '周期起', '周期止', '结论', '健康分', '确认进度', '里程碑达成', 'Issue 未闭环', '风险', '行动项', '下一步', '点检人', '点检时间', 'revision'];
-    const records = getManagementCheckins({
+    // 导出完整筛选结果（不做 100 行分页截断），超过 appConfig 上限才 413
+    const records = managementCheckinsForExport({
       departmentId: board.department.id,
-      periodStart: board.period.start,
-      page: 1,
-      size: 100
+      projectId: query.projectId || null,
+      periodStart: query.periodStart || board.period.start
     });
-    rows = records.items.map((item) => {
-      const project = db.prepare('SELECT code, name FROM projects WHERE id = ?').get(item.projectId) || {};
+    const projectIds = Array.from(
+      new Set(records.map((item) => Number(item.projectId)).filter((id) => Number.isInteger(id) && id > 0))
+    );
+    const projectById = new Map(
+      (projectIds.length
+        ? db
+            .prepare(
+              `SELECT id, code, name FROM projects WHERE id IN (${projectIds.map(() => '?').join(',')})`
+            )
+            .all(...projectIds)
+        : []
+      ).map((row) => [Number(row.id), row])
+    );
+    rows = records.map((item) => {
+      const project = projectById.get(Number(item.projectId)) || {};
       return [
         project.code || '',
         project.name || '',

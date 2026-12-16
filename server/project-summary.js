@@ -10,126 +10,141 @@ import {
 import { isProjectLocked } from './project-change.js';
 import { milestoneStatsBatch } from './milestone-service.js';
 import { statusUpdateSummaryBatch } from './status-updates.js';
-import { managementCheckinSummaryBatch } from './management-checkin-service.js';
+import { checkinPeriodAt, managementCheckinSummaryBatch } from './management-checkin-service.js';
+import { ensureHealthDataset } from './health.js';
 
 /**
  * P2a/P2b/P2e 项目读模型（契约 §7.1）：
  * 详情头、概览、列表、看板、部门下钻全部共用 loadProjectSummaries，
  * 聚合查询一次批量装载，查询数不随项目数增长。
+ *
+ * 验收（P2 架构阻塞 1）：聚合 SQL 真实 ≤10 条——
+ * 健康/EVM 输入 8 条批量预取（请求级复用），其余聚合（里程碑/点检/周状态/在途审批/
+ * 启动确认/项目经理）合并为 1 条 UNION ALL，经理部门 1 条。
  */
 
 function placeholdersOf(ids) {
   return ids.map(() => '?').join(',');
 }
 
-function issueStatsBatch(ids) {
-  const result = new Map(ids.map((id) => [id, { open: 0, blocking: 0, overdue: 0, p0p1: 0 }]));
-  if (!ids.length) return result;
+function issueStatsFromRows(rows) {
+  const stats = { open: 0, blocking: 0, overdue: 0, p0p1: 0 };
   const today = toDateStr();
-  const rows = db
-    .prepare(`SELECT projectId, type, severity, status, dueDate FROM issues WHERE projectId IN (${placeholdersOf(ids)})`)
-    .all(...ids);
-  for (const row of rows) {
-    const entry = result.get(Number(row.projectId));
-    if (!entry || ['resolved', 'closed'].includes(row.status)) continue;
-    entry.open += 1;
-    if (row.type === 'blocker') entry.blocking += 1;
-    if (row.dueDate && row.dueDate < today) entry.overdue += 1;
-    if (['P0', 'P1'].includes(row.severity)) entry.p0p1 += 1;
+  for (const row of rows || []) {
+    if (['resolved', 'closed'].includes(row.status)) continue;
+    stats.open += 1;
+    if (row.type === 'blocker') stats.blocking += 1;
+    if (row.dueDate && row.dueDate < today) stats.overdue += 1;
+    if (['P0', 'P1'].includes(row.severity)) stats.p0p1 += 1;
   }
-  return result;
+  return stats;
 }
 
-function acceptanceStatsBatch(ids) {
-  const result = new Map(ids.map((id) => [id, { pending: 0, returned: 0 }]));
-  if (!ids.length) return result;
+function acceptanceStatsFromRows(rows) {
+  const stats = { pending: 0, returned: 0 };
+  for (const row of rows || []) {
+    if (row.result === 'pending') stats.pending += 1;
+    if (row.result === 'returned') stats.returned += 1;
+  }
+  return stats;
+}
+
+/**
+ * 其余聚合一次读取（1 条 SQL）：里程碑、本期点检、周状态、在途变更/结项、变更节点、
+ * 启动确认、项目经理。用 kind + json payload 统一成三列，避免逐类一次查询。
+ */
+function loadAggregateRows(ids, periodStart) {
+  const ph = placeholdersOf(ids);
   const rows = db
     .prepare(
-      `SELECT a.result, t.projectId, COUNT(*) AS count FROM taskAcceptances a
-       JOIN tasks t ON t.id = a.taskId
-       WHERE t.projectId IN (${placeholdersOf(ids)})
-       GROUP BY t.projectId, a.result`
+      `SELECT 'milestone' AS kind, projectId AS projectId,
+              json_object('id', id, 'name', name, 'dueDate', dueDate, 'status', status, 'sortOrder', sortOrder) AS payload
+         FROM projectMilestones WHERE projectId IN (${ph})
+       UNION ALL
+       SELECT 'checkin', projectId,
+              json_object('id', id, 'revision', revision, 'createdAt', createdAt, 'checkinBy', checkinBy, 'conclusion', conclusion)
+         FROM managementCheckins WHERE periodStart = ? AND projectId IN (${ph})
+       UNION ALL
+       SELECT 'statusUpdate', projectId,
+              json_object('id', id, 'projectId', projectId, 'periodStart', periodStart, 'periodEnd', periodEnd,
+                'state', state, 'summary', summary, 'risks', risks, 'nextSteps', nextSteps, 'healthSource', healthSource,
+                'narrativeState', narrativeState, 'actor', actor, 'revision', revision, 'createdAt', createdAt, 'updatedAt', updatedAt)
+         FROM projectStatusUpdates WHERE projectId IN (${ph})
+       UNION ALL
+       SELECT 'change', projectId, json_object('id', id, 'code', code, 'status', status, 'projectId', projectId)
+         FROM projectChanges WHERE status = 'reviewing' AND projectId IN (${ph})
+       UNION ALL
+       SELECT 'closeApproval', projectId,
+              json_object('id', id, 'flowKey', flowKey, 'status', status, 'currentStepKey', currentStepKey, 'projectId', projectId)
+         FROM approvalInstances WHERE flowKey = 'projectClose' AND status = 'running' AND projectId IN (${ph})
+       UNION ALL
+       SELECT 'changeNode', c.projectId,
+              json_object('changeId', n.changeId, 'roleKey', n.roleKey, 'sequence', n.sequence, 'id', n.id)
+         FROM projectChangeNodes n JOIN projectChanges c ON c.id = n.changeId
+        WHERE n.decision = 'pending' AND c.status = 'reviewing' AND c.projectId IN (${ph})
+       UNION ALL
+       SELECT 'startup', projectId, json_object('round', round, 'status', status)
+         FROM projectStartupConfirmations WHERE projectId IN (${ph})
+       UNION ALL
+       SELECT 'manager', projectId, json_object('userName', userName)
+         FROM projectMembers WHERE role = 'manager' AND projectId IN (${ph})`
     )
-    .all(...ids);
-  for (const row of rows) {
-    const entry = result.get(Number(row.projectId));
-    if (!entry) continue;
-    if (row.result === 'pending') entry.pending = Number(row.count);
-    if (row.result === 'returned') entry.returned = Number(row.count);
-  }
-  return result;
+    .all(...ids, String(periodStart), ...ids, ...ids, ...ids, ...ids, ...ids, ...ids, ...ids);
+  return rows;
 }
 
-function milestoneRowsBatch(ids) {
-  const result = new Map(ids.map((id) => [id, []]));
-  if (!ids.length) return result;
-  const rows = db
-    .prepare(
-      `SELECT * FROM projectMilestones WHERE projectId IN (${placeholdersOf(ids)})
-       ORDER BY projectId, sortOrder, dueDate IS NULL, dueDate, id`
-    )
-    .all(...ids);
+/** 把合并聚合行还原为各集合；同项目多行按业务口径取最新/首条。 */
+function parseAggregateRows(rows, ids) {
+  const milestones = new Map(ids.map((id) => [id, []]));
+  const checkinLatest = new Map();
+  const statusLatest = new Map();
+  const startupRows = new Map();
+  const managers = new Map();
+  const prefetched = { changes: [], closers: [], nodes: [] };
   for (const row of rows) {
-    const list = result.get(Number(row.projectId));
-    if (list) list.push(row);
+    const projectId = Number(row.projectId);
+    const payload = safeJson(row.payload, {});
+    if (row.kind === 'milestone') {
+      milestones.get(projectId)?.push(payload);
+    } else if (row.kind === 'checkin') {
+      const prev = checkinLatest.get(projectId);
+      if (!prev || Number(payload.revision) > Number(prev.revision) ||
+        (Number(payload.revision) === Number(prev.revision) && Number(payload.id) > Number(prev.id))) {
+        checkinLatest.set(projectId, payload);
+      }
+    } else if (row.kind === 'statusUpdate') {
+      const prev = statusLatest.get(projectId);
+      const newer = !prev || String(payload.periodStart) > String(prev.periodStart) ||
+        (String(payload.periodStart) === String(prev.periodStart) && Number(payload.revision) >= Number(prev.revision));
+      if (newer) statusLatest.set(projectId, payload);
+    } else if (row.kind === 'change') {
+      prefetched.changes.push(payload);
+    } else if (row.kind === 'closeApproval') {
+      prefetched.closers.push(payload);
+    } else if (row.kind === 'changeNode') {
+      prefetched.nodes.push(payload);
+    } else if (row.kind === 'startup') {
+      if (!startupRows.has(projectId)) startupRows.set(projectId, []);
+      startupRows.get(projectId).push(payload);
+    } else if (row.kind === 'manager') {
+      if (!managers.has(projectId)) managers.set(projectId, new Set());
+      managers.get(projectId).add(payload.userName);
+    }
   }
-  return result;
-}
-
-function tasksByProjectBatch(ids) {
-  const result = new Map(ids.map((id) => [id, []]));
-  if (!ids.length) return result;
-  const rows = db
-    .prepare(`SELECT * FROM tasks WHERE projectId IN (${placeholdersOf(ids)}) ORDER BY sortOrder, id`)
-    .all(...ids);
-  for (const row of rows) {
-    const list = result.get(Number(row.projectId));
-    if (list) list.push(row);
-  }
-  return result;
-}
-
-function startupBatch(ids) {
-  const result = new Map();
-  if (!ids.length) return result;
-  const rows = db
-    .prepare(
-      `SELECT projectId, round, status FROM projectStartupConfirmations
-       WHERE projectId IN (${placeholdersOf(ids)})
-       ORDER BY projectId, round DESC, id DESC`
-    )
-    .all(...ids);
-  const byProject = new Map();
-  for (const row of rows) {
-    const key = Number(row.projectId);
-    if (!byProject.has(key)) byProject.set(key, []);
-    byProject.get(key).push(row);
-  }
-  for (const [projectId, list] of byProject) {
-    const round = Number(list[0].round);
+  prefetched.changes.sort((a, b) => Number(a.id) - Number(b.id));
+  prefetched.closers.sort((a, b) => Number(a.id) - Number(b.id));
+  prefetched.nodes.sort((a, b) =>
+    Number(a.changeId) - Number(b.changeId) || Number(a.sequence) - Number(b.sequence) || Number(a.id) - Number(b.id)
+  );
+  const startup = new Map();
+  for (const [projectId, list] of startupRows) {
+    const round = Math.max(...list.map((row) => Number(row.round) || 0));
     const current = list.filter((row) => Number(row.round) === round);
     if (!current.some((row) => row.status === 'pending')) continue;
     if (current.some((row) => row.status === 'rejected')) continue;
-    result.set(projectId, { round, pending: current.filter((row) => row.status === 'pending').length });
+    startup.set(projectId, { round, pending: current.filter((row) => row.status === 'pending').length });
   }
-  return result;
-}
-
-function projectManagersBatch(ids) {
-  const result = new Map();
-  if (!ids.length) return result;
-  const rows = db
-    .prepare(
-      `SELECT projectId, userName FROM projectMembers
-       WHERE role = 'manager' AND projectId IN (${placeholdersOf(ids)})`
-    )
-    .all(...ids);
-  for (const row of rows) {
-    const key = Number(row.projectId);
-    if (!result.has(key)) result.set(key, new Set());
-    result.get(key).add(row.userName);
-  }
-  return result;
+  return { milestones, checkinLatest, statusLatest, startup, managers, prefetched };
 }
 
 function managerDepartmentsOf(req) {
@@ -372,7 +387,7 @@ function assembleSummary(req, item, project, aggregates) {
 
 /**
  * 批量装配：列表、看板、详情头、概览、部门下钻唯一入口。
- * 聚合查询固定 9 条，不随项目数增长；健康度由列表上下文按需批量计算。
+ * 聚合 SQL 固定 7 条（健康/EVM 预取复用 + 1 条合并聚合 + 经理部门），不随项目数增长。
  */
 export function loadProjectSummaries(req, ids, { date } = {}) {
   const traceStart = sqlTrace.enabled ? sqlCount() : 0;
@@ -382,22 +397,30 @@ export function loadProjectSummaries(req, ids, { date } = {}) {
   const cache = req.__projectSummaryCache || (req.__projectSummaryCache = new Map());
   const missing = list.filter((id) => !cache.has(id));
   if (missing.length) {
+    const day = String(date || toDateStr());
+    const period = checkinPeriodAt(day);
     const projectRows = projectRowsByIds(missing, req);
     const items = projectListItemsForRows(req, projectRows);
     if (items.length) {
       const itemById = new Map(items.map((item) => [Number(item.id), item]));
-      const milestones = milestoneRowsBatch(missing);
-      const tasksByProject = tasksByProjectBatch(missing);
+      // 健康/EVM 输入与任务、Issue、验收共用一次预取；其余聚合合并为 1 条 SQL
+      const dataset = ensureHealthDataset(req, missing, day);
+      const parsed = parseAggregateRows(loadAggregateRows(missing, period.periodStart), missing);
+      const tasksByProject = new Map(missing.map((id) => [id, dataset.tasks.get(id) || []]));
       const aggregates = {
         tasks: tasksByProject,
-        issues: issueStatsBatch(missing),
-        acceptance: acceptanceStatsBatch(missing),
-        milestones: milestoneStatsBatch(tasksByProject, milestones, String(date || toDateStr())),
-        checkins: managementCheckinSummaryBatch(projectRows),
-        statusUpdates: statusUpdateSummaryBatch(missing),
-        approvals: runningApprovalsBatch(missing),
-        startup: startupBatch(missing),
-        projectManagers: projectManagersBatch(missing),
+        issues: new Map(
+          missing.map((id) => [id, issueStatsFromRows(dataset.issues.get(id) || [])])
+        ),
+        acceptance: new Map(
+          missing.map((id) => [id, acceptanceStatsFromRows(dataset.acceptances.get(id) || [])])
+        ),
+        milestones: milestoneStatsBatch(tasksByProject, parsed.milestones, day),
+        checkins: managementCheckinSummaryBatch(projectRows, period, parsed.checkinLatest),
+        statusUpdates: statusUpdateSummaryBatch(missing, new Date(), parsed.statusLatest),
+        approvals: runningApprovalsBatch(missing, parsed.prefetched),
+        startup: parsed.startup,
+        projectManagers: parsed.managers,
         managerDepartments: managerDepartmentsOf(req)
       };
       for (const project of projectRows) {

@@ -414,6 +414,12 @@ export function saveFlow(flowKey, input, ctx = {}) {
   // L1：保存前校验与 /validate 同一口径，节点级问题直接返回可定位清单
   const draftIssues = validateFlowDraft(flowKey, { steps: rawSteps });
   if (!draftIssues.ok) {
+    // 在途节点被删除是状态冲突而非参数错误：只有该 conflicts 唯一时才映射 409；
+    // 若同时还有其它草稿错误（如节点不合法），仍按 400 返回完整校验清单。
+    const inUseIssue = draftIssues.issues.find((item) => item.code === 'FLOW_STEP_IN_USE');
+    if (inUseIssue && draftIssues.issues.every((item) => item.code === 'FLOW_STEP_IN_USE')) {
+      throw fail(409, 'APPROVAL_STEP_IN_USE', inUseIssue.message, { issues: draftIssues.issues });
+    }
     throw fail(400, 'APPROVAL_FLOW_INVALID', draftIssues.issues[0]?.message || '审批流校验未通过', {
       issues: draftIssues.issues
     });

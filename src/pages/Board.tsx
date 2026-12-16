@@ -386,6 +386,8 @@ export default function Board() {
   const owner = params.get('owner') || '';
   const mineCheckin = params.get('mineCheckin') === '1';
   const q = params.get('q') || '';
+  /** 时间窗：默认当前双周；30/60/90 影响里程碑/Issue/验收时间指标 */
+  const windowKey = ['30', '60', '90'].includes(params.get('window') || '') ? params.get('window')! : 'current';
   const groupBy = params.get('groupBy') === 'owner' ? 'owner' : 'status';
   const sort = params.get('sort') || 'attention';
   const [search, setSearch] = useState(q);
@@ -405,11 +407,12 @@ export default function Board() {
             owner,
             mineCheckin: mineCheckin ? 1 : 0,
             q,
+            window: windowKey === 'current' ? undefined : windowKey,
             groupBy,
             sort
           })
         : Promise.resolve(null),
-    [departmentId, includeSub, status, health, owner, mineCheckin, q, groupBy, sort]
+    [departmentId, includeSub, status, health, owner, mineCheckin, q, windowKey, groupBy, sort]
   );
   const data: DepartmentBoardResponse | null = board.data;
 
@@ -422,7 +425,7 @@ export default function Board() {
     setParams(next, { replace: true });
   };
 
-  const clearFilters = () => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0' });
+  const clearFilters = () => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0', window: '', from: '', to: '' });
 
   const departmentOptions = useMemo(() => {
     const list = departments.data?.departments || [];
@@ -455,6 +458,7 @@ export default function Board() {
           health,
           owner,
           q,
+          window: windowKey === 'current' ? '' : windowKey,
           groupBy,
           sort
         }).toString()}`
@@ -524,6 +528,12 @@ export default function Board() {
           <option value="yellow">关注</option>
           <option value="red">风险</option>
         </FilterSelect>
+        <FilterSelect label="时间窗" value={windowKey} onChange={(value) => update({ window: value === 'current' ? '' : value })}>
+          <option value="current">当前双周</option>
+          <option value="30">近 30 天</option>
+          <option value="60">近 60 天</option>
+          <option value="90">近 90 天</option>
+        </FilterSelect>
         <FilterSelect label="分组" value={groupBy} onChange={(value) => update({ groupBy: value })}>
           <option value="status">按状态</option>
           <option value="owner">按负责人</option>
@@ -555,10 +565,10 @@ export default function Board() {
               if (event.key === 'Enter') update({ q: search });
             }}
           />
-          {q || status || health || owner || mineCheckin ? (
+          {q || status || health || owner || mineCheckin || windowKey !== 'current' ? (
             <button
               className="text-[11px] text-[var(--ink-400)] hover:text-[var(--accent-700)]"
-              onClick={() => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0' })}
+              onClick={() => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0', window: '' })}
             >
               清空
             </button>

@@ -4282,7 +4282,7 @@ function decorateWorkTree(nodes, maps) {
   });
 }
 
-function projectPayload(req, projectId) {
+function projectPayload(req, projectId, { includeTasks = true } = {}) {
   const project = db
     .prepare(
       `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
@@ -4300,7 +4300,7 @@ function projectPayload(req, projectId) {
   const mergedRequirements = mergedRequirementRows(project);
   const docs = projectDocumentsView(project, mergedRequirements);
   const rollup = rollupProject(tasks);
-  decorateWorkTree(viewed.tasks, workMapsFor(tasks));
+  if (includeTasks) decorateWorkTree(viewed.tasks, workMapsFor(tasks));
   const acceptanceRows = db
     .prepare(
       `SELECT a.*, t.title AS taskTitle, t.projectId FROM taskAcceptances a
@@ -4317,6 +4317,7 @@ function projectPayload(req, projectId) {
   return {
     project: {
       ...viewed,
+      ...(includeTasks ? {} : { tasks: undefined }),
       departmentId: project.departmentId ?? null,
       departmentName: departmentNameOf(project.departmentId),
       progress: rollup.confirmedProgress,
@@ -4851,13 +4852,49 @@ app.get(
       return;
     }
     res.json({
-      project: model.head,
+      ...projectPayload(req, req.params.id, { includeTasks: false }),
       summary: model.summary,
       capabilities: model.capabilities,
       actions: model.actions,
       nextActions: model.nextActions,
       version: model.version,
       full: false
+    });
+  })
+);
+
+/**
+ * P2 架构验收 2：任务页签独立接口。
+ * 详情默认只回头/summary（不含任务树），任务树按页签单独拉取，避免首屏背全量任务。
+ */
+app.get(
+  '/api/projects/:id/tasks',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    const viewed = viewProject(project, tasks, {
+      withTree: true,
+      health: computeProjectHealth(project.id)
+    });
+    decorateWorkTree(viewed.tasks, workMapsFor(tasks));
+    const rollup = rollupProject(tasks);
+    res.json({
+      projectId: project.id,
+      items: viewed.tasks,
+      tasks: viewed.tasks,
+      count: tasks.length,
+      taskStats: viewed.taskStats,
+      rollup: {
+        bac: rollup.bac,
+        ac: rollup.ac,
+        remaining: rollup.remaining,
+        confirmedProgress: rollup.confirmedProgress,
+        selfProgress: rollup.selfProgress
+      },
+      isLocked: isProjectLocked(project),
+      structureLocked: isTaskStructureLocked(project)
     });
   })
 );
@@ -5084,6 +5121,8 @@ app.get(
       .split(',')
       .map((item) => item.trim())
       .filter((item) => ACTIVITY_GROUP_ORDER.includes(item));
+    // 只看本链路：需求 → 项目 → 变更/审批 → Issue → 验收 → 版本
+    const linked = String(req.query.linked || '') === '1';
     const page = Math.max(1, Number(req.query.page) || 1);
     const size = Math.min(Math.max(Number(req.query.size) || 50, 1), 100);
 
@@ -5097,18 +5136,29 @@ app.get(
       baseWhere.push('actor = ?');
       baseArgs.push(person);
     }
-    const allTypes = types.length
-      ? types.flatMap((group) => ACTIVITY_GROUP_TYPES[group] || [])
-      : [];
     let typeClause = '';
     const typeArgs = [];
-    if (types.length) {
+    const linkedGroups = ['requirement', 'project', 'change', 'approval', 'issue', 'acceptance', 'version'];
+    const effectiveTypes = linked
+      ? types.length
+        ? types.filter((group) => linkedGroups.includes(group))
+        : linkedGroups
+      : types;
+    const allTypes = effectiveTypes.length
+      ? effectiveTypes.flatMap((group) => ACTIVITY_GROUP_TYPES[group] || [])
+      : [];
+    if (linked && !allTypes.length) {
+      typeClause = ' AND 1 = 0';
+    } else if (!linked && types.length) {
       if (!allTypes.length) {
         typeClause = ' AND 1 = 0';
       } else {
         typeClause = ` AND type IN (${allTypes.map(() => '?').join(',')})`;
         typeArgs.push(...allTypes);
       }
+    } else if (linked && allTypes.length) {
+      typeClause = ` AND type IN (${allTypes.map(() => '?').join(',')})`;
+      typeArgs.push(...allTypes);
     }
     const whereSql = `WHERE ${baseWhere.join(' AND ')}${typeClause}`;
     const total = Number(
@@ -5155,7 +5205,8 @@ app.get(
         types: types.length ? types : ACTIVITY_GROUP_ORDER,
         typeOptions: ACTIVITY_GROUP_ORDER.map((key) => ({ key, label: ACTIVITY_GROUP_LABELS[key] })),
         range: range || 0,
-        person
+        person,
+        linked
       },
       people: actorRows.map((row) => ({ name: row.actor, count: Number(row.count) })),
       days: []
@@ -5171,7 +5222,7 @@ app.get(
            ORDER BY r.reportDate DESC, r.author LIMIT ?`
         )
         .all(projectId, dailyLimit * 8);
-      const visibleReports = canViewAllDaily(req) || hasGlobalScope(req) || isProjectOwner(req, projectId)
+      const visibleReports = canViewProjectDaily(req, projectId)
         ? reportRows
         : reportRows.filter((row) => row.author === req.actorName);
       const keep = visibleReports.slice(0, dailyLimit * 4);
@@ -5369,6 +5420,21 @@ app.post(
       applicant: req.actorName,
       evidence
     });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'acceptance.applied',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        acceptanceId: acceptance.id,
+        taskId: task.id,
+        taskTitle: task.title,
+        name: task.title,
+        summary: `提交完成申请「${task.title}」`
+      }
+    });
     res.status(201).json({
       acceptance: { ...acceptance, evidence: classifyRows(safeJson(acceptance.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id))
@@ -5428,6 +5494,25 @@ app.post(
       result,
       reason: text(req.body?.reason),
       reviewer: req.actorName
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: result === 'approved' ? 'acceptance.approved' : 'acceptance.returned',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        acceptanceId: acceptance.id,
+        taskId: task.id,
+        taskTitle: task.title,
+        name: task.title,
+        summary:
+          result === 'approved'
+            ? `验收通过「${task.title}」`
+            : `验收退回「${task.title}」：${text(req.body?.reason)}`,
+        reason: text(req.body?.reason)
+      }
     });
     let autoCompleted = null;
     let autoCloseError = null;
@@ -6694,6 +6779,23 @@ app.post(
       sender: req.actorName,
       link: `/projects/${project.id}`
     });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'task.created',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        title,
+        name: title,
+        summary: `新建任务「${title}」`,
+        assignee: owners.assignee || '',
+        parentId: parentId || null
+      },
+      createdAt: now
+    });
     res.status(201).json({ task });
   })
 );
@@ -6841,6 +6943,22 @@ app.patch(
         link: `/projects/${task.projectId}`
       });
     }
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.updated',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        title,
+        name: title,
+        summary: `更新任务「${title}」`,
+        blocked: body.blocked !== undefined ? Boolean(body.blocked) : Boolean(task.blocked)
+      },
+      createdAt: now
+    });
     res.json({ task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)) });
   })
 );
@@ -6888,6 +7006,15 @@ app.delete(
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.deleted',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { taskId: task.id, title: task.title, name: task.title, summary: `删除任务「${task.title}」` }
+    });
     res.json({ ok: true });
   })
 );
@@ -7063,6 +7190,24 @@ app.post(
       body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
       sender: req.actorName,
       link: `/issues/${Number(result.lastInsertRowid)}`
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(projectId || ''),
+      projectId,
+      type: 'issue.created',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        issueId: Number(result.lastInsertRowid),
+        code,
+        title,
+        name: title,
+        summary: `提报 Issue ${code}「${title}」`,
+        severity,
+        owner
+      },
+      createdAt: now
     });
     res.status(201).json({ issue: issueView(issue) });
   })
@@ -7266,6 +7411,33 @@ app.patch(
         link: issueLink
       });
     }
+    const issueEventType =
+      existing.status === status
+        ? 'issue.updated'
+        : status === 'resolved'
+          ? 'issue.resolved'
+          : status === 'closed'
+            ? 'issue.closed'
+            : 'issue.updated';
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(projectId || ''),
+      projectId,
+      type: issueEventType,
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        issueId: existing.id,
+        code: existing.code,
+        title,
+        name: title,
+        summary:
+          existing.status === status
+            ? `更新 Issue ${existing.code}「${title}」`
+            : `Issue ${existing.code} 状态 ${existing.status} → ${status}`,
+        status
+      }
+    });
     res.json({ issue: issueView(issue) });
   })
 );
@@ -8663,11 +8835,42 @@ function assertDailyReportProjectAccess(req, projectIds) {
   });
 }
 
+/** 部门负责人：管辖部门 id（departments.managerId） */
+function managedDepartmentIdsOf(req) {
+  const userId = req.user?.id;
+  if (!userId) return [];
+  return db
+    .prepare('SELECT id FROM departments WHERE managerId = ?')
+    .all(Number(userId))
+    .map((row) => Number(row.id));
+}
+
+/** 日报可见口径：全局/看全部/项目负责人/项目所属部门负责人，口径在日报列表与动态页统一 */
+function canViewProjectDaily(req, projectId) {
+  if (hasGlobalScope(req) || canViewAllDaily(req) || isProjectOwner(req, projectId)) return true;
+  const managed = managedDepartmentIdsOf(req);
+  if (!managed.length) return false;
+  const row = db.prepare('SELECT departmentId FROM projects WHERE id = ?').get(Number(projectId));
+  return Boolean(row?.departmentId) && managed.includes(Number(row.departmentId));
+}
+
 app.get(
   '/api/daily-reports',
   route((req, res) => {
     const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
-    const reports = listDailyReports({ actorName: req.actorName, canViewAll });
+    const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
+    // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
+    const authors = managed.length
+      ? new Set(
+          db
+            .prepare(
+              `SELECT name FROM systemUsers WHERE departmentId IN (${managed.map(() => '?').join(',')})`
+            )
+            .all(...managed)
+            .map((row) => row.name)
+        )
+      : null;
+    const reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
     const today = toDateStr();
     const currentDayReport =
       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
@@ -8675,7 +8878,7 @@ app.get(
     res.json({
       reports,
       currentDayReport,
-      canViewAll,
+      canViewAll: canViewAll || Boolean(authors),
       coverage: dailyCoverageSummary(today, projects),
       counts: {
         all: reports.length,
@@ -8712,13 +8915,12 @@ app.get(
     const date = parseDateInput(req.query.date, '日报日期') || toDateStr();
     const data = projectDailyReports(projectId, date);
     if (!data) throw httpError(404, '项目不存在');
-    // 沿用日报权限口径：非全局 / 非 viewAll / 非项目负责人只看本人内容
-    const canReadAll =
-      hasGlobalScope(req) || canViewAllDaily(req) || isProjectOwner(req, projectId);
+    // 沿用日报权限口径：全局 / 看全部 / 项目负责人 / 项目所属部门负责人可读全员
+    const canReadAll = canViewProjectDaily(req, projectId);
     if (!canReadAll) {
       data.reports = data.reports.filter((report) => report.author === req.actorName);
     }
-    res.json({ ...data, canWrite: can(req.actor, 'daily:write') });
+    res.json({ ...data, canReadAll, canWrite: can(req.actor, 'daily:write') });
   })
 );
 

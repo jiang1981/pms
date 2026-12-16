@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, notify } from './db.js';
+import { configValue, db, notify } from './db.js';
 import { addDays, daysBetween, toDateStr } from './date.js';
 import { projectListItem } from './projects-query.js';
 import { milestoneStats } from './milestone-service.js';
@@ -28,18 +28,17 @@ const DEFAULTS = {
   graceDays: 3
 };
 
-function configValue(key, fallback) {
-  const row = db.prepare('SELECT value FROM appConfig WHERE key = ?').get(key);
-  const value = Number(row?.value);
+function positiveConfig(key, fallback) {
+  const value = Number(configValue(key, undefined));
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 export function checkinConfig() {
-  const anchorRow = db.prepare("SELECT value FROM appConfig WHERE key = 'managementCheckinAnchorDate'").get();
+  const anchor = String(configValue('managementCheckinAnchorDate', DEFAULTS.anchorDate) ?? '');
   return {
-    cycleDays: configValue('managementCheckinCycleDays', DEFAULTS.cycleDays),
-    anchorDate: /^\d{4}-\d{2}-\d{2}$/.test(anchorRow?.value || '') ? anchorRow.value : DEFAULTS.anchorDate,
-    graceDays: configValue('managementCheckinGraceDays', DEFAULTS.graceDays)
+    cycleDays: positiveConfig('managementCheckinCycleDays', DEFAULTS.cycleDays),
+    anchorDate: /^\d{4}-\d{2}-\d{2}$/.test(anchor) ? anchor : DEFAULTS.anchorDate,
+    graceDays: positiveConfig('managementCheckinGraceDays', DEFAULTS.graceDays)
   };
 }
 
@@ -200,12 +199,16 @@ export function managementCheckinSummary(projectId, period = checkinPeriodAt()) 
 }
 
 /** P2e：批量点检摘要，口径与 managementCheckinSummary 一致 */
-export function managementCheckinSummaryBatch(projectRows, period = checkinPeriodAt()) {
+export function managementCheckinSummaryBatch(projectRows, period = checkinPeriodAt(), prefetched = null) {
   const rows = (projectRows || []).filter(Boolean);
   const result = new Map();
   const ids = rows.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
   const latestByProject = new Map();
-  if (ids.length) {
+  if (prefetched) {
+    for (const [key, row] of prefetched) {
+      if (row) latestByProject.set(Number(key), row);
+    }
+  } else if (ids.length) {
     const latestRows = db
       .prepare(
         `SELECT * FROM managementCheckins
@@ -490,6 +493,29 @@ export function getManagementCheckins({
     .all(...params, limit, offset)
     .map(checkinView);
   return { items, total, page: Math.max(Number(page) || 1, 1), size: limit, period };
+}
+
+/** CSV 导出：完整筛选结果，不做 100 行分页截断（上限由调用方按 appConfig 校验） */
+export function managementCheckinsForExport({ departmentId = null, projectId = null, periodStart = null } = {}) {
+  const period = periodStart ? checkinPeriodByStart(periodStart) : checkinPeriodAt();
+  const targetStart = period?.periodStart || checkinPeriodAt().periodStart;
+  const clauses = ['periodStart = ?'];
+  const params = [targetStart];
+  if (departmentId) {
+    clauses.push('departmentId = ?');
+    params.push(Number(departmentId));
+  }
+  if (projectId) {
+    clauses.push('projectId = ?');
+    params.push(Number(projectId));
+  }
+  return db
+    .prepare(
+      `SELECT * FROM managementCheckins WHERE ${clauses.join(' AND ')}
+       ORDER BY createdAt DESC, revision DESC`
+    )
+    .all(...params)
+    .map(checkinView);
 }
 
 export function checkinHistory(projectId, limit = 3) {

@@ -222,6 +222,190 @@ export function backfillProjectRequirements() {
   return report;
 }
 
+/**
+ * 存量任务进度回填（P2 评审阻塞：取消确认后进度回落导致存量项目归零）。
+ * 旧数据只有 tasks.progress，没有 AC/剩余工时；新口径按 AC/(AC+剩余) 计算自报进度，
+ * 会把这些任务算成 0。这里按 progress 反推 AC/剩余工时，只处理一次且可复算：
+ * bacHours 缺失时按 估算天数 × 每日工时 兜底；已验收或已有工时的任务不动。
+ */
+export function backfillLegacyTaskProgress(hoursPerDay = 8) {
+  const rows = db
+    .prepare(
+      `SELECT id, progress, bacHours, estimateDays, acHours, remainingHours
+       FROM tasks
+       WHERE progress > 0
+         AND COALESCE(acHours, 0) = 0
+         AND COALESCE(remainingHours, 0) = 0
+         AND COALESCE(acceptanceStatus, '') != 'approved'
+         AND COALESCE(measureMethod, 'remaining') = 'remaining'`
+    )
+    .all();
+  const update = db.prepare(
+    'UPDATE tasks SET acHours = ?, remainingHours = ?, updatedAt = ? WHERE id = ?'
+  );
+  const at = nowIso();
+  let changed = 0;
+  for (const row of rows) {
+    const bac = Number(row.bacHours) > 0
+      ? Number(row.bacHours)
+      : Math.max(0, Number(row.estimateDays) || 0) * hoursPerDay;
+    if (bac <= 0) continue;
+    const ratio = Math.min(100, Math.max(0, Number(row.progress) || 0)) / 100;
+    const ac = Math.round(bac * ratio * 100) / 100;
+    const remaining = Math.round((bac - ac) * 100) / 100;
+    update.run(ac, remaining, at, Number(row.id));
+    changed += 1;
+  }
+  setSchemaValue('p2.progress.backfill', JSON.stringify({ at, scanned: rows.length, changed, hoursPerDay }));
+  return { scanned: rows.length, changed };
+}
+
+/**
+ * 动态流历史回填（UI 评审 I4）：任务、验收、Issue 事件此前从未写入，
+ * 导致动态页只有里程碑/点检。这里按业务表时间戳补事件，用 dedupeKey 保证幂等。
+ */
+export function backfillActivityEvents() {
+  const report = { tasks: 0, acceptances: 0, issues: 0 };
+  const exists = (key) => Boolean(db.prepare('SELECT 1 FROM activityEvents WHERE dedupeKey = ?').get(key));
+  const emit = (key, input) => {
+    if (exists(key)) return false;
+    emitActivity({ ...input, dedupeKey: key, payload: { ...(input.payload || {}), backfilled: true } });
+    return true;
+  };
+
+  for (const task of db
+    .prepare(
+      `SELECT t.id, t.projectId, t.title, t.assignee, t.createdAt, p.owner
+       FROM tasks t JOIN projects p ON p.id = t.projectId ORDER BY t.id`
+    )
+    .all()) {
+    if (
+      emit(`backfill:task:${task.id}:created`, {
+        scopeType: 'project',
+        scopeId: String(task.projectId),
+        projectId: task.projectId,
+        type: 'task.created',
+        actor: task.assignee || task.owner || '系统',
+        actorType: 'system',
+        createdAt: task.createdAt,
+        payload: { taskId: task.id, title: task.title, name: task.title, summary: `历史任务「${task.title}」`, sourceTable: 'tasks' }
+      })
+    ) {
+      report.tasks += 1;
+    }
+  }
+
+  for (const row of db
+    .prepare(
+      `SELECT a.id, a.taskId, a.applicant, a.appliedAt, a.result, a.reviewer, a.reviewedAt, a.reason,
+              t.projectId, t.title
+       FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId ORDER BY a.id`
+    )
+    .all()) {
+    if (
+      emit(`backfill:acceptance:${row.id}:applied`, {
+        scopeType: 'project',
+        scopeId: String(row.projectId),
+        projectId: row.projectId,
+        type: 'acceptance.applied',
+        actor: row.applicant || '系统',
+        actorType: 'system',
+        createdAt: row.appliedAt,
+        payload: {
+          acceptanceId: row.id,
+          taskId: row.taskId,
+          taskTitle: row.title,
+          name: row.title,
+          summary: `历史完成申请「${row.title}」`,
+          sourceTable: 'taskAcceptances'
+        }
+      })
+    ) {
+      report.acceptances += 1;
+    }
+    if (['approved', 'returned'].includes(row.result) && row.reviewedAt) {
+      if (
+        emit(`backfill:acceptance:${row.id}:${row.result}`, {
+          scopeType: 'project',
+          scopeId: String(row.projectId),
+          projectId: row.projectId,
+          type: row.result === 'approved' ? 'acceptance.approved' : 'acceptance.returned',
+          actor: row.reviewer || '系统',
+          actorType: 'system',
+          createdAt: row.reviewedAt,
+          payload: {
+            acceptanceId: row.id,
+            taskId: row.taskId,
+            taskTitle: row.title,
+            name: row.title,
+            reason: row.reason || '',
+            summary:
+              row.result === 'approved'
+                ? `历史验收通过「${row.title}」`
+                : `历史验收退回「${row.title}」`,
+            sourceTable: 'taskAcceptances'
+          }
+        })
+      ) {
+        report.acceptances += 1;
+      }
+    }
+  }
+
+  for (const issue of db
+    .prepare('SELECT id, projectId, code, title, reporter, status, createdAt, resolvedAt FROM issues ORDER BY id')
+    .all()) {
+    if (
+      emit(`backfill:issue:${issue.id}:created`, {
+        scopeType: 'project',
+        scopeId: String(issue.projectId || ''),
+        projectId: issue.projectId,
+        type: 'issue.created',
+        actor: issue.reporter || '系统',
+        actorType: 'system',
+        createdAt: issue.createdAt,
+        payload: {
+          issueId: issue.id,
+          code: issue.code,
+          title: issue.title,
+          name: issue.title,
+          summary: `历史 Issue ${issue.code}「${issue.title}」`,
+          sourceTable: 'issues'
+        }
+      })
+    ) {
+      report.issues += 1;
+    }
+    if (['resolved', 'closed'].includes(issue.status)) {
+      if (
+        emit(`backfill:issue:${issue.id}:${issue.status}`, {
+          scopeType: 'project',
+          scopeId: String(issue.projectId || ''),
+          projectId: issue.projectId,
+          type: issue.status === 'resolved' ? 'issue.resolved' : 'issue.closed',
+          actor: issue.reporter || '系统',
+          actorType: 'system',
+          createdAt: issue.resolvedAt || issue.createdAt,
+          payload: {
+            issueId: issue.id,
+            code: issue.code,
+            title: issue.title,
+            name: issue.title,
+            status: issue.status,
+            summary: `历史 Issue ${issue.code} 已${issue.status === 'resolved' ? '解决' : '关闭'}`,
+            sourceTable: 'issues'
+          }
+        })
+      ) {
+        report.issues += 1;
+      }
+    }
+  }
+
+  setSchemaValue('p2.activity.backfill', JSON.stringify({ at: nowIso(), ...report }));
+  return report;
+}
+
 export function runP2dMigrations() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS projectRequirements (
@@ -260,6 +444,24 @@ export function runP2dMigrations() {
   }
 
   backfillProjectRequirements();
+
+  // 存量任务进度回填：幂等，只命中「有 progress 但无 AC/剩余工时」的存量任务
+  const hoursPerDay = Number(
+    db.prepare("SELECT value FROM appConfig WHERE key = 'hoursPerDay'").get()?.value
+  ) || 8;
+  const progressBackfill = backfillLegacyTaskProgress(hoursPerDay);
+  if (progressBackfill.changed > 0) {
+    auditWrite({
+      actor: '系统',
+      actorType: 'system',
+      action: 'backfill_task_progress',
+      entityType: 'tasks',
+      detail: `存量任务进度回填 ${progressBackfill.changed} 条（按 progress 反推 AC/剩余工时）`
+    });
+  }
+
+  // 动态流历史回填：任务/验收/Issue 事件（幂等，按 dedupeKey 去重）
+  backfillActivityEvents();
 
   // UI 评审 B2：早期版本把 health.reasons 对象数组 join 成 [object Object] 写入点检快照，
   // 这里做一次可追溯的兼容清理，避免历史抽屉继续展示乱码。

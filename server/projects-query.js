@@ -407,7 +407,7 @@ function ensureHealth(context, rows) {
     : null;
   const pending = shared ? missing.filter((id) => !shared.has(id)) : missing;
   if (pending.length) {
-    const batch = computeProjectHealthBatch(pending, context.today);
+    const batch = computeProjectHealthBatch(pending, context.today, context.req);
     if (shared) for (const [id, value] of batch) shared.set(id, value);
   }
   for (const id of missing) {

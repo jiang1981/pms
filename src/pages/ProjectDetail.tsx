@@ -1166,7 +1166,16 @@ function TaskRow({
 export default function ProjectDetail() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data, loading, error, reload } = useApi(() => api.getProject(id!, true), [id]);
+  // P2 架构验收 2：详情默认瘦身，任务树由任务页签接口单独拉取（?full=1 仅兼容旧结构）
+  const detail = useApi(() => api.getProject(id!), [id]);
+  const tasksPayload = useApi(() => api.getProjectTasks(id!), [id]);
+  const data = detail.data;
+  const loading = detail.loading;
+  const error = detail.error;
+  const reload = () => {
+    detail.reload();
+    tasksPayload.reload();
+  };
   // 项目概览页签以驾驶舱为骨架：EVM、工时燃尽、预警与团队今日沿用驾驶舱接口
   const cockpit = useApi(() => api.getProjectCockpit(id!), [id]);
   const healthDetail = useApi(() => api.getProjectHealth(id!), [id]);
@@ -1205,7 +1214,7 @@ export default function ProjectDetail() {
     else params.delete('view');
     setSearchParams(params, { replace: true });
   };
-  const setActivityFilter = (patch: { types?: string; range?: string; person?: string }) => {
+  const setActivityFilter = (patch: { types?: string; range?: string; person?: string; linked?: string }) => {
     const params = new URLSearchParams(searchParams);
     params.set('tab', 'activity');
     for (const [key, value] of Object.entries(patch)) {
@@ -1254,6 +1263,7 @@ export default function ProjectDetail() {
   const [activityRange, setActivityRange] = useState(searchParams.get('range') || '30');
   const [activityType, setActivityType] = useState(searchParams.get('types') || '');
   const [activityPerson, setActivityPerson] = useState(searchParams.get('person') || '');
+  const [activityLinked, setActivityLinked] = useState(searchParams.get('linked') === '1');
   const activityFeed = useApi(
     () =>
       tab === 'activity'
@@ -1262,11 +1272,12 @@ export default function ProjectDetail() {
             types: activityType,
             range: activityView === 'daily' ? undefined : activityRange,
             person: activityPerson,
+            linked: activityLinked,
             size: 60,
             days: 14
           })
         : Promise.resolve(null),
-    [id, tab, activityView, activityRange, activityType, activityPerson]
+    [id, tab, activityView, activityRange, activityType, activityPerson, activityLinked]
   );
   const recentActivity = useApi(
     () => (tab === 'overview' ? api.getProjectActivity(id!, { size: 5 }) : Promise.resolve(null)),
@@ -1534,7 +1545,11 @@ export default function ProjectDetail() {
     return () => query.removeEventListener('change', sync);
   }, []);
 
-  const project = data?.project;
+  /** 任务树来自 /tasks 页签接口；详情其余字段仍用瘦身后的 project */
+  const project = useMemo(
+    () => (data?.project ? { ...data.project, tasks: tasksPayload.data?.items ?? [] } : undefined),
+    [data, tasksPayload.data]
+  );
   const leaves = useMemo(() => flattenLeaves(project?.tasks), [project]);
   /** P2b 看板列：与任务状态徽标同源，按叶子任务状态分组 */
   const boardColumns = useMemo(() => {
@@ -2913,6 +2928,14 @@ export default function ProjectDetail() {
         onChange={setTab}
       />
 
+      {/* 页签内容：role=tabpanel + aria-labelledby 与 Tabs 触发器一一对应（display:contents 不改布局） */}
+      <div
+        role="tabpanel"
+        id={`tabpanel-${tab}`}
+        aria-labelledby={`tab-${tab}`}
+        style={{ display: 'contents' }}
+      >
+
       {tab === 'overview' && (
         <>
       {/* P2a 详情头骨架：结论 + 下一步 + 4 个读数（服务端 summary 统一下发，1440×900 首屏可见） */}
@@ -2930,7 +2953,7 @@ export default function ProjectDetail() {
                 }`}>
                   {brief.verdict?.label || '结论'}
                 </span>
-                <strong id="project-brief-title" className="text-[14px] font-[650] leading-[1.35] text-[var(--ink-900)]">
+                <strong id="project-brief-title" className="text-[13px] font-[650] leading-[1.4] text-[var(--ink-900)]">
                   {brief.verdict?.title || `${brief.name} · ${brief.statusLabel}`}
                 </strong>
               </div>
@@ -3267,7 +3290,7 @@ export default function ProjectDetail() {
                 aria-label={`整体进度：时间进度 ${timeProgress}%，确认进度 ${actualProgress}%`}
               >
                 <div
-                  className="status-progress-dial relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:grid [&>strong]:place-items-center [&>strong]:pointer-events-none [&>strong]:text-[var(--ink-900)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[23px] [&>strong]:font-semibold [&>strong]:leading-none [&>strong]:tracking-[-0.01em] [&>strong>em]:ml-px [&>strong>em]:text-[var(--ink-500)] [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic"
+                  className="status-progress-dial relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:grid [&>strong]:place-items-center [&>strong]:pointer-events-none [&>strong]:text-[var(--ink-900)] [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[22px] [&>strong]:font-semibold [&>strong]:leading-none [&>strong]:tracking-[-0.01em] [&>strong>em]:ml-px [&>strong>em]:text-[var(--ink-500)] [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic"
                   style={{ width: dialSize, height: dialSize }}
                   role="img"
                   aria-label={`双环图：外环时间进度 ${timeProgress}%，内环确认进度 ${actualProgress}%，内环颜色随健康度变化（当前为${project.health.label}）`}
@@ -4067,7 +4090,7 @@ export default function ProjectDetail() {
               ) : (
                 <div className="status-distribution relative flex items-center gap-4 min-w-0">
                   <div
-                    className="status-donut relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:flex [&>strong]:flex-col [&>strong]:items-center [&>strong]:justify-center [&>strong]:gap-px [&>strong]:pointer-events-none [&>strong]:text-white [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[20px] [&>strong]:font-[650] [&>strong]:leading-[1.05] [&>strong]:tracking-[-0.01em] [&>strong]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)] [&>strong>em]:text-white/90 [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic [&>strong>em]:font-medium [&>strong>em]:tracking-[0.02em] [&>strong>em]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)]"
+                    className="status-donut relative flex-none w-24 h-24 [&>strong]:absolute [&>strong]:inset-0 [&>strong]:flex [&>strong]:flex-col [&>strong]:items-center [&>strong]:justify-center [&>strong]:gap-px [&>strong]:pointer-events-none [&>strong]:text-white [&>strong]:[font-family:var(--font-display)] [&>strong]:text-[22px] [&>strong]:font-[650] [&>strong]:leading-[1.05] [&>strong]:tracking-[-0.01em] [&>strong]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)] [&>strong>em]:text-white/90 [&>strong>em]:text-[length:var(--text-meta)] [&>strong>em]:not-italic [&>strong>em]:font-medium [&>strong>em]:tracking-[0.02em] [&>strong>em]:[text-shadow:0_1px_2px_rgba(19,32,27,0.45)]"
                     style={{ width: dialSize, height: dialSize }}
                     role="img"
                     aria-label={`任务共 ${taskStats.total} 项，已完成 ${taskStats.done} 项（${distributionPercents[0]}%），进行中正常 ${inProgressNormal} 项（${distributionPercents[1]}%），进行中逾期 ${inProgressOverdue} 项（${distributionPercents[2]}%），待开始 ${taskStats.todo} 项（${distributionPercents[3]}%）`}
@@ -4664,6 +4687,17 @@ export default function ProjectDetail() {
             {activityView === 'all' ? (
               <>
                 <label className="ml-auto flex items-center gap-1 text-[11px] text-[var(--ink-500)]">
+                  <input
+                    type="checkbox"
+                    checked={activityLinked}
+                    onChange={(event) => {
+                      setActivityLinked(event.target.checked);
+                      setActivityFilter({ linked: event.target.checked ? '1' : '' });
+                    }}
+                  />
+                  只看本链路
+                </label>
+                <label className="flex items-center gap-1 text-[11px] text-[var(--ink-500)]">
                   时间
                   <select
                     className="h-7 rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-1.5 text-[11px]"
@@ -4785,6 +4819,7 @@ export default function ProjectDetail() {
           ) : null}
         </section>
       )}
+      </div>
       {/* P2b 任务抽屉：字段 + 今日日报内嵌，不跳转页面 */}
       {drawerTask ? (
         <Drawer

@@ -141,39 +141,45 @@ export function runningApprovalsOf(projectId) {
   return { change, close, any: Boolean(change || close) };
 }
 
-/** P2e：批量在途审批，返回 Map<projectId, {change,close,any,changeNodeRole}> */
-export function runningApprovalsBatch(projectIds) {
+/** P2e：批量在途审批，返回 Map<projectId, {change,close,any,changeNodeRole}>；prefetched 由摘要装配一次预取 */
+export function runningApprovalsBatch(projectIds, prefetched = null) {
   const list = Array.from(
     new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   const result = new Map(list.map((id) => [id, { change: null, close: null, any: false, changeNodeRole: null }]));
   if (!list.length) return result;
   const placeholders = list.map(() => '?').join(',');
-  const changes = db
-    .prepare(
-      `SELECT id, code, status, projectId FROM projectChanges
-       WHERE projectId IN (${placeholders}) AND status = 'reviewing' ORDER BY id`
-    )
-    .all(...list);
-  const closers = db
-    .prepare(
-      `SELECT id, flowKey, status, currentStepKey, projectId FROM approvalInstances
-       WHERE projectId IN (${placeholders}) AND flowKey = 'projectClose' AND status = 'running' ORDER BY id`
-    )
-    .all(...list);
+  const changes = prefetched
+    ? prefetched.changes || []
+    : db
+        .prepare(
+          `SELECT id, code, status, projectId FROM projectChanges
+           WHERE projectId IN (${placeholders}) AND status = 'reviewing' ORDER BY id`
+        )
+        .all(...list);
+  const closers = prefetched
+    ? prefetched.closers || []
+    : db
+        .prepare(
+          `SELECT id, flowKey, status, currentStepKey, projectId FROM approvalInstances
+           WHERE projectId IN (${placeholders}) AND flowKey = 'projectClose' AND status = 'running' ORDER BY id`
+        )
+        .all(...list);
   const changeIds = changes.map((row) => Number(row.id));
   const nodeRoles = new Map();
-  if (changeIds.length) {
-    const nodes = db
-      .prepare(
-        `SELECT changeId, roleKey FROM projectChangeNodes
-         WHERE changeId IN (${changeIds.map(() => '?').join(',')}) AND decision = 'pending'
-         ORDER BY changeId, sequence, id`
-      )
-      .all(...changeIds);
-    for (const node of nodes) {
-      if (!nodeRoles.has(Number(node.changeId))) nodeRoles.set(Number(node.changeId), node.roleKey);
-    }
+  const nodes = prefetched
+    ? prefetched.nodes || []
+    : changeIds.length
+      ? db
+          .prepare(
+            `SELECT changeId, roleKey FROM projectChangeNodes
+             WHERE changeId IN (${changeIds.map(() => '?').join(',')}) AND decision = 'pending'
+             ORDER BY changeId, sequence, id`
+          )
+          .all(...changeIds)
+      : [];
+  for (const node of nodes) {
+    if (!nodeRoles.has(Number(node.changeId))) nodeRoles.set(Number(node.changeId), node.roleKey);
   }
   for (const row of changes) {
     const entry = result.get(Number(row.projectId));
@@ -265,8 +271,7 @@ export function closeCheck(projectId) {
       message: '项目还有在途的项目变更或结项审批'
     });
   }
-  const blocking =
-    context.blockingIssues !== undefined ? context.blockingIssues : blockingIssueCount(project.id);
+  const blocking = blockingIssueCount(project.id);
   if (blocking) {
     warnings.push({ code: 'ISSUE_BLOCKING', label: '阻塞 Issue', count: blocking, message: `${blocking} 个阻塞 Issue 未闭环` });
   }
@@ -872,7 +877,9 @@ export function nextActionsOf(req, project, context = {}) {
   const acceptance =
     close?.acceptancePending !== undefined
       ? close.acceptancePending
-      : pendingAcceptanceCount(project.id);
+      : context.close === null && context.tasks
+        ? 0
+        : pendingAcceptanceCount(project.id);
   if (acceptance) {
     finish({ key: 'acceptance', label: `验收 ${acceptance} 个任务`, href: '?tab=overview', tone: 'warning' });
   }

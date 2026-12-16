@@ -102,12 +102,13 @@ export function emitActivity({
   actor = 'system',
   actorType = 'system',
   payload = {},
-  createdAt = ''
+  createdAt = '',
+  dedupeKey = ''
 }) {
   const result = db
     .prepare(
-      `INSERT INTO activityEvents (scopeType, scopeId, projectId, type, actor, actorType, payload, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO activityEvents (scopeType, scopeId, projectId, type, actor, actorType, payload, createdAt, dedupeKey)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       String(scopeType || 'system').slice(0, 40),
@@ -117,7 +118,8 @@ export function emitActivity({
       String(actor || 'system').slice(0, 120),
       ['user', 'service', 'system'].includes(actorType) ? actorType : 'system',
       summary(payload),
-      createdAt || nowIso()
+      createdAt || nowIso(),
+      dedupeKey ? String(dedupeKey).slice(0, 120) : null
     );
   return Number(result.lastInsertRowid);
 }

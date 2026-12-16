@@ -69,7 +69,13 @@ export function Tabs<K extends string>({
           {items.map((item) => {
             const Trigger = segmented ? SegmentedTrigger : TabsTrigger;
             return (
-              <Trigger key={item.key} value={item.key} className={segmented ? 'px-2.5!' : undefined}>
+              <Trigger
+                key={item.key}
+                value={item.key}
+                id={`tab-${item.key}`}
+                aria-controls={`tabpanel-${item.key}`}
+                className={segmented ? 'px-2.5!' : undefined}
+              >
                 {item.label}
                 {item.count !== undefined ? (
                   <span

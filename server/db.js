@@ -2314,6 +2314,11 @@ const WORK_PROGRESS_CONFIG = {
   loadHighRatio: 1,
   loadOverloadRatio: 1.2,
   dailyAvailableHours: 8,
+  // P2c/P2：部门双周点检周期与看板导出上限（system:audit 可改）
+  managementCheckinCycleDays: 14,
+  managementCheckinAnchorDate: '2027-01-04',
+  managementCheckinGraceDays: 3,
+  boardExportMaxRows: 5000,
   // 阶段四：IM 通道
   imWebhookUrl: '',
   imWebhookType: 'generic',
@@ -2390,7 +2395,8 @@ export function configValue(key, fallback) {
   try {
     return JSON.parse(row.value);
   } catch {
-    return fallback;
+    // 运维手工写入的裸字符串（如日期）不是合法 JSON，按原文返回
+    return row.value;
   }
 }
 

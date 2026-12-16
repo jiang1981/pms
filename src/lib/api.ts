@@ -33,6 +33,7 @@ import type {
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
+  ProjectTasksPayload,
   ProjectOverviewPayload,
   ProjectDeliveryPayload,
   ProjectActivityPayload,
@@ -786,9 +787,12 @@ export const api = {
     owner?: string;
     priority?: string;
   }) => request<ProjectBulkResponse>('/api/projects/bulk', json('POST', input)),
-  // P2a：默认精简头 + summary；?full=1 保留一个迭代的完整详情
+  // P2a：默认精简头 + summary（任务树走 /tasks 页签接口）；?full=1 保留一个迭代的完整详情
   getProject: (id: number | string, full = false) =>
     request<ProjectDetailData>(`/api/projects/${id}${full ? '?full=1' : ''}`),
+  /** P2 架构验收：任务页签独立接口，详情默认不再背任务树 */
+  getProjectTasks: (id: number | string) =>
+    request<ProjectTasksPayload>(`/api/projects/${id}/tasks`),
   /** P2e：概览页签最小数据集 */
   getProjectOverview: (id: number | string) =>
     request<ProjectOverviewPayload>(`/api/projects/${id}/overview`),
@@ -798,11 +802,12 @@ export const api = {
   /** P2e：动态页签（统一事件流 / 日报二级视图） */
   getProjectActivity: (
     id: number | string,
-    query: { view?: 'all' | 'daily'; types?: string; range?: number | string; person?: string; size?: number; days?: number } = {}
+    query: { view?: 'all' | 'daily'; types?: string; range?: number | string; person?: string; linked?: boolean | number | string; size?: number; days?: number } = {}
   ) => {
     const params = new URLSearchParams();
     if (query.view) params.set('view', query.view);
     if (query.types) params.set('types', query.types);
+    if (query.linked) params.set('linked', '1');
     if (query.range) params.set('range', String(query.range));
     if (query.person) params.set('person', query.person);
     if (query.size) params.set('size', String(query.size));

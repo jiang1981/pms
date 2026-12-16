@@ -551,6 +551,7 @@ export function decideAcceptance(id, { result, reason = '', reviewer }) {
   if (acceptance.result !== 'pending') {
     const error = new Error('该验收已处理');
     error.status = 409;
+    error.code = 'ACCEPTANCE_ALREADY_DECIDED';
     throw error;
   }
   if (!['approved', 'returned'].includes(result)) {

@@ -67,15 +67,22 @@ export function statusUpdateSummary(projectId, now = new Date()) {
   };
 }
 
-/** P2e：批量周状态摘要；查询方式与 statusUpdateSummary 一致，一次取最新 revision */
-export function statusUpdateSummaryBatch(projectIds, now = new Date()) {
+/**
+ * P2e：批量周状态摘要；查询方式与 statusUpdateSummary 一致，一次取最新 revision。
+ * prefetched 由调用方批量预取（Map<projectId, row>），用于把多条聚合压进同一次请求。
+ */
+export function statusUpdateSummaryBatch(projectIds, now = new Date(), prefetched = null) {
   const list = Array.from(
     new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   const window = currentStatusUpdateWindow(now);
   const options = statusUpdateWindowOptions(now).options;
   const rowsByProject = new Map();
-  if (list.length) {
+  if (prefetched) {
+    for (const [key, row] of prefetched) {
+      if (row) rowsByProject.set(Number(key), row);
+    }
+  } else if (list.length) {
     const rows = db
       .prepare(
         `SELECT * FROM projectStatusUpdates

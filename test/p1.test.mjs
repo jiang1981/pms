@@ -3179,7 +3179,7 @@ test('P2R-3：CSV 导出走完整筛选结果，超限才 413', async () => {
   }
 });
 
-test('P2R-4：指标卡与泳道同口径，window 参数已移除', async () => {
+test('P2R-4：指标卡与泳道同口径，window 时间窗已实现', async () => {
   const departmentId = await primaryDepartmentId();
   const board = await api(`/api/board/departments/${departmentId}?includeSub=1&health=red`);
   assert.equal(board.status, 200, JSON.stringify(board.json));
@@ -3187,8 +3187,18 @@ test('P2R-4：指标卡与泳道同口径，window 参数已移除', async () =>
   assert.equal(board.json.metrics.projects.total, laneCount, '指标总数应等于泳道条目数');
   assert.equal(board.json.metrics.risk.red, board.json.metrics.projects.total, '健康筛选下风险数应等于总数');
   assert.equal(board.json.metrics.basis, 'filtered');
-  assert.equal('window' in board.json.metrics, false);
-  assert.equal('window' in board.json.query, false);
+  // 默认当前双周：回显 window 但不做时间过滤；显式 30 天时 applied=true
+  assert.equal(board.json.metrics.window?.key, 'current');
+  assert.equal(board.json.metrics.window?.applied, false);
+  assert.equal(board.json.query.window, 'current');
+  const windowed = await api(`/api/board/departments/${departmentId}?includeSub=1&window=30`);
+  assert.equal(windowed.status, 200, JSON.stringify(windowed.json));
+  assert.equal(windowed.json.metrics.window?.key, '30');
+  assert.equal(windowed.json.metrics.window?.applied, true);
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(windowed.json.metrics.window?.from || ''));
+  const invalid = await api(`/api/board/departments/${departmentId}?window=999`);
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.code, 'INVALID_WINDOW');
 });
 
 test('P2R-5：加权进度为 0 不再回落任务 progress', async () => {
@@ -3450,6 +3460,20 @@ test('P2e-T3：动态页签类型/人/时间筛选、日报二级视图与历史
 
   const bytes = Buffer.byteLength(JSON.stringify(daily.json));
   assert.ok(bytes < 200 * 1024, `动态页签响应 ${bytes} 字节应 ≤200KB`);
+
+  // 「只看本链路」：任务类事件应被过滤，链路类（项目/变更/审批）保留
+  await execSql(`
+    INSERT INTO activityEvents (scopeType, scopeId, projectId, type, actor, actorType, payload, createdAt)
+    VALUES ('project', '${project.id}', ${project.id}, 'task.updated', '系统', 'system', '{"taskId":1}', '${new Date().toISOString()}')
+  `);
+  const linked = await api(`/api/projects/${project.id}/activity?linked=1&size=20`);
+  assert.equal(linked.status, 200, JSON.stringify(linked.json));
+  assert.equal(linked.json.filters.linked, true);
+  const linkedGroups = new Set(['requirement', 'project', 'change', 'approval', 'issue', 'acceptance', 'version']);
+  assert.ok(linked.json.items.length >= 1, '链路筛选应保留主链路事件');
+  assert.ok(linked.json.items.every((item) => linkedGroups.has(item.group)), '只看本链路不得包含任务/里程碑事件');
+  const plain = await api(`/api/projects/${project.id}/activity?size=20`);
+  assert.ok(plain.json.items.some((item) => item.group === 'task'), '未筛选时应包含任务事件');
 });
 
 test('P2e-T4：列表/看板/详情/概览/下钻 ProjectSummary 指定字段 0 差异', async () => {
@@ -3517,15 +3541,27 @@ test('P2e-T4：列表/看板/详情/概览/下钻 ProjectSummary 指定字段 0 
   }
 });
 
-test('P2e-T5：ProjectSummary 聚合 SQL ≤10 且不随项目数增长', async () => {
+test('P2e-T5：ProjectSummary 真实聚合 SQL ≤10 且不随项目数增长', async (t) => {
   await restartServer({ PMS_P2_SQL_TRACE: '1' });
   await loginAs('admin', adminPassword);
+  const codes = Array.from({ length: 20 }, (_, index) => `P2E-SQL-20-${index + 1}`);
   try {
+    for (const code of codes) {
+      const rows = await querySql(`SELECT id FROM projects WHERE code = '${code}'`);
+      if (!rows.length) await insertP2aProject(code, { status: 'in_progress' });
+    }
     const first = await api('/api/projects?page=1&size=100');
     assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.ok(first.json.items.length >= 20, `列表应至少 20 个项目，实际 ${first.json.items.length}`);
     const baseline = first.json.meta?.summarySqlCount;
     assert.ok(Number.isInteger(baseline), '应回传 summarySqlCount');
-    assert.ok(baseline <= 10, `聚合 SQL 应为 ${baseline} 条，上限 10`);
+    assert.ok(baseline >= 1, 'summarySqlCount 应为真实语句数');
+    assert.ok(baseline <= 10, `真实聚合 SQL 应为 ${baseline} 条，上限 10`);
+    const requestSql = first.json.meta?.requestSqlCount;
+    assert.ok(Number.isInteger(requestSql) && requestSql >= baseline, '应回传真实 requestSqlCount');
+    t.diagnostic(`20 个项目：summarySqlCount=${baseline}，requestSqlCount=${requestSql}`);
+    // appConfig 每请求只读一次：总量不应因配置键数量膨胀（历史问题为 2752 条）
+    assert.ok(requestSql < 200, `整请求 SQL 应为 ${requestSql} 条，不应再出现 appConfig 逐键查询`);
 
     await insertP2aProject('P2E-SQL-EXTRA-1', { status: 'in_progress' });
     await insertP2aProject('P2E-SQL-EXTRA-2', { status: 'in_progress' });
@@ -3535,14 +3571,211 @@ test('P2e-T5：ProjectSummary 聚合 SQL ≤10 且不随项目数增长', async 
       baseline,
       '增加项目后聚合 SQL 数不得增长（禁止逐项目 N+1）'
     );
+    assert.ok(
+      second.json.meta?.requestSqlCount <= requestSql + 2,
+      `增加项目后整请求 SQL 不应随项目数增长：${requestSql} → ${second.json.meta?.requestSqlCount}`
+    );
     const board = await api('/api/projects/board?limit=50');
+    t.diagnostic(`看板：summarySqlCount=${board.json.meta?.summarySqlCount}，requestSqlCount=${board.json.meta?.requestSqlCount}`);
     assert.ok(
       board.json.meta?.summarySqlCount <= 10,
       `看板聚合 SQL 应为 ${board.json.meta?.summarySqlCount} 条`
     );
   } finally {
+    await execSql(
+      `DELETE FROM tasks WHERE projectId IN (SELECT id FROM projects WHERE code LIKE 'P2E-SQL-%');
+       DELETE FROM projects WHERE code LIKE 'P2E-SQL-%';`
+    );
     await restartServer();
     await loginAs('admin', adminPassword);
+  }
+});
+
+test('P2e-T7：任务/验收事件落库，重复决策 409 带错误码', async () => {
+  const owner = await adminDisplayName();
+  const departmentId = await primaryDepartmentId();
+  const projectId = await insertP2aProject('P2E-EVENTS', {
+    status: 'planning',
+    owner,
+    departmentId
+  });
+  const created = await api(`/api/projects/${projectId}/tasks`, {
+    method: 'POST',
+    body: { title: 'P2e 动态事件任务', assignee: owner, priority: 'P2', estimateDays: 1 }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const taskId = created.json.task.id;
+  const afterCreate = await api(`/api/projects/${projectId}/activity?types=task&size=20`);
+  const direct = await querySql(
+    `SELECT type FROM activityEvents WHERE type = 'task.created' AND projectId = ${projectId}`
+  );
+  assert.ok(direct.length, 'task.created 事件应落库');
+  assert.ok(
+    afterCreate.json.items.some((item) => item.type === 'task.created' && Number(item.target?.id) === Number(taskId)),
+    '动态流应返回新建任务事件'
+  );
+
+  const applied = await api(`/api/tasks/${taskId}/apply-complete`, {
+    method: 'POST',
+    body: { evidence: [{ type: 'link', url: 'https://example.com/p2e-acceptance' }] }
+  });
+  assert.equal(applied.status, 201, JSON.stringify(applied.json));
+  const acceptanceId = applied.json.acceptance.id;
+  const decided = await api(`/api/acceptances/${acceptanceId}/decision`, {
+    method: 'POST',
+    body: { result: 'approved', reason: 'P2e 验收' }
+  });
+  assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  const again = await api(`/api/acceptances/${acceptanceId}/decision`, {
+    method: 'POST',
+    body: { result: 'approved', reason: 'P2e 重复决策' }
+  });
+  assert.equal(again.status, 409, JSON.stringify(again.json));
+  assert.equal(again.json.code, 'ACCEPTANCE_ALREADY_DECIDED');
+  const events = await api(`/api/projects/${projectId}/activity?types=acceptance&size=20`);
+  const types = events.json.items.map((item) => item.type);
+  assert.ok(types.includes('acceptance.applied'), '提交完成申请必须写事件');
+  assert.ok(types.includes('acceptance.approved'), '验收通过必须写事件');
+});
+
+test('P2e-T8：存量任务进度回填与点检 CSV 全量导出', async () => {
+  const departmentId = await primaryDepartmentId();
+  const projectId = await insertP2aProject('P2E-BACKFILL', { status: 'in_progress', departmentId });
+  // 模拟存量任务：只有 progress，没有 AC/剩余工时（旧口径会算成 0）
+  await execSql(
+    `UPDATE tasks SET progress = 40, acHours = 0, remainingHours = 0, bacHours = 10, measureMethod = 'remaining', acceptanceStatus = ''
+     WHERE projectId = ${projectId}`
+  );
+  await restartServer();
+  const detail = await api(`/api/projects/${projectId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  assert.equal(detail.json.summary.progress.confirmed, 40, '存量任务进度回填后不得归零');
+  assert.equal(detail.json.summary.progress.self, 40);
+
+  // 点检 CSV：完整筛选结果，不做 100 行截断
+  const board = await api(`/api/board/departments/${departmentId}?includeSub=1`);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  const periodStart = board.json.period.start;
+  const periodEnd = board.json.period.end;
+  const now = new Date().toISOString();
+  const rows = Array.from({ length: 120 }, (_, index) =>
+    `(${projectId}, ${departmentId}, '${periodStart}', '${periodEnd}', ${index + 1}, 'on_track', '', '', '', '', '{}', '{}', '{}', '{}', '导出测试', 1, '${now}', '${now}')`
+  ).join(',');
+  await execSql(
+    `INSERT INTO managementCheckins
+       (projectId, departmentId, periodStart, periodEnd, revision, conclusion, risks, actions, nextSteps, note,
+        progressSnapshot, healthSnapshot, milestoneSnapshot, issueSnapshot, checkinBy, checkinById, createdAt, updatedAt)
+     VALUES ${rows}`
+  );
+  const response = await fetch(
+    `${BASE}/api/board/departments/${departmentId}/export?type=checkins&periodStart=${periodStart}`,
+    { headers: { cookie: cookieHeader() } }
+  );
+  assert.equal(response.status, 200);
+  const csv = await response.text();
+  const lines = csv.trim().split(/\r?\n/);
+  assert.ok(lines.length > 101, `CSV 不得再按 100 行截断，实际 ${lines.length - 1} 行`);
+  assert.ok(lines.length >= 121, `CSV 应包含本批 120 行数据，实际 ${lines.length - 1} 行`);
+});
+
+test('P2e-T9：部门负责人日报视图与 canViewAllDaily 口径一致', async () => {
+  const departmentId = await primaryDepartmentId();
+  const adminRow = await querySql("SELECT id FROM systemUsers WHERE username = 'admin'");
+  const manager = await createUser('P2E部门负责人', 'teamManager');
+  const member = await createUser('P2E部门成员', 'developer');
+  await execSql(
+    `UPDATE systemUsers SET departmentId = ${departmentId} WHERE id IN (${manager.id}, ${member.id})`
+  );
+  await execSql(`UPDATE departments SET managerId = ${manager.id} WHERE id = ${departmentId}`);
+  const projectId = await insertP2aProject('P2E-DEPT-DAILY', { status: 'in_progress', departmentId });
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  await execSql(
+    `INSERT INTO dailyReports (reportDate, author, status, summary, completed, blockers, nextPlan, submittedAt, createdAt, updatedAt, totalHours)
+     VALUES ('${today}', 'P2E部门成员', 'submitted', '部门成员日报', '', '', '', '${now}', '${now}', '${now}', 1)`
+  );
+  const reportId = Number(
+    (await querySql("SELECT id FROM dailyReports WHERE author = 'P2E部门成员' ORDER BY id DESC LIMIT 1"))[0].id
+  );
+  await execSql(
+    `INSERT INTO dailyReportProjects (reportId, projectId, summary, plan)
+     VALUES (${reportId}, ${projectId}, '成员项目小结', '')`
+  );
+  try {
+    await withUser(manager, async () => {
+      const list = await api('/api/daily-reports');
+      assert.equal(list.status, 200, JSON.stringify(list.json));
+      assert.equal(list.json.canViewAll, true, '部门负责人应看到本部门成员日报');
+      assert.ok(list.json.reports.some((report) => report.author === 'P2E部门成员'));
+      const project = await api(`/api/projects/${projectId}/daily-reports?date=${today}`);
+      assert.equal(project.status, 200, JSON.stringify(project.json));
+      assert.equal(project.json.canReadAll, true, '项目日报与日报列表口径必须一致');
+      assert.ok(project.json.reports.some((report) => report.author === 'P2E部门成员'));
+    });
+  } finally {
+    await execSql(`UPDATE departments SET managerId = ${adminRow[0].id} WHERE id = ${departmentId}`);
+  }
+});
+
+test('AE-27：删除在用审批节点返回 409 APPROVAL_STEP_IN_USE', async () => {
+  await cancelRunningApprovals('requirementReview');
+  const reviewer = await createUser('AE27评审员', 'admin');
+  const reviewerName = 'AE27评审员';
+  try {
+    const flow = await saveFlow('requirementReview', [
+      {
+        stepKey: 'ae27a',
+        label: 'AE27 在用节点',
+        candidateSource: 'specified',
+        defaultReviewers: [reviewerName],
+        requiredPermission: ''
+      },
+      {
+        stepKey: 'ae27b',
+        label: 'AE27 保留节点',
+        candidateSource: 'specified',
+        defaultReviewers: [reviewerName],
+        requiredPermission: ''
+      }
+    ]);
+    assert.deepEqual(flow.steps.map((step) => step.stepKey), ['ae27a', 'ae27b']);
+
+    const requirementId = await insertRequirement('REQ-AE27');
+    const started = await api('/api/approvals', {
+      method: 'POST',
+      body: {
+        flowKey: 'requirementReview',
+        bizType: 'requirement',
+        bizId: requirementId,
+        nodes: [
+          { stepKey: 'ae27a', reviewers: [reviewerName] },
+          { stepKey: 'ae27b', reviewers: [reviewerName] }
+        ]
+      },
+      headers: { 'Idempotency-Key': 'ae27-in-use' }
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.json));
+
+    // 删除还有 pending 节点的 ae27a：状态冲突，必须是 409 + 错误码
+    const removed = await api('/api/system/approval-flows/requirementReview', {
+      method: 'PUT',
+      body: {
+        steps: [
+          {
+            stepKey: 'ae27b',
+            label: 'AE27 保留节点',
+            candidateSource: 'specified',
+            defaultReviewers: [reviewerName],
+            requiredPermission: ''
+          }
+        ]
+      }
+    });
+    assert.equal(removed.status, 409, JSON.stringify(removed.json));
+    assert.equal(removed.json.code, 'APPROVAL_STEP_IN_USE');
+  } finally {
+    await cancelRunningApprovals('requirementReview');
+    await api('/api/system/approval-flows/requirementReview/reset', { method: 'POST', body: {} });
   }
 });
 
@@ -3552,6 +3785,10 @@ test('P2e-T6：?full=1 兼容与四页签接口单次响应 ≤200KB', async () 
   const slim = await api(`/api/projects/${project.id}`);
   assert.equal(slim.status, 200);
   assert.equal(slim.json.project.tasks, undefined);
+  // 任务树走独立页签接口，默认详情不再背全量任务
+  const taskTab = await api(`/api/projects/${project.id}/tasks`);
+  assert.equal(taskTab.status, 200, JSON.stringify(taskTab.json));
+  assert.ok(Array.isArray(taskTab.json.items), '任务页签应返回任务树');
   const full = await api(`/api/projects/${project.id}?full=1`);
   assert.equal(full.status, 200);
   assert.ok(Array.isArray(full.json.project.tasks), '?full=1 仍保留旧结构');
