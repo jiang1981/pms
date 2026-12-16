@@ -1,9 +1,119 @@
-import { configValue, notify } from './db.js';
+import { configValue, db, notify } from './db.js';
+import { emitActivity } from './audit-write.js';
 
 /** 站内已接通；IM 走可配置 webhook，邮件与信鸿通道仍登记为待接入 */
 function imConfigured() {
   const url = String(configValue('imWebhookUrl', '') || '').trim();
   return /^https?:\/\//i.test(url);
+}
+
+/** 外发通道重试节奏（I4）：1 分钟、5 分钟、15 分钟后进入死信 */
+const OUTBOX_BACKOFF_MINUTES = [1, 5, 15];
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function listOf(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item || '').trim()).filter(Boolean);
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed.map((item) => String(item || '').trim()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function objectOf(value) {
+  if (value && typeof value === 'object') return value;
+  try {
+    const parsed = JSON.parse(value || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function kindGroupOf(kind) {
+  const value = String(kind || '');
+  if (value.startsWith('approval_')) return 'approval';
+  if (value.startsWith('project_')) return 'project';
+  if (value.startsWith('issue_')) return 'issue';
+  if (value.startsWith('daily_report_') || value.startsWith('daily_')) return 'daily';
+  if (value.startsWith('system_') || value.startsWith('token_')) return 'system';
+  return '';
+}
+
+function preferenceOf(recipient, kind) {
+  const group = kindGroupOf(kind);
+  if (!group) return null;
+  const user = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(String(recipient || ''));
+  if (!user) return null;
+  return (
+    db
+      .prepare('SELECT * FROM notificationPreferences WHERE userId = ? AND kind = ?')
+      .get(Number(user.id), group) || null
+  );
+}
+
+function minutesOf(value) {
+  const matched = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+  if (!matched) return null;
+  return Number(matched[1]) * 60 + Number(matched[2]);
+}
+
+function withinQuietHours(pref, now = new Date()) {
+  if (!pref?.quietHoursStart || !pref?.quietHoursEnd) return false;
+  const start = minutesOf(pref.quietHoursStart);
+  const end = minutesOf(pref.quietHoursEnd);
+  if (start === null || end === null || start === end) return false;
+  const current = now.getHours() * 60 + now.getMinutes();
+  return start < end ? current >= start && current < end : current >= start || current < end;
+}
+
+function enqueueOutbox({ channel, recipient, templateKey, payload, lastError = '' }) {
+  const stamp = nowIso();
+  const nextRetryAt = new Date(Date.now() + OUTBOX_BACKOFF_MINUTES[0] * 60 * 1000).toISOString();
+  const result = db
+    .prepare(
+      `INSERT INTO notificationOutbox (channel, recipient, templateKey, payload, status, attempts, lastError, nextRetryAt, createdAt)
+       VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?)`
+    )
+    .run(channel, recipient, templateKey || '', JSON.stringify(payload || {}), lastError, nextRetryAt, stamp);
+  return Number(result.lastInsertRowid);
+}
+
+function updateOutbox(id, { status, attempts, lastError, nextRetryAt = null, sentAt = null }) {
+  db.prepare(
+    'UPDATE notificationOutbox SET status = ?, attempts = ?, lastError = ?, nextRetryAt = ?, sentAt = ? WHERE id = ?'
+  ).run(status, Number(attempts) || 0, lastError || '', nextRetryAt, sentAt, Number(id));
+}
+
+function markDeadLetter(row, reason) {
+  updateOutbox(row.id, {
+    status: 'dead',
+    attempts: Number(row.attempts || 0),
+    lastError: reason
+  });
+  try {
+    emitActivity({
+      scopeType: 'notification',
+      scopeId: `notification:${row.id}`,
+      type: 'notification.dead_letter',
+      actor: 'system',
+      actorType: 'system',
+      payload: {
+        outboxId: row.id,
+        channel: row.channel,
+        recipient: row.recipient,
+        templateKey: row.templateKey,
+        attempts: Number(row.attempts || 0),
+        reason
+      }
+    });
+  } catch {
+    /* 事件写入失败不影响死信落库 */
+  }
 }
 
 const imChannel = {
@@ -38,9 +148,12 @@ function imPayload({ title = '', body = '', link = '', kind = '' }) {
 }
 
 /** 异步投递，不阻塞站内通知；失败只记录状态，不影响主流程 */
-function sendIm(payload) {
+function sendIm(payload, onResult = null) {
   const url = String(configValue('imWebhookUrl', '') || '').trim();
-  if (!/^https?:\/\//i.test(url)) return;
+  if (!/^https?:\/\//i.test(url)) {
+    onResult?.(false, 'IM 通道未配置（待接入）');
+    return;
+  }
   const timeout = Number(configValue('imTimeoutMs', 3000)) || 3000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -59,54 +172,206 @@ function sendIm(payload) {
         error: response.ok ? '' : `HTTP ${response.status}`,
         kind: payload.kind || ''
       };
+      onResult?.(response.ok, response.ok ? '' : `HTTP ${response.status}`);
     })
     .catch((error) => {
+      const message = error?.name === 'AbortError' ? '投递超时' : String(error?.message || error);
       lastImDelivery = {
         at: new Date().toISOString(),
         ok: false,
         status: 0,
-        error: error?.name === 'AbortError' ? '投递超时' : String(error?.message || error),
+        error: message,
         kind: payload.kind || ''
       };
+      onResult?.(false, message);
     })
     .finally(() => clearTimeout(timer));
 }
 
+function deliverImRow(rowId, payload) {
+  sendIm(payload, (ok, error) => {
+    try {
+      const row = db
+        .prepare('SELECT attempts, recipient, templateKey, channel FROM notificationOutbox WHERE id = ?')
+        .get(Number(rowId));
+      if (!row) return;
+      const attempts = Number(row.attempts || 0) + 1;
+      if (ok) {
+        updateOutbox(rowId, { status: 'sent', attempts, lastError: '', sentAt: nowIso() });
+        return;
+      }
+      if (attempts >= OUTBOX_BACKOFF_MINUTES.length) {
+        // N7：死信事件显式带收件人与模板，不再被通知正文覆盖
+        markDeadLetter(
+          {
+            id: rowId,
+            attempts,
+            channel: row.channel || 'im',
+            recipient: row.recipient || '',
+            templateKey: row.templateKey || ''
+          },
+          error
+        );
+        return;
+      }
+      updateOutbox(rowId, {
+        status: 'failed',
+        attempts,
+        lastError: error,
+        nextRetryAt: new Date(Date.now() + OUTBOX_BACKOFF_MINUTES[attempts] * 60 * 1000).toISOString()
+      });
+    } catch {
+      /* 异步回写失败只影响发件箱状态，不影响主流程 */
+    }
+  });
+}
+
 /**
- * 一次投递可勾选多个通道：站内直接落库，IM 走 webhook，
- * 未接通的通道只回执「待接入」，不产生数据。
+ * 一次投递可勾选多个通道：站内直接落库；IM/邮件/信鸿统一写发件箱（I4）。
+ * N1：只有已接通的通道才入队；未接通通道只计数为 waiting，不产生 pending 行，
+ * 因此默认部署（IM 未配置）不会把审批通知堆成死信。
  */
 export function dispatchNotification({ recipients = [], channels = ['inbox'], ...payload }) {
   const targets = Array.from(new Set(recipients.filter(Boolean)));
   return resolveChannels(channels).map((channel) => {
-    if (channel.key === 'im') {
-      if (!channel.ready) {
-        return { key: channel.key, label: channel.label, ready: false, delivered: 0, queued: targets.length };
+    if (channel.key === 'inbox') {
+      let delivered = 0;
+      for (const recipient of targets) {
+        if (recipient === payload.sender) continue;
+        notify({ ...payload, recipient });
+        delivered += 1;
       }
-      sendIm({ title: payload.title, body: payload.body, link: payload.link, kind: payload.kind });
-      return { key: channel.key, label: channel.label, ready: true, delivered: targets.length, queued: 0, note: '已提交 IM 投递' };
-    }
-    if (!channel.ready) {
-      return { key: channel.key, label: channel.label, ready: false, delivered: 0, queued: targets.length };
+      return { key: channel.key, label: channel.label, ready: true, delivered, queued: 0, waiting: 0 };
     }
     let delivered = 0;
+    let queued = 0;
+    let skipped = 0;
+    let waiting = 0;
     for (const recipient of targets) {
       if (recipient === payload.sender) continue;
-      notify({ ...payload, recipient });
-      delivered += 1;
+      const pref = preferenceOf(recipient, payload.kind);
+      if (pref) {
+        const wanted = listOf(pref.channels);
+        if (Number(pref.enabled) === 0 || (wanted.length && !wanted.includes(channel.key))) {
+          skipped += 1;
+          continue;
+        }
+      }
+      // N1：通道未接通（IM 未配置 / 邮件与信鸿待接入）时不入队
+      if (!channel.ready) {
+        waiting += 1;
+        continue;
+      }
+      const quiet = withinQuietHours(pref);
+      const id = enqueueOutbox({
+        channel: channel.key,
+        recipient,
+        templateKey: payload.kind || '',
+        payload: { title: payload.title || '', body: payload.body || '', link: payload.link || '' }
+      });
+      queued += 1;
+      if (channel.key === 'im' && !quiet) deliverImRow(id, payload);
     }
-    return { key: channel.key, label: channel.label, ready: true, delivered, queued: 0 };
+    if (channel.key === 'im' && channel.ready) {
+      return {
+        key: channel.key,
+        label: channel.label,
+        ready: true,
+        delivered: queued,
+        queued: 0,
+        waiting,
+        skipped,
+        note: '已提交 IM 投递'
+      };
+    }
+    return {
+      key: channel.key,
+      label: channel.label,
+      ready: channel.ready,
+      delivered,
+      queued,
+      waiting,
+      skipped,
+      note: channel.ready ? '已提交 IM 投递' : `${channel.label}通道待接入，未入队`
+    };
   });
+}
+
+/**
+ * 发件箱扫描（I4）：到期的 pending/failed 行按 1/5/15 分钟重试，
+ * 第 3 次仍不可投递则置 dead 并写 notification.dead_letter 事件。
+ * N1：未接通通道的存量行改为 waiting_channel（不计 attempts、不进死信）；
+ * 通道接通后一次性回填为 pending 并立即投递。
+ */
+export function scanNotificationOutbox(now = new Date()) {
+  const stamp = now.toISOString();
+  let promoted = 0;
+  const parkedRows = db
+    .prepare("SELECT * FROM notificationOutbox WHERE status = 'waiting_channel' ORDER BY id LIMIT 200")
+    .all();
+  for (const row of parkedRows) {
+    const channel = NOTIFY_CHANNELS.find((item) => item.key === row.channel);
+    if (!channel?.ready) continue;
+    updateOutbox(row.id, { status: 'pending', attempts: Number(row.attempts || 0), lastError: '', nextRetryAt: stamp });
+    promoted += 1;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT * FROM notificationOutbox
+       WHERE status IN ('pending','failed') AND (nextRetryAt IS NULL OR nextRetryAt <= ?)
+       ORDER BY id LIMIT 50`
+    )
+    .all(stamp);
+  let retried = 0;
+  let dead = 0;
+  let dispatched = 0;
+  let parked = 0;
+  for (const row of rows) {
+    const channel = NOTIFY_CHANNELS.find((item) => item.key === row.channel);
+    if (!channel || !channel.ready) {
+      updateOutbox(row.id, {
+        status: 'waiting_channel',
+        attempts: Number(row.attempts || 0),
+        lastError: `${channel?.label || row.channel}通道待接入，暂停投递`
+      });
+      parked += 1;
+      continue;
+    }
+    if (channel.key === 'im') {
+      deliverImRow(row.id, objectOf(row.payload));
+      dispatched += 1;
+    }
+  }
+  return { scanned: rows.length, retried, dead, dispatched, parked, promoted };
+}
+
+let outboxTimer = null;
+export function startNotificationOutboxScheduler() {
+  const interval = Number(process.env.PMS_NOTIFY_SCAN_MS) || 60000;
+  const run = () => {
+    try {
+      scanNotificationOutbox();
+    } catch (error) {
+      console.warn('[notify] 发件箱扫描失败：', error?.message || error);
+    }
+  };
+  run();
+  outboxTimer = setInterval(run, interval);
+  outboxTimer.unref?.();
+  return outboxTimer;
 }
 
 export function channelSummary(results) {
   const delivered = results.filter((item) => item.ready);
   const pending = results.filter((item) => !item.ready);
   const names = delivered.reduce((total, item) => total + item.delivered, 0);
+  const waiting = results.reduce((total, item) => total + (Number(item.waiting) || 0), 0);
   return {
     delivered: names,
+    waiting,
     pendingChannels: pending.map((item) => item.label),
-    note: pending.length ? `${pending.map((item) => item.label).join('、')}通道待接入` : ''
+    note: pending.length ? `${pending.map((item) => item.label).join('、')}通道待接入，未入队` : ''
   };
 }
 

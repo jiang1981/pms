@@ -146,7 +146,7 @@ export function toToolError(error: unknown): ToolErrorEnvelope {
       error: {
         kind: 'auth_required',
         retryable: false,
-        hint: '当前 MCP 会话未绑定有效用户身份，请检查 PMS_MCP_ACTOR / API Key 配置。',
+        hint: 'PMS 拒绝了当前 Agent 令牌：请检查 PMS_MCP_TOKEN / PMS_SERVICE_TOKEN 是否有效、是否被吊销或过期。',
         httpStatus: 401,
         businessCode: 'UNAUTHENTICATED',
         upstreamMessage: upstream

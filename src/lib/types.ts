@@ -32,6 +32,21 @@ export interface Member {
   color: string;
   /** 账号（姓名拼音全拼），与 systemUsers.employeeId 对应 */
   employeeId?: string;
+  /** P0b：主部门，用于创建项目时按部门收敛负责人候选 */
+  departmentId?: number | null;
+  departmentName?: string | null;
+}
+
+/** `/api/members` 返回的成员目录行（R-S7：单一类型来源） */
+export interface MemberDirectoryRow {
+  id: number;
+  name: string;
+  employeeId?: string | null;
+  email?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  roleKey?: string;
+  roleLabel?: string;
 }
 
 export interface Health {
@@ -495,6 +510,8 @@ export interface ProjectListQuery {
   archived?: '0' | '1' | 'all';
   sort?: ProjectListSort;
   order?: 'asc' | 'desc';
+  /** P0b：部门筛选；非 all 数据范围只能传本部门 */
+  departmentId?: number;
 }
 
 export interface ProjectCapabilities {
@@ -564,6 +581,9 @@ export interface ProjectListItem {
   daysLeft: number | null;
   myRole: string | null;
   mergedCount: number;
+  /** P0b：项目归属部门 */
+  departmentId: number | null;
+  departmentName: string | null;
   activeChange: ProjectActiveChange | null;
   pendingForMe: ProjectPendingAction | null;
   riskReasons: string[];
@@ -598,6 +618,8 @@ export interface ProjectListResponse {
   size: number;
   total: number;
   counts: ProjectListCounts;
+  /** P0b：当前会话的数据范围；canViewAll 仅 all 档位为 true */
+  dataScope?: DataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { mine?: string; q?: string; status?: string; priority?: string; health?: string };
 }
@@ -613,6 +635,7 @@ export interface ProjectBoardGroup {
 export interface ProjectBoardResponse {
   groups: ProjectBoardGroup[];
   totals: ProjectListCounts;
+  dataScope?: DataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { groupBy: 'status'; limit: number };
 }
@@ -1831,7 +1854,8 @@ export interface PermissionGroup {
   permissions: PermissionMeta[];
 }
 
-export type DataScope = 'all' | 'owned' | 'involved' | 'self';
+/** 五档数据范围：all / department / owned / involved / self（P0b 起前端与服务端一致） */
+export type DataScope = 'all' | 'department' | 'owned' | 'involved' | 'self';
 
 export interface Actor {
   name: string;
@@ -1840,7 +1864,9 @@ export interface Actor {
   roleLabel: string;
   dataScope: DataScope;
   permissions: string[];
-  accountStatus: 'active' | 'disabled' | 'unassigned';
+  departmentId: number | null;
+  departmentName: string | null;
+  accountStatus: 'active' | 'disabled' | 'unassigned' | 'service';
 }
 
 export interface AccountOption {
@@ -1854,8 +1880,52 @@ export interface SessionProfile {
   employeeId: string;
   email: string;
   roleLabel: string;
+  /** P0b 后为真实主部门；P0a 先返回 null */
+  departmentId?: number | null;
+  departmentName?: string | null;
   createdAt: string;
   lastActiveAt: string;
+}
+
+/** 服务端下发的菜单节点；path 为空表示纯分组 */
+export interface MenuNode {
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey?: string;
+  sortOrder?: number;
+  permissionKeys: string[];
+  permissionMode?: 'any' | 'all';
+  children: MenuNode[];
+}
+
+/** 会话用户：登录接口与 /api/auth/me 的返回结构 */
+export interface AuthUser {
+  id: number;
+  name: string;
+  username: string;
+  roleKey: string;
+  roleLabel: string;
+  dataScope: DataScope;
+  permissions: string[];
+  departmentId: number | null;
+  departmentName: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface AuthSessionInfo {
+  expiresAt: string | null;
+  idleExpiresAt: string | null;
+  csrfToken?: string;
+}
+
+export interface LoginResult {
+  user: AuthUser;
+  session: AuthSessionInfo;
+  menus: MenuNode[];
+  workspace: Workspace;
 }
 
 export interface WorkspaceTeam {
@@ -1884,11 +1954,15 @@ export interface SessionInbox {
 
 export interface SessionData {
   actor: Actor;
+  user: AuthUser;
   profile: SessionProfile | null;
   workspace: Workspace;
   permissionGroups: PermissionGroup[];
   permissions: string[];
-  accounts: AccountOption[];
+  menus: MenuNode[];
+  auth: { mode: 'session' | 'header' | null; expiresAt: string | null; idleExpiresAt: string | null };
+  /** 花名册角色目录：只用于展示成员角色标签，不含账号状态 */
+  memberRoles: { name: string; roleLabel: string }[];
 }
 
 export interface RoleView {
@@ -2684,3 +2758,201 @@ export interface NotifyChannelStatus {
 }
 
 
+
+/* ------------------------------------------------------------------ */
+/* P1 系统管理（契约 pms-p1-system-contract）                          */
+/* ------------------------------------------------------------------ */
+
+/** P1 五档数据范围 */
+export type DataScopeV2 = 'all' | 'departmentAndSub' | 'department' | 'project' | 'self';
+
+export interface DataScopeOption {
+  key: DataScopeV2;
+  label: string;
+  hint: string;
+}
+
+export interface TokenScopeOption {
+  key: string;
+  label: string;
+  hint: string;
+}
+
+export interface SystemUserRowV2 {
+  id: number;
+  name: string;
+  username: string;
+  employeeId: string;
+  email: string;
+  roleId: number;
+  roleKey: string;
+  roleLabel: string;
+  departmentId: number | null;
+  departmentName: string | null;
+  status: 'active' | 'disabled' | 'service';
+  dataScope: DataScopeV2;
+  extraPermissions: string[];
+  permissionKeys: string[];
+  isService: boolean;
+  mustChangePassword: boolean;
+  lastActiveAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  offboardedAt: string | null;
+  offboardedBy: string;
+  offboardReason: string;
+  inRoster: boolean;
+}
+
+export interface UserImpact {
+  ownedProjects: { id: number; code: string; name: string; status: string }[];
+  openTasks: number;
+  pendingApprovals: number;
+  managedDepartments: { id: number; name: string }[];
+  ownedIssues: number;
+  projectMemberships: number;
+  tokens: number;
+  sessions: number;
+}
+
+export interface AuditRowV2 {
+  id: number;
+  actor: string;
+  actorId: number | null;
+  actorType: string;
+  action: string;
+  target: string;
+  entityType: string;
+  entityId: string;
+  detail: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  ip: string;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface UserDetailPayload {
+  user: SystemUserRowV2;
+  impact: UserImpact;
+  blocking: boolean;
+  audit: AuditRowV2[];
+}
+
+export interface DepartmentOption {
+  id: number;
+  name: string;
+  parentId?: number | null;
+  managerId?: number | null;
+  managerName?: string | null;
+}
+
+export interface MenuRow {
+  id: number;
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey: string;
+  type: 'group' | 'page' | 'action';
+  permissionKeys: string[];
+  permissionMode: 'any' | 'all';
+  sortOrder: number;
+  visible: boolean;
+  status: 'active' | 'disabled';
+  roleIds: number[];
+  roleKeys: string[];
+  roleLabels: string[];
+  bindingHint: string;
+  createdAt: string;
+  updatedAt: string;
+  children?: MenuRow[];
+}
+
+export interface MenuPayload {
+  items: MenuRow[];
+  tree: MenuRow[];
+}
+
+export interface TokenRow {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  userId: number;
+  userName: string;
+  kind: string;
+  scopes: string[];
+  status: 'active' | 'expired' | 'revoked';
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedBy: string;
+  revokeReason: string;
+  lastUsedAt: string | null;
+  rotatedFrom: number | null;
+  createdAt: string;
+}
+
+export interface TokenIssuePayload {
+  ok: boolean;
+  id: number;
+  token: { id: number; name: string; tokenPrefix: string; scopes: string[]; expiresAt: string };
+  plaintext: string;
+  warning: string;
+  note?: string;
+}
+
+export interface ApprovalFlowStepV2 {
+  stepKey: string;
+  label: string;
+  sequence: number;
+  nodeType: 'approval' | 'notify';
+  candidateSource:
+    | 'role'
+    | 'permission'
+    | 'projectMember'
+    | 'departmentManager'
+    | 'projectOwner'
+    | 'initiator'
+    | 'specified';
+  candidateRoleKeys: string[];
+  candidatePermissions: string[];
+  candidateProjectRoles: string[];
+  defaultReviewers: string[];
+  requiredPermission: string;
+  approvalMode: 'any';
+  skippable: boolean;
+  checklist: string[];
+  evidence: FlowEvidence;
+  timeoutHours: number;
+  remindIntervalHours: number;
+  maxRemind: number;
+  active: boolean;
+  running?: number;
+}
+
+export interface ApprovalFlowV2 {
+  flowKey: string;
+  label: string;
+  description: string;
+  bizType: string;
+  version: number;
+  enabled: boolean;
+  maxSteps: number;
+  allowSelfApprove: boolean;
+  allowSkip: boolean;
+  modified: boolean;
+  updatedAt: string;
+  steps: ApprovalFlowStepV2[];
+}
+
+export interface ApprovalFlowsPayload {
+  flows: ApprovalFlowV2[];
+  permissionOptions: { key: string; label: string }[];
+  members: { name: string; role: string }[];
+}
+
+export interface LegacyMirrorResult {
+  status: 'mirrored' | 'skipped' | 'no-legacy';
+  reason?: string;
+}

@@ -52,7 +52,13 @@ import {
   syncBacFromEstimate,
   updateConfig
 } from './work-progress.js';
-import { NOTIFY_CHANNELS, channelStatus, channelSummary, dispatchNotification } from './notification-service.js';
+import {
+  NOTIFY_CHANNELS,
+  channelStatus,
+  channelSummary,
+  dispatchNotification,
+  startNotificationOutboxScheduler
+} from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENT_BYTES,
@@ -117,16 +123,21 @@ import {
 } from './project-lifecycle.js';
 import {
   assertChangeVisible,
+  assertDepartmentAllowed,
   assertIssueVisible,
   assertProjectOwned,
   assertProjectVisible,
   assertRequirementVisible,
   assertSoftwareVisible,
+  canViewAllDaily,
+  canViewAllProjects,
   dataScopeOf,
+  departmentNameOf,
   hasGlobalScope,
   isProjectOwner,
   isProjectVisibleTo,
   relatedChangeIds,
+  requireProjectVisible,
   scopeHint,
   scopeIssues,
   scopeProjects,
@@ -135,12 +146,77 @@ import {
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
 import {
+  cleanupMcpArtifacts,
+  enforceTokenScopes,
+  ensureServiceToken,
+  issueToken,
+  listTokens,
+  mcpCallAudit,
+  revokeToken,
+  revokeUserTokens
+} from './mcp-auth.js';
+import {
+  authContext,
+  changePasswordForUser,
+  csrfTokenOf,
+  endSession,
+  ensureCsrfCookie,
+  login,
+  menusFor,
+  provisionAccount,
+  requireCsrf,
+  requirePasswordChanged,
+  requireSession,
+  revokeUserSessions,
+  startSession,
+  startSessionCleanup,
+  userPayload,
+  userRowById
+} from './auth.js';
+import { hashPassword, randomPassword } from './password.js';
+import {
   boardProjects,
   isPagedQuery,
   listProjects,
   projectListItem,
   queryError
 } from './projects-query.js';
+import { isActiveMember, listActiveMembers } from './members.js';
+import { auditContext } from './audit-write.js';
+import {
+  allowedBizTypesOf,
+  approve,
+  byBusiness,
+  cancel,
+  createDelegation,
+  createInstance,
+  getFlow,
+  getInstance,
+  getInstanceEvents,
+  inbox,
+  listDelegations,
+  listFlows,
+  listInstances,
+  previewCandidates,
+  reject,
+  remind,
+  removeDelegation,
+  resetFlow,
+  saveFlow,
+  skip,
+  transfer,
+  withdraw
+} from './approval-service.js';
+import { FLOW_CATALOG } from './approval-flow-catalog.js';
+import {
+  syncLatestAcceptance,
+  syncLegacyBusiness,
+  syncProjectChanges,
+  syncRequirementChanges,
+  syncSoftwareReview
+} from './approval-legacy.js';
+import systemAdminRouter from './system-admin.js';
+import { startApprovalScheduler } from './approval-service.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
 import { buildRetrospective } from './retrospective.js';
@@ -214,6 +290,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
+// 反向代理/HTTPS 场景下由 x-forwarded-proto 判断 Secure Cookie。
+// B4：只信任显式配置的跳数/网段（默认仅 loopback），不再使用 true，避免 X-Forwarded-For 伪造 req.ip。
+const trustProxyRaw = String(process.env.PMS_TRUST_PROXY ?? '').trim();
+const trustProxyValue =
+  trustProxyRaw === ''
+    ? 'loopback'
+    : /^(false|0|no)$/i.test(trustProxyRaw)
+      ? false
+      : /^(true|1|yes)$/i.test(trustProxyRaw)
+        ? true
+        : /^\d+$/.test(trustProxyRaw)
+          ? Number(trustProxyRaw)
+          : trustProxyRaw;
+app.set('trust proxy', trustProxyValue);
 app.use(express.json({ limit: '16mb' }));
 
 const route = (handler) => (req, res, next) => {
@@ -224,32 +314,155 @@ const route = (handler) => (req, res, next) => {
   }
 };
 
-function actorName(req) {
-  const raw = (req.get('x-pms-user') || '').trim();
-  if (!raw) return CURRENT_USER.name;
-  try {
-    return decodeURIComponent(raw) || CURRENT_USER.name;
-  } catch {
-    return raw;
-  }
-}
-
-app.use('/api', (req, res, next) => {
-  req.actorName = actorName(req);
-  req.actor = actorView(db, req.actorName);
-  next();
-});
+/**
+ * P0a 身份链路：会话优先，dual/header 模式下允许受信网段的 header 兜底。
+ * 业务路由统一用 req.actor / req.actorName；缺失身份不再回落到默认用户。
+ */
+app.use('/api', mcpCallAudit);
+app.use('/api', authContext);
+app.use('/api', enforceTokenScopes);
+app.use('/api', requireSession);
+app.use('/api', requireCsrf);
+app.use('/api', requirePasswordChanged);
+// P1：审计上下文只 enrich 不落库；旧审批链写完后投影到统一实例
+app.use('/api', auditContext);
+app.use('/api', legacyApprovalBridge);
 
 /**
- * 附件下载是浏览器直接打开链接，不会携带 x-pms-user。
- * 链接上用 ?user= 声明当前身份（与身份切换器同级别的客户端声明，不是新增信任来源），
- * 仅附件下载路由使用；带该参数时按声明身份做可见性校验。
+ * P0b：所有 `/api/projects/:id/**` 子资源统一走项目可见性。
+ * 非数字 id（如 changes / attachments / quick）直接放行，交给各自路由。
+ * 不可见与不存在都返回 404 PROJECT_NOT_FOUND，不泄露项目存在性。
  */
-function withAttachmentViewer(req) {
-  const claimed = text(req.query.user);
-  if (!claimed) return req;
-  return { actorName: claimed, actor: actorView(db, claimed) };
-}
+app.use('/api/projects/:id', (req, res, next) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) return next();
+  try {
+    requireProjectVisible(req, projectId);
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** ---------------- P0a 认证接口 ---------------- */
+
+app.post(
+  '/api/auth/login',
+  route((req, res) => {
+    const body = req.body || {};
+    const username = text(body.username).slice(0, 64);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!username || !password) {
+      throw httpError(400, '请输入账号与密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    if (password.length > 72) {
+      throw httpError(400, '密码最多 72 位', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = login({ username, password, remember: Boolean(body.remember), req });
+    const payload = startSession(req, res, result);
+    const workspace = resolveWorkspace(result.user.id, result.user.activeTeamId);
+    payload.workspace = workspace;
+    // 主部门（P0b）优先；没有主部门时退回当前团队所属部门
+    if (!payload.user.departmentName) payload.user.departmentName = workspace.current?.deptName ?? null;
+    audit(
+      { name: result.user.name },
+      'auth_login',
+      result.user.name,
+      `会话登录 ${result.session.id} · ${result.user.roleLabel}`
+    );
+    res.json(payload);
+  })
+);
+
+app.post(
+  '/api/auth/logout',
+  route((req, res) => {
+    // B2：令牌不得登出/换出浏览器会话；无会话时幂等返回 200（I10）
+    if (req.authMode === 'token') {
+      throw httpError(403, '令牌不能调用登出接口', { code: 'TOKEN_NOT_ALLOWED' });
+    }
+    const actor = req.actor;
+    endSession(req, res);
+    if (actor) audit(actor, 'auth_logout', actor.name, '退出当前会话');
+    res.json({ ok: true });
+  })
+);
+
+app.get(
+  '/api/auth/me',
+  route((req, res) => {
+    if (req.authMode === 'token') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        user: userPayload(req.user),
+        session: { expiresAt: null, idleExpiresAt: null, csrfToken: null },
+        auth: { mode: 'token', tokenId: req.tokenId, scopes: req.tokenScopes || [] }
+      });
+      return;
+    }
+    const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+    const user = userPayload(req.user);
+    if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
+    // F1：CSRF Cookie 与会话同寿命，缺失时补发，保证长时间在线后写操作不会永久 403
+    const csrfToken = ensureCsrfCookie(req, res, req.session);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      user,
+      session: {
+        expiresAt: req.session?.absoluteExpiresAt || null,
+        idleExpiresAt: req.session?.idleExpiresAt || null,
+        csrfToken
+      },
+      auth: { mode: req.authMode || 'session', expiresAt: req.session?.absoluteExpiresAt || null }
+    });
+  })
+);
+
+app.post(
+  '/api/auth/change-password',
+  route((req, res) => {
+    const body = req.body || {};
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!currentPassword || !newPassword) {
+      throw httpError(400, '请填写当前密码与新密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = changePasswordForUser(req.user, {
+      currentPassword,
+      newPassword,
+      req,
+      res,
+      sessionId: req.session?.sessionId
+    });
+    audit({ name: req.user.name }, 'auth_change_password', req.user.name, '修改登录密码');
+    res.json({ ok: true, ...result });
+  })
+);
+
+/** 只读成员目录：负责人/指派人选择器数据源（F3），排除停用与服务账号 */
+app.get(
+  '/api/menus',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ menus: menusFor(req.user) });
+  })
+);
+
+/** P0b：部门字典（列表/看板部门筛选用），登录即可读，不含成员明细 */
+app.get(
+  '/api/departments',
+  route((req, res) => {
+    const departments = db
+      .prepare(
+        `SELECT d.id, d.name, d.parentId, d.managerId, u.name AS managerName
+         FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId
+         ORDER BY d.id`
+      )
+      .all();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ departments });
+  })
+);
 
 function assertPermission(req, permission) {
   if (can(req.actor, permission)) return;
@@ -1882,7 +2095,7 @@ app.get(
     const record = db.prepare('SELECT id, docName FROM requirements WHERE docStored = ?').get(storedName);
     if (!record) throw httpError(404, '需求文档不存在');
     // 凭存储名反查需求后按需求可见性校验（参与该需求，或该需求所属项目可见）
-    assertRequirementVisible(withAttachmentViewer(req), record.id);
+    assertRequirementVisible(req, record.id);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始需求文档已不在服务器上');
     res.download(file, record.docName || storedName, (error) => {
@@ -3064,6 +3277,11 @@ app.get(
     if (status && status !== 'all') {
       projects = projects.filter((project) => project.status === status);
     }
+    // P0b：旧链接也支持 departmentId，越权规则与新列表一致
+    const departmentId = assertDepartmentAllowed(req, req.query.departmentId);
+    if (departmentId) {
+      projects = projects.filter((project) => Number(project.departmentId) === departmentId);
+    }
     const coverage = projectCoverageMap(projects, toDateStr());
     projects = projects.map((project) => ({
       ...project,
@@ -3073,7 +3291,12 @@ app.get(
     for (const key of Object.keys(PROJECT_STATUS)) {
       counts[key] = projects.filter((project) => project.status === key).length;
     }
-    res.json({ projects, counts, canViewAll: hasGlobalScope(req) });
+    res.json({
+      projects,
+      counts,
+      dataScope: dataScopeOf(req),
+      canViewAll: canViewAllProjects(req)
+    });
   })
 );
 
@@ -3086,6 +3309,43 @@ app.get(
 );
 
 const QUICK_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
+
+/**
+ * P0b：项目归属部门。
+ * 默认取负责人部门，负责人无部门时取操作人部门；dataScope=all 可显式指定任意部门，
+ * 其他档位指定别的部门一律 403 DEPARTMENT_FORBIDDEN。
+ */
+function resolveProjectDepartment(req, requested, ownerName) {
+  const ownerRow = db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(ownerName);
+  const actorDepartment = req.user?.departmentId ?? null;
+  const fallback = ownerRow?.departmentId ?? actorDepartment ?? null;
+  if (!canViewAllProjects(req)) {
+    // F3：非全局档位不得借外部门负责人绕过 DEPARTMENT_FORBIDDEN
+    if (ownerRow?.departmentId != null && Number(ownerRow.departmentId) !== Number(actorDepartment)) {
+      throw queryError(403, 'DEPARTMENT_FORBIDDEN', '负责人不属于你所在部门，不能跨部门创建项目', {
+        field: 'owner'
+      });
+    }
+    if (requested !== undefined && requested !== null && String(requested).trim() !== '') {
+      const target = Number(requested);
+      if (!Number.isInteger(target) || target !== Number(actorDepartment)) {
+        throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+      }
+    }
+  }
+  if (requested === undefined || requested === null || String(requested).trim() === '') return fallback;
+  const id = Number(requested);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw queryError(400, 'INVALID_ARGUMENT', 'departmentId 取值不合法', { field: 'departmentId' });
+  }
+  if (!db.prepare('SELECT id FROM departments WHERE id = ?').get(id)) {
+    throw queryError(404, 'DEPARTMENT_NOT_FOUND', '部门不存在', { field: 'departmentId' });
+  }
+  if (!canViewAllProjects(req) && Number(actorDepartment) !== id) {
+    throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+  }
+  return id;
+}
 
 function quickDate(value, field) {
   if (!hasQuickValue(value)) return null;
@@ -3112,8 +3372,8 @@ app.post(
       throw queryError(400, 'PROJECT_NAME_REQUIRED', '项目名称长度需在 2–80 个字符', { field: 'name' });
     }
     const owner = text(body.owner) || req.actorName;
-    if (!MEMBERS.some((member) => member.name === owner)) {
-      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+    if (!isActiveMember(owner)) {
+      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
     }
     const priority = text(body.priority) || 'P2';
     if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
@@ -3142,6 +3402,7 @@ app.post(
 
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
     let projectId = null;
     let createdTasks = 0;
 
@@ -3150,10 +3411,10 @@ app.post(
       const inserted = db
         .prepare(
           `INSERT INTO projects
-           (code, name, description, goal, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
+           (code, name, description, goal, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
         )
-        .run(code, name, description, goal, owner, priority, now, now);
+        .run(code, name, description, goal, owner, departmentId, priority, now, now);
       projectId = Number(inserted.lastInsertRowid);
 
       if (template === 'standard') {
@@ -3232,8 +3493,8 @@ app.post(
     if (action === 'set_owner') {
       owner = text(body.owner);
       if (!owner) throw queryError(400, 'INVALID_OWNER', '请选择新的负责人', { field: 'owner' });
-      if (!MEMBERS.some((member) => member.name === owner)) {
-        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是有效成员`, { field: 'owner' });
+      if (!isActiveMember(owner)) {
+        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
       }
     }
     if (action === 'set_priority') {
@@ -3272,6 +3533,16 @@ app.post(
       if (!canManageProject(req.actor, project)) {
         reject(project, 'FORBIDDEN', '只有项目负责人或全局数据范围可以调整该项目');
         continue;
+      }
+
+      // P0b：非 all 档位的新负责人必须与项目同部门，跨部门调整逐项失败
+      if (action === 'set_owner' && !canViewAllProjects(req)) {
+        const newOwnerDepartment =
+          db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(owner)?.departmentId ?? null;
+        if (project.departmentId !== null && Number(newOwnerDepartment) !== Number(project.departmentId)) {
+          reject(project, 'FORBIDDEN', '新负责人不属于项目所在部门，跨部门调整需系统管理员操作');
+          continue;
+        }
       }
 
       const archived = Boolean(project.archivedAt);
@@ -3366,6 +3637,10 @@ app.post(
     if (name.length < 2) throw httpError(400, '请填写项目名称');
     // 负责人缺省时取当前操作人，避免落到与操作者无关的全局默认账号
     const owner = text(body.owner) || req.actorName;
+    // R-B1：详细创建同样校验负责人是启用成员，避免任意字符串落库
+    if (!isActiveMember(owner)) {
+      throw httpError(400, `项目负责人 ${owner} 不是启用的成员`, { field: 'owner' });
+    }
     const startDate = parseDateInput(body.startDate, '开始日期');
     const endDate = parseDateInput(body.endDate, '结束日期');
     requireDateRange(startDate, endDate);
@@ -3391,6 +3666,7 @@ app.post(
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
 
     // 两步向导第二步的任务分解：可选入参，未传时保持原「自动生成 4 个一级任务」行为。
     // 显式传空数组视为用户删空了任务，直接拒绝，避免创建出没有任务的项目。
@@ -3419,8 +3695,8 @@ app.post(
           }
           // 任务责任人必须来自花名册；一级任务未填时沿用项目负责人，子任务沿用操作人（与运行期拆解规则一致）
           const providedAssignee = text(item.assignee);
-          if (providedAssignee && !MEMBERS.some((member) => member.name === providedAssignee)) {
-            throw httpError(400, `任务责任人 ${providedAssignee} 不是有效成员`);
+          if (providedAssignee && !isActiveMember(providedAssignee)) {
+            throw httpError(400, `任务责任人 ${providedAssignee} 不是启用的成员`);
           }
           return {
             title,
@@ -3453,8 +3729,8 @@ app.post(
       result = db
         .prepare(
           `INSERT INTO projects
-           (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (code, name, description, goal, requirementId, mergedRequirementIds, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -3464,6 +3740,7 @@ app.post(
           requirementId,
           JSON.stringify(mergedIds),
           owner,
+          departmentId,
           Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
           priority,
           startDate,
@@ -3896,6 +4173,8 @@ function projectPayload(req, projectId) {
   return {
     project: {
       ...viewed,
+      departmentId: project.departmentId ?? null,
+      departmentName: departmentNameOf(project.departmentId),
       progress: rollup.confirmedProgress,
       selfProgress: rollup.selfProgress,
       confirmedProgress: rollup.confirmedProgress,
@@ -4631,7 +4910,7 @@ function assertProjectReviewer(req, projectId) {
  */
 function canReadReportContent(req, author, projectId) {
   if (author && author === req.actorName) return true;
-  if (hasGlobalScope(req) || can(req.actor, 'daily:viewAll')) return true;
+  if (hasGlobalScope(req) || canViewAllDaily(req)) return true;
   return Boolean(projectId) && isProjectOwner(req, projectId);
 }
 
@@ -4941,7 +5220,7 @@ function canReadAlert(req, row) {
     }
   }
   if (row.targetType === 'member') {
-    if (hasGlobalScope(req) || can(req.actor, 'team:view') || can(req.actor, 'daily:viewAll')) {
+    if (hasGlobalScope(req) || can(req.actor, 'team:view') || canViewAllDaily(req)) {
       return true;
     }
     return row.memberName === req.actorName;
@@ -5085,7 +5364,7 @@ app.get(
       }))
       .find((entry) => entry.doc);
     if (!target) throw httpError(404, '项目文档不存在');
-    assertProjectVisible(withAttachmentViewer(req), target.projectId);
+    assertProjectVisible(req, target.projectId);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始项目文档已不在服务器上');
     res.download(file, text(target.doc.docName) || storedName, (error) => {
@@ -7229,7 +7508,7 @@ function assertDailyReportProjectAccess(req, projectIds) {
 app.get(
   '/api/daily-reports',
   route((req, res) => {
-    const canViewAll = hasGlobalScope(req) || can(req.actor, 'daily:viewAll');
+    const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
     const reports = listDailyReports({ actorName: req.actorName, canViewAll });
     const today = toDateStr();
     const currentDayReport =
@@ -7277,7 +7556,7 @@ app.get(
     if (!data) throw httpError(404, '项目不存在');
     // 沿用日报权限口径：非全局 / 非 viewAll / 非项目负责人只看本人内容
     const canReadAll =
-      hasGlobalScope(req) || can(req.actor, 'daily:viewAll') || isProjectOwner(req, projectId);
+      hasGlobalScope(req) || canViewAllDaily(req) || isProjectOwner(req, projectId);
     if (!canReadAll) {
       data.reports = data.reports.filter((report) => report.author === req.actorName);
     }
@@ -7374,7 +7653,7 @@ app.get(
     if (
       report.author !== req.actorName &&
       !hasGlobalScope(req) &&
-      !can(req.actor, 'daily:viewAll') &&
+      !canViewAllDaily(req) &&
       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
     ) {
       throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人日报`);
@@ -8164,51 +8443,59 @@ function resolveWorkspace(userId, activeTeamId) {
 }
 
 function sessionPayload(req) {
-  const accounts = db
+  const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+  const permissionsVersion = (() => {
+    const roleUpdated = db.prepare('SELECT updatedAt FROM systemRoles WHERE id = ?').get(req.user.roleId)?.updatedAt || '';
+    const userUpdated = req.user.updatedAt || '';
+    const menuUpdated = db.prepare('SELECT MAX(updatedAt) AS value FROM menus').get()?.value || '';
+    return [roleUpdated, userUpdated, menuUpdated].sort().filter(Boolean).pop() || null;
+  })();
+  const user = userPayload(req.user);
+  if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
+  // 花名册角色目录：只用于展示成员角色标签，不包含账号状态与会话信息
+  const memberRoles = db
     .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel
+      `SELECT u.name, r.label AS roleLabel
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.status = 'active'
-       ORDER BY u.id`
+       WHERE u.status = 'active' ORDER BY u.id`
     )
     .all();
-  const profileRow = db
-    .prepare(
-      `SELECT u.employeeId, u.email, u.createdAt, u.lastActiveAt, r.label AS roleLabel,
-              u.id AS userId, u.activeTeamId
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId WHERE u.name = ?`
-    )
-    .get(req.actorName);
-
-  const workspace = profileRow
-    ? resolveWorkspace(profileRow.userId, profileRow.activeTeamId)
-    : { current: null, teams: [] };
 
   return {
     actor: req.actor,
-    profile: profileRow
-      ? {
-          employeeId: profileRow.employeeId || '',
-          email: profileRow.email || '',
-          roleLabel: profileRow.roleLabel || req.actor.roleLabel,
-          createdAt: profileRow.createdAt || '',
-          lastActiveAt: profileRow.lastActiveAt || ''
-        }
-      : null,
+    user,
+    profile: {
+      employeeId: req.user.employeeId || '',
+      email: req.user.email || '',
+      roleLabel: req.user.roleLabel,
+      departmentId: req.user.departmentId ?? null,
+      departmentName: user.departmentName ?? null,
+      createdAt: req.user.createdAt || '',
+      lastActiveAt: req.user.lastActiveAt || ''
+    },
     workspace,
     permissionGroups: PERMISSION_GROUPS,
-    permissions: ALL_PERMISSIONS,
-    accounts
+    // P1：permissions = 有效权限码数组；permissionGroups 才是目录
+    permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
+    permissionsVersion,
+    menus: menusFor(req.user),
+    auth: {
+      mode: req.authMode,
+      expiresAt: req.session?.absoluteExpiresAt || null,
+      idleExpiresAt: req.session?.idleExpiresAt || null
+    },
+    memberRoles
   };
 }
 
 app.get(
   '/api/session',
   route((req, res) => {
-    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE name = ?').run(
+    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE id = ?').run(
       new Date().toISOString(),
-      req.actorName
+      req.user.id
     );
+    res.setHeader('Cache-Control', 'no-store');
     res.json(sessionPayload(req));
   })
 );
@@ -8221,8 +8508,7 @@ app.post(
     const targetId = Number(teamId);
     if (!targetId || !Number.isFinite(targetId)) throw httpError(400, 'teamId 必填');
 
-    const userRow = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(req.actorName);
-    if (!userRow) throw httpError(404, '用户不存在');
+    const userRow = { id: req.user.id };
 
     const member = db
       .prepare('SELECT teamId FROM teamMembers WHERE userId = ? AND teamId = ?')
@@ -8307,326 +8593,293 @@ app.get(
   })
 );
 
-const BUILTIN_ROLE_ORDER = BUILTIN_ROLES.map((role) => role.key);
-
-function roleRowsWithMembers() {
-  const roles = db
-    .prepare("SELECT * FROM systemRoles ORDER BY CASE scope WHEN 'system' THEN 0 ELSE 1 END, id")
-    .all()
-    .map(roleView)
-    .sort((a, b) => {
-      const ai = BUILTIN_ROLE_ORDER.indexOf(a.key);
-      const bi = BUILTIN_ROLE_ORDER.indexOf(b.key);
-      if (ai !== -1 && bi !== -1) return ai - bi;
-      if (ai !== -1) return -1;
-      if (bi !== -1) return 1;
-      return a.id - b.id;
-    });
-  const users = db
-    .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId`
-    )
-    .all();
-  return roles.map((role) => {
-    const members = users.filter((user) => user.roleKey === role.key);
-    return {
-      ...role,
-      members,
-      memberCount: members.length,
-      activeCount: members.filter((member) => member.status === 'active').length
-    };
-  });
-}
-
-function rbacPayload() {
+// ---------------- P1 审批引擎（approval-engine §11） ----------------
+function approvalCtx(req) {
   return {
-    permissionGroups: PERMISSION_GROUPS,
-    roles: roleRowsWithMembers(),
-    users: db
-      .prepare(
-        `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.permissions AS rolePermissions
-         FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-         ORDER BY u.id`
-      )
-      .all()
-      .map((row) => {
-        const extraPermissions = normalizePermissions(row.extraPermissions);
-        return {
-          id: row.id,
-          name: row.name,
-          employeeId: row.employeeId || '',
-          email: row.email || '',
-          roleId: row.roleId,
-          roleKey: row.roleKey,
-          roleLabel: row.roleLabel,
-          extraPermissions,
-          permissionKeys: mergePermissions(row.rolePermissions, extraPermissions),
-          status: row.status,
-          lastActiveAt: row.lastActiveAt,
-          inRoster: MEMBERS.some((member) => member.name === row.name)
-        };
-      }),
-    audit: db
-      .prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 200')
-      .all()
+    actor: req.actor,
+    actorId: req.user?.id ?? null,
+    actorName: req.actorName,
+    actorType: 'user',
+    ip: req.ip,
+    requestId: req.auditContext?.requestId || ''
   };
 }
 
+/** 令牌不能做审批写动作（契约 §0 第 7 条） */
+function assertApprovalWrite(req) {
+  if (req.authMode === 'token') {
+    throw httpError(403, '令牌不能执行审批写动作，请由人工在页面处理', { code: 'TOKEN_NOT_ALLOWED' });
+  }
+}
+
+/** 各流程发起所需业务权限（B1，与旧 URL 的入口口径对齐） */
+const APPROVAL_CREATE_PERMISSIONS = {
+  requirementReview: ['requirement:create'],
+  projectChange: ['project:change'],
+  softwareRelease: ['software:review'],
+  taskAcceptance: ['project:task'],
+  projectInitiation: ['project:create'],
+  upgradePublish: ['software:release']
+};
+
+/**
+ * 创建审批的业务鉴权（B1）：flowKey↔bizType 白名单 + 发起权限 + 业务实体可见性。
+ * 越权与实体不可见分别返回 403 / 404，避免通过统一审批入口绕过旧业务入口。
+ */
+function assertApprovalCreateAllowed(req, body = {}) {
+  const flowKey = text(body.flowKey);
+  const flowEntry = FLOW_CATALOG[flowKey];
+  if (!flowEntry) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
+  const bizType = text(body.bizType) || flowEntry.bizType;
+  if (!allowedBizTypesOf(flowKey).includes(bizType)) {
+    throw httpError(400, `审批流「${flowEntry.label}」不能用于业务类型 ${bizType}`, {
+      code: 'APPROVAL_BIZ_MISMATCH'
+    });
+  }
+  const required = APPROVAL_CREATE_PERMISSIONS[flowKey] || [];
+  if (required.length && !required.some((permission) => can(req.actor, permission))) {
+    throw httpError(403, `角色「${req.actor.roleLabel}」没有发起该审批的权限`, { code: 'FORBIDDEN' });
+  }
+  const bizId = Number(body.bizId);
+  if (!Number.isInteger(bizId) || bizId <= 0) return;
+  if (bizType === 'requirement') {
+    assertRequirementVisible(req, bizId);
+  } else if (bizType === 'requirementChange') {
+    const row = db.prepare('SELECT requirementId FROM requirementChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '需求变更不存在', { code: 'NOT_FOUND' });
+    assertRequirementVisible(req, row.requirementId);
+  } else if (bizType === 'project') {
+    requireProjectVisible(req, bizId);
+  } else if (bizType === 'projectChange') {
+    const row = db.prepare('SELECT projectId FROM projectChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '项目变更不存在', { code: 'NOT_FOUND' });
+    requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'taskAcceptance') {
+    const row = db
+      .prepare('SELECT t.projectId FROM taskAcceptances a LEFT JOIN tasks t ON t.id = a.taskId WHERE a.id = ?')
+      .get(bizId);
+    if (!row) throw httpError(404, '验收单不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'softwareVersion') {
+    const row = db.prepare('SELECT projectId FROM softwareVersions WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '版本不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  }
+}
+
+function idempotencyKeyOf(req) {
+  return text(req.get('Idempotency-Key') || req.get('idempotency-key'));
+}
+
+function canReadFlows(req) {
+  return ['system:flow', 'system:role', 'system:user'].some((permission) => can(req.actor, permission));
+}
+
 app.get(
-  '/api/system/rbac',
+  '/api/system/approval-flows',
   route((req, res) => {
-    if (!can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
-      throw httpError(403, `角色「${req.actor.roleLabel}」无法访问系统设置`);
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有查看审批流的权限`, { code: 'FORBIDDEN' });
     }
-    res.json({ ...rbacPayload(), actor: req.actor });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listFlows());
+  })
+);
+
+app.get(
+  '/api/system/approval-flows/:flowKey/candidates',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    res.json(previewCandidates({ ...req.query, flowKey: text(req.params.flowKey) }, approvalCtx(req)));
+  })
+);
+
+app.get(
+  '/api/system/approval-flows/:flowKey',
+  route((req, res) => {
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有查看审批流的权限`, { code: 'FORBIDDEN' });
+    }
+    res.json(getFlow(text(req.params.flowKey)));
+  })
+);
+
+app.put(
+  '/api/system/approval-flows/:flowKey',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    res.json(saveFlow(text(req.params.flowKey), req.body || {}, approvalCtx(req)));
   })
 );
 
 app.post(
-  '/api/system/roles',
+  '/api/system/approval-flows/:flowKey/reset',
   route((req, res) => {
-    assertPermission(req, 'system:role');
-    const body = req.body || {};
-    const label = text(body.label);
-    if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const permissions = normalizeRolePermissions(body.permissions);
-    if (!permissions.length) throw httpError(400, '至少需要勾选一项权限');
-    const key = (() => {
-      const input = text(body.key);
-      if (!input) return `custom-${Date.now().toString(36)}`;
-      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,40}$/.test(input)) {
-        throw httpError(400, '角色标识需为 2-41 位字母、数字、下划线或短横线，且以字母开头');
-      }
-      return input;
-    })();
-    if (db.prepare('SELECT id FROM systemRoles WHERE key = ?').get(key)) {
-      throw httpError(409, '该角色标识已存在');
-    }
-
-    const now = new Date().toISOString();
-    const dataScope = normalizeDataScope(body.dataScope);
-    const result = db
-      .prepare(
-        `INSERT INTO systemRoles (key, label, description, scope, dataScope, permissions, createdAt, updatedAt)
-         VALUES (?, ?, ?, 'custom', ?, ?, ?, ?)`
-      )
-      .run(key, label, text(body.description), dataScope, JSON.stringify(permissions), now, now);
-    const role = roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(result.lastInsertRowid));
-    audit(req.actor, 'create_role', role.label, `授予 ${permissions.length} 项权限，数据范围 ${dataScope}`);
-    res.status(201).json({ role, ...rbacPayload() });
-  })
-);
-
-app.patch(
-  '/api/system/roles/:id',
-  route((req, res) => {
-    assertPermission(req, 'system:role');
-    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '角色不存在');
-    const body = req.body || {};
-
-    const label = body.label === undefined ? existing.label : text(body.label);
-    if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const permissions =
-      body.permissions === undefined
-        ? normalizeRolePermissions(existing.permissions, existing)
-        : normalizeRolePermissions(body.permissions, existing);
-    if (!permissions.length) throw httpError(400, '角色至少需要保留一项权限');
-    const dataScope =
-      body.dataScope === undefined
-        ? normalizeDataScope(existing.dataScope)
-        : normalizeDataScope(body.dataScope, normalizeDataScope(existing.dataScope));
-
-    const memberCount = db
-      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
-      .get(existing.id).count;
-    if (existing.key === 'admin' && !permissions.includes('system:role')) {
-      throw httpError(409, '系统管理员必须保留「角色与权限设置」权限，否则无人可以继续配置');
-    }
-    if (existing.key !== 'admin' && permissions.includes('system:role') && memberCount === 0) {
-      throw httpError(409, `「${label}」还没有成员，请先在用户管理中分配成员再开放系统设置权限`);
-    }
-
-    db.prepare(
-      'UPDATE systemRoles SET label = ?, description = ?, dataScope = ?, permissions = ?, updatedAt = ? WHERE id = ?'
-    ).run(
-      label,
-      body.description === undefined ? existing.description : text(body.description),
-      dataScope,
-      JSON.stringify(permissions),
-      new Date().toISOString(),
-      existing.id
-    );
-
-    const before = normalizePermissions(existing.permissions);
-    const added = permissions.filter((key) => !before.includes(key));
-    const removed = before.filter((key) => !permissions.includes(key));
-    const detail = [
-      added.length ? `新增 ${added.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-      removed.length ? `移除 ${removed.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-      normalizeDataScope(existing.dataScope) !== dataScope
-        ? `数据范围 ${normalizeDataScope(existing.dataScope)} → ${dataScope}`
-        : ''
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    audit(req.actor, 'update_role', label, detail || '更新角色名称或说明');
-    res.json({ role: roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.id)), ...rbacPayload() });
-  })
-);
-
-app.delete(
-  '/api/system/roles/:id',
-  route((req, res) => {
-    assertPermission(req, 'system:role');
-    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '角色不存在');
-    if (existing.scope === 'system') throw httpError(409, '内置角色不能删除，可以调整权限或另建自定义角色');
-    const memberCount = db
-      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
-      .get(existing.id).count;
-    if (memberCount > 0) throw httpError(409, `「${existing.label}」下还有 ${memberCount} 位成员，请先重新分配`);
-    db.prepare('DELETE FROM systemRoles WHERE id = ?').run(existing.id);
-    audit(req.actor, 'delete_role', existing.label, '删除自定义角色');
-    res.json(rbacPayload());
+    assertPermission(req, 'system:flow');
+    res.json(resetFlow(text(req.params.flowKey), approvalCtx(req)));
   })
 );
 
 app.post(
-  '/api/system/users',
+  '/api/approvals',
   route((req, res) => {
-    assertPermission(req, 'system:user');
+    assertApprovalWrite(req);
     const body = req.body || {};
-    const name = text(body.name);
-    if (name.length < 2) throw httpError(400, '请填写成员姓名');
-    const role = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
-    if (!role) throw httpError(400, '请选择角色');
-    if (db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(name)) {
-      throw httpError(409, `${name} 已有账号，请直接调整角色或状态`);
-    }
-    const now = new Date().toISOString();
-    const extraPermissions =
-      body.extraPermissions === undefined ? [] : normalizeUserExtraPermissions(body.extraPermissions);
-    const result = db
-      .prepare(
-        `INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
-      )
-      .run(
-        name,
-        text(body.employeeId),
-        text(body.email),
-        role.id,
-        JSON.stringify(extraPermissions),
-        now,
-        now
-      );
-    audit(
-      req.actor,
-      'create_user',
-      name,
-      `分配角色「${role.label}」${extraPermissions.length ? ` · 附加 ${extraPermissions.length} 项权限` : ''}`
+    assertApprovalCreateAllowed(req, body);
+    const result = createInstance(
+      { ...body, idempotencyKey: idempotencyKeyOf(req) || text(body.idempotencyKey) },
+      approvalCtx(req)
     );
-    const created = db
-      .prepare('SELECT * FROM systemUsers WHERE id = ?')
-      .get(result.lastInsertRowid);
-    res.status(201).json({ user: { ...created, roleKey: role.key, roleLabel: role.label }, ...rbacPayload() });
+    res.status(result.replayed ? 200 : 201).json(result);
   })
 );
 
-app.patch(
-  '/api/system/users/:id',
+app.get(
+  '/api/approvals/inbox',
   route((req, res) => {
-    assertPermission(req, 'system:user');
-    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '账号不存在');
-    if (existing.name === req.actorName) {
-      throw httpError(409, '不能调整当前登录账号的角色或状态，请让另一位管理员代为操作');
-    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(inbox(req.actor, req.query));
+  })
+);
 
-    const body = req.body || {};
-    const role = body.roleId === undefined
-      ? db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.roleId)
-      : db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
-    if (!role) throw httpError(400, '请选择角色');
+app.get(
+  '/api/approvals/by-business/:bizType/:bizId',
+  route((req, res) => {
+    res.json(byBusiness(text(req.params.bizType), Number(req.params.bizId), req.actor, req.query));
+  })
+);
 
-    const status = body.status === undefined ? existing.status : text(body.status);
-    if (!['active', 'disabled'].includes(status)) throw httpError(400, '账号状态只能是启用或停用');
+app.get(
+  '/api/approvals',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listInstances(req.query, req.actor));
+  })
+);
 
-    const heldAdminRole = Boolean(
-      db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId)
-    );
-    const keepsAdminAccess = role.key === 'admin' && status === 'active';
-    if (heldAdminRole && !keepsAdminAccess && activeAdminCount(existing.id) === 0) {
-      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
-    }
+app.get(
+  '/api/approvals/:id/events',
+  route((req, res) => {
+    res.json(getInstanceEvents(Number(req.params.id), req.actor));
+  })
+);
 
-    const extraPermissions =
-      body.extraPermissions === undefined
-        ? normalizeUserExtraPermissions(existing.extraPermissions)
-        : normalizeUserExtraPermissions(body.extraPermissions);
+app.get(
+  '/api/approvals/:id',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getInstance(Number(req.params.id), req.actor));
+  })
+);
 
-    db.prepare(
-      'UPDATE systemUsers SET employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
-    ).run(
-      body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
-      body.email === undefined ? existing.email : text(body.email),
-      role.id,
-      JSON.stringify(extraPermissions),
-      status,
-      new Date().toISOString(),
-      existing.id
-    );
+const APPROVAL_ACTIONS = {
+  approve,
+  reject,
+  skip,
+  withdraw,
+  remind,
+  transfer,
+  cancel
+};
 
-    const previousRole = db.prepare('SELECT label FROM systemRoles WHERE id = ?').get(existing.roleId)?.label || '';
-    const previousExtra = normalizePermissions(existing.extraPermissions);
-    const addedExtra = extraPermissions.filter((key) => !previousExtra.includes(key));
-    const removedExtra = previousExtra.filter((key) => !extraPermissions.includes(key));
-    audit(
-      req.actor,
-      'update_user',
-      existing.name,
-      [
-        previousRole && previousRole !== role.label ? `角色 ${previousRole} → ${role.label}` : `角色保持 ${role.label}`,
-        existing.status !== status ? `状态 ${existing.status === 'active' ? '启用' : '停用'} → ${status === 'active' ? '启用' : '停用'}` : '',
-        addedExtra.length ? `附加 ${addedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-        removedExtra.length ? `取消附加 ${removedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : ''
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    );
-    res.json(rbacPayload());
+for (const [action, handler] of Object.entries(APPROVAL_ACTIONS)) {
+  app.post(
+    `/api/approvals/:id/${action}`,
+    route((req, res) => {
+      if (action !== 'remind') assertApprovalWrite(req);
+      const body = { ...(req.body || {}), idempotencyKey: idempotencyKeyOf(req) || text(req.body?.idempotencyKey) };
+      res.json(handler(Number(req.params.id), body, approvalCtx(req)));
+    })
+  );
+}
+
+app.get(
+  '/api/approval-delegations',
+  route((req, res) => {
+    res.json(listDelegations(req.actor));
+  })
+);
+
+app.post(
+  '/api/approval-delegations',
+  route((req, res) => {
+    res.status(201).json(createDelegation(req.body || {}, approvalCtx(req)));
   })
 );
 
 app.delete(
-  '/api/system/users/:id',
+  '/api/approval-delegations/:id',
   route((req, res) => {
-    assertPermission(req, 'system:user');
-    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '账号不存在');
-    if (existing.name === req.actorName) throw httpError(409, '不能删除当前登录账号');
-    if (MEMBERS.some((member) => member.name === existing.name)) {
-      throw httpError(409, `${existing.name} 在成员花名册中，建议改为「停用」以保留流程留痕`);
-    }
-    if (db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId) && activeAdminCount(existing.id) === 0) {
-      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
-    }
-    db.prepare('DELETE FROM systemUsers WHERE id = ?').run(existing.id);
-    audit(req.actor, 'delete_user', existing.name, '删除账号');
-    res.json(rbacPayload());
+    res.json(removeDelegation(Number(req.params.id), approvalCtx(req)));
   })
 );
 
-// ---------------- Approval flows ----------------
+// ---------------- 旧审批流配置门面（6.8：旧 URL 保持可用） ----------------
+const LEGACY_FLOW_KEY_MAP = {
+  requirementReview: 'requirement',
+  projectChange: 'projectChange',
+  softwareRelease: 'softwareRelease'
+};
+
+function legacyFlow(flow) {
+  return {
+    key: LEGACY_FLOW_KEY_MAP[flow.flowKey] || flow.flowKey,
+    flowKey: flow.flowKey,
+    label: flow.label,
+    version: flow.version,
+    description: flow.description || '',
+    modified: Boolean(flow.modified),
+    defaults: [],
+    steps: flow.steps.map((step) => ({
+      key: step.stepKey,
+      stepKey: step.stepKey,
+      label: step.label,
+      sequence: step.sequence,
+      duty: '',
+      focus: '',
+      candidateSource: step.candidateSource === 'projectOwner' ? 'projectOwner' : 'member',
+      requiredPermission: step.requiredPermission || '',
+      defaultReviewers: step.defaultReviewers || [],
+      skippable: Boolean(step.skippable),
+      active: step.active !== false,
+      nodeType: step.nodeType,
+      checklist: step.checklist || [],
+      evidence: step.evidence || { attachmentRequired: '', trial: 'none' },
+      running: step.running || 0,
+      candidates: []
+    }))
+  };
+}
+
+function legacyFlowsPayload() {
+  const payload = listFlows();
+  return {
+    flows: payload.flows.filter((flow) => LEGACY_FLOW_KEY_MAP[flow.flowKey]).map(legacyFlow),
+    members: payload.members,
+    permissionOptions: payload.permissionOptions
+  };
+}
+
+function legacyFlowView(flowKey) {
+  const payload = listFlows();
+  const flow = payload.flows.find((item) => item.flowKey === flowKey);
+  return flow ? legacyFlow(flow) : null;
+}
+
+function i18nFlowKey(input) {
+  const value = text(input);
+  if (FLOW_CATALOG[value]) return value;
+  const found = Object.entries(LEGACY_FLOW_KEY_MAP).find(([, alias]) => alias === value);
+  return found ? found[0] : value;
+}
+
 app.get(
   '/api/system/flows',
   route((req, res) => {
-    if (!can(req.actor, 'system:flow') && !can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
-      throw httpError(403, '角色「' + req.actor.roleLabel + '」没有「审批流设置」权限');
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有「审批流设置」权限`);
     }
-    res.json(flowsPayload());
+    res.json(legacyFlowsPayload());
   })
 );
 
@@ -8634,22 +8887,34 @@ app.patch(
   '/api/system/flows/:flowKey',
   route((req, res) => {
     assertPermission(req, 'system:flow');
-    const flowKey = text(req.params.flowKey);
-    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
+    const flowKey = i18nFlowKey(req.params.flowKey);
+    if (!FLOW_CATALOG[flowKey]) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
     const body = req.body || {};
-    if (!Array.isArray(body.steps)) throw httpError(400, '请提交完整的节点列表');
-    let result;
+    if (!Array.isArray(body.steps)) throw httpError(400, '请提交完整的节点列表', { code: 'APPROVAL_FLOW_INVALID' });
     try {
-      result = saveFlowSteps(flowKey, body.steps);
+      saveFlow(
+        flowKey,
+        {
+          steps: body.steps.map((step) => ({
+            stepKey: step.stepKey ?? step.key,
+            label: step.label,
+            nodeType: step.nodeType,
+            candidateSource: step.candidateSource === 'member' ? 'specified' : step.candidateSource,
+            defaultReviewers: step.defaultReviewers,
+            requiredPermission: step.requiredPermission,
+            skippable: step.skippable,
+            checklist: step.checklist,
+            evidence: step.evidence
+          }))
+        },
+        approvalCtx(req)
+      );
     } catch (error) {
-      if (error.status === 400) throw httpError(400, error.message);
-      if (error.status === 409) throw httpError(409, error.message);
+      if (error.code === 'APPROVAL_FLOW_INVALID') throw httpError(400, error.message, { code: error.code });
+      if (error.code === 'APPROVAL_STEP_IN_USE') throw httpError(409, error.message, { code: error.code });
       throw error;
     }
-    const before = result.previous.map((step) => `${step.sequence}.${step.label}`).join(' → ');
-    const after = flowView(flowKey).steps.map((step) => `${step.sequence}.${step.label}`).join(' → ');
-    audit(req.actor, 'update_flow', FLOW_META[flowKey].label, `${before} ⇒ ${after}`);
-    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+    res.json({ flow: legacyFlowView(flowKey), flows: legacyFlowsPayload().flows });
   })
 );
 
@@ -8657,13 +8922,70 @@ app.post(
   '/api/system/flows/:flowKey/reset',
   route((req, res) => {
     assertPermission(req, 'system:flow');
-    const flowKey = text(req.params.flowKey);
-    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
-    resetFlowSteps(flowKey);
-    audit(req.actor, 'reset_flow', FLOW_META[flowKey].label, '恢复默认节点链路');
-    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+    const flowKey = i18nFlowKey(req.params.flowKey);
+    if (!FLOW_CATALOG[flowKey]) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
+    resetFlow(flowKey, approvalCtx(req));
+    res.json({ flow: legacyFlowView(flowKey), flows: legacyFlowsPayload().flows });
   })
 );
+
+// ---------------- 旧业务审批链 → 统一实例投影 ----------------
+const LEGACY_SYNC_ROUTES = [
+  [/^\/api\/requirements\/(\d+)\/review-flow$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/review-nodes\/\d+\/decision$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/withdraw$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/change$/, (m) => () => syncRequirementChanges(Number(m[1]))],
+  [/^\/api\/requirements\/changes\/(\d+)\/nodes\/\d+\/decision$/, (m) => () => syncLegacyBusiness('requirementChange', Number(m[1]))],
+  [/^\/api\/requirements\/changes\/(\d+)\/withdraw$/, (m) => () => syncLegacyBusiness('requirementChange', Number(m[1]))],
+  [/^\/api\/projects\/(\d+)\/changes$/, (m) => () => syncProjectChanges(Number(m[1]))],
+  [/^\/api\/projects\/changes\/(\d+)\/(?:nodes\/\d+\/decision|withdraw)$/, (m) => () => syncLegacyBusiness('projectChange', Number(m[1]))],
+  [/^\/api\/software\/\d+\/versions\/(\d+)\/review-flow$/, (m) => () => syncLegacyBusiness('softwareVersion', Number(m[1]))],
+  [/^\/api\/software\/reviews\/(\d+)\/nodes\/\d+\/decision$/, (m) => () => syncSoftwareReview(Number(m[1]))],
+  [/^\/api\/tasks\/(\d+)\/apply-complete$/, (m) => () => syncLatestAcceptance(Number(m[1]))],
+  [/^\/api\/acceptances\/(\d+)\/decision$/, (m) => () => syncLegacyBusiness('taskAcceptance', Number(m[1]))]
+];
+
+/** 旧业务接口写完后，把旧表链路投影到统一实例（灰度期双读，P2 再切主写） */
+function legacyApprovalBridge(req, res, next) {
+  // 回滚开关：PMS_APPROVAL_ENGINE=legacy 时停止投影，旧链路完全独立运行
+  if ((process.env.PMS_APPROVAL_ENGINE || 'unified') === 'legacy') return next();
+  if (req.method !== 'POST') return next();
+  const pathname = req.originalUrl.split('?')[0];
+  let job = null;
+  for (const [pattern, factory] of LEGACY_SYNC_ROUTES) {
+    const matched = pattern.exec(pathname);
+    if (!matched) continue;
+    job = factory(matched);
+    break;
+  }
+  if (!job) return next();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    try {
+      job();
+    } catch (error) {
+      // 投影失败不能静默：落审计留痕，供启动对账与人工排查（I2）
+      console.error('[approval] 旧链路投影失败：', error);
+      try {
+        db.prepare(
+          'INSERT INTO systemAuditLogs (actor, action, target, detail, createdAt) VALUES (?, ?, ?, ?, ?)'
+        ).run(
+          'system',
+          'approval.projection_failed',
+          pathname,
+          String(error?.message || error).slice(0, 500),
+          new Date().toISOString()
+        );
+      } catch {
+        /* 审计也失败时只保留控制台日志 */
+      }
+    }
+  });
+  next();
+}
+
+// ---------------- P1 系统管理 36 接口 ----------------
+app.use(systemAdminRouter);
 
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
@@ -8682,6 +9004,9 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || (String(error.message).includes('UNIQUE constraint') ? 409 : 500);
   if (status >= 500) console.error(error);
+  if (error.headers && typeof error.headers === 'object') {
+    for (const [name, value] of Object.entries(error.headers)) res.setHeader(name, value);
+  }
   const payload = {
     message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
   };
@@ -8741,6 +9066,10 @@ repairDuplicateReportApplications();
 backfillProjectBaselines();
 startSnapshotScheduler();
 startAlertScheduler();
+startSessionCleanup();
+startApprovalScheduler();
+startNotificationOutboxScheduler();
+ensureServiceToken();
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

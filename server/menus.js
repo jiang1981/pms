@@ -1,0 +1,159 @@
+import { safeJson } from './domain.js';
+
+/**
+ * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
+ * permissionKeys 为空表示所有登录用户可见；permissionMode=any 表示任一命中即可。
+ */
+const MENUS = [
+  { key: 'workbench', parentKey: null, label: '工作台', path: '/', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
+  { key: 'projects', parentKey: null, label: '项目', path: '/projects', icon: 'FolderKanban', groupKey: 'main', sortOrder: 20, permissionKeys: [] },
+  { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 30, permissionKeys: [] },
+  { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
+  { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },
+  { key: 'software', parentKey: null, label: '上位机', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
+  { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
+  { key: 'team', parentKey: null, label: '团队', path: null, icon: 'UsersRound', groupKey: 'main', sortOrder: 80, permissionKeys: [] },
+  { key: 'team-cockpit', parentKey: 'team', label: '驾驶舱', path: '/team/cockpit', icon: 'Gauge', groupKey: 'main', sortOrder: 10, permissionKeys: ['team:view'] },
+  { key: 'team-health', parentKey: 'team', label: '健康与负荷', path: '/team/health', icon: 'HeartPulse', groupKey: 'main', sortOrder: 20, permissionKeys: ['team:view'] },
+  { key: 'team-members', parentKey: 'team', label: '团队成员', path: '/team/members', icon: 'UsersRound', groupKey: 'main', sortOrder: 30, permissionKeys: ['team:members', 'system:team'] },
+  { key: 'reviews', parentKey: 'team', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 40, permissionKeys: ['daily:viewAll', 'project:task'] },
+  { key: 'system', parentKey: null, label: '系统', path: null, icon: 'Settings', groupKey: 'system', sortOrder: 90, permissionKeys: [] },
+  { key: 'system-roles', parentKey: 'system', label: '角色设置', path: '/system/roles', icon: 'Settings', groupKey: 'system', sortOrder: 10, permissionKeys: ['system:role'] },
+  { key: 'system-users', parentKey: 'system', label: '用户管理', path: '/system/users', icon: 'Users', groupKey: 'system', sortOrder: 20, permissionKeys: ['system:user'] },
+  { key: 'system-flows', parentKey: 'system', label: '审批流设置', path: '/system/flows', icon: 'GitBranch', groupKey: 'system', sortOrder: 30, permissionKeys: ['system:flow'] },
+  { key: 'system-menus', parentKey: 'system', label: '菜单管理', path: '/system/menus', icon: 'ListTree', groupKey: 'system', sortOrder: 40, permissionKeys: ['system:menu'] },
+  // 令牌页先给所有登录用户（管理自己的令牌），「全部令牌」页签再按 system:token 收敛
+  { key: 'system-tokens', parentKey: 'system', label: 'API 令牌', path: '/system/tokens', icon: 'KeyRound', groupKey: 'system', sortOrder: 50, permissionKeys: [] }
+];
+
+const now = () => new Date().toISOString();
+
+export function seedMenus(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS menus (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      parentKey TEXT,
+      label TEXT NOT NULL,
+      path TEXT,
+      icon TEXT,
+      groupKey TEXT NOT NULL DEFAULT 'main',
+      sortOrder INTEGER NOT NULL DEFAULT 0,
+      permissionKeys TEXT NOT NULL DEFAULT '[]',
+      permissionMode TEXT NOT NULL DEFAULT 'any',
+      visible INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS roleMenus (
+      roleId INTEGER NOT NULL REFERENCES systemRoles(id) ON DELETE CASCADE,
+      menuId INTEGER NOT NULL REFERENCES menus(id) ON DELETE CASCADE,
+      PRIMARY KEY (roleId, menuId)
+    );
+    CREATE INDEX IF NOT EXISTS idx_roleMenus_role ON roleMenus(roleId);
+  `);
+
+  const stamp = now();
+  const findByKey = db.prepare('SELECT id FROM menus WHERE key = ?');
+  const insert = db.prepare(
+    `INSERT INTO menus (key, parentKey, label, path, icon, groupKey, sortOrder, permissionKeys, permissionMode, visible, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'any', 1, ?, ?)`
+  );
+  const menuIds = new Map();
+  for (const menu of MENUS) {
+    const existing = findByKey.get(menu.key);
+    if (existing) {
+      // B3：种子只在缺失时插入；已存在的行保留管理员改过的名称、路径、父级与排序
+      menuIds.set(menu.key, existing.id);
+      continue;
+    }
+    const permissions = JSON.stringify(menu.permissionKeys);
+    const result = insert.run(
+      menu.key,
+      menu.parentKey,
+      menu.label,
+      menu.path,
+      menu.icon,
+      menu.groupKey,
+      menu.sortOrder,
+      permissions,
+      stamp,
+      stamp
+    );
+    menuIds.set(menu.key, Number(result.lastInsertRowid));
+  }
+
+  // 授权行只追加不删除（INSERT OR IGNORE），让每次启动新建的自定义角色也能看到种子菜单
+  const roles = db
+    .prepare('SELECT id, key, permissions FROM systemRoles')
+    .all()
+    .map((role) => ({ ...role, permissionKeys: safeJson(role.permissions, []) }));
+  const grant = db.prepare('INSERT OR IGNORE INTO roleMenus (roleId, menuId) VALUES (?, ?)');
+  for (const role of roles) {
+    if (role.key === 'admin') continue;
+    for (const menu of MENUS) {
+      const matched =
+        menu.permissionKeys.length === 0 ||
+        menu.permissionKeys.some((permission) => role.permissionKeys.includes(permission));
+      if (!matched) continue;
+      grant.run(role.id, menuIds.get(menu.key));
+    }
+  }
+}
+
+function matches(menu, permissions, roleKey) {
+  if (menu.visible !== 1) return false;
+  if (roleKey === 'admin') return true;
+  const keys = safeJson(menu.permissionKeys, []);
+  if (!keys.length) return true;
+  if (menu.permissionMode === 'all') return keys.every((key) => permissions.includes(key));
+  return keys.some((key) => permissions.includes(key));
+}
+
+/**
+ * 构建当前用户可见菜单树：visible=1 ∧ 角色授权 ∧ 权限码满足；
+ * 父节点没有可见子节点时整体隐藏。管理员绕过 roleMenus。
+ */
+export function menuTreeFor(db, { roleId, roleKey, permissions = [] } = {}) {
+  const granted = new Set(
+    db.prepare('SELECT menuId FROM roleMenus WHERE roleId = ?').all(roleId).map((row) => row.menuId)
+  );
+  const rows = db
+    .prepare("SELECT * FROM menus WHERE visible = 1 AND (status IS NULL OR status = '' OR status = 'active') ORDER BY sortOrder, id")
+    .all()
+    .filter((menu) => roleKey === 'admin' || granted.has(menu.id))
+    .filter((menu) => matches(menu, permissions, roleKey));
+
+  const nodes = new Map(
+    rows.map((menu) => [
+      menu.key,
+      {
+        key: menu.key,
+        parentKey: menu.parentKey || null,
+        label: menu.label,
+        path: menu.path || null,
+        icon: menu.icon || null,
+        groupKey: menu.groupKey || 'main',
+        sortOrder: menu.sortOrder,
+        permissionKeys: safeJson(menu.permissionKeys, []),
+        permissionMode: menu.permissionMode || 'any',
+        children: []
+      }
+    ])
+  );
+
+  const roots = [];
+  for (const node of nodes.values()) {
+    if (!node.parentKey) {
+      roots.push(node);
+      continue;
+    }
+    const parent = nodes.get(node.parentKey);
+    if (parent) parent.children.push(node);
+  }
+  const prune = (list) =>
+    list
+      .map((node) => ({ ...node, children: prune(node.children) }))
+      .filter((node) => node.path || node.children.length > 0);
+  return prune(roots);
+}
