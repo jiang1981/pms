@@ -111,7 +111,7 @@ export function dailyReportView(report) {
   };
 }
 
-export function listDailyReports({ actorName, canViewAll }) {
+export function listDailyReports({ actorName, canViewAll, authors = null }) {
   const rows = db
     .prepare(
       `SELECT r.*,
@@ -122,7 +122,9 @@ export function listDailyReports({ actorName, canViewAll }) {
        ORDER BY r.reportDate DESC, r.id DESC`
     )
     .all();
-  const scoped = canViewAll ? rows : rows.filter((row) => row.author === actorName);
+  const scoped = canViewAll
+    ? rows
+    : rows.filter((row) => row.author === actorName || Boolean(authors?.has(row.author)));
   const links = db
     .prepare('SELECT reportId, projectId FROM dailyReportProjects ORDER BY projectId')
     .all();

@@ -1,4 +1,3 @@
-import { getIdentity } from './identity';
 import type {
   Alert,
   AlertRunResult,
@@ -34,10 +33,22 @@ import type {
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
+  ProjectTasksPayload,
+  ProjectOverviewPayload,
+  ProjectDeliveryPayload,
+  ProjectActivityPayload,
+  ProjectMilestone,
+  MilestoneCheckpoint,
+  MilestoneListPayload,
+  ProjectStatusUpdatePayload,
+  ProjectStatusUpdate,
   ProjectDocument,
   ProjectListQuery,
   ProjectListResponse,
   ProjectBoardResponse,
+  DepartmentBoardResponse,
+  BoardProjectDrill,
+  ManagementCheckin,
   ProjectMetrics,
   ProjectQuickCreateInput,
   ProjectQuickCreateResponse,
@@ -64,6 +75,11 @@ import type {
   RoleView,
   SessionData,
   SessionInbox,
+  AuthUser,
+  AuthSessionInfo,
+  LoginResult,
+  MenuNode,
+  MemberDirectoryRow,
   SoftwareCounts,
   Task,
   TeamCockpitData,
@@ -80,6 +96,27 @@ import type {
   RetrospectiveData,
   NotifyChannelStatus
 } from './types';
+import type {
+  ApprovalFlowV2,
+  ApprovalFlowsPayload,
+  AuditRowV2,
+  DataScopeOption,
+  DepartmentOption,
+  EntityGraphPayload,
+  EntityLinksPayload,
+  EntityType,
+  LegacyMirrorResult,
+  MenuPayload,
+  MenuRow,
+  PermissionGroup,
+  ProjectRequirementsPayload,
+  SystemUserRowV2,
+  TokenIssuePayload,
+  TokenRow,
+  TokenScopeOption,
+  UserDetailPayload,
+  UserImpact
+} from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -87,32 +124,116 @@ export class ApiError extends Error {
   code?: string;
   field?: string;
   details?: unknown;
+  /** 423/429 等限流响应的剩余等待秒数 */
+  retryAfter?: number;
 
-  constructor(message: string, status: number, payload?: { code?: string; field?: string; details?: unknown } | null) {
+  constructor(
+    message: string,
+    status: number,
+    payload?: { code?: string; field?: string; details?: unknown } | null,
+    retryAfter?: number
+  ) {
     super(message);
     this.status = status;
     this.code = payload?.code;
     this.field = payload?.field;
     this.details = payload?.details;
+    this.retryAfter = retryAfter;
   }
 }
 
-async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const identity = getIdentity();
+/** 读取非 HttpOnly 的 CSRF Cookie，写请求需要回填到 x-pms-csrf */
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const value = part.trim();
+    if (value.startsWith(prefix)) return decodeURIComponent(value.slice(prefix.length));
+  }
+  return '';
+}
+
+/** 当前会话的 CSRF 令牌（来自 /api/auth/me 或会话响应），Cookie 缺失时兜底 */
+let csrfToken = '';
+/** single-flight：并发 403 只补发一次 /auth/me，避免多标签互相覆盖令牌（R-I1） */
+let csrfInFlight: Promise<string> | null = null;
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token || '';
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = '';
+  csrfInFlight = null;
+}
+
+async function refreshCsrf(): Promise<string> {
+  if (csrfInFlight) return csrfInFlight;
+  const attempt = (async () => {
+    try {
+      const response = await fetch('/api/auth/me', { credentials: 'include' });
+      if (!response.ok) return '';
+      const payload = await response.json().catch(() => null);
+      const token = String(payload?.session?.csrfToken || readCookie('pms_csrf') || '');
+      if (token) csrfToken = token;
+      return token;
+    } catch {
+      return '';
+    }
+  })();
+  csrfInFlight = attempt;
+  try {
+    return await attempt;
+  } finally {
+    if (csrfInFlight === attempt) csrfInFlight = null;
+  }
+}
+
+const AUTH_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/auth/change-password'];
+
+async function request<T>(url: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {})
+  };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = readCookie('pms_csrf') || csrfToken;
+    if (csrf) headers['x-pms-csrf'] = csrf;
+  }
+
   const response = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(identity ? { 'x-pms-user': encodeURIComponent(identity) } : {}),
-      ...(options.headers || {})
-    }
+    credentials: 'include',
+    headers
   });
 
   const contentType = response.headers.get('content-type') || '';
   const payload = contentType.includes('application/json') ? await response.json() : null;
 
   if (!response.ok) {
-    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status, payload);
+    const retryAfterHeader = Number(response.headers.get('retry-after') || payload?.details?.retryAfter);
+    const error = new ApiError(
+      payload?.message || '请求失败，请稍后重试',
+      response.status,
+      payload,
+      Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader : undefined
+    );
+
+    // 会话失效：登录/鉴权接口自身除外，其余接口统一派发事件由 SessionProvider 跳登录
+    if (response.status === 401 && !AUTH_PATHS.includes(url.split('?')[0])) {
+      window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+    }
+    // CSRF 已过期：先向 /api/auth/me 换取新令牌（服务端同时续期 Cookie），拿到后才重试一次
+    if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry && method !== 'GET') {
+      const token = await refreshCsrf();
+      if (!token) {
+        // 刷新失败统一交给会话层跳登录（R-I2），避免停在"已登录"假象里反复失败
+        window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+        throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
+      }
+      return request<T>(url, options, false);
+    }
+    throw error;
   }
   return payload as T;
 }
@@ -195,6 +316,8 @@ export interface TaskInput {
   deliverableUrl?: string;
   isCritical?: boolean;
   source?: 'plan' | 'ad_hoc';
+  blocked?: boolean;
+  blocker?: string;
   checklist?: TaskChecklistInput[];
   dependsOn?: number[];
 }
@@ -383,6 +506,52 @@ export interface AccountInput {
   status?: 'active' | 'disabled';
 }
 
+/** P1 用户创建/编辑入参（system-admin §S1–S9） */
+export interface SystemUserInput {
+  name?: string;
+  username?: string;
+  employeeId?: string;
+  email?: string;
+  roleId?: number;
+  departmentId?: number | null;
+  extraPermissions?: string[];
+  status?: 'active' | 'disabled';
+  passwordMode?: 'generate' | 'manual';
+  password?: string;
+}
+
+export interface SystemUserQuery {
+  keyword?: string;
+  roleId?: number | null;
+  departmentId?: number | null;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MenuInput {
+  key?: string;
+  parentKey?: string | null;
+  label?: string;
+  path?: string | null;
+  icon?: string;
+  groupKey?: string;
+  type?: 'group' | 'page' | 'action';
+  permissionKeys?: string[];
+  permissionMode?: 'any' | 'all';
+  sortOrder?: number;
+  visible?: boolean;
+  status?: 'active' | 'disabled';
+  roleIds?: number[];
+}
+
+export interface TokenIssueInput {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number;
+}
+
+
 export interface FlowStepInput {
   key: string;
   label: string;
@@ -554,6 +723,11 @@ export const api = {
       json('POST', { content })
     ),
 
+  getMembers: () => request<{ members: MemberDirectoryRow[] }>('/api/members'),
+  getDepartments: () =>
+    request<{
+      departments: { id: number; name: string; parentId: number | null; managerId: number | null; managerName: string | null }[];
+    }>('/api/departments'),
   getProjects: (query: ProjectListQuery = {}) => {
     const params = new URLSearchParams();
     Object.entries(query).forEach(([key, value]) => {
@@ -572,6 +746,39 @@ export const api = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request<ProjectBoardResponse>(`/api/projects/board${suffix}`);
   },
+  getDepartmentBoard: (departmentId: number | string, query: Record<string, string | number | undefined> = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<DepartmentBoardResponse>(`/api/board/departments/${departmentId}${suffix}`);
+  },
+  getBoardProject: (departmentId: number | string, projectId: number | string, includeSub = true) =>
+    request<BoardProjectDrill>(
+      `/api/board/departments/${departmentId}/projects/${projectId}?includeSub=${includeSub ? 1 : 0}`
+    ),
+  getManagementCheckins: (query: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    return request<{ items: ManagementCheckin[]; total: number; page: number; size: number }>(
+      `/api/management-checkins?${params.toString()}`
+    );
+  },
+  createManagementCheckin: (input: {
+    projectId: number;
+    expectedVersion?: number;
+    expectedSnapshot?: string;
+    conclusion: 'on_track' | 'at_risk' | 'off_track';
+    risks?: string;
+    actions?: string;
+    nextSteps?: string;
+    note?: string;
+  }) => request<{ checkin: ManagementCheckin; revision: number; next: unknown }>('/api/management-checkins', json('POST', input)),
   quickCreateProject: (input: ProjectQuickCreateInput) =>
     request<ProjectQuickCreateResponse>('/api/projects/quick', json('POST', input)),
   bulkProjects: (input: {
@@ -580,7 +787,34 @@ export const api = {
     owner?: string;
     priority?: string;
   }) => request<ProjectBulkResponse>('/api/projects/bulk', json('POST', input)),
-  getProject: (id: number | string) => request<ProjectDetailData>(`/api/projects/${id}`),
+  // P2a：默认精简头 + summary（任务树走 /tasks 页签接口）；?full=1 保留一个迭代的完整详情
+  getProject: (id: number | string, full = false) =>
+    request<ProjectDetailData>(`/api/projects/${id}${full ? '?full=1' : ''}`),
+  /** P2 架构验收：任务页签独立接口，详情默认不再背任务树 */
+  getProjectTasks: (id: number | string) =>
+    request<ProjectTasksPayload>(`/api/projects/${id}/tasks`),
+  /** P2e：概览页签最小数据集 */
+  getProjectOverview: (id: number | string) =>
+    request<ProjectOverviewPayload>(`/api/projects/${id}/overview`),
+  /** P2e：交付页签（验收收件箱 + 文档 + 版本） */
+  getProjectDelivery: (id: number | string) =>
+    request<ProjectDeliveryPayload>(`/api/projects/${id}/delivery`),
+  /** P2e：动态页签（统一事件流 / 日报二级视图） */
+  getProjectActivity: (
+    id: number | string,
+    query: { view?: 'all' | 'daily'; types?: string; range?: number | string; person?: string; linked?: boolean | number | string; size?: number; days?: number } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (query.view) params.set('view', query.view);
+    if (query.types) params.set('types', query.types);
+    if (query.linked) params.set('linked', '1');
+    if (query.range) params.set('range', String(query.range));
+    if (query.person) params.set('person', query.person);
+    if (query.size) params.set('size', String(query.size));
+    if (query.days) params.set('days', String(query.days));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectActivityPayload>(`/api/projects/${id}/activity${suffix}`);
+  },
   createProject: (input: ProjectInput) =>
     request<{ project: Project }>('/api/projects', json('POST', input)),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
@@ -666,6 +900,76 @@ export const api = {
   updateTask: (id: number, input: TaskInput) =>
     request<{ task: Task }>(`/api/tasks/${id}`, json('PATCH', input)),
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
+  getMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload>(`/api/projects/${projectId}/milestones`),
+  deriveMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload & { created: number; updated: number }>(
+      `/api/projects/${projectId}/milestones/derive`,
+      json('POST', {})
+    ),
+  createMilestone: (
+    projectId: number | string,
+    input: {
+      name: string;
+      dueDate?: string;
+      description?: string;
+      owner?: string;
+      weight?: number;
+      confidence?: string;
+      note?: string;
+    }
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones`,
+      json('POST', input)
+    ),
+  updateMilestone: (
+    projectId: number | string,
+    milestoneId: number,
+    input: Partial<{
+      name: string;
+      dueDate: string | null;
+      description: string;
+      owner: string;
+      weight: number;
+      confidence: string;
+      note: string;
+    }>
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('PATCH', input)
+    ),
+  deleteMilestone: (projectId: number | string, milestoneId: number) =>
+    request<{ deleted: boolean; milestone: ProjectMilestone | null }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('DELETE')
+    ),
+  getMilestoneCheckpoints: (projectId: number | string, milestoneId: number) =>
+    request<{ items: MilestoneCheckpoint[]; total: number }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`
+    ),
+  addMilestoneCheckpoint: (
+    projectId: number | string,
+    milestoneId: number,
+    input: { result: string; confidence?: string; note?: string; actions?: string; source?: string }
+  ) =>
+    request<{ checkpoint: MilestoneCheckpoint; milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`,
+      json('POST', input)
+    ),
+  getStatusUpdates: (projectId: number | string, scope: 'latest' | 'history' = 'latest') =>
+    request<
+      ProjectStatusUpdatePayload | { items: ProjectStatusUpdate[]; total: number; window: ProjectStatusUpdatePayload['window'] }
+    >(`/api/projects/${projectId}/status-updates?scope=${scope}`),
+  saveStatusUpdate: (
+    projectId: number | string,
+    input: { state: string; summary: string; risks?: string; nextSteps?: string; periodStart?: string }
+  ) =>
+    request<ProjectStatusUpdatePayload>(
+      `/api/projects/${projectId}/status-updates`,
+      json('POST', input)
+    ),
   getProjectMetrics: (projectId: number | string) =>
     request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
   getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {
@@ -905,6 +1209,17 @@ export const api = {
     request<{ unread: number }>('/api/notifications/read-all', json('POST')),
 
   getSession: () => request<SessionData>('/api/session'),
+  login: (input: { username: string; password: string; remember?: boolean }) =>
+    request<LoginResult>('/api/auth/login', json('POST', input)),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', json('POST')),
+  getMe: () =>
+    request<{ user: AuthUser; session: AuthSessionInfo }>('/api/auth/me'),
+  changePassword: (input: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean; user: AuthUser; session: AuthSessionInfo }>(
+      '/api/auth/change-password',
+      json('POST', input)
+    ),
+  getMenus: () => request<{ menus: MenuNode[] }>('/api/menus'),
   switchWorkspace: (teamId: number) =>
     request<{ ok: boolean; workspace: Workspace }>('/api/session/workspace', json('POST', { teamId })),
   getSessionInbox: () => request<SessionInbox>('/api/session/inbox'),
@@ -979,25 +1294,196 @@ export const api = {
   updateFlow: (flowKey: string, steps: FlowStepInput[]) =>
     request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}`, json('PATCH', { steps })),
   resetFlow: (flowKey: string) =>
-    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST'))
+    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST')),
+
+  /* ---------- P1 系统管理：用户 ---------- */
+  listSystemUsers: (query: SystemUserQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{
+      items: SystemUserRowV2[];
+      total: number;
+      page: number;
+      pageSize: number;
+      roles: RoleView[];
+      counts: { total: number; active: number; disabled: number; withRole: number; withoutRole: number; newThisMonth: number };
+    }>(`/api/system/users${suffix ? `?${suffix}` : ''}`);
+  },
+  getSystemUser: (id: number) => request<UserDetailPayload>(`/api/system/users/${id}`),
+  createSystemUser: (input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2; initialPassword: string }>('/api/system/users', json('POST', input)),
+  updateSystemUser: (id: number, input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2 }>(`/api/system/users/${id}`, json('PATCH', input)),
+  resetUserPassword: (id: number, input: { mode: 'generate' | 'manual'; password?: string }) =>
+    request<{
+      ok: boolean;
+      userId: number;
+      initialPassword?: string;
+      mustChangePassword: boolean;
+      sessionsRevoked: number;
+      tokensRevoked: number;
+    }>(`/api/system/users/${id}/reset-password`, json('POST', input)),
+  getUserImpact: (id: number) =>
+    request<{ impact: UserImpact; blocking: boolean }>(`/api/system/users/${id}/impact`),
+  setUserStatus: (
+    id: number,
+    input: { status: 'active' | 'disabled'; reason?: string; transferTo?: number | null; force?: boolean }
+  ) => request<{ user: SystemUserRowV2; status: string }>(`/api/system/users/${id}/status`, json('POST', input)),
+  offboardUser: (id: number, input: { transferTo: number; reason?: string; scope?: string[] }) =>
+    request<{ user: SystemUserRowV2; transferred: unknown; sessionsRevoked: number; tokensRevoked: number }>(
+      `/api/system/users/${id}/offboard`,
+      json('POST', input)
+    ),
+  deleteSystemUser: (id: number) => request<{ ok: boolean }>(`/api/system/users/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：角色与权限 ---------- */
+  listSystemRoles: () =>
+    request<{
+      roles: RoleView[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+    }>('/api/system/roles'),
+  listSystemPermissions: () =>
+    request<{
+      groups: PermissionGroup[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+      permissions: string[];
+    }>('/api/system/permissions'),
+  createSystemRole: (input: RoleInput) =>
+    request<{ role: RoleView; roles: RoleView[] }>('/api/system/roles', json('POST', input)),
+  updateSystemRole: (id: number, input: Partial<RoleInput>) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}`, json('PATCH', input)),
+  updateRolePermissions: (id: number, input: { permissions: string[]; dataScope?: string }) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}/permissions`, json('PUT', input)),
+  deleteSystemRole: (id: number) => request<{ ok: boolean; roles: RoleView[] }>(`/api/system/roles/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：菜单 ---------- */
+  listSystemMenus: () => request<MenuPayload>('/api/system/menus'),
+  createSystemMenu: (input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>('/api/system/menus', json('POST', input)),
+  updateSystemMenu: (id: number, input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>(`/api/system/menus/${id}`, json('PATCH', input)),
+  deleteSystemMenu: (id: number) => request<MenuPayload>(`/api/system/menus/${id}`, json('DELETE')),
+  reorderSystemMenus: (items: { id: number; parentKey: string | null; sortOrder: number }[]) =>
+    request<MenuPayload>('/api/system/menus/order', json('PUT', { items })),
+
+  /* ---------- P1 审批流定义（7 个 flowKey） ---------- */
+  listApprovalFlows: () => request<ApprovalFlowsPayload>('/api/system/approval-flows'),
+  validateApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{
+      ok: boolean;
+      flowKey: string;
+      version: number;
+      issues: { stepKey: string; sequence: number; field: string; code: string; message: string }[];
+    }>(`/api/system/approval-flows/${flowKey}/validate`, json('POST', input)),
+  saveApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}`,
+      json('PUT', input)
+    ),
+  resetApprovalFlow: (flowKey: string) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}/reset`,
+      json('POST')
+    ),
+
+  /* ---------- P1 令牌 ---------- */
+  listMyTokens: () => request<{ items: TokenRow[] }>('/api/auth/tokens'),
+  issueToken: (input: TokenIssueInput) =>
+    request<TokenIssuePayload>('/api/auth/tokens', json('POST', input)),
+  revokeMyToken: (id: number) => request<{ ok: boolean; id: number }>(`/api/auth/tokens/${id}`, json('DELETE')),
+  rotateToken: (id: number, input: { expiresInDays?: number } = {}) =>
+    request<TokenIssuePayload & { rotatedFrom: number }>(`/api/auth/tokens/${id}/rotate`, json('POST', input)),
+  listAllTokens: (query: { userId?: number; status?: string; expiringInDays?: number; page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: TokenRow[]; total: number; page: number; pageSize: number }>(
+      `/api/system/tokens${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  revokeAdminToken: (id: number, reason: string) =>
+    request<{ ok: boolean; id: number }>(`/api/system/tokens/${id}`, json('DELETE', { reason })),
+
+  listAuditLogs: (query: { page?: number; pageSize?: number; entityType?: string; action?: string } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: AuditRowV2[]; total: number; page: number; pageSize: number }>(
+      `/api/system/audit-logs${suffix ? `?${suffix}` : ''}`
+    );
+  },
+
+  /* ---------- P2d 可追溯链路 ---------- */
+  getEntityLinks: (
+    type: EntityType,
+    id: number | string,
+    query: { types?: string; direction?: 'in' | 'out' | 'both'; page?: number; size?: number } = {}
+  ) => {
+    const params = new URLSearchParams({ depth: '1' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityLinksPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  getEntityGraph: (type: EntityType, id: number | string, query: { types?: string } = {}) => {
+    const params = new URLSearchParams({ depth: '2' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityGraphPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  createEntityLink: (
+    type: EntityType,
+    id: number | string,
+    input: { targetType: EntityType; targetId: number; relation: string; note?: string; isPrimary?: boolean }
+  ) => request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+    `/api/entities/${type}/${id}/links`,
+    json('POST', input)
+  ),
+  deleteEntityLink: (
+    type: EntityType,
+    id: number | string,
+    relation: string,
+    targetType: EntityType,
+    targetId: number
+  ) =>
+    request<void>(
+      `/api/entities/${type}/${id}/links/${encodeURIComponent(`${relation}:${targetType}:${targetId}`)}`,
+      json('DELETE')
+    ),
+  getProjectRequirements: (projectId: number | string) =>
+    request<ProjectRequirementsPayload>(`/api/projects/${projectId}/requirements`),
+  addProjectRequirement: (projectId: number | string, input: { requirementId: number; isPrimary?: boolean; note?: string }) =>
+    request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+      `/api/projects/${projectId}/requirements`,
+      json('POST', input)
+    ),
+  removeProjectRequirement: (projectId: number | string, requirementId: number) =>
+    request<void>(`/api/projects/${projectId}/requirements/${requirementId}`, json('DELETE'))
 };
 
 export function attachmentUrl(storedName: string) {
   return `/api/software/attachments/${encodeURIComponent(storedName)}`;
 }
 
-/** 下载链接由浏览器直接打开，不会带 x-pms-user，用 user 参数声明当前身份 */
-function viewerQuery() {
-  const identity = getIdentity();
-  return identity ? `?user=${encodeURIComponent(identity)}` : '';
-}
-
+/** 下载链接由浏览器直接打开，同源请求会自动携带会话 Cookie */
 export function requirementDocUrl(storedName: string) {
-  return `/api/requirements/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/requirements/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export function projectDocUrl(storedName: string) {
-  return `/api/projects/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/projects/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export type { RequirementStatus };

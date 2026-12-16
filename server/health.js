@@ -1,5 +1,5 @@
 import { configValue, db } from './db.js';
-import { addDays, projectEarnedValue, projectLeafTasks, workdayCount } from './earned-value.js';
+import { addDays, earnedValueFrom, workdayCount } from './earned-value.js';
 import { isCalendarWorkday } from './calendar.js';
 
 /**
@@ -46,6 +46,129 @@ const CONFIG_LABELS = [
 
 function config(key) {
   return configValue(key, undefined);
+}
+
+/** 叶子任务：父节点只做汇总，不参与挣值与健康度计算 */
+function leafTasksOf(tasks) {
+  const parentIds = new Set(tasks.filter((task) => task.parentId).map((task) => task.parentId));
+  return tasks.filter((task) => !parentIds.has(task.id));
+}
+
+function groupByProject(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const key = Number(row.projectId);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
+  return map;
+}
+
+/**
+ * 健康度/EVM 输入批量预取（架构评审阻塞 1）：
+ * 一次读取项目、任务、依赖、Issue、验收、日报、健康历史与备注，20 个项目固定 8 条 SQL，
+ * 后续逐项目计算全部在内存完成，不再产生 N+1。
+ */
+function emptyHealthDataset() {
+  return {
+    projects: new Map(),
+    tasks: new Map(),
+    deps: new Map(),
+    issues: new Map(),
+    acceptances: new Map(),
+    reports: [],
+    histories: new Map(),
+    notes: new Map()
+  };
+}
+
+function mergeHealthDataset(target, source) {
+  for (const key of ['projects', 'tasks', 'deps', 'issues', 'acceptances', 'histories', 'notes']) {
+    for (const [id, value] of source[key]) target[key].set(id, value);
+  }
+  // 日报窗口是全局数据，只保留首次加载结果，避免重复请求时数组翻倍
+  if (!target.reports.length) target.reports = source.reports;
+}
+
+function loadHealthDataset(ids, day) {
+  const list = Array.from(new Set((ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0)));
+  const empty = emptyHealthDataset();
+  if (!list.length) return empty;
+  const placeholders = list.map(() => '?').join(',');
+  const projects = db
+    .prepare(`SELECT * FROM projects WHERE id IN (${placeholders})`)
+    .all(...list);
+  const tasks = db
+    .prepare(`SELECT * FROM tasks WHERE projectId IN (${placeholders}) ORDER BY sortOrder, id`)
+    .all(...list);
+  const deps = db
+    .prepare(
+      `SELECT d.taskId, d.dependsOnId FROM taskDependencies d
+       JOIN tasks t ON t.id = d.taskId WHERE t.projectId IN (${placeholders})`
+    )
+    .all(...list);
+  const issues = db.prepare(`SELECT * FROM issues WHERE projectId IN (${placeholders})`).all(...list);
+  const acceptances = db
+    .prepare(
+      `SELECT a.*, t.title AS taskTitle, t.projectId AS projectId FROM taskAcceptances a
+       JOIN tasks t ON t.id = a.taskId WHERE t.projectId IN (${placeholders})`
+    )
+    .all(...list);
+  const reports = db
+    .prepare(
+      `SELECT author, reportDate FROM dailyReports
+       WHERE submittedAt IS NOT NULL AND reportDate >= ? AND reportDate <= ?`
+    )
+    .all(addDays(day, -90), day);
+  const histories = db
+    .prepare(
+      `SELECT * FROM projectHealthHistories WHERE projectId IN (${placeholders}) AND date <= ?
+       ORDER BY projectId, date DESC`
+    )
+    .all(...list, day);
+  const notes = db.prepare(`SELECT * FROM projectHealthNotes WHERE projectId IN (${placeholders})`).all(...list);
+
+  const depsByProject = new Map();
+  const projectIdByTask = new Map(tasks.map((task) => [Number(task.id), Number(task.projectId)]));
+  for (const dep of deps) {
+    const projectId = projectIdByTask.get(Number(dep.taskId));
+    if (!projectId) continue;
+    if (!depsByProject.has(projectId)) depsByProject.set(projectId, []);
+    depsByProject.get(projectId).push(dep);
+  }
+  return {
+    projects: new Map(projects.map((row) => [Number(row.id), row])),
+    tasks: groupByProject(tasks),
+    deps: depsByProject,
+    issues: groupByProject(issues),
+    acceptances: groupByProject(acceptances),
+    reports,
+    histories: groupByProject(histories),
+    notes: new Map(notes.map((row) => [Number(row.projectId), row]))
+  };
+}
+
+/**
+ * 请求级健康度数据集：同一请求内多次批量计算（列表上下文 + 摘要装配）共用一次预取。
+ * 缺项目时只补查缺的那部分，已加载数据不再重复查。
+ */
+export function ensureHealthDataset(req, projectIds, date) {
+  const ids = Array.from(
+    new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
+  );
+  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  if (!req) return loadHealthDataset(ids, day);
+  let store = req.__healthDataset;
+  if (!store || store.day !== day) {
+    store = { day, ids: new Set(), data: emptyHealthDataset() };
+    req.__healthDataset = store;
+  }
+  const missing = ids.filter((id) => !store.ids.has(id));
+  if (missing.length) {
+    mergeHealthDataset(store.data, loadHealthDataset(missing, day));
+    for (const id of missing) store.ids.add(id);
+  }
+  return store.data;
 }
 
 function number(value, fallback = 0) {
@@ -139,10 +262,6 @@ function issueLink(issueId) {
   return `/issues/${issueId}`;
 }
 
-function projectHealthNotes(projectId) {
-  return db.prepare('SELECT * FROM projectHealthNotes WHERE projectId = ?').get(projectId) || null;
-}
-
 function closeReasonList(rows, limit = 5) {
   return rows.slice(0, limit).map((row) => ({
     id: row.id,
@@ -168,11 +287,10 @@ function lifecycleHealth(project, progress = 0) {
   return null;
 }
 
-function reportQuality(projectId, date) {
-  const tasks = projectLeafTasks(projectId);
+function reportQuality(tasks, acceptanceRows, reports, reportDay) {
   const names = [
     ...new Set(
-      tasks.flatMap((task) => {
+      (tasks || []).flatMap((task) => {
         const list = [];
         if (task.assignee) list.push(task.assignee);
         try {
@@ -186,20 +304,18 @@ function reportQuality(projectId, date) {
     )
   ];
   const windowDays = Math.max(1, number(config('healthReportWindowDays'), 5));
-  const days = recentWorkdaysEnding(date, windowDays);
+  const days = recentWorkdaysEnding(reportDay, windowDays);
   const expected = names.length * days.length;
   let submitted = 0;
   const memberRows = [];
   if (expected > 0) {
-    const placeholders = names.map(() => '?').join(',');
-    const rows = db
-      .prepare(
-        `SELECT author, reportDate FROM dailyReports
-         WHERE submittedAt IS NOT NULL AND author IN (${placeholders})
-           AND reportDate >= ? AND reportDate <= ?`
-      )
-      .all(...names, days[0], days[days.length - 1]);
-    const submittedSet = new Set(rows.map((row) => `${row.author}|${row.reportDate}`));
+    const daySet = new Set(days);
+    const nameSet = new Set(names);
+    const submittedSet = new Set();
+    for (const row of reports || []) {
+      if (!daySet.has(row.reportDate) || !nameSet.has(row.author)) continue;
+      submittedSet.add(`${row.author}|${row.reportDate}`);
+    }
     submitted = submittedSet.size;
     for (const name of names) {
       const missing = days.filter((day) => !submittedSet.has(`${name}|${day}`));
@@ -222,13 +338,7 @@ function reportQuality(projectId, date) {
   }
   const rate = expected > 0 ? submitted / expected : null;
 
-  const acceptances = db
-    .prepare(
-      `SELECT a.*, t.title AS taskTitle FROM taskAcceptances a
-       JOIN tasks t ON t.id = a.taskId
-       WHERE t.projectId = ?`
-    )
-    .all(projectId);
+  const acceptances = acceptanceRows || [];
   const timelyDays = Math.max(1, number(config('healthAcceptanceTimelyDays'), 3));
   let decided = 0;
   let timely = 0;
@@ -247,10 +357,10 @@ function reportQuality(projectId, date) {
           id: item.taskId,
           title: item.taskTitle,
           detail: `验收等待 ${daysUsed} 个工作日（阈值 ${timelyDays}）`,
-          link: `/acceptances?projectId=${projectId}`
+          link: `/acceptances?projectId=${item.projectId}`
         });
     } else if (item.appliedAt) {
-      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), date);
+      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), reportDay);
       if (waiting > timelyDays) {
         decided += 1;
         lateDrills.push({
@@ -258,7 +368,7 @@ function reportQuality(projectId, date) {
           id: item.taskId,
           title: item.taskTitle,
           detail: `验收已等待 ${waiting} 个工作日，超过阈值 ${timelyDays}`,
-          link: `/acceptances?projectId=${projectId}`
+          link: `/acceptances?projectId=${item.projectId}`
         });
       }
     }
@@ -276,16 +386,11 @@ function reportQuality(projectId, date) {
   };
 }
 
-function riskExposure(projectId, date, criticalTasks) {
+function riskExposure(issuesInput, tasksInput, date, criticalTasks) {
   const weights = { P0: 4, P1: 3, P2: 2, P3: 1 };
-  const issues = db
-    .prepare(
-      `SELECT * FROM issues
-       WHERE projectId = ? AND status IN ('open', 'in_progress')`
-    )
-    .all(projectId);
+  const issues = (issuesInput || []).filter((issue) => ['open', 'in_progress'].includes(issue.status));
   const issuePoints = issues.reduce((sum, issue) => sum + (weights[issue.severity] || 1), 0);
-  const tasks = projectLeafTasks(projectId);
+  const tasks = leafTasksOf(tasksInput || []);
   const blocked = tasks.filter((task) => Number(task.blocked) === 1);
   const blockedCritical = criticalTasks.filter((task) => Number(task.blocked) === 1);
   const overdueCritical = criticalTasks.filter(
@@ -308,7 +413,7 @@ function riskExposure(projectId, date, criticalTasks) {
       id: task.id,
       title: task.title,
       detail: `关键任务阻塞：${task.blocker || '未填写原因'}`,
-      link: taskLink(projectId, task.id)
+      link: taskLink(task.projectId, task.id)
     });
   }
   for (const task of overdueCritical.slice(0, 2)) {
@@ -317,7 +422,7 @@ function riskExposure(projectId, date, criticalTasks) {
       id: task.id,
       title: task.title,
       detail: `关键任务逾期：计划 ${task.dueDate}，确认进度 ${number(task.confirmedProgress)}%`,
-      link: taskLink(projectId, task.id)
+      link: taskLink(task.projectId, task.id)
     });
   }
   return {
@@ -331,42 +436,29 @@ function riskExposure(projectId, date, criticalTasks) {
   };
 }
 
-function previousHistory(projectId, date) {
-  return (
-    db
-      .prepare(
-        `SELECT * FROM projectHealthHistories
-         WHERE projectId = ? AND date < ?
-         ORDER BY date DESC LIMIT 1`
-      )
-      .get(projectId, date) || null
-  );
+/** 已按 projectId、date DESC 预先排序的健康历史；全部在内存中查找 */
+function previousHistoryOf(histories, date) {
+  return (histories || []).find((row) => row.date < date) || null;
 }
 
-function todayHistory(projectId, date) {
-  return db
-    .prepare('SELECT * FROM projectHealthHistories WHERE projectId = ? AND date = ?')
-    .get(projectId, date) || null;
+function todayHistoryOf(histories, date) {
+  return (histories || []).find((row) => row.date === date) || null;
 }
 
-function historyTrend(projectId, date, limit = 10) {
-  return db
-    .prepare(
-      `SELECT date, score, rawLevel, finalLevel FROM projectHealthHistories
-       WHERE projectId = ? AND date <= ?
-       ORDER BY date DESC LIMIT ?`
-    )
-    .all(projectId, date, limit)
+function historyTrendOf(histories, date, limit = 10) {
+  return (histories || [])
+    .filter((row) => row.date <= date)
+    .slice(0, limit)
     .reverse()
     .map((row) => ({ date: row.date, score: row.score, rawLevel: row.rawLevel, level: row.finalLevel }));
 }
 
-function applyStabilization(projectId, date, rawLevel, score) {
-  const existing = todayHistory(projectId, date);
+function applyStabilization(histories, date, rawLevel, score) {
+  const existing = todayHistoryOf(histories, date);
   if (existing && existing.rawLevel === rawLevel) {
-    return { finalLevel: existing.finalLevel, pendingChange: null, previous: previousHistory(projectId, date) };
+    return { finalLevel: existing.finalLevel, pendingChange: null, previous: previousHistoryOf(histories, date) };
   }
-  const previous = previousHistory(projectId, date);
+  const previous = previousHistoryOf(histories, date);
   if (!previous) return { finalLevel: rawLevel, pendingChange: null, previous: null };
   if (rawLevel === previous.finalLevel) {
     return { finalLevel: rawLevel, pendingChange: null, previous };
@@ -395,14 +487,19 @@ function levelWord(level) {
 }
 
 /**
- * 计算项目健康度。record=true 时把当日结果写入历史（供每日快照与手工重算）。
+ * 单项目健康度核心：所有输入来自批内数据集，函数内部不再产生 SQL。
+ * computeProjectHealth / computeProjectHealthBatch 共用同一实现，保证单查与批量 0 差异。
  */
-export function computeProjectHealth(projectOrId, { date, record = false } = {}) {
-  const projectId = typeof projectOrId === 'object' ? projectOrId.id : Number(projectOrId);
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
-  if (!project) return null;
-  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
-  const earned = projectEarnedValue(projectId, day);
+function computeHealthFromDataset(project, day, data, { record = false } = {}) {
+  const projectId = Number(project.id);
+  const allTasks = data.tasks.get(projectId) || [];
+  const tasks = leafTasksOf(allTasks);
+  const deps = data.deps.get(projectId) || [];
+  const issues = data.issues.get(projectId) || [];
+  const acceptanceRows = data.acceptances.get(projectId) || [];
+  const histories = data.histories.get(projectId) || [];
+  const healthNotes = data.notes.get(projectId) || null;
+  const earned = earnedValueFrom(project, allTasks, deps, day);
   const lifecycle = lifecycleHealth(project, earned?.bac > 0 ? (number(earned.ev) / number(earned.bac)) * 100 : 0);
   if (lifecycle) {
     const result = {
@@ -426,10 +523,10 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
       changed: false,
       previousLevel: null,
       dataLow: false,
-      notes: projectHealthNotes(projectId),
+      notes: healthNotes,
       notesRequired: false,
       notesMissing: false,
-      trend: historyTrend(projectId, day),
+      trend: historyTrendOf(histories, day),
       pendingChange: null,
       earned: {
         bac: earned?.bac ?? 0,
@@ -467,7 +564,6 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
     return result;
   }
 
-  const tasks = projectLeafTasks(projectId);
   const criticalIds = new Set(earned?.criticalTaskIds || []);
   const criticalTasks = tasks.filter((task) => criticalIds.has(task.id) || Number(task.isCritical) === 1);
 
@@ -612,7 +708,7 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
   }
 
   // 风险
-  const risk = riskExposure(projectId, day, criticalTasks);
+  const risk = riskExposure(issues, allTasks, day, criticalTasks);
   const riskScored = lowerBetterScore(risk.points, riskBands);
   dimensions.push({
     key: 'risk',
@@ -632,7 +728,7 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
   });
 
   // 数据可信度
-  const quality = reportQuality(projectId, day);
+  const quality = reportQuality(tasks, acceptanceRows, data.reports, day);
   const reportScore = quality.rate == null ? scoreBands()[0] : higherBetterScore(quality.rate, dataBands).score;
   const acceptanceScore =
     quality.acceptance.rate == null ? scoreBands()[0] : higherBetterScore(quality.acceptance.rate, dataBands).score;
@@ -771,7 +867,7 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
     if (rule.level === 'yellow' && rawLevel === 'green') rawLevel = 'yellow';
   }
 
-  const stabilization = applyStabilization(projectId, day, rawLevel, composite);
+  const stabilization = applyStabilization(histories, day, rawLevel, composite);
   const finalLevel = stabilization.finalLevel;
   const meta = LEVEL_META[finalLevel];
 
@@ -789,7 +885,7 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
     .sort((a, b) => b.points - a.points)
     .slice(0, 3);
 
-  const notes = projectHealthNotes(projectId);
+  const notes = healthNotes;
   const rules = {
     weights: Object.fromEntries(
       Object.entries(DIMENSION_META).map(([key, metaItem]) => [key, number(config(metaItem.configKey), 0)])
@@ -834,7 +930,7 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
     notes,
     notesRequired: finalLevel !== 'green',
     notesMissing: finalLevel !== 'green' && !(notes?.deviation && notes?.mitigation),
-    trend: historyTrend(projectId, day),
+    trend: historyTrendOf(histories, day),
     earned: {
       bac: earned?.bac ?? 0,
       pv: earned?.pv ?? 0,
@@ -855,31 +951,39 @@ export function computeProjectHealth(projectOrId, { date, record = false } = {})
 }
 
 /**
+ * 单项目健康度：与批量共用同一数据集与核心算法，仅在入口预取 1 个项目的数据。
+ * record=true 时把当日结果写入历史（供每日快照与手工重算）。
+ */
+export function computeProjectHealth(projectOrId, { date, record = false } = {}) {
+  const projectId = typeof projectOrId === 'object' ? Number(projectOrId.id) : Number(projectOrId);
+  if (!Number.isInteger(projectId) || projectId <= 0) return null;
+  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const data = loadHealthDataset([projectId], day);
+  const project = data.projects.get(projectId);
+  if (!project) return null;
+  return computeHealthFromDataset(project, day, data, { record });
+}
+
+/**
  * 批量健康度：列表页 attention 排序、mine=risk 与 health 筛选使用。
- * - 完成/中止/暂停属于生命周期态，结论与 computeProjectHealth 一致，直接短路，避免五维计算；
- * - 其余项目仍走完整五维计算（PV/里程碑/风险/日报），保证列表与详情同口径。
+ * 8 条 SQL 预取全部输入，逐项目在内存计算；完成/中止/暂停直接短路。
  * 返回 Map<projectId, health>，不写历史快照。
  */
-export function computeProjectHealthBatch(projectIds, date) {
+export function computeProjectHealthBatch(projectIds, date, req = null) {
   const ids = Array.from(
     new Set((projectIds || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const result = new Map();
   if (!ids.length) return result;
-
-  const placeholders = ids.map(() => '?').join(',');
-  const rows = db
-    .prepare(`SELECT id, status FROM projects WHERE id IN (${placeholders})`)
-    .all(...ids);
-  const statusById = new Map(rows.map((row) => [row.id, row.status]));
-
+  const data = ensureHealthDataset(req, ids, day);
   for (const id of ids) {
-    const status = statusById.get(id);
-    if (!status) {
+    const project = data.projects.get(id);
+    if (!project) {
       result.set(id, null);
       continue;
     }
+    const status = project.status;
     const lifecycle =
       status === 'completed'
         ? { score: 100, level: 'green', key: 'completed', label: '已完成', tone: 'success', lifecycle: true }
@@ -892,7 +996,7 @@ export function computeProjectHealthBatch(projectIds, date) {
       result.set(id, { ...lifecycle, notesMissing: false, pendingChange: null });
       continue;
     }
-    result.set(id, computeProjectHealth(id, { date: day }));
+    result.set(id, computeHealthFromDataset(project, day, data));
   }
   return result;
 }

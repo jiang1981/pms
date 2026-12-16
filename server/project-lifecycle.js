@@ -11,6 +11,7 @@ import {
 import { dateRangeLabel, daysBetween, toDateStr } from './date.js';
 import { httpError } from './validate.js';
 import { lockProjectBaseline } from './baseline.js';
+import { auditWrite, emitActivity } from './audit-write.js';
 
 export const PROJECT_TRANSITIONS = {
   planning: ['in_progress'],
@@ -41,13 +42,17 @@ function hasReviewingProjectChange(projectId) {
  * 启动确认优先于变更审批；两者并存时 changeReviewing 作为附加标记返回。
  * 终态不展示变更子状态（变更发起已被终态拦截，避免历史残留造成误导）。
  */
-export function deriveProjectSubState(project) {
+export function deriveProjectSubState(project, hints = {}) {
   if (!project) {
     return { subState: null, subStateLabel: '', subStateTone: 'neutral', changeReviewing: false };
   }
   const status = project.status;
-  const startup = activeStartupRound(project.id);
-  const reviewing = status !== 'completed' && status !== 'aborted' && hasReviewingProjectChange(project.id);
+  // 批量装配传入预取结果，避免逐项目查询；单项目详情不传时保持原查询
+  const startup = hints.startup !== undefined ? hints.startup : activeStartupRound(project.id);
+  const reviewing =
+    hints.reviewing !== undefined
+      ? hints.reviewing
+      : status !== 'completed' && status !== 'aborted' && hasReviewingProjectChange(project.id);
 
   if (status === 'planning') {
     return {
@@ -439,7 +444,7 @@ export function performProjectLaunch(project, actorName, tasks, check) {
 }
 
 /** 发起启动确认：按任务责任人去重建邀请，项目立即进入「进行中 · 启动确认中」。 */
-export function initiateProjectStartup(project, actorName) {
+export function initiateProjectStartup(project, actorName, onBeforeCommit = null) {
   if (activeStartupRound(project.id)) {
     throw httpError(409, '启动确认已在进行中，请等待责任人确认或先撤回本次启动确认');
   }
@@ -502,6 +507,8 @@ export function initiateProjectStartup(project, actorName) {
       performProjectLaunch(project, actorName, tasks, check);
       autoLaunched = true;
     }
+    // 状态迁移的版本、审计与里程碑派生与启动确认同一事务，失败整体回滚
+    if (typeof onBeforeCommit === 'function') onBeforeCommit();
     db.exec('COMMIT');
     // 更新内存中的项目状态，后续通知与返回值使用新状态。
     project.status = 'in_progress';
@@ -704,14 +711,25 @@ export function unfinishedLeaves(tasks) {
   return leafTasks(tasks).filter((task) => Number(task.progress) < 100);
 }
 
-/** 项目完成时，把该项目关联（含合并立项）的需求进度自动推进为「已完成」 */
-export function syncRequirementCompletion(project) {
-  if (project.status !== 'completed') return 0;
-  const ids = new Set(
+/** P2d：关系表优先、旧列兜底，避免回填前后行为分叉 */
+export function projectRequirementIds(project) {
+  const ids = db
+    .prepare('SELECT requirementId FROM projectRequirements WHERE projectId = ?')
+    .all(project.id)
+    .map((row) => Number(row.requirementId))
+    .filter((value) => Number.isInteger(value) && value > 0);
+  if (ids.length) return new Set(ids);
+  return new Set(
     [project.requirementId, ...safeJson(project.mergedRequirementIds, [])]
       .map((value) => Number(value))
       .filter((value) => Number.isFinite(value) && value > 0)
   );
+}
+
+/** 项目完成时，把该项目关联（含合并立项）的需求进度自动推进为「已完成」 */
+export function syncRequirementCompletion(project) {
+  if (project.status !== 'completed') return 0;
+  const ids = projectRequirementIds(project);
   if (!ids.size) return 0;
   const now = new Date().toISOString();
   let count = 0;
@@ -762,11 +780,7 @@ export function notifyReleaseHint(project, operator = '') {
     .prepare('SELECT COUNT(*) AS count FROM softwareVersions WHERE projectId = ?')
     .get(project.id).count;
   if (linked) return 0;
-  const ids = new Set(
-    [project.requirementId, ...safeJson(project.mergedRequirementIds, [])]
-      .map((value) => Number(value))
-      .filter((value) => Number.isFinite(value) && value > 0)
-  );
+  const ids = projectRequirementIds(project);
   const recipients = new Set([project.owner].filter(Boolean));
   for (const id of ids) {
     const proposer = db.prepare('SELECT proposer FROM requirements WHERE id = ?').get(id)?.proposer;
@@ -796,13 +810,44 @@ export function syncProjectAutoComplete(projectId, operator = '') {
   const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(projectId);
   const leaves = leafTasks(tasks);
   if (!leaves.length || leaves.some((task) => Number(task.progress) < 100)) return null;
+  // P2a 修复：有阻塞 Issue 或到期未达成里程碑时不得自动完成，必须转结项审批
+  const blocking = Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM issues WHERE projectId = ? AND type = 'blocker' AND status NOT IN ('resolved', 'closed')"
+      )
+      .get(project.id).count || 0
+  );
+  const unmet = Number(
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM projectMilestones
+         WHERE projectId = ? AND status IN ('planned', 'in_progress') AND dueDate < ?`
+      )
+      .get(project.id, toDateStr()).count || 0
+  );
+  if (blocking || unmet) {
+    return {
+      blocked: true,
+      code: 'AUTO_CLOSE_APPROVAL_REQUIRED',
+      message: `存在 ${blocking} 个阻塞 Issue、${unmet} 个到期未达成里程碑，需转结项审批`,
+      project
+    };
+  }
 
   const now = new Date().toISOString();
-  db.prepare("UPDATE projects SET status = 'completed', completedAt = ?, updatedAt = ? WHERE id = ?").run(
-    now,
-    now,
-    project.id
-  );
+  db.prepare(
+    "UPDATE projects SET status = 'completed', completedAt = ?, statusChangedAt = ?, statusReason = '任务全部完成自动结项', version = version + 1, updatedAt = ? WHERE id = ?"
+  ).run(now, now, now, project.id);
+  emitActivity({
+    scopeType: 'project',
+    scopeId: String(project.id),
+    projectId: project.id,
+    type: 'project.closed',
+    actor: operator || 'system',
+    actorType: operator ? 'user' : 'system',
+    payload: { reason: '全部叶子任务完成自动结项', source: 'auto' }
+  });
   const recipients = new Set([project.owner, ...leaves.flatMap((task) => assigneesOf(task))]);
   for (const recipient of recipients) {
     notify({
@@ -821,4 +866,167 @@ export function syncProjectAutoComplete(projectId, operator = '') {
     notificationCount: recipients.size,
     releaseHint: notifyReleaseHint(finished, operator)
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* P2a 结项 / 中止 / 重启：审批通过后的写回与级联                       */
+/* ------------------------------------------------------------------ */
+
+export const PROJECT_CLOSE_KINDS = {
+  complete: { label: '结项', status: 'completed', event: 'project.closed' },
+  abort: { label: '中止', status: 'aborted', event: 'project.aborted' },
+  restart: { label: '重启', status: 'planning', event: 'project.restarted' }
+};
+
+/** 同一项目其它在途审批（项目变更 / 结项）统一取消，避免审批后再写回旧口径 */
+function cancelSiblingApprovals(projectId, exceptId, reason, now) {
+  const rows = db
+    .prepare(
+      `SELECT id FROM approvalInstances
+       WHERE projectId = ? AND status = 'running' AND flowKey IN ('projectChange', 'projectClose') AND id <> ?`
+    )
+    .all(projectId, Number(exceptId) || 0);
+  for (const row of rows) {
+    db.prepare(
+      `UPDATE approvalInstances SET status = 'cancelled', currentStepKey = NULL, finishedAt = ?, cancelledAt = ?,
+         cancelReason = ?, version = version + 1 WHERE id = ?`
+    ).run(now, now, reason, row.id);
+    db.prepare(
+      "UPDATE approvalNodes SET status = 'cancelled', note = '项目状态已变更，审批终止', updatedAt = ? WHERE instanceId = ? AND status = 'pending'"
+    ).run(now, row.id);
+  }
+  // 旧链路（projectChanges）同步收口，避免详情仍显示「审批中」
+  const legacy = db
+    .prepare("SELECT id FROM projectChanges WHERE projectId = ? AND status = 'reviewing'")
+    .all(projectId);
+  for (const row of legacy) {
+    db.prepare("UPDATE projectChanges SET status = 'withdrawn', finishedAt = ?, applyNote = ? WHERE id = ?").run(
+      now,
+      reason,
+      row.id
+    );
+    db.prepare(
+      "UPDATE projectChangeNodes SET decision = 'cancelled', note = ?, decidedAt = ? WHERE changeId = ? AND decision = 'pending'"
+    ).run(reason, now, row.id);
+  }
+  return rows.length + legacy.length;
+}
+
+/**
+ * 结项 / 中止 / 重启审批通过后的写回（契约 §3.6）。
+ * 由 approval-service 的 projectClose 适配器在审批事务内调用：
+ * 任何一步失败都让整个审批动作回滚。
+ */
+export function applyProjectClose(projectId, kind, { actor = 'system', actorId = null, reason = '', approvalId = null } = {}) {
+  const meta = PROJECT_CLOSE_KINDS[kind];
+  if (!meta) throw new Error(`未知的项目结项类型：${kind}`);
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw new Error('项目不存在');
+  if (project.status === meta.status) {
+    return { project, effects: [`项目已是「${PROJECT_STATUS[meta.status]?.label || meta.status}」`], notified: 0 };
+  }
+
+  const now = new Date().toISOString();
+  const effects = [];
+  const baseline =
+    kind === 'restart'
+      ? {
+          lockedAt: project.baselineLockedAt || null,
+          finishDate: project.baselineFinishDate || null,
+          bacHours: project.baselineBacHours || null
+        }
+      : null;
+
+  if (kind === 'complete') {
+    db.prepare(
+      `UPDATE projects SET status = 'completed', completedAt = ?, statusChangedAt = ?, statusReason = ?,
+         updatedAt = ?, version = version + 1 WHERE id = ?`
+    ).run(now, now, reason, now, project.id);
+    effects.push('项目状态更新为「已完成」');
+  } else if (kind === 'abort') {
+    db.prepare(
+      `UPDATE projects SET status = 'aborted', statusChangedAt = ?, statusReason = ?, updatedAt = ?,
+         version = version + 1 WHERE id = ?`
+    ).run(now, reason, now, project.id);
+    effects.push('项目状态更新为「已中止」');
+    const startups = db
+      .prepare(
+        "UPDATE projectStartupConfirmations SET status = 'cancelled', decidedAt = ? WHERE projectId = ? AND status = 'pending'"
+      )
+      .run(now, project.id).changes;
+    if (Number(startups)) effects.push(`取消 ${startups} 条待确认启动记录`);
+    const acceptances = db
+      .prepare(
+        `UPDATE taskAcceptances SET result = 'cancelled', reason = ?, reviewer = ?, reviewedAt = ?
+         WHERE result = 'pending' AND taskId IN (SELECT id FROM tasks WHERE projectId = ?)`
+      )
+      .run(`项目中止：${reason}`, actor, now, project.id).changes;
+    if (Number(acceptances)) effects.push(`取消 ${acceptances} 条待验收申请`);
+  } else {
+    db.prepare(
+      `UPDATE projects SET status = 'planning', completedAt = NULL, pausedAt = NULL, pauseReason = '',
+         baselineLockedAt = NULL, baselineFinishDate = NULL, baselineBacHours = NULL,
+         statusChangedAt = ?, statusReason = ?, updatedAt = ?, version = version + 1 WHERE id = ?`
+    ).run(now, reason, now, project.id);
+    effects.push('项目回到「规划中」，基线锁已解除，任务与周期保留');
+  }
+
+  const cancelled = cancelSiblingApprovals(project.id, approvalId, `${meta.label}审批通过：${reason || '无补充说明'}`, now);
+  if (cancelled) effects.push(`终止 ${cancelled} 条同项目在途审批`);
+
+  const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+  const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
+
+  if (kind === 'complete') {
+    const synced = syncRequirementCompletion(updated);
+    if (synced) effects.push(`同步 ${synced} 条需求为已完成`);
+    const hint = notifyReleaseHint(updated, actor);
+    if (hint) effects.push(`向上位机发布提醒 ${hint} 人`);
+  }
+
+  const recipients = new Set([project.owner, ...leafTasks(tasks).flatMap((task) => assigneesOf(task))]);
+  recipients.delete(actor);
+  const final = db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id);
+  for (const recipient of recipients) {
+    notify({
+      kind: kind === 'complete' ? 'project_completed' : kind === 'abort' ? 'project_aborted' : 'project_restarted',
+      title: `项目${meta.label}：${final.name}`,
+      body:
+        kind === 'complete'
+          ? `结项审批已通过，项目状态更新为「已完成」。${reason ? `结项说明：${reason}` : ''}`
+          : kind === 'abort'
+            ? `中止审批已通过，项目状态更新为「已中止」，在途验收与启动确认已终止。${reason ? `原因：${reason}` : ''}`
+            : `重启审批已通过，项目回到「规划中」，基线锁已解除，请调整后重新发起启动确认。${reason ? `原因：${reason}` : ''}`,
+      recipient,
+      sender: actor,
+      link: `/projects/${project.id}`,
+      createdAt: now
+    });
+  }
+
+  auditWrite({
+    actor,
+    actorId,
+    actorType: 'user',
+    action: 'project_transition',
+    entityType: 'project',
+    entityId: project.id,
+    target: project.code,
+    detail: `${meta.label}审批通过，状态 ${project.status} → ${meta.status}${reason ? `：${reason}` : ''}`,
+    before: { status: project.status },
+    after: { status: meta.status, kind, approvalId },
+    createdAt: now
+  });
+  emitActivity({
+    scopeType: 'project',
+    scopeId: String(project.id),
+    projectId: project.id,
+    type: meta.event,
+    actor,
+    actorType: 'user',
+    payload: { reason, approvalId, ...(baseline ? { baseline } : {}) },
+    createdAt: now
+  });
+
+  return { project: final, effects, notified: recipients.size };
 }

@@ -413,7 +413,8 @@ export function Modal({
   subtitle,
   children,
   footer,
-  width = 640
+  width = 640,
+  dismissible = true
 }: {
   open: boolean;
   onClose: () => void;
@@ -422,21 +423,35 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** B3：一次性明文等场景禁止遮罩/Esc 关闭 */
+  dismissible?: boolean;
 }) {
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && !dismissible) return;
         if (!next) onClose();
       }}
     >
-      <DialogContent style={{ maxWidth: width }}>
+      <DialogContent
+        style={{ maxWidth: width }}
+        onEscapeKeyDown={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <div>
             <DialogTitle>{title}</DialogTitle>
             {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
           </div>
-          <DialogCloseButton className="-mt-[2px]" />
+          {dismissible ? <DialogCloseButton className="-mt-[2px]" /> : null}
         </DialogHeader>
         <DialogBody>{children}</DialogBody>
         {footer && <DialogFooter>{footer}</DialogFooter>}

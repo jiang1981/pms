@@ -41,6 +41,7 @@ import RequirementForm, { type RequirementFormSubmitInput } from '../components/
 import RequirementFlowModal, { type RequirementFlowMode } from '../components/RequirementFlowModal';
 import type { RequirementFlowBrief } from '../components/RequirementFlowConfig';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
+import TraceLinksPanel from '../components/TraceLinksPanel';
 import DetailKicker from '../components/DetailKicker';
 import RequirementDecisionModal from '../components/RequirementDecisionModal';
 import RequirementReviewTimeline from '../components/RequirementReviewTimeline';
@@ -818,12 +819,15 @@ export default function RequirementDetail() {
       setNoteBusy(false);
     }
   };
-  /** 删除备注 handler */
-  const handleDeleteNote = async (noteId: number) => {
-    if (!confirm('确定删除这条备注？附件文件将一并删除')) return;
+  /** 删除备注 handler：统一走 ConfirmDialog，禁用原生 confirm */
+  const [deleteNoteId, setDeleteNoteId] = useState<number | null>(null);
+  const handleDeleteNote = (noteId: number) => setDeleteNoteId(noteId);
+  const submitDeleteNote = async () => {
+    if (deleteNoteId === null) return;
     try {
-      await api.deleteRequirementNote(noteId);
+      await api.deleteRequirementNote(deleteNoteId);
       toast('备注已删除');
+      setDeleteNoteId(null);
       reload();
     } catch (e: any) {
       toast(e?.message || '删除备注失败');
@@ -1600,6 +1604,12 @@ export default function RequirementDetail() {
               </div>
             )}
           </section>
+
+          <TraceLinksPanel
+            type="requirement"
+            id={requirement.id}
+            types="project,issue,version,approval"
+          />
             </>
           )}
 
@@ -1668,6 +1678,15 @@ export default function RequirementDetail() {
         title="撤回需求"
         confirmText="确认撤回"
         description={`撤回后「${requirement.code}」不再推进评审，已提交的结论仍会留痕；重新发起评审时未走完的节点将作废。`}
+      />
+
+      <ConfirmDialog
+        open={deleteNoteId !== null}
+        onClose={() => setDeleteNoteId(null)}
+        onConfirm={submitDeleteNote}
+        title="删除需求备注"
+        confirmText="删除备注"
+        description="确定删除这条备注？附件文件将一并删除，且不可恢复。"
       />
 
       <RequirementChangeDecisionModal
