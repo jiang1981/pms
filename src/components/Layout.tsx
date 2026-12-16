@@ -15,7 +15,9 @@ import {
   GitBranch,
   HeartPulse,
   Inbox,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Menu,
   Settings,
   Users,
@@ -26,7 +28,7 @@ import { api } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { refreshInbox, useInbox } from '../lib/inbox';
 import { useSession } from '../lib/session';
-import type { WorkspaceTeam } from '../lib/types';
+import type { MenuNode, WorkspaceTeam } from '../lib/types';
 import { Avatar } from './ui';
 
 /** 侧栏细滚动条：6px、透明底、半透明白滑块 */
@@ -175,76 +177,35 @@ type NavEntry = {
   end?: boolean;
   /** 导航缩写 / 黑话的解释，作为 title 与读屏补充说明 */
   hint?: string;
-  /** 任一命中即可显示；不填表示所有角色可见 */
-  permissions?: string[];
-  /** 挂在该一级项下的次级入口 */
   children?: NavEntry[];
 };
 type NavGroup = { key: string; label: string; icon: typeof LayoutDashboard; items: NavEntry[] };
 
-const workbenchNav: NavEntry = { to: '/', label: '工作台', icon: LayoutDashboard, end: true };
-
-// 一级业务入口：五个业务主体各自直达，次级入口挂在对应模块下
-const primaryNav: NavEntry[] = [
-  {
-    to: '/projects',
-    label: '项目',
-    icon: FolderKanban
-  },
-  {
-    to: '/requirements',
-    label: '需求',
-    icon: Inbox
-  },
-  {
-    to: '/daily-reports',
-    label: '日报',
-    hint: '每位成员每天提交的工作日报与工时',
-    icon: BookOpenText,
-    end: true
-  },
-  { to: '/issues', label: 'Issue', hint: '缺陷、风险、阻塞与依赖的跟踪清单', icon: CircleAlert },
-  { to: '/software', label: '上位机', hint: '上位机软件版本与评审发布流程', icon: Cpu },
-  { to: '/notifications', label: '消息', icon: Bell }
-];
-
-const teamNavigation: NavEntry[] = [
-  { to: '/team/cockpit', label: '驾驶舱', icon: Gauge, permissions: ['team:view'] },
-  { to: '/team/health', label: '健康与负荷', icon: HeartPulse, permissions: ['team:view'] },
-  {
-    to: '/team/members',
-    label: '团队成员',
-    icon: UsersRound,
-    permissions: ['team:members', 'system:team']
-  },
-  {
-    to: '/reviews',
-    label: '日报审阅',
-    hint: '按项目集中审阅当日日报，处理异常条目',
-    icon: ClipboardCheck,
-    permissions: ['daily:viewAll', 'project:task']
-  }
-];
-
-const teamGroup: NavGroup = {
-  key: 'team',
-  label: '团队',
-  icon: UsersRound,
-  items: teamNavigation
+/** 服务端菜单的 icon 字符串 → lucide 组件；未知 icon 回落到工作台图标 */
+const MENU_ICONS: Record<string, typeof LayoutDashboard> = {
+  LayoutDashboard,
+  FolderKanban,
+  Inbox,
+  BookOpenText,
+  CircleAlert,
+  Cpu,
+  Bell,
+  UsersRound,
+  Gauge,
+  HeartPulse,
+  Users,
+  ClipboardCheck,
+  Settings,
+  GitBranch
 };
 
-const systemNavigation = [
-  { to: '/system/roles', label: '角色设置', icon: Settings, permission: 'system:role' },
-  { to: '/system/users', label: '用户管理', icon: Users, permission: 'system:user' },
-  { to: '/system/flows', label: '审批流设置', icon: GitBranch, permission: 'system:flow' }
-];
+function iconOf(menu: MenuNode) {
+  return (menu.icon && MENU_ICONS[menu.icon]) || LayoutDashboard;
+}
 
-const systemGroup: NavGroup = {
-  key: 'system',
-  label: '系统',
-  icon: Settings,
-  items: systemNavigation as NavEntry[]
-};
+function isGroup(menu: MenuNode) {
+  return menu.children.length > 0;
+}
 
 function BrandMark({ className = '' }: { className?: string }) {
   return (
@@ -358,11 +319,13 @@ function NavGroupBox({
 }
 
 function IdentitySwitcher() {
-  const { actor, accounts, identity, switchTo, can, profile, permissionGroups } = useSession();
+  const { actor, user, can, profile, permissionGroups, logout } = useSession();
   const navigate = useNavigate();
+  const identity = user?.name || '';
   const inbox = useInbox(identity);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'info' | 'switch'>('info');
+  const [tab, setTab] = useState<'info' | 'account'>('info');
+  const [signingOut, setSigningOut] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -482,13 +445,13 @@ function IdentitySwitcher() {
             </button>
             <button
               role="tab"
-              aria-selected={tab === 'switch'}
+              aria-selected={tab === 'account'}
               className={`rounded-[7px] border-none py-1.5 text-[length:var(--text-meta)] font-semibold transition-[background,color] duration-[160ms] ${
-                tab === 'switch' ? 'bg-[#1f3d35]! text-[var(--accent-50)]!' : 'bg-transparent text-[#93aa9f]'
+                tab === 'account' ? 'bg-[#1f3d35]! text-[var(--accent-50)]!' : 'bg-transparent text-[#93aa9f]'
               }`}
-              onClick={() => setTab('switch')}
+              onClick={() => setTab('account')}
             >
-              切换身份
+              账号与安全
             </button>
           </div>
 
@@ -608,33 +571,59 @@ function IdentitySwitcher() {
           ) : (
             <div className="flex flex-col gap-[13px]">
               <span className="mb-[9px] block text-[length:var(--text-meta)] font-semibold tracking-[0.14em] text-[#8fa79c]">
-                切换身份体验权限
+                账号与安全
               </span>
-              <div className={`flex max-h-[min(320px,38vh)] flex-col gap-[3px] overflow-y-auto ${THIN_SCROLL}`}>
-                {accounts.map((account) => (
-                  <button
-                    key={account.name}
-                    className={`flex w-full items-center gap-[9px] rounded-[9px] border-none p-[6px_7px] text-left text-[#cddad4] transition-[background] duration-[160ms] hover:bg-[rgba(255,255,255,0.06)] ${
-                      account.name === (identity || actor?.name) ? 'bg-[rgba(219,187,126,0.14)]!' : 'bg-transparent'
-                    }`}
-                    onClick={() => {
-                      switchTo(account.name);
+              <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-[9px]">
+                <div>
+                  <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">登录账号</dt>
+                  <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{user?.username || '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">角色</dt>
+                  <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">{user?.roleLabel || '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">部门</dt>
+                  <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">
+                    {profile?.departmentName || '未分配'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[length:var(--text-meta)] font-semibold tracking-[0.1em] text-[#7c948a]">会话</dt>
+                  <dd className="mt-0.5 truncate text-[11px] text-[#dbe6e0]">已登录</dd>
+                </div>
+              </dl>
+              <div className="flex flex-col gap-[5px]">
+                <button
+                  className="flex w-full items-center gap-2 rounded-[9px] border border-solid border-[rgba(255,255,255,0.12)] bg-transparent px-3 py-2 text-left text-[11.5px] font-semibold text-[#cddad4] transition-[background] duration-[160ms] hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--accent-50)]"
+                  onClick={() => {
+                    setOpen(false);
+                    navigate('/change-password');
+                  }}
+                >
+                  <KeyRound size={15} />
+                  修改密码
+                </button>
+                <button
+                  className="flex w-full items-center gap-2 rounded-[9px] border-none bg-[rgba(217,123,123,0.14)] px-3 py-2 text-left text-[11.5px] font-semibold text-[#f0c9c9] transition-[background] duration-[160ms] hover:bg-[rgba(217,123,123,0.24)]"
+                  disabled={signingOut}
+                  onClick={async () => {
+                    setSigningOut(true);
+                    try {
+                      await logout();
+                    } finally {
+                      setSigningOut(false);
                       setOpen(false);
-                    }}
-                  >
-                    <Avatar name={account.name} size={24} />
-                    <div className="flex min-w-0 flex-col gap-px">
-                      <strong className="text-[11.5px] font-semibold text-[#eaf1ed]">{account.name}</strong>
-                      <span className="text-[length:var(--text-meta)] text-[#8ea49a]">{account.roleLabel}</span>
-                    </div>
-                    {account.name === (identity || actor?.name) && (
-                      <Check size={15} className="ml-auto shrink-0 text-[#d9bd85]" />
-                    )}
-                  </button>
-                ))}
+                      navigate('/login', { replace: true });
+                    }
+                  }}
+                >
+                  <LogOut size={15} />
+                  {signingOut ? '正在退出…' : '退出登录'}
+                </button>
               </div>
-              <p className="mt-2.5 text-[length:var(--text-meta)] leading-[1.6] text-[#728b80]">
-                演示环境以身份切换代替登录，权限与工作台内容会随角色变化。
+              <p className="mt-1 text-[length:var(--text-meta)] leading-[1.6] text-[#728b80]">
+                身份由服务端会话确定，权限与工作台内容随账号角色变化。
               </p>
             </div>
           )}
@@ -665,65 +654,33 @@ function IdentitySwitcher() {
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const { can, identity } = useSession();
+  const { menus, identity } = useSession();
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
 
-  // 权限过滤：一级项及其子项、团队 & 系统组
-  const filterNavEntry = (item: NavEntry): NavEntry | null => {
-    if (item.permissions && !item.permissions.some((permission) => can(permission))) return null;
-    const children = item.children
-      ?.map(filterNavEntry)
-      .filter((child): child is NavEntry => child !== null);
-    return { ...item, children };
-  };
-  const primaryNavFiltered = useMemo(
-    () => primaryNav.map(filterNavEntry).filter((item): item is NavEntry => item !== null),
-    [can, identity]
-  );
-  const teamItems = useMemo(
-    () =>
-      teamNavigation.filter(
-        (item) => !item.permissions || item.permissions.some((permission) => can(permission))
-      ),
-    [can, identity]
-  );
-  const systemItems = useMemo(
-    () => systemNavigation.filter((item) => can(item.permission)) as NavEntry[],
-    [can, identity]
-  );
-
-  const teamGroupFiltered: NavGroup = useMemo(
-    () => ({ ...teamGroup, items: teamItems }),
-    [teamItems]
-  );
-  const systemGroupFiltered: NavGroup = useMemo(
-    () => ({ ...systemGroup, items: systemItems }),
-    [systemItems]
-  );
-
-  // 合并所有分组 + 路由前缀 → group key 映射
-  const allGroups: NavGroup[] = useMemo(() => {
-    const groups: NavGroup[] = [];
-    if (teamItems.length > 0) groups.push(teamGroupFiltered);
-    if (systemItems.length > 0) groups.push(systemGroupFiltered);
-    return groups;
-  }, [teamItems, systemItems, teamGroupFiltered, systemGroupFiltered]);
+  // 导航完全由服务端菜单下发：一级直达项按 sortOrder 排在前面，带子项的一级项渲染为可折叠分组
+  const topMenus = useMemo(() => menus.filter((menu) => !menu.parentKey), [menus]);
+  const directMenus = useMemo(() => topMenus.filter((menu) => !isGroup(menu)), [topMenus]);
+  const groupMenus = useMemo(() => topMenus.filter(isGroup), [topMenus]);
 
   const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set<string>());
 
-  // active → group：当前路径前缀命中某个 group 的子项时，自动展开该组
+  // active → group：当前路径命中某个分组的子项时，自动展开该组
   useEffect(() => {
     const path = location.pathname;
-    const matchedKey = allGroups.find((g) => g.items.some((item) => path === item.to || path.startsWith(`${item.to}/`)))?.key;
-    if (!matchedKey) return;
-    setOpenedGroups((prev) => (prev.has(matchedKey) ? prev : new Set(prev).add(matchedKey)));
-  }, [location.pathname, allGroups]);
+    const matched = groupMenus.find((group) =>
+      group.children.some(
+        (child) => child.path && (path === child.path || path.startsWith(`${child.path}/`))
+      )
+    );
+    if (!matched) return;
+    setOpenedGroups((prev) => (prev.has(matched.key) ? prev : new Set(prev).add(matched.key)));
+  }, [location.pathname, groupMenus]);
 
-  // 路由或身份切换时收起移动端抽屉；分组折叠不触发
+  // 路由变化时收起移动端抽屉；分组折叠不触发
   useEffect(() => {
     setMobileOpen(false);
-  }, [location.pathname, identity]);
+  }, [location.pathname]);
 
   // 移动抽屉打开时支持 Esc 关闭，焦点不会停在画布外的菜单项上
   useEffect(() => {
@@ -749,12 +706,38 @@ export default function Layout() {
     refreshInbox(identity);
   }, [location.pathname, identity]);
 
-  const renderGroup = (group: NavGroup) => {
-    if (group.items.length === 0) return null;
+  const badgeOf = (path: string | null) => (path === '/notifications' ? unread : undefined);
+
+  const renderDirect = (menu: MenuNode) => {
+    if (!menu.path) return null;
+    return (
+      <NavItem
+        key={menu.key}
+        to={menu.path}
+        label={menu.label}
+        icon={iconOf(menu)}
+        end={menu.path === '/'}
+        badge={badgeOf(menu.path)}
+      />
+    );
+  };
+
+  const renderGroup = (menu: MenuNode) => {
+    const children = menu.children.filter((child) => child.path);
+    if (!children.length) return null;
+    const group: NavGroup = {
+      key: menu.key,
+      label: menu.label,
+      icon: iconOf(menu),
+      items: children.map((child) => ({
+        to: child.path as string,
+        label: child.label,
+        icon: iconOf(child),
+        end: child.path === '/'
+      }))
+    };
     const activeChild = group.items.find(
-      (item) =>
-        location.pathname === item.to ||
-        (!item.end && location.pathname.startsWith(`${item.to}/`))
+      (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
     )?.to;
     return (
       <NavGroupBox
@@ -771,9 +754,8 @@ export default function Layout() {
             label={item.label}
             icon={item.icon}
             end={item.end}
-            hint={item.hint}
             sub
-            badge={item.to === '/notifications' ? unread : undefined}
+            badge={badgeOf(item.to)}
           />
         ))}
       </NavGroupBox>
@@ -820,38 +802,15 @@ export default function Layout() {
           <span className="mb-1.5 px-3 text-[length:var(--text-meta)] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
             工作空间
           </span>
-          <NavItem
-            to={workbenchNav.to}
-            label={workbenchNav.label}
-            icon={workbenchNav.icon}
-            end={workbenchNav.end}
-          />
-          {primaryNavFiltered.map((item) => (
-            <div key={item.to} className="flex flex-col gap-0.5">
-              <NavItem
-                to={item.to}
-                label={item.label}
-                icon={item.icon}
-                end={item.end}
-                hint={item.hint}
-                badge={item.to === '/notifications' ? unread : undefined}
-              />
-              {item.children?.map((child) => (
-                <NavItem
-                  key={child.to}
-                  to={child.to}
-                  label={child.label}
-                  icon={child.icon}
-                  end={child.end}
-                  hint={child.hint}
-                  sub
-                  stacked
-                />
-              ))}
-            </div>
-          ))}
-          {renderGroup(teamGroupFiltered)}
-          {renderGroup(systemGroupFiltered)}
+          {directMenus.length || groupMenus.length ? (
+            <>
+              {directMenus.map(renderDirect)}
+              {groupMenus.map(renderGroup)}
+            </>
+          ) : (
+            // 菜单接口异常时的兜底：至少保留工作台入口，避免整栏空白
+            <NavItem to="/" label="工作台" icon={LayoutDashboard} end />
+          )}
         </nav>
 
         <div className="border-x-0 border-t border-b-0 border-solid border-[rgba(255,255,255,0.075)] px-1 pt-3.5 [@media(max-height:820px)]:pt-2">

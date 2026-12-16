@@ -70,7 +70,10 @@ export const PERMISSION_GROUPS = [
       { key: 'system:role', label: '角色与权限设置', hint: '调整角色权限矩阵、新建自定义角色' },
       { key: 'system:user', label: '成员账号管理', hint: '分配角色、启用或停用账号' },
       { key: 'system:team', label: '部门与团队管理', hint: '建立部门、为部门创建团队并跨部门调整归属' },
-      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布的角色链路与证据要求' },
+      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布与验收的节点链路与证据要求' },
+      { key: 'system:menu', label: '菜单管理', hint: '维护导航树、排序与可见性' },
+      { key: 'system:token', label: '令牌管理', hint: '查看并吊销全部用户的 API 令牌' },
+      { key: 'system:notify', label: '通知管理', hint: '维护通知模板、偏好与发件箱死信' },
       { key: 'system:audit', label: '查看配置留痕', hint: '查看权限变更历史' }
     ]
   }
@@ -87,12 +90,18 @@ PERMISSION_GROUPS.forEach((group) => {
   });
 });
 
-/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖 */
-export const DATA_SCOPE_KEYS = ['all', 'owned', 'involved', 'self'];
-export const DEFAULT_DATA_SCOPE = 'involved';
+/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖（P1 五档） */
+export const DATA_SCOPE_KEYS = ['all', 'departmentAndSub', 'department', 'project', 'self'];
+export const DEFAULT_DATA_SCOPE = 'project';
+
+/** 旧档位映射：involved→project、owned→self；非法值回落 project */
+export const DATA_SCOPE_ALIASES = { involved: 'project', owned: 'self' };
 
 export function normalizeDataScope(input, fallback = DEFAULT_DATA_SCOPE) {
-  return DATA_SCOPE_KEYS.includes(input) ? input : fallback;
+  const value = String(input || '');
+  const mapped = DATA_SCOPE_ALIASES[value] || value;
+  if (DATA_SCOPE_KEYS.includes(mapped)) return mapped;
+  return DATA_SCOPE_KEYS.includes(fallback) ? fallback : DEFAULT_DATA_SCOPE;
 }
 
 /** 全局可见权限由内置角色承载，不在可勾选权限清单中展示 */
@@ -123,15 +132,14 @@ export function normalizeRolePermissions(input, current = null) {
   return Array.from(new Set([...permissions, ...existingGlobal]));
 }
 
-/** 首次增加 dataScope 列时执行一次：内置全局角色与历史持有 project:viewAll 的角色映射为 all */
+/** 首次增加 dataScope 列时执行一次：系统管理员为 all，团队管理为本部门，其余 involved */
 export function migrateRoleDataScopes(db, now = new Date().toISOString()) {
   const rows = db.prepare('SELECT id, key, permissions FROM systemRoles').all();
   for (const row of rows) {
     const permissions = normalizePermissions(row.permissions);
-    const scope =
-      row.key === 'teamManager' || row.key === 'admin' || permissions.includes('project:viewAll')
-        ? 'all'
-        : 'involved';
+    let scope = 'involved';
+    if (row.key === 'teamManager') scope = 'department';
+    else if (row.key === 'admin' || permissions.includes('project:viewAll')) scope = 'all';
     db.prepare('UPDATE systemRoles SET dataScope = ?, updatedAt = ? WHERE id = ?').run(scope, now, row.id);
   }
 }
@@ -154,8 +162,8 @@ export const BUILTIN_ROLES = [
   {
     key: 'teamManager',
     label: '团队管理',
-    dataScope: 'all',
-    description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看团队口径的经营驾驶舱。',
+    dataScope: 'department',
+    description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看本部门口径的经营驾驶舱。',
     permissions: [
       'requirement:create',
       'requirement:review',
