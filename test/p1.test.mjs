@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { statusUpdateWindowAt } from '../server/status-window.js';
 
 /**
  * P1a 后端冒烟（契约 pms-p1-system-contract §8.3 / approval-engine §14 核心路径）：
@@ -2135,3 +2136,211 @@ test('P2a-L4/L6：账号数口径自洽，菜单图标白名单下发', async ()
   await execSql("DELETE FROM menus WHERE key = 'p2a-icon-test'");
 });
 
+
+test('P2b-M1：里程碑派生幂等、任务改名同步、启动自动派生', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2B-M1', { owner });
+  // 第二个一级任务 + 一个子任务（子任务走最近一级祖先归属）
+  await execSql(
+    `INSERT INTO tasks (projectId, parentId, title, assignee, assignees, priority, estimateDays, startDate, dueDate, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, NULL, 'P2B-M1 阶段二', '${owner}', '["${owner}"]', 'P2', 4, '2026-12-01', '2027-02-10', 0, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+     INSERT INTO tasks (projectId, parentId, title, assignee, assignees, priority, estimateDays, startDate, dueDate, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, last_insert_rowid(), 'P2B-M1 子任务', '${owner}', '["${owner}"]', 'P2', 2, '2026-12-01', '2027-01-20', 0, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');`
+  );
+
+  const first = await api(`/api/projects/${projectId}/milestones/derive`, { method: 'POST', body: {} });
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal(first.json.created, 2);
+  assert.equal(first.json.items.length, 2);
+  const second = await api(`/api/projects/${projectId}/milestones/derive`, { method: 'POST', body: {} });
+  assert.equal(second.json.created, 0);
+  assert.equal(second.json.items.length, 2, '连跑不应新增里程碑');
+
+  // 一级任务改名/改期 → 派生里程碑同步，名称/日期不可直接改
+  await execSql(
+    `UPDATE tasks SET title = 'P2B-M1 阶段一（改）', dueDate = '2027-01-25' WHERE projectId = ${projectId} AND parentId IS NULL AND id = (SELECT MIN(id) FROM tasks WHERE projectId = ${projectId} AND parentId IS NULL)`
+  );
+  const synced = await api(`/api/projects/${projectId}/milestones/derive`, { method: 'POST', body: {} });
+  assert.equal(synced.status, 200);
+  assert.ok(synced.json.updated >= 1, JSON.stringify(synced.json));
+  const syncedNames = synced.json.items.map((item) => item.name);
+  assert.ok(syncedNames.includes('P2B-M1 阶段一（改）'));
+
+  const derived = synced.json.items.find((item) => item.source === 'derived');
+  const readonly = await api(`/api/projects/${projectId}/milestones/${derived.id}`, {
+    method: 'PATCH',
+    body: { name: '直接改派生名称' }
+  });
+  assert.equal(readonly.status, 409);
+  assert.equal(readonly.json.code, 'MILESTONE_DERIVED_READONLY');
+
+  // 首次启动自动派生
+  const startProject = await insertP2aProject('P2B-M1-START', { owner });
+  const started = await api(`/api/projects/${startProject}/transition`, { method: 'POST', body: { action: 'start' } });
+  assert.equal(started.status, 200, JSON.stringify(started.json));
+  const auto = await api(`/api/projects/${startProject}/milestones`);
+  assert.equal(auto.status, 200);
+  assert.equal(auto.json.items.length, 1, '启动时应自动派生一级任务里程碑');
+});
+
+test('P2b-M2：里程碑进度按关联叶子 BAC 加权，不进入项目进度', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2B-M2', { owner, status: 'in_progress' });
+  await execSql(
+    `UPDATE tasks SET bacHours = 10, confirmedProgress = 50, progress = 50, status = 'in_progress' WHERE projectId = ${projectId};
+     INSERT INTO tasks (projectId, parentId, title, assignee, assignees, priority, estimateDays, bacHours, confirmedProgress, progress, startDate, dueDate, status, createdAt, updatedAt)
+     VALUES (${projectId}, NULL, 'P2B-M2 验收完成阶段', '${owner}', '["${owner}"]', 'P2', 4, 30, 100, 100, '2026-12-01', '2027-02-10', 'done', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');`
+  );
+  const metricsBefore = await api(`/api/projects/${projectId}/metrics`);
+  const derive = await api(`/api/projects/${projectId}/milestones/derive`, { method: 'POST', body: {} });
+  assert.equal(derive.status, 200, JSON.stringify(derive.json));
+  const byName = new Map(derive.json.items.map((item) => [item.name, item]));
+  assert.equal(byName.get('P2B-M2 叶子任务').progress, 50);
+  assert.equal(byName.get('P2B-M2 验收完成阶段').progress, 100);
+  const metricsAfter = await api(`/api/projects/${projectId}/metrics`);
+  assert.equal(
+    metricsAfter.json.metrics.confirmedProgress,
+    metricsBefore.json.metrics.confirmedProgress,
+    '里程碑派生前后项目进度必须相等'
+  );
+});
+
+test('P2b-M3：里程碑达成需全部叶子验收 + 负责人点检，点检追加上限', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2B-M3', { owner, status: 'in_progress' });
+  const derive = await api(`/api/projects/${projectId}/milestones/derive`, { method: 'POST', body: {} });
+  assert.equal(derive.status, 200);
+  const milestone = derive.json.items[0];
+
+  const onTrack = await api(`/api/projects/${projectId}/milestones/${milestone.id}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'on_track', confidence: 'high', note: '本周完成联调' }
+  });
+  assert.equal(onTrack.status, 201, JSON.stringify(onTrack.json));
+  const duplicate = await api(`/api/projects/${projectId}/milestones/${milestone.id}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'on_track', note: '重复点检' }
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.json.code, 'CHECKPOINT_DUPLICATE');
+
+  const notReady = await api(`/api/projects/${projectId}/milestones/${milestone.id}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'achieved', note: '未验收先达成' }
+  });
+  assert.equal(notReady.status, 409);
+  assert.equal(notReady.json.code, 'MILESTONE_NOT_READY');
+
+  await execSql(
+    `UPDATE tasks SET progress = 100, confirmedProgress = 100, status = 'done' WHERE projectId = ${projectId}`
+  );
+  // 同一天同一人已点检，先清理上一条以便验证达成留痕
+  await execSql(`DELETE FROM milestoneCheckpoints WHERE milestoneId = ${milestone.id}`);
+  const achieved = await api(`/api/projects/${projectId}/milestones/${milestone.id}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'achieved', confidence: 'high', note: '全部验收通过' }
+  });
+  assert.equal(achieved.status, 201, JSON.stringify(achieved.json));
+  assert.equal(achieved.json.milestone.status, 'achieved');
+  assert.ok(achieved.json.milestone.actualDate);
+  assert.equal(achieved.json.milestone.achievedBy, owner);
+
+  const frozen = await api(`/api/projects/${projectId}/milestones/${milestone.id}/checkpoints`, {
+    method: 'POST',
+    body: { result: 'on_track', note: '达成后再点检' }
+  });
+  assert.equal(frozen.status, 409);
+  assert.equal(frozen.json.code, 'MILESTONE_ACHIEVED_LOCKED');
+
+  const events = await querySql(
+    `SELECT type FROM activityEvents WHERE projectId = ${projectId} AND type IN ('milestone.checkpoint','milestone.achieved')`
+  );
+  assert.ok(events.length >= 2, '点检与达成均应写事件');
+  const audits = await querySql(
+    `SELECT COUNT(*) AS count FROM systemAuditLogs WHERE entityType = 'milestone' AND action = 'milestone_checkpoint'`
+  );
+  assert.ok(Number(audits[0].count) >= 1, '点检应写审计');
+});
+
+test('P2b-S1：周状态截止口径、同周覆盖 revision 与事件/审计', async () => {
+  // 周五 18:00 前不逾期；周五 18:00 后期望未更新；周一 09:00 后逾期
+  const wednesday = statusUpdateWindowAt(new Date('2026-12-16T10:00:00'));
+  assert.equal(wednesday.due, false);
+  assert.equal(wednesday.overdue, false);
+  const fridayEarly = statusUpdateWindowAt(new Date('2026-12-18T17:00:00'));
+  assert.equal(fridayEarly.due, false);
+  const fridayLate = statusUpdateWindowAt(new Date('2026-12-18T18:30:00'));
+  assert.equal(fridayLate.due, true);
+  assert.equal(fridayLate.overdue, false);
+  const mondayLate = statusUpdateWindowAt(new Date('2026-12-21T09:30:00'));
+  assert.equal(mondayLate.overdue, true);
+
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2B-S1', { owner, status: 'in_progress' });
+  const short = await api(`/api/projects/${projectId}/status-updates`, {
+    method: 'POST',
+    body: { state: 'on_track', summary: '太快' }
+  });
+  assert.equal(short.status, 400);
+  assert.equal(short.json.code, 'STATUS_UPDATE_REQUIRED');
+
+  const created = await api(`/api/projects/${projectId}/status-updates`, {
+    method: 'POST',
+    body: { state: 'at_risk', summary: '接口联调受供应商排期影响，本周延迟两天', risks: '供应商排期', nextSteps: '周一升级协调' }
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.json));
+  assert.equal(created.json.item.revision, 1);
+  const updated = await api(`/api/projects/${projectId}/status-updates`, {
+    method: 'POST',
+    body: { state: 'on_track', summary: '供应商已确认排期，本周按计划推进', nextSteps: '保持每日同步' }
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.json));
+  assert.equal(updated.json.item.revision, 2);
+  assert.equal(updated.json.item.periodStart, created.json.item.periodStart);
+
+  const latest = await api(`/api/projects/${projectId}/status-updates?scope=latest`);
+  assert.equal(latest.json.summary.latestState, 'on_track');
+  const history = await api(`/api/projects/${projectId}/status-updates?scope=history`);
+  assert.equal(history.json.total, 1, '同一周覆盖不新增行');
+
+  const detail = await api(`/api/projects/${projectId}?full=1`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.json.summary.statusUpdate.latestState, 'on_track');
+  assert.ok(detail.json.summary.statusUpdate.periodStart);
+  assert.ok(detail.json.summary.milestoneStats);
+
+  const events = await querySql(
+    `SELECT payload FROM activityEvents WHERE projectId = ${projectId} AND type = 'project.status_update' ORDER BY id`
+  );
+  assert.equal(events.length, 2);
+  const audits = await querySql(
+    `SELECT COUNT(*) AS count FROM systemAuditLogs WHERE entityType = 'project' AND entityId = ${projectId} AND action = 'project_status_update'`
+  );
+  assert.equal(Number(audits[0].count), 2);
+});
+
+test('P2b-P1：里程碑与周状态写权限仅负责人/设置权限，成员只读', async () => {
+  const owner = await adminDisplayName();
+  const projectId = await insertP2aProject('P2B-P1', { owner, status: 'in_progress' });
+  const guest = await createUser('P2B访客', 'guest');
+  await execSql(
+    `INSERT INTO projectMembers (projectId, userName, role, addedBy, createdAt, updatedAt)
+     VALUES (${projectId}, 'P2B访客', 'member', '${owner}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  await withUser(guest, async () => {
+    const read = await api(`/api/projects/${projectId}/milestones`);
+    assert.equal(read.status, 200, JSON.stringify(read.json));
+    const create = await api(`/api/projects/${projectId}/milestones`, {
+      method: 'POST',
+      body: { name: '访客创建的里程碑', dueDate: '2027-01-10' }
+    });
+    assert.equal(create.status, 403);
+    assert.equal(create.json.code, 'FORBIDDEN');
+    const status = await api(`/api/projects/${projectId}/status-updates`, {
+      method: 'POST',
+      body: { state: 'on_track', summary: '访客尝试更新项目周状态内容' }
+    });
+    assert.equal(status.status, 403);
+    assert.equal(status.json.code, 'FORBIDDEN');
+  });
+});

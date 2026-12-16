@@ -397,6 +397,7 @@ export interface Task {
   isCritical?: boolean;
   source?: 'plan' | 'ad_hoc';
   acceptanceStatus?: AcceptanceStatus;
+  milestoneId?: number | null;
   checklist?: TaskChecklistItem[];
   dependencies?: TaskDependency[];
   workAssignees?: TaskWorkAssignee[];
@@ -1823,6 +1824,114 @@ export interface PendingRequirementChange {
   requirementTitle: string;
 }
 
+export type MilestoneStatus = 'planned' | 'in_progress' | 'achieved' | 'missed' | 'cancelled';
+export type MilestoneConfidence = 'high' | 'medium' | 'low';
+export type CheckpointResult = 'on_track' | 'at_risk' | 'achieved' | 'missed';
+
+export interface MilestoneCheckpoint {
+  id: number;
+  milestoneId: number;
+  projectId: number;
+  checkDate: string;
+  result: CheckpointResult;
+  confidence: MilestoneConfidence;
+  progressSnapshot: number;
+  note: string;
+  actions: string;
+  actor: string;
+  actorId: number | null;
+  source: string;
+  createdAt: string;
+}
+
+export interface ProjectMilestone {
+  id: number;
+  projectId: number;
+  name: string;
+  description: string;
+  status: MilestoneStatus;
+  source: 'derived' | 'manual';
+  derivedTaskId: number | null;
+  dueDate: string | null;
+  baselineDate: string | null;
+  actualDate: string | null;
+  owner: string;
+  weight: number;
+  confidence: MilestoneConfidence;
+  sortOrder: number;
+  progress: number;
+  leafCount: number;
+  acceptedCount: number;
+  leafTasks: {
+    id: number;
+    title: string;
+    status: string;
+    assignee: string;
+    confirmedProgress: number;
+    dueDate: string | null;
+  }[];
+  lastCheckpoint: Pick<MilestoneCheckpoint, 'checkDate' | 'result' | 'confidence' | 'actor' | 'note'> | null;
+  checkinDue: string;
+  nextAction: string;
+  note: string;
+  achievedAt: string | null;
+  achievedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MilestoneListPayload {
+  items: ProjectMilestone[];
+  summary: {
+    total: number;
+    achieved: number;
+    missed: number;
+    dueSoon: number;
+    nextDueDate: string | null;
+    nextName: string | null;
+  };
+}
+
+export interface ProjectStatusUpdate {
+  id: number;
+  projectId: number;
+  periodStart: string;
+  periodEnd: string;
+  state: 'on_track' | 'at_risk' | 'off_track';
+  summary: string;
+  risks: string;
+  nextSteps: string;
+  healthSource: string;
+  narrativeState: string;
+  actor: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StatusUpdateSummary {
+  latestState: ProjectStatusUpdate['state'] | null;
+  latestSummary: string;
+  updatedAt: string | null;
+  due: boolean;
+  overdue: boolean;
+  periodStart: string;
+  periodEnd: string;
+  expectedAt: string;
+  latest: {
+    state: ProjectStatusUpdate['state'];
+    summary: string;
+    periodStart: string;
+    updatedAt: string;
+  } | null;
+}
+
+export interface ProjectStatusUpdatePayload {
+  item: ProjectStatusUpdate | null;
+  window: { periodStart: string; periodEnd: string; expectedAt: string; overdueAt: string; due: boolean; overdue: boolean };
+  summary: StatusUpdateSummary;
+}
+
 export interface ProjectSummaryView {
   id: number;
   code: string;
@@ -1839,8 +1948,16 @@ export interface ProjectSummaryView {
   progress: { confirmed: number; self: number; expected: number | null };
   health?: { tone: string; label: string; score?: number } | null;
   taskStats?: { total: number; done: number; overdue: number };
-  milestoneStats?: { total: number; achieved: number; missed: number; dueSoon: number };
+  milestoneStats?: {
+    total: number;
+    achieved: number;
+    missed: number;
+    dueSoon: number;
+    nextDueDate?: string | null;
+    nextName?: string | null;
+  };
   issueStats?: { open: number; blocking: number; overdue: number; p0p1: number };
+  statusUpdate?: StatusUpdateSummary;
   verdict?: { tone: string; label: string; title: string; detail: string };
   nextActions?: { key: string; label: string; href: string; tone: string }[];
   capabilities?: Record<string, boolean>;

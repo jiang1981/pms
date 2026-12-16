@@ -12,13 +12,15 @@ import {
   initiateProjectStartup,
   launchCheck
 } from './project-lifecycle.js';
+import { deriveMilestones } from './milestone-service.js';
 
 /**
- * P2a 项目状态机（契约 §3）：
+ * P2a/P2b 项目状态机（契约 §3）：
  * 8 个动作统一收口到 POST /api/projects/:id/transition。
  * - direct：start / pause / resume，事务内校验 → 写状态 → 审计/事件；
  * - approval：complete / abort / restart 走 projectClose；change_* 走 projectChange；
- * - 页面只渲染服务端下发的 actions/capabilities，不复刻规则。
+ * - 页面只渲染服务端下发的 actions/capabilities，不复刻规则；
+ * - P2b：首次启动时按一级任务派生里程碑。
  */
 
 export const PROJECT_ACTIONS = [
@@ -370,6 +372,17 @@ export function executeTransition(req, project, body = {}, deps = {}) {
     const check = launchCheck(project, tasks);
     if (!check.ok) throw fail(409, 'LAUNCH_CHECK_FAILED', `启动检测未通过：${check.errors.join('；')}`, { errors: check.errors });
     const result = initiateProjectStartup(project, req.actorName);
+    // P2b：首次启动按一级任务派生里程碑；派生失败不阻断启动，由手动「从任务生成」兜底
+    try {
+      deriveMilestones(project.id, {
+        actor: req.actorName,
+        actorId: req.user?.id ?? null,
+        requestId: contextOf(req).requestId,
+        ip: contextOf(req).ip
+      });
+    } catch (error) {
+      console.error('[milestone] 启动派生失败：', error?.message || error);
+    }
     // 启动确认由 project-lifecycle 写状态，这里补乐观锁版本，保证 start 也参与并发控制
     db.prepare(
       "UPDATE projects SET statusChangedAt = ?, statusReason = '发起启动确认', version = version + 1, updatedAt = ? WHERE id = ?"

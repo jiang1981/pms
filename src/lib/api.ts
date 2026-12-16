@@ -33,6 +33,11 @@ import type {
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
+  ProjectMilestone,
+  MilestoneCheckpoint,
+  MilestoneListPayload,
+  ProjectStatusUpdatePayload,
+  ProjectStatusUpdate,
   ProjectDocument,
   ProjectListQuery,
   ProjectListResponse,
@@ -300,6 +305,8 @@ export interface TaskInput {
   deliverableUrl?: string;
   isCritical?: boolean;
   source?: 'plan' | 'ad_hoc';
+  blocked?: boolean;
+  blocker?: string;
   checklist?: TaskChecklistInput[];
   dependsOn?: number[];
 }
@@ -824,6 +831,76 @@ export const api = {
   updateTask: (id: number, input: TaskInput) =>
     request<{ task: Task }>(`/api/tasks/${id}`, json('PATCH', input)),
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
+  getMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload>(`/api/projects/${projectId}/milestones`),
+  deriveMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload & { created: number; updated: number }>(
+      `/api/projects/${projectId}/milestones/derive`,
+      json('POST', {})
+    ),
+  createMilestone: (
+    projectId: number | string,
+    input: {
+      name: string;
+      dueDate?: string;
+      description?: string;
+      owner?: string;
+      weight?: number;
+      confidence?: string;
+      note?: string;
+    }
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones`,
+      json('POST', input)
+    ),
+  updateMilestone: (
+    projectId: number | string,
+    milestoneId: number,
+    input: Partial<{
+      name: string;
+      dueDate: string | null;
+      description: string;
+      owner: string;
+      weight: number;
+      confidence: string;
+      note: string;
+    }>
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('PATCH', input)
+    ),
+  deleteMilestone: (projectId: number | string, milestoneId: number) =>
+    request<{ deleted: boolean; milestone: ProjectMilestone | null }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('DELETE')
+    ),
+  getMilestoneCheckpoints: (projectId: number | string, milestoneId: number) =>
+    request<{ items: MilestoneCheckpoint[]; total: number }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`
+    ),
+  addMilestoneCheckpoint: (
+    projectId: number | string,
+    milestoneId: number,
+    input: { result: string; confidence?: string; note?: string; actions?: string; source?: string }
+  ) =>
+    request<{ checkpoint: MilestoneCheckpoint; milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`,
+      json('POST', input)
+    ),
+  getStatusUpdates: (projectId: number | string, scope: 'latest' | 'history' = 'latest') =>
+    request<
+      ProjectStatusUpdatePayload | { items: ProjectStatusUpdate[]; total: number; window: ProjectStatusUpdatePayload['window'] }
+    >(`/api/projects/${projectId}/status-updates?scope=${scope}`),
+  saveStatusUpdate: (
+    projectId: number | string,
+    input: { state: string; summary: string; risks?: string; nextSteps?: string; periodStart?: string }
+  ) =>
+    request<ProjectStatusUpdatePayload>(
+      `/api/projects/${projectId}/status-updates`,
+      json('POST', input)
+    ),
   getProjectMetrics: (projectId: number | string) =>
     request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
   getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {

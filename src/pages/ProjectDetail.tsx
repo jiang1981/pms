@@ -77,7 +77,10 @@ import type {
   RequirementReviewNode,
   Task,
   TaskStatus,
-  Tone
+  Tone,
+  ProjectMilestone,
+  MilestoneCheckpoint,
+  ProjectStatusUpdate
 } from '../lib/types';
 import TaskFormModal from '../components/TaskFormModal';
 import IssueFormModal from '../components/IssueFormModal';
@@ -85,6 +88,7 @@ import ProjectDocumentModal from '../components/ProjectDocumentModal';
 import LaunchProjectModal from '../components/LaunchProjectModal';
 import ProjectChangeModal from '../components/ProjectChangeModal';
 import ChangeDecisionModal from '../components/ChangeDecisionModal';
+import ReportEditorModal from '../components/ReportEditorModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import DetailKicker from '../components/DetailKicker';
 import EChart from '../components/EChart';
@@ -951,7 +955,9 @@ function TaskRow({
   onCheckin,
   onEdit,
   onDelete,
-  onAddChild
+  onAddChild,
+  onQuickUpdate,
+  quickSaving = false
 }: {
   task: Task;
   isChild?: boolean;
@@ -974,12 +980,28 @@ function TaskRow({
   onEdit: (task: Task) => void;
   onDelete?: (task: Task) => void;
   onAddChild?: (task: Task) => void;
+  /** P2b 行内更新：剩余工时 + 阻塞状态；仅叶子任务且可编辑时出现 */
+  onQuickUpdate?: (task: Task, input: { remainingHours: number; blocked: boolean; blocker: string }) => Promise<void>;
+  quickSaving?: boolean;
 }) {
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickRemaining, setQuickRemaining] = useState('');
+  const [quickBlocked, setQuickBlocked] = useState(false);
+  const [quickBlocker, setQuickBlocker] = useState('');
   const isLeaf = !task.children?.length;
   const isActorAssignee = Boolean(actorName && assigneeNames(task).includes(actorName));
   const canCheckin = isLeaf && canCheckinPermission && (isActorAssignee || isProjectOwner);
   const canAddChild = !isChild && (isActorAssignee || isProjectOwner) && (isLeaf ? task.progress === 0 : true);
   const editDisabled = editLocked ?? locked;
+  const quickAllowed = Boolean(onQuickUpdate) && isLeaf && canEdit && !editDisabled;
+  const toggleQuick = () => {
+    if (!quickOpen) {
+      setQuickRemaining(task.remainingHours == null ? '' : String(task.remainingHours));
+      setQuickBlocked(Boolean(task.blocked));
+      setQuickBlocker(task.blocker || '');
+    }
+    setQuickOpen((value) => !value);
+  };
   /** 父任务汇总为已完成时自身进度可能仍是 0；进度列以汇总状态为准，避免「0% + 已完成」同格矛盾 */
   const aggregateStatus = aggregateTaskStatus(task);
   const confirmedPct = task.confirmedProgress ?? task.progress;
@@ -1074,6 +1096,18 @@ function TaskRow({
         <TaskDeadlineBadge state={isLeaf ? deadline : null} />
       </div>
       <div className="task-actions-cell flex items-center justify-end gap-0.5 max-[901px]:col-start-4 max-[901px]:row-start-1 max-[761px]:col-start-2 max-[761px]:row-start-2 [&_.icon-button]:w-6! [&_.icon-button]:h-6! [&_.icon-button]:shrink-0! [&_.icon-button]:rounded-[6px]! [&_.icon-button]:text-[var(--ink-500)]! [&_.icon-button:disabled]:text-[var(--ink-300)]! [&_.icon-button:disabled]:bg-transparent! [&_.icon-button:disabled]:cursor-not-allowed!">
+        {quickAllowed && (
+          <button
+            type="button"
+            className="task-checkin-btn task-action-btn inline-flex items-center justify-center gap-[3px] h-6 px-1 border border-[var(--line)] rounded-[6px] bg-[var(--surface)] text-[var(--ink-500)] text-[length:var(--text-meta)] font-semibold leading-none whitespace-nowrap transition hover:enabled:bg-[var(--surface-muted)] hover:enabled:border-[var(--line-strong)] hover:enabled:text-[var(--ink-900)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
+            onClick={toggleQuick}
+            aria-expanded={quickOpen}
+            title="行内更新剩余工时与阻塞状态"
+          >
+            <Timer size={12} />
+            更新
+          </button>
+        )}
         {isLeaf && (canCheckin ? (
           <button
             className="task-checkin-btn task-action-btn inline-flex items-center justify-center gap-[3px] h-6 px-1 border border-[var(--line)] rounded-[6px] bg-[var(--surface)] text-[var(--ink-500)] text-[length:var(--text-meta)] font-semibold leading-none whitespace-nowrap transition hover:enabled:bg-[var(--surface-muted)] hover:enabled:border-[var(--line-strong)] hover:enabled:text-[var(--ink-900)] active:enabled:bg-[var(--surface-muted)] active:enabled:translate-y-px disabled:opacity-[0.55] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
@@ -1131,6 +1165,61 @@ function TaskRow({
           </button>
         ) : null}
       </div>
+      {quickOpen && quickAllowed ? (
+        <div className="col-span-full mt-[-2px] flex flex-wrap items-center gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-2 max-[761px]:col-span-full">
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-600)]">
+            状态
+            <select
+              className="h-7 rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[11px] text-[var(--ink-700)]"
+              value={quickBlocked ? 'blocked' : 'in_progress'}
+              onChange={(event) => setQuickBlocked(event.target.value === 'blocked')}
+            >
+              <option value="in_progress">进行中</option>
+              <option value="blocked">阻塞</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-600)]">
+            剩余工时
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              className="h-7 w-[76px] rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[11px] text-[var(--ink-700)]"
+              value={quickRemaining}
+              onChange={(event) => setQuickRemaining(event.target.value)}
+              placeholder={task.remainingHours == null ? '—' : String(task.remainingHours)}
+            />
+          </label>
+          {quickBlocked ? (
+            <input
+              className="h-7 min-w-[160px] flex-1 rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[11px] text-[var(--ink-700)]"
+              value={quickBlocker}
+              onChange={(event) => setQuickBlocker(event.target.value)}
+              placeholder="阻塞原因（必填）"
+            />
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-primary btn-sm h-7!"
+            disabled={quickSaving || (quickBlocked && !quickBlocker.trim())}
+            onClick={async () => {
+              const remaining = Number(quickRemaining);
+              if (!Number.isFinite(remaining) || remaining < 0) return;
+              await onQuickUpdate?.(task, {
+                remainingHours: remaining,
+                blocked: quickBlocked,
+                blocker: quickBlocker.trim()
+              });
+              setQuickOpen(false);
+            }}
+          >
+            {quickSaving ? '保存中…' : '保存'}
+          </button>
+          <button type="button" className="link-button text-[11px]" onClick={() => setQuickOpen(false)}>
+            取消
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1152,6 +1241,17 @@ export default function ProjectDetail() {
     const params = new URLSearchParams(searchParams);
     if (next === 'overview') params.delete('tab');
     else params.set('tab', next);
+    setSearchParams(params);
+  };
+  /** P2b 任务页三视图：列表 / 看板 / 里程碑，进 URL 可刷新与回退 */
+  const taskViewParam = searchParams.get('view');
+  const taskView: 'list' | 'board' | 'milestone' =
+    taskViewParam === 'board' || taskViewParam === 'milestone' ? taskViewParam : 'list';
+  const setTaskView = (next: 'list' | 'board' | 'milestone') => {
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', 'tasks');
+    if (next === 'list') params.delete('view');
+    else params.set('view', next);
     setSearchParams(params);
   };
 
@@ -1194,6 +1294,102 @@ export default function ProjectDetail() {
     () => (tab === 'daily' ? api.getProjectDailyReports(id!, dailyDate) : Promise.resolve(null)),
     [id, tab, dailyDate]
   );
+  /** P2b：任务页里程碑视图与任务抽屉 */
+  const milestones = useApi(
+    () => (tab === 'tasks' ? api.getMilestones(id!) : Promise.resolve(null)),
+    [id, tab]
+  );
+  const [quickSavingId, setQuickSavingId] = useState<number | null>(null);
+  const [drawerTask, setDrawerTask] = useState<Task | null>(null);
+  const [reportEmbedOpen, setReportEmbedOpen] = useState(false);
+  const drawerDaily = useApi(
+    () => (drawerTask ? api.getProjectDailyReports(id!, toDateInput(new Date())) : Promise.resolve(null)),
+    [id, drawerTask?.id]
+  );
+  const [milestoneDrawer, setMilestoneDrawer] = useState<ProjectMilestone | null>(null);
+  const milestoneCheckpoints = useApi(
+    () => (milestoneDrawer ? api.getMilestoneCheckpoints(id!, milestoneDrawer.id) : Promise.resolve(null)),
+    [id, milestoneDrawer?.id]
+  );
+  const [checkpointForm, setCheckpointForm] = useState({ result: 'on_track', confidence: 'medium', note: '', actions: '' });
+  const [checkpointBusy, setCheckpointBusy] = useState(false);
+  const [milestoneBusy, setMilestoneBusy] = useState('');
+  /** P2b：项目周状态 */
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusForm, setStatusForm] = useState({ state: 'on_track', summary: '', risks: '', nextSteps: '' });
+
+  const quickUpdateTask = async (
+    target: Task,
+    input: { remainingHours: number; blocked: boolean; blocker: string }
+  ) => {
+    setQuickSavingId(target.id);
+    try {
+      await api.updateTask(target.id, {
+        title: target.title,
+        description: target.description,
+        assignee: target.assignee ?? '',
+        assignees: assigneeNames(target),
+        priority: target.priority,
+        estimateDays: target.estimateDays,
+        startDate: target.startDate ?? '',
+        dueDate: target.dueDate ?? '',
+        remainingHours: input.remainingHours,
+        blocked: input.blocked,
+        blocker: input.blocker
+      });
+      toast('任务已更新');
+      reload();
+    } catch (updateError) {
+      toast(updateError instanceof Error ? updateError.message : '更新任务失败', 'error');
+    } finally {
+      setQuickSavingId(null);
+    }
+  };
+
+  const saveWeeklyStatus = async () => {
+    setStatusBusy(true);
+    try {
+      await api.saveStatusUpdate(id!, statusForm);
+      toast('项目周状态已更新');
+      setStatusOpen(false);
+      reload();
+    } catch (statusError) {
+      toast(statusError instanceof Error ? statusError.message : '更新周状态失败', 'error');
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const saveMilestoneCheckpoint = async () => {
+    if (!milestoneDrawer) return;
+    setCheckpointBusy(true);
+    try {
+      await api.addMilestoneCheckpoint(id!, milestoneDrawer.id, checkpointForm);
+      toast(checkpointForm.result === 'achieved' ? '里程碑已达成' : '点检已记录');
+      milestoneCheckpoints.reload();
+      milestones.reload();
+      reload();
+    } catch (checkpointError) {
+      toast(checkpointError instanceof Error ? checkpointError.message : '记录点检失败', 'error');
+    } finally {
+      setCheckpointBusy(false);
+    }
+  };
+
+  const deriveMilestoneAction = async () => {
+    setMilestoneBusy('derive');
+    try {
+      const result = await api.deriveMilestones(id!);
+      toast(`已从一级任务生成里程碑：新增 ${result.created}，同步 ${result.updated}`);
+      milestones.reload();
+      reload();
+    } catch (deriveError) {
+      toast(deriveError instanceof Error ? deriveError.message : '生成里程碑失败', 'error');
+    } finally {
+      setMilestoneBusy('');
+    }
+  };
 
   const decideTaskAcceptance = async (
     acceptanceId: number,
@@ -2598,7 +2794,7 @@ export default function ProjectDetail() {
               {[
                 { label: '确认进度', value: `${brief.progress?.confirmed ?? 0}%`, note: `计划 ${brief.progress?.expected ?? 0}%` },
                 { label: '健康度', value: brief.health?.label || '—', note: brief.health?.tone === 'danger' ? '需干预' : '综合评估' },
-                { label: '里程碑', value: `${brief.milestoneStats?.achieved ?? 0}/${brief.milestoneStats?.total ?? 0}`, note: 'P2b 接入' },
+                { label: '里程碑', value: `${brief.milestoneStats?.achieved ?? 0}/${brief.milestoneStats?.total ?? 0}`, note: brief.milestoneStats?.nextDueDate ? `下一个 ${brief.milestoneStats.nextDueDate.slice(5)}` : '暂无里程碑' },
                 { label: '未闭环 Issue', value: String(brief.issueStats?.open ?? 0), note: `阻塞 ${brief.issueStats?.blocking ?? 0}` }
               ].map((metric) => (
                 <div key={metric.label} className="min-w-[86px] rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[7px]">
@@ -2608,6 +2804,49 @@ export default function ProjectDetail() {
                 </div>
               ))}
             </dl>
+          </div>
+        </section>
+      ) : null}
+      {/* P2b 项目周状态：一句话叙事，不覆盖健康分；周五 18:00 截止 */}
+      {brief ? (
+        <section className="panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[11px]" aria-label="项目周状态">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <span className="text-[11px] font-[650] tracking-[0.04em] text-[var(--ink-400)]">WEEKLY STATUS</span>
+              {brief.statusUpdate?.latestState ? (
+                <Badge tone={brief.statusUpdate.latestState === 'on_track' ? 'success' : brief.statusUpdate.latestState === 'at_risk' ? 'warning' : 'danger'}>
+                  {brief.statusUpdate.latestState === 'on_track' ? '按计划' : brief.statusUpdate.latestState === 'at_risk' ? '有风险' : '偏离计划'}
+                </Badge>
+              ) : (
+                <Badge tone={brief.statusUpdate?.overdue ? 'danger' : brief.statusUpdate?.due ? 'warning' : 'neutral'}>
+                  {brief.statusUpdate?.overdue ? '本周未更新 · 已逾期' : brief.statusUpdate?.due ? '本周未更新' : '本周待更新'}
+                </Badge>
+              )}
+              <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-600)]">
+                {brief.statusUpdate?.latestSummary || '用一句话说明本周项目状态与风险，让部门与管理层快速对齐。'}
+              </span>
+              {brief.statusUpdate?.periodStart ? (
+                <span className="text-[10.5px] text-[var(--ink-400)]">
+                  {brief.statusUpdate.periodStart} ~ {brief.statusUpdate.periodEnd}
+                </span>
+              ) : null}
+            </div>
+            {brief.capabilities?.recordStatus !== false ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setStatusForm({
+                    state: (brief.statusUpdate?.latestState as string) || 'on_track',
+                    summary: brief.statusUpdate?.latestSummary || '',
+                    risks: '',
+                    nextSteps: ''
+                  });
+                  setStatusOpen(true);
+                }}
+              >
+                <SquarePen size={13} /> {brief.statusUpdate?.latestState ? '更新周状态' : '填写周状态'}
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -3480,6 +3719,43 @@ export default function ProjectDetail() {
 
       {tab === 'tasks' && (
         <>
+          {/* P2b 三视图切换：列表 / 看板 / 里程碑，进 URL 可刷新与回退 */}
+          <div className="mb-[14px] flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-[9px] border border-[var(--line)] bg-[var(--surface)] p-[3px]" role="tablist" aria-label="任务视图">
+              {[
+                { key: 'list', label: '列表', icon: <ListTree size={13} /> },
+                { key: 'board', label: '看板', icon: <Layers3 size={13} /> },
+                { key: 'milestone', label: '里程碑', icon: <CheckCircle2 size={13} /> }
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={taskView === item.key}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] font-semibold transition ${
+                    taskView === item.key
+                      ? 'bg-[var(--accent-50)] text-[var(--accent-700)]'
+                      : 'text-[var(--ink-500)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-700)]'
+                  }`}
+                  onClick={() => setTaskView(item.key as 'list' | 'board' | 'milestone')}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {taskView === 'milestone' ? (
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={milestoneBusy === 'derive' || !brief?.capabilities?.manageMilestones}
+                onClick={deriveMilestoneAction}
+              >
+                <RefreshCw size={13} /> {milestoneBusy === 'derive' ? '生成中…' : '从一级任务生成'}
+              </button>
+            ) : null}
+          </div>
+          {taskView === 'list' && (
+            <>
           {/* 任务分布从概览下沉到任务页签：概览只留结论，分布进入任务上下文 */}
           <section className="panel mb-[18px] min-w-0">
             <DetailCardHead

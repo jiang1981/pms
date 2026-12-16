@@ -191,8 +191,18 @@ import {
   queryError
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
-import { auditContext, listActivity } from './audit-write.js';
+import { auditContext, emitActivity, listActivity } from './audit-write.js';
 import { loadProjectSummary } from './project-summary.js';
+import {
+  appendCheckpoint,
+  createMilestone,
+  deleteMilestone,
+  deriveMilestones,
+  listCheckpoints,
+  listMilestones,
+  updateMilestone
+} from './milestone-service.js';
+import { getStatusUpdates, upsertStatusUpdate } from './status-updates.js';
 import {
   allowedBizTypesOf,
   approve,
@@ -5842,6 +5852,129 @@ app.post(
   })
 );
 
+/** P2b：里程碑与点检；管理动作限负责人或 project:settings */
+function milestoneManageAllowed(req, project) {
+  return isProjectOwner(req, project.id) || can(req.actor, 'project:settings');
+}
+
+function milestoneProject(req) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+  return project;
+}
+
+function assertMilestoneManage(req, project) {
+  if (milestoneManageAllowed(req, project)) return;
+  throw httpError(403, '只有项目负责人或具备项目设置权限的角色可以维护里程碑', { code: 'FORBIDDEN' });
+}
+
+function serviceContext(req) {
+  return {
+    actor: req.actorName,
+    actorId: req.user?.id ?? null,
+    requestId: req.auditContext?.requestId || '',
+    ip: req.auditContext?.ip || ''
+  };
+}
+
+app.get(
+  '/api/projects/:id/milestones',
+  route((req, res) => {
+    res.json(listMilestones(req.params.id));
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones/derive',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json(deriveMilestones(project.id, serviceContext(req)));
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.status(201).json({ milestone: createMilestone(project.id, req.body || {}, serviceContext(req)) });
+  })
+);
+
+app.patch(
+  '/api/projects/:id/milestones/:milestoneId',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json({ milestone: updateMilestone(project.id, req.params.milestoneId, req.body || {}, serviceContext(req)) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/milestones/:milestoneId',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json(deleteMilestone(project.id, req.params.milestoneId, serviceContext(req)));
+  })
+);
+
+app.get(
+  '/api/projects/:id/milestones/:milestoneId/checkpoints',
+  route((req, res) => {
+    res.json(
+      listCheckpoints(req.params.id, req.params.milestoneId, {
+        page: Number(req.query.page) || 1,
+        size: Number(req.query.size) || 20
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones/:milestoneId/checkpoints',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.status(201).json(appendCheckpoint(project.id, req.params.milestoneId, req.body || {}, serviceContext(req)));
+  })
+);
+
+/** P2b：项目周状态（一句话叙事，不覆盖健康分） */
+function statusUpdateAllowed(req, project) {
+  if (milestoneManageAllowed(req, project)) return true;
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ? AND role = 'manager'")
+      .get(Number(project.id), req.actorName)
+  );
+}
+
+app.get(
+  '/api/projects/:id/status-updates',
+  route((req, res) => {
+    res.json(
+      getStatusUpdates(req.params.id, {
+        scope: req.query.scope === 'history' ? 'history' : 'latest',
+        page: Number(req.query.page) || 1,
+        size: Number(req.query.size) || 10
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/projects/:id/status-updates',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    if (!statusUpdateAllowed(req, project)) {
+      throw httpError(403, '只有项目负责人、项目经理或具备项目设置权限的角色可以更新周状态', { code: 'FORBIDDEN' });
+    }
+    res.json(upsertStatusUpdate(project.id, req.body || {}, serviceContext(req)));
+  })
+);
+
 app.post(
   '/api/projects/:id/tasks',
   route((req, res) => {
@@ -5993,7 +6126,39 @@ app.patch(
     );
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
+    // P2b：任务行内更新支持阻塞状态（进度仍由剩余工时/日报写回，不新增进度通道）
+    if (body.blocked !== undefined) {
+      const blocked = body.blocked ? 1 : 0;
+      db.prepare('UPDATE tasks SET blocked = ?, blocker = ?, blockedAt = ?, updatedAt = ? WHERE id = ?').run(
+        blocked,
+        blocked ? text(body.blocker) : '',
+        blocked ? now : null,
+        now,
+        task.id
+      );
+    }
     saveTaskWorkSetup(task.id, body, owners);
+    // P2b：一级任务的名称/日期同步到派生里程碑（已达成/已关闭的不动）
+    if (!task.parentId) {
+      const synced = db
+        .prepare(
+          `UPDATE projectMilestones
+             SET name = ?, dueDate = ?, baselineDate = COALESCE(baselineDate, ?), weight = ?, updatedAt = ?
+           WHERE projectId = ? AND derivedTaskId = ? AND status NOT IN ('achieved', 'cancelled')`
+        )
+        .run(title, dueDate, dueDate, Number(db.prepare('SELECT bacHours FROM tasks WHERE id = ?').get(task.id).bacHours) || 0, now, task.projectId, task.id);
+      if (Number(synced.changes)) {
+        emitActivity({
+          scopeType: 'project',
+          scopeId: String(task.projectId),
+          projectId: task.projectId,
+          type: 'milestone.updated',
+          actor: req.actorName,
+          actorType: 'user',
+          payload: { milestoneTaskId: task.id, name: title, dueDate, source: 'derived', syncedFromTask: true }
+        });
+      }
+    }
     const before = assigneesOf(task);
     const after = safeJson(owners.assignees, []);
     const added = after.filter((name) => !before.includes(name));
@@ -6025,6 +6190,32 @@ app.delete(
     }
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
     if (children > 0) throw httpError(409, '请先删除该任务下的子任务');
+    // P2b：派生任务删除时同步里程碑——无点检硬删，有点检/已达成转 cancelled
+    const derived = db
+      .prepare('SELECT * FROM projectMilestones WHERE projectId = ? AND derivedTaskId = ?')
+      .get(task.projectId, task.id);
+    if (derived) {
+      const checkpoints = db
+        .prepare('SELECT COUNT(*) AS count FROM milestoneCheckpoints WHERE milestoneId = ?')
+        .get(derived.id).count;
+      if (checkpoints > 0 || derived.status === 'achieved') {
+        db.prepare("UPDATE projectMilestones SET status = 'cancelled', updatedAt = ? WHERE id = ?").run(
+          new Date().toISOString(),
+          derived.id
+        );
+      } else {
+        db.prepare('DELETE FROM projectMilestones WHERE id = ?').run(derived.id);
+      }
+      emitActivity({
+        scopeType: 'project',
+        scopeId: String(task.projectId),
+        projectId: task.projectId,
+        type: 'milestone.cancelled',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: { milestoneId: derived.id, name: derived.name, dueDate: derived.dueDate, source: 'derived', reason: 'task_deleted' }
+      });
+    }
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);

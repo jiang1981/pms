@@ -4,10 +4,12 @@ import { toDateStr } from './date.js';
 import { projectListItem } from './projects-query.js';
 import { projectTransitions, projectVersionOf, runningApprovalsOf } from './project-state-machine.js';
 import { isProjectLocked } from './project-change.js';
+import { milestoneStats } from './milestone-service.js';
+import { statusUpdateSummary } from './status-updates.js';
 
 /**
- * P2a 项目读模型（契约 §7.1）：详情头、概览、列表共用同一装配口径。
- * 里程碑 / 部门点检 / 周状态属于 P2b–c，这里先给稳定占位，避免前端自行推导。
+ * P2a/P2b 项目读模型（契约 §7.1）：详情头、概览、列表共用同一装配口径。
+ * 里程碑与周状态已接入；部门双周点检属于 P2c，暂给稳定占位。
  */
 
 function issueStatsOf(projectId) {
@@ -112,12 +114,11 @@ export function loadProjectSummary(req, projectId) {
     },
     health: item.health,
     taskStats: item.taskStats,
-    // P2b 建表后由里程碑聚合替换
-    milestoneStats: { total: 0, achieved: 0, missed: 0, dueSoon: 0, nextDueDate: null, nextName: null },
+    milestoneStats: milestoneStats(project.id),
     issueStats,
     // P2c 部门双周点检数据接入前的稳定占位
     checkin: { lastAt: null, lastBy: null, periodStart: null, periodEnd: null, status: 'not_required' },
-    statusUpdate: { latestState: null, latestSummary: '', updatedAt: null, due: false },
+    statusUpdate: statusUpdateSummary(project.id),
     acceptance,
     activeApproval: running.close
       ? { type: 'projectClose', id: running.close.id, currentNode: running.close.currentStepKey || null }

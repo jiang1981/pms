@@ -32,6 +32,7 @@ import { CURRENT_USER, assigneeColumns } from './domain.js';
 import { hashPassword, randomPassword } from './password.js';
 import { seedMenus } from './menus.js';
 import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
+import { runP2bMigrations } from './p2b-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -3196,6 +3197,8 @@ function runP0Migrations() {
     migrateDepartmentsAndScope();
     // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）
     runP1Migrations();
+    // P2b：里程碑、点检与项目周状态（只增表/列，幂等）
+    runP2bMigrations();
     db.exec('COMMIT');
   } catch (error) {
     try {
