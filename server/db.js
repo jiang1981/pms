@@ -2323,7 +2323,7 @@ function migrateWorkProgress() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2452,7 +2452,7 @@ function migrateExecution() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2478,7 +2478,7 @@ function migrateReportReapply() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
   }
   ensureColumn('dailyReports', 'reapplyPending', 'INTEGER NOT NULL DEFAULT 0');
@@ -2516,7 +2516,7 @@ function migrateStage3Health() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2534,7 +2534,7 @@ function migrateWorkProgressConfig() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
     fs.writeFileSync(marker, new Date().toISOString());
   }
@@ -2550,7 +2550,7 @@ function migrateAlertLifecycle() {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const source = path.join(dataDir, 'pms.db');
     if (fs.existsSync(source)) {
-      fs.copyFileSync(source, path.join(backupDir, `pms-${stamp}.db`));
+      backupExistingDatabase(source, path.join(backupDir, `pms-${stamp}.db`));
     }
   }
   ensureColumn('alerts', 'resolvedAt', 'TEXT');
@@ -3102,6 +3102,33 @@ function pendingSchemaVersions() {
 }
 
 /** WAL 模式下复制主库文件前必须 checkpoint，否则备份是空壳（N1） */
+/** D5：首次启动库中还没有业务表，不产生 0 表空备份 */
+function databaseHasUserTables() {
+  try {
+    const row = db
+      .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .get();
+    return Number(row?.count ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** D5：迁移备份只在库中已有业务表时落盘，首次启动不生成 0 表空备份 */
+function backupExistingDatabase(source, target) {
+  if (!fs.existsSync(source) || !databaseHasUserTables()) return false;
+  checkpointWal();
+  fs.copyFileSync(source, target);
+  try {
+    assertBackupUsable(target);
+    return true;
+  } catch (error) {
+    fs.rmSync(target, { force: true });
+    console.warn('[db] 跳过空库备份：', error?.message || error);
+    return false;
+  }
+}
+
 function checkpointWal() {
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -3136,6 +3163,8 @@ function backupBeforeP0Migration() {
   if (!pending.length) return;
   const databaseFile = path.join(dataDir, 'pms.db');
   if (!fs.existsSync(databaseFile)) return;
+  // D5：全新库没有任何业务表，无需也不应生成空备份
+  if (!databaseHasUserTables()) return;
   const backupDir = path.join(dataDir, 'backups');
   fs.mkdirSync(backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');

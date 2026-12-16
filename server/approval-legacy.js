@@ -495,6 +495,41 @@ export function projectLegacyBundle(bundle, options = {}) {
   }
 }
 
+/** D1：读取当前流程定义作为实例快照（历史投影实例补快照用） */
+function flowSnapshotOf(flowKey) {
+  const flow = db.prepare('SELECT * FROM approvalFlows WHERE flowKey = ?').get(String(flowKey || ''));
+  const rows = db
+    .prepare('SELECT * FROM approvalFlowSteps WHERE flowKey = ? AND active = 1 ORDER BY sequence, id')
+    .all(String(flowKey || ''));
+  if (!rows.length) return null;
+  return {
+    flowKey,
+    flowVersion: flow ? Number(flow.version) || 1 : 1,
+    allowSelfApprove: flow ? Number(flow.allowSelfApprove) === 1 : false,
+    allowSkip: flow ? Number(flow.allowSkip) === 1 : false,
+    steps: rows.map((row) => ({
+      stepKey: row.stepKey,
+      label: row.label,
+      sequence: row.sequence,
+      nodeType: row.nodeType === 'notify' ? 'notify' : 'approval',
+      candidateSource: row.candidateSource,
+      candidateRoleKeys: safeJson(row.candidateRoleKeys, []),
+      candidatePermissions: safeJson(row.candidatePermissions, []),
+      candidateProjectRoles: safeJson(row.candidateProjectRoles, []),
+      defaultReviewers: safeJson(row.defaultReviewers, []),
+      requiredPermission: row.requiredPermission || '',
+      approvalMode: row.approvalMode || 'any',
+      skippable: Number(row.skippable) === 1,
+      checklist: safeJson(row.checklist, []),
+      evidence: safeJson(row.evidence, { attachmentRequired: '', trial: 'none' }),
+      timeoutHours: Number(row.timeoutHours) || 0,
+      remindIntervalHours: Number(row.remindIntervalHours) || 24,
+      maxRemind: Number(row.maxRemind) || 3,
+      active: true
+    }))
+  };
+}
+
 function projectLegacyBundleInner(bundle, options = {}) {
   if (!bundle || !bundle.nodes.length) return null;
   const latest = db
@@ -503,6 +538,8 @@ function projectLegacyBundleInner(bundle, options = {}) {
     )
     .get(bundle.legacyTable, bundle.legacyId);
   const reusable = latest && (options.forceReuse || latest.status === 'running' || bundle.status !== 'running');
+  // D1：投影实例必须带流程快照，否则历史在途审批拿不到节点定义
+  const snapshot = flowSnapshotOf(bundle.flowKey);
   let instanceId;
   const stamp = nowIso();
   const currentStepKey = bundle.status === 'running' ? currentStepOf(bundle.nodes) : null;
@@ -512,7 +549,8 @@ function projectLegacyBundleInner(bundle, options = {}) {
     instanceId = latest.id;
     db.prepare(
       `UPDATE approvalInstances SET status = ?, currentStepKey = ?, finishedAt = ?, finishNote = ?,
-         departmentId = COALESCE(departmentId, ?), projectId = COALESCE(projectId, ?), version = version + 1
+         departmentId = COALESCE(departmentId, ?), projectId = COALESCE(projectId, ?), version = version + 1,
+         snapshot = CASE WHEN snapshot IS NULL OR snapshot = '' OR snapshot = '{}' THEN ? ELSE snapshot END
        WHERE id = ?`
     ).run(
       bundle.status,
@@ -521,6 +559,7 @@ function projectLegacyBundleInner(bundle, options = {}) {
       bundle.finishNote || '',
       bundle.departmentId ?? null,
       bundle.projectId ?? null,
+      JSON.stringify(snapshot || {}),
       instanceId
     );
   } else {
@@ -535,7 +574,7 @@ function projectLegacyBundleInner(bundle, options = {}) {
           (flowKey, flowVersion, bizType, bizId, bizCode, projectId, departmentId, title, status, currentStepKey,
            initiator, initiatorId, idempotencyKey, requestHash, version, snapshot, legacyTable, legacyId,
            createdAt, startedAt, finishedAt, finishedBy, finishNote)
-         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 1, '{}', ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 1, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         bundle.flowKey,
@@ -550,6 +589,7 @@ function projectLegacyBundleInner(bundle, options = {}) {
         bundle.initiator || '',
         initiator?.id ?? null,
         `legacy:${bundle.legacyTable}:${bundle.legacyId}:${attempt}`,
+        JSON.stringify(snapshot || {}),
         bundle.legacyTable,
         bundle.legacyId,
         bundle.createdAt || stamp,

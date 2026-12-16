@@ -20,6 +20,8 @@ import { useToast } from '../components/Toast';
 import { Select } from '../components/ui/select';
 import { Checkbox } from '../components/ui/checkbox';
 import { Badge, ConfirmDialog, EmptyState, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
+import { DirtyBar } from '../components/system-ui';
+import { useUnsavedGuard, useGuardedClose } from '../hooks/useUnsavedGuard';
 import {
   ACTIONS,
   CONFIRM_TEXT,
@@ -75,8 +77,19 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 按草稿排序号递归排序（不改变父子关系） */
+function orderTree(nodes: MenuRow[], order: Record<number, number>): MenuRow[] {
+  return nodes
+    .map((node) => ({
+      ...node,
+      sortOrder: order[node.id] ?? node.sortOrder,
+      children: orderTree(node.children || [], order)
+    }))
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.id - right.id);
+}
+
 export default function Menus() {
-  const { can, refresh } = useSession();
+  const { can, refreshSoft } = useSession();
   const { toast } = useToast();
   const { data, loading, error, errorCode, reload } = useApi(() => api.listSystemMenus(), []);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -84,6 +97,7 @@ export default function Menus() {
   const [deleting, setDeleting] = useState<MenuRow | null>(null);
   const [disabling, setDisabling] = useState<MenuRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [orderDraft, setOrderDraft] = useState<Record<number, number> | null>(null);
   const [search, setSearch] = useState('');
 
   const roles = useApi(
@@ -100,17 +114,21 @@ export default function Menus() {
   const roleOptions: RoleView[] = roles.data?.roles || [];
   const permissionGroups: PermissionGroup[] = permissions.data?.permissionGroups || permissions.data?.groups || [];
 
+  const displayTree = useMemo(() => (orderDraft ? orderTree(tree, orderDraft) : tree), [tree, orderDraft]);
+  const dirty = Boolean(orderDraft);
+  const guard = useUnsavedGuard(dirty, '菜单顺序还有未保存的调整。');
+
   const visibleTree = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return tree;
+    if (!keyword) return displayTree;
     const filterNodes = (nodes: MenuRow[]): MenuRow[] =>
       nodes
         .map((node) => ({ ...node, children: filterNodes(node.children || []) }))
         .filter((node) =>
           `${node.label}${node.key}${node.path || ''}${node.permissionKeys.join(',')}`.toLowerCase().includes(keyword)
         );
-    return filterNodes(tree);
-  }, [tree, search]);
+    return filterNodes(displayTree);
+  }, [displayTree, search]);
 
   useEffect(() => {
     if (!tree.length) return;
@@ -129,23 +147,40 @@ export default function Menus() {
     });
   };
 
-  const move = async (row: FlatMenu, delta: number) => {
+  const move = (row: FlatMenu, delta: number) => {
+    const orderOf = (item: MenuRow) => orderDraft?.[item.id] ?? item.sortOrder;
     const siblings = items
       .filter((item) => (item.parentKey || null) === (row.parentKey || null))
-      .sort((left, right) => left.sortOrder - right.sortOrder || left.id - right.id);
+      .sort((left, right) => orderOf(left) - orderOf(right) || left.id - right.id);
     const index = siblings.findIndex((item) => item.id === row.id);
     const target = index + delta;
     if (index < 0 || target < 0 || target >= siblings.length) return;
     const next = [...siblings];
     [next[index], next[target]] = [next[target], next[index]];
+    setOrderDraft(() => {
+      const patch: Record<number, number> = { ...(orderDraft || {}) };
+      next.forEach((item, position) => {
+        patch[item.id] = position + 1;
+      });
+      return patch;
+    });
+  };
+
+  const saveOrder = async () => {
+    if (!orderDraft) return;
     setBusy(true);
     try {
       await api.reorderSystemMenus(
-        next.map((item, position) => ({ id: item.id, parentKey: item.parentKey || null, sortOrder: position + 1 }))
+        items.map((item) => ({
+          id: item.id,
+          parentKey: item.parentKey || null,
+          sortOrder: orderDraft[item.id] ?? item.sortOrder
+        }))
       );
       await reload();
-      refresh();
-      toast('菜单顺序已更新，侧栏即时刷新');
+      await refreshSoft();
+      setOrderDraft(null);
+      toast('菜单顺序已保存，侧栏即时刷新');
     } catch (moveError) {
       toast(errorText(moveError), 'error');
     } finally {
@@ -158,7 +193,7 @@ export default function Menus() {
     try {
       await api.updateSystemMenu(row.id, { visible: !row.visible });
       await reload();
-      refresh();
+      refreshSoft();
       toast(`「${row.label}」已${row.visible ? '隐藏' : '显示'}`);
     } catch (toggleError) {
       toast(errorText(toggleError), 'error');
@@ -379,6 +414,15 @@ export default function Menus() {
         )}
       </section>
 
+      <DirtyBar
+        count={dirty ? 1 : 0}
+        saving={busy}
+        onSave={saveOrder}
+        onReset={() => setOrderDraft(null)}
+        hint="仅调整同级顺序，保存后侧栏即时刷新。"
+      />
+      {guard.dialog}
+
       <MenuFormModal
         open={editing !== null}
         menu={editing === 'new' ? null : editing}
@@ -389,7 +433,7 @@ export default function Menus() {
         onSaved={async (message) => {
           setEditing(null);
           await reload();
-          refresh();
+          refreshSoft();
           toast(message);
         }}
       />
@@ -406,7 +450,7 @@ export default function Menus() {
             await api.deleteSystemMenu(deleting.id);
             setDeleting(null);
             await reload();
-            refresh();
+            refreshSoft();
             toast('菜单已删除');
           } catch (deleteError) {
             const apiError = deleteError as ApiError;
@@ -432,7 +476,7 @@ export default function Menus() {
             await api.updateSystemMenu(disabling.id, { status: 'disabled' });
             setDisabling(null);
             await reload();
-            refresh();
+            refreshSoft();
             toast('菜单已停用');
           } catch (disableError) {
             toast(errorText(disableError), 'error');
@@ -476,41 +520,44 @@ function MenuFormModal({
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+  const [initial, setInitial] = useState('');
+  const formDirty = open && Boolean(initial) && JSON.stringify(form) !== initial;
+  const closeGuard = useGuardedClose(formDirty, onClose, '菜单表单还有未保存的修改。');
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (menu) {
-      setForm({
-        key: menu.key,
-        label: menu.label,
-        parentKey: menu.parentKey || '',
-        type: menu.type,
-        path: menu.path || '',
-        icon: menu.icon || '',
-        groupKey: menu.groupKey || 'main',
-        sortOrder: menu.sortOrder,
-        visible: menu.visible,
-        status: menu.status,
-        permissionKeys: [...menu.permissionKeys],
-        roleIds: [...menu.roleIds]
-      });
-    } else {
-      setForm({
-        key: '',
-        label: '',
-        parentKey: '',
-        type: 'page',
-        path: '',
-        icon: '',
-        groupKey: 'main',
-        sortOrder: 0,
-        visible: true,
-        status: 'active',
-        permissionKeys: [],
-        roleIds: []
-      });
-    }
+    const next = menu
+      ? {
+          key: menu.key,
+          label: menu.label,
+          parentKey: menu.parentKey || '',
+          type: menu.type,
+          path: menu.path || '',
+          icon: menu.icon || '',
+          groupKey: menu.groupKey || 'main',
+          sortOrder: menu.sortOrder,
+          visible: menu.visible,
+          status: menu.status,
+          permissionKeys: [...menu.permissionKeys],
+          roleIds: [...menu.roleIds]
+        }
+      : {
+          key: '',
+          label: '',
+          parentKey: '',
+          type: 'page' as const,
+          path: '',
+          icon: '',
+          groupKey: 'main',
+          sortOrder: 0,
+          visible: true,
+          status: 'active' as const,
+          permissionKeys: [] as string[],
+          roleIds: [] as number[]
+        };
+    setForm(next);
+    setInitial(JSON.stringify(next));
   }, [open, menu]);
 
   const excludedParents = useMemo(() => {
@@ -570,15 +617,16 @@ function MenuFormModal({
   };
 
   return (
+    <>
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={closeGuard.requestClose}
       title={menu ? `编辑菜单 · ${menu.label}` : '新建菜单'}
       subtitle="页面菜单必须有路径；分组菜单无路径；动作菜单只承载权限码，不出现在侧栏。"
       width={640}
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onClose} disabled={saving}>
+          <button className="btn btn-ghost" onClick={closeGuard.requestClose} disabled={saving}>
             取消
           </button>
           <button
@@ -746,6 +794,8 @@ function MenuFormModal({
         ) : null}
       </div>
     </Modal>
+    {closeGuard.dialog}
+    </>
   );
 }
 

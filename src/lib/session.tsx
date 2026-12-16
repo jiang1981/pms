@@ -41,6 +41,8 @@ interface SessionValue {
   changePassword: (input: { currentPassword: string; newPassword: string }) => Promise<void>;
   switchWorkspace: (teamId: number) => Promise<void>;
   refresh: () => void;
+  /** B1：软刷新会话与菜单，不进入 loading、不卸载页面，保留筛选/分页/滚动 */
+  refreshSoft: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -172,6 +174,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [applySession, loadMembers]
   );
 
+  const refreshSoft = useCallback(async () => {
+    try {
+      const me = await api.getMe();
+      setUser(me.user);
+      setIdentity(me.user.name);
+      if (me.user.mustChangePassword) return;
+      const data = await api.getSession();
+      applySession(data);
+      await loadMembers();
+    } catch (requestError) {
+      const apiError = requestError as ApiError;
+      if (apiError.status === 401) clear();
+    }
+  }, [applySession, clear, loadMembers]);
+
   const value = useMemo<SessionValue>(() => {
     const permissions = new Set(user?.permissions || []);
     return {
@@ -193,9 +210,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const result = await api.switchWorkspace(teamId);
         setSession((prev) => (prev ? { ...prev, workspace: result.workspace } : prev));
       },
-      refresh: () => setVersion((current) => current + 1)
+      refresh: () => setVersion((current) => current + 1),
+      refreshSoft
     };
-  }, [session, user, status, error, login, logout, changePassword]);
+  }, [session, user, status, error, login, logout, changePassword, refreshSoft]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

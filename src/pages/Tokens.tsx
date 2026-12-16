@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   KeyRound,
@@ -17,6 +17,8 @@ import { Checkbox } from '../components/ui/checkbox';
 import { Badge, ConfirmDialog, EmptyState, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
 import { ACTIONS, CONFIRM_TEXT, DenyNotice, INPUT, MUTED, PANEL, PANEL_HEAD, PANEL_SUB, PANEL_TITLE, TD, TH, TABLE, TABLE_WRAP, TOOLBAR } from '../components/system-ui';
 import { Tabs } from '../components/Tabs';
+import { useGuardedClose } from '../hooks/useUnsavedGuard';
+import { copyText, selectNodeText } from '../lib/clipboard';
 import type { TokenRow, TokenScopeOption } from '../lib/types';
 
 const FALLBACK_SCOPES: TokenScopeOption[] = [
@@ -77,6 +79,7 @@ export default function Tokens() {
 
   const [issueOpen, setIssueOpen] = useState(false);
   const [plaintext, setPlaintext] = useState<{ title: string; value: string; note: string } | null>(null);
+  const plaintextRef = useRef<HTMLElement | null>(null);
   const [revoking, setRevoking] = useState<{ token: TokenRow; admin: boolean } | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
   const [revokeError, setRevokeError] = useState('');
@@ -85,6 +88,11 @@ export default function Tokens() {
   const [expiring, setExpiring] = useState('');
 
   const scopeOptions = permissions.data?.tokenScopes?.length ? permissions.data.tokenScopes : FALLBACK_SCOPES;
+  const scopeLabels = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const scope of scopeOptions) map[scope.key] = scope.label;
+    return map;
+  }, [scopeOptions]);
   const myTokens = mine.data?.items || [];
   const allTokens = all.data?.items || [];
 
@@ -216,6 +224,7 @@ export default function Tokens() {
             <TokenTable
               tokens={myTokens}
               showUser={false}
+              scopeLabels={scopeLabels}
               onRotate={(token) => setRotating(token)}
               onRevoke={(token) => {
                 setRevokeReason('');
@@ -240,6 +249,7 @@ export default function Tokens() {
           <TokenTable
             tokens={filteredAll}
             showUser
+            scopeLabels={scopeLabels}
             onRevoke={(token) => {
               setRevokeReason('');
               setRevokeError('');
@@ -336,6 +346,7 @@ export default function Tokens() {
         onClose={() => setPlaintext(null)}
         title={plaintext?.title || '令牌明文'}
         width={520}
+        dismissible={false}
         footer={
           <button className="btn btn-primary" onClick={() => setPlaintext(null)}>
             我已保存
@@ -348,14 +359,22 @@ export default function Tokens() {
               令牌明文只显示这一次，关闭后无法再次查看。
             </p>
             <div className="flex items-center gap-2 rounded-[10px] border border-[var(--accent-200)] bg-[var(--accent-50)] px-3 py-[10px]">
-              <code className="min-w-0 flex-1 break-all text-[12.5px] font-[600] text-[color:var(--accent-800)]">
+              <code
+                ref={plaintextRef}
+                className="min-w-0 flex-1 select-all break-all text-[12.5px] font-[600] text-[color:var(--accent-800)]"
+              >
                 {plaintext.value}
               </code>
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={async () => {
-                  await navigator.clipboard?.writeText(plaintext.value);
-                  toast('令牌已复制');
+                  const ok = await copyText(plaintext.value);
+                  if (ok) {
+                    toast('令牌已复制');
+                  } else {
+                    selectNodeText(plaintextRef.current);
+                    toast('复制不可用，已选中令牌，请按 Ctrl/Cmd+C 手动复制', 'error');
+                  }
                 }}
               >
                 <Copy size={14} />
@@ -373,11 +392,13 @@ export default function Tokens() {
 function TokenTable({
   tokens,
   showUser,
+  scopeLabels,
   onRotate,
   onRevoke
 }: {
   tokens: TokenRow[];
   showUser: boolean;
+  scopeLabels: Record<string, string>;
   onRotate?: (token: TokenRow) => void;
   onRevoke: (token: TokenRow) => void;
 }) {
@@ -417,7 +438,7 @@ function TokenTable({
                   <span className="flex flex-wrap gap-1">
                     {token.scopes.map((scope) => (
                       <Badge key={scope} tone="neutral">
-                        {scope}
+                        <span title={scope}>{scopeLabels[scope] || scope}</span>
                       </Badge>
                     ))}
                   </span>
@@ -478,6 +499,8 @@ function IssueTokenModal({
   const [days, setDays] = useState('90');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const draftDirty = open && (name.trim().length > 0 || selected.length > 0 || days !== '90');
+  const closeGuard = useGuardedClose(draftDirty, onClose, '令牌签发表单还有未提交的内容。');
 
   useEffect(() => {
     if (!open) return;
@@ -506,15 +529,16 @@ function IssueTokenModal({
   };
 
   return (
+    <>
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={closeGuard.requestClose}
       title="签发 API 令牌"
       subtitle="按用途命名并只勾选必需的作用域；令牌不能执行审批、发布、回滚等决策动作。"
       width={640}
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onClose} disabled={saving}>
+          <button className="btn btn-ghost" onClick={closeGuard.requestClose} disabled={saving}>
             取消
           </button>
           <button
@@ -593,5 +617,7 @@ function IssueTokenModal({
         {error ? <p className="field-error m-0">{error}</p> : null}
       </div>
     </Modal>
+    {closeGuard.dialog}
+    </>
   );
 }

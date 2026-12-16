@@ -17,6 +17,7 @@ import {
   PANEL_TITLE,
   PermissionMatrix
 } from '../components/system-ui';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import type { DataScopeOption, PermissionGroup, RoleView } from '../lib/types';
 
 const FALLBACK_SCOPES: DataScopeOption[] = [
@@ -57,7 +58,7 @@ function errorText(error: unknown): string {
 }
 
 export default function Roles() {
-  const { can, actor, refresh } = useSession();
+  const { can, actor, refreshSoft } = useSession();
   const { toast } = useToast();
   const { data, loading, error, reload } = useApi(() => api.listSystemRoles(), []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -96,15 +97,7 @@ export default function Roles() {
     prevRoleId.current = selected.id;
   }, [selected?.id, selected?.updatedAt]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [dirty]);
+  const guard = useUnsavedGuard(dirty, '角色还有未保存的数据范围或权限修改。');
 
   const filteredRoles = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -134,7 +127,7 @@ export default function Roles() {
         permissions: draft.permissions
       });
       await reload();
-      refresh();
+      refreshSoft();
       toast(`「${selected.label}」已保存，影响 ${selected.memberCount ?? 0} 名成员，下次请求生效`);
     } catch (saveError) {
       toast(errorText(saveError), 'error');
@@ -293,6 +286,7 @@ export default function Roles() {
                   value={draft.permissions}
                   onChange={(next) => setDraft({ ...draft, permissions: next })}
                   disabled={!editable}
+                  baseline={selected.permissions}
                 />
 
                 <section className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-[11px]">
@@ -347,7 +341,7 @@ export default function Roles() {
         onCreated={async (role) => {
           setCreateOpen(false);
           await reload();
-          refresh();
+          refreshSoft();
           setSelectedId(role.id);
           toast(`已创建角色「${role.label}」`);
         }}
@@ -371,6 +365,8 @@ export default function Roles() {
           }
         }}
       />
+
+      {guard.dialog}
 
       <ConfirmDialog
         open={Boolean(switchTarget)}
@@ -474,6 +470,7 @@ function CreateRoleModal({
           value={permissions}
           onChange={setPermissions}
           label="权限（至少 1 项）"
+          baseline={[]}
         />
         {error ? <p className="field-error m-0">{error}</p> : null}
       </div>

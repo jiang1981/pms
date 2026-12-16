@@ -285,10 +285,10 @@ export function resolveBearerToken(token) {
        WHERE t.tokenHash = ?`
     )
     .get(sha256(value));
-  if (!row) return null;
-  if (row.revokedAt) return null;
-  if (row.expiresAt && Date.parse(row.expiresAt) <= Date.now()) return null;
-  if (!row.userStatus || !['active', 'service'].includes(row.userStatus)) return null;
+  if (!row) return { error: 'TOKEN_INVALID' };
+  if (row.revokedAt) return { error: 'TOKEN_REVOKED' };
+  if (row.expiresAt && Date.parse(row.expiresAt) <= Date.now()) return { error: 'TOKEN_EXPIRED' };
+  if (!row.userStatus || !['active', 'service'].includes(row.userStatus)) return { error: 'TOKEN_USER_DISABLED' };
   // lastUsedAt 60s 节流，避免每个 Agent 请求都写库
   const last = row.lastUsedAt ? Date.parse(row.lastUsedAt) : 0;
   if (!last || Date.now() - last >= LAST_USED_THROTTLE_MS) {

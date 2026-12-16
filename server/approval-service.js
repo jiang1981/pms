@@ -1396,6 +1396,11 @@ function advanceNotifyNodes(instanceId, ctx = {}) {
 
 /** 激活一个审批节点：写 dueAt 并通知评审人 */
 function activateNode(instanceId, step, ctx = {}) {
+  if (!step?.stepKey) {
+    // D1 防御：快照缺失且流程定义也找不到节点时不再写 undefined 参数导致 500
+    console.warn(`[approval] 实例 ${instanceId} 的当前节点缺少定义，跳过激活`);
+    return;
+  }
   const instance = db.prepare('SELECT * FROM approvalInstances WHERE id = ?').get(instanceId);
   const node = db.prepare('SELECT * FROM approvalNodes WHERE instanceId = ? AND stepKey = ?').get(instanceId, step.stepKey);
   if (!node) return;
@@ -1504,7 +1509,9 @@ function validateChecklistAndEvidence(step, payload) {
 
 function snapshotSteps(instance) {
   const snapshot = parse(instance.snapshot, {});
-  return Array.isArray(snapshot.steps) ? snapshot.steps : [];
+  if (Array.isArray(snapshot.steps) && snapshot.steps.length) return snapshot.steps;
+  // D1：历史实例快照可能为 {}（P1 迁移前创建）；退回当前流程定义，避免 500 并让在途可继续
+  return loadFlowSteps(instance.flowKey);
 }
 
 function stepOf(instance, stepKey) {
@@ -2019,7 +2026,10 @@ export function transfer(instanceId, payload = {}, ctx = {}) {
       'pending'
     );
     db.prepare('DELETE FROM approvalNodeReviewers WHERE nodeId = ?').run(node.id);
-    insertNodeReviewers(node.id, [to], { [to]: ctx.actor?.name || '' });
+    // D7：转办来源标记为 transferred，区别于代理产生的 delegated
+    db.prepare(
+      "INSERT OR IGNORE INTO approvalNodeReviewers (nodeId, userName, source, delegatedFrom) VALUES (?, ?, 'transferred', ?)"
+    ).run(node.id, to, ctx.actor?.name || '');
     insertAction({
       instanceId: row.id,
       nodeId: node.id,
@@ -2228,8 +2238,8 @@ export function inbox(actor, query = {}) {
         SELECT 1 FROM approvalDelegations d
         WHERE d.active = 1 AND d.startAt <= ? AND d.endAt >= ? AND d.delegate = ?
           AND d.delegator = r.userName AND (d.flowKey IS NULL OR d.flowKey = '' OR d.flowKey = i.flowKey)
-      ))`,
-    "COALESCE(r.source, 'resolved') <> 'transferred'"
+      ))`
+    // 转办后旧评审人行已删除，transferred 行就是当前待办，不能再排除（D7）
   ];
   const args = [actor?.name || '', stamp, stamp, actor?.name || ''];
   if (query.flowKey) {
@@ -2247,6 +2257,8 @@ export function inbox(actor, query = {}) {
   return {
     items: rows.map((row) => ({
       ...instanceView(row),
+      // D6：收件箱条目显式返回 instanceId（契约 A8），兼容旧字段 id
+      instanceId: row.id,
       flowLabel: flowLabelOf(row.flowKey),
       currentNode: { stepKey: row.nodeStep, label: row.nodeLabel, sequence: row.nodeSeq },
       dueAt: row.nodeDueAt || null,

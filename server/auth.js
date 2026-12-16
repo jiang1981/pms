@@ -32,7 +32,7 @@ const MAX_IP_FAILURES = 20;
 const CLEANUP_AGE_MS = 7 * DAY;
 const LOGIN_PATH = '/api/auth/login';
 const LOGOUT_PATH = '/api/auth/logout';
-const PASSWORD_PATHS = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout']);
+const PASSWORD_PATHS = new Set(['/api/auth/me', '/api/auth/change-password', '/api/auth/logout', '/api/session']);
 
 function authMode() {
   const mode = String(process.env.PMS_AUTH_MODE || 'dual').toLowerCase();
@@ -387,9 +387,9 @@ export function login({ username, password, remember, req }) {
   }
 
   if (account.status !== 'active') {
-    // 停用/服务账号与密码错误统一文案，避免通过 403 与 401 的差异枚举账号
     recordAttempt(rawUsername, ip, false, account.status === 'service' ? 'service_account' : 'disabled');
-    throw httpError(401, '用户名或密码错误', { code: 'INVALID_CREDENTIALS' });
+    // D4：停用账号按契约返回 403 ACCOUNT_DISABLED，便于前端给出明确提示
+    throw httpError(403, '账号已停用，请联系系统管理员', { code: 'ACCOUNT_DISABLED' });
   }
 
   db.prepare(
@@ -511,12 +511,21 @@ function loadAuthContext(req, res) {
   if (mode !== 'header' && /^bearer\s+/i.test(authorization)) {
     const bearer = authorization.replace(/^bearer\s+/i, '').trim();
     const resolved = resolveBearerToken(bearer);
-    if (!resolved) {
-      throw httpError(401, 'API 令牌无效或已失效，请重新签发', { code: 'UNAUTHENTICATED' });
+    if (!resolved || resolved.error) {
+      const code = resolved?.error || 'TOKEN_INVALID';
+      const message =
+        code === 'TOKEN_EXPIRED'
+          ? 'API 令牌已过期，请轮换或重新签发'
+          : code === 'TOKEN_REVOKED'
+            ? 'API 令牌已吊销，请重新签发'
+            : code === 'TOKEN_USER_DISABLED'
+              ? 'API 令牌绑定的账号已停用'
+              : 'API 令牌无效，请重新签发';
+      throw httpError(401, message, { code });
     }
     const user = userRowById(resolved.userId);
     if (!user || !['active', 'service'].includes(user.status)) {
-      throw httpError(401, 'API 令牌绑定的账号不可用', { code: 'UNAUTHENTICATED' });
+      throw httpError(401, 'API 令牌绑定的账号已停用', { code: 'TOKEN_USER_DISABLED' });
     }
     req.user = user;
     req.session = null;

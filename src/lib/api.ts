@@ -1161,6 +1161,7 @@ export const api = {
       page: number;
       pageSize: number;
       roles: RoleView[];
+      counts: { total: number; active: number; disabled: number; newThisMonth: number };
     }>(`/api/system/users${suffix ? `?${suffix}` : ''}`);
   },
   getSystemUser: (id: number) => request<UserDetailPayload>(`/api/system/users/${id}`),

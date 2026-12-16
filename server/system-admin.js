@@ -352,7 +352,7 @@ const USER_SELECT = `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.dataS
   JOIN systemRoles r ON r.id = u.roleId
   LEFT JOIN departments d ON d.id = u.departmentId`;
 
-function userItem(row) {
+function userItem(row, lastAdminId = null) {
   const extraPermissions = normalizeExtraPermissions(row.extraPermissions);
   return {
     id: row.id,
@@ -369,6 +369,8 @@ function userItem(row) {
     dataScope: scopeOf(row.roleDataScope),
     extraPermissions,
     permissionKeys: mergePermissionList(row.rolePermissions, extraPermissions),
+    // B2：最后管理员由服务端按全量启用账号计算，不受当前筛选/分页影响
+    lastAdmin: Boolean(lastAdminId) && Number(row.id) === Number(lastAdminId),
     isService: Boolean(row.isService),
     mustChangePassword: Boolean(row.mustChangePassword),
     lastActiveAt: row.lastActiveAt || null,
@@ -379,6 +381,12 @@ function userItem(row) {
     offboardReason: row.offboardReason || '',
     inRoster: MEMBERS.some((member) => member.name === row.name)
   };
+}
+
+/** 全量自动范围下的唯一管理员 id；不唯一时返回 null */
+function lastAdminIdOf() {
+  const ids = adminUserIds();
+  return ids.length === 1 ? ids[0] : null;
 }
 
 function loadUserById(id) {
@@ -717,7 +725,7 @@ function transferOwnedWork(fromRow, toRow, scope) {
     }
     db.prepare(
       `INSERT OR IGNORE INTO approvalNodeReviewers (nodeId, userName, source)
-       SELECT rv.nodeId, ?, rv.source FROM approvalNodeReviewers rv
+       SELECT rv.nodeId, ?, 'transferred' FROM approvalNodeReviewers rv
        JOIN approvalNodes n ON n.id = rv.nodeId
        WHERE rv.userName = ? AND n.status = 'pending'`
     ).run(to, from);
@@ -850,10 +858,23 @@ router.get('/api/system/users', (req, res) => {
 
   const clause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const total = Number(db.prepare(`SELECT COUNT(*) AS count FROM systemUsers u ${clause}`).get(...args).count || 0);
+  const lastAdminId = lastAdminIdOf();
   const items = db
     .prepare(`${USER_SELECT} ${clause} ORDER BY u.id LIMIT ? OFFSET ?`)
     .all(...args, pageSize, offset)
-    .map(userItem);
+    .map((row) => userItem(row, lastAdminId));
+
+  const monthStart = `${new Date().toISOString().slice(0, 7)}-01T00:00:00.000Z`;
+  const counts = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
+         SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled,
+         SUM(CASE WHEN status = 'active' AND createdAt >= ? THEN 1 ELSE 0 END) AS newThisMonth
+       FROM systemUsers WHERE COALESCE(isService, 0) = 0`
+    )
+    .get(monthStart);
 
   res.setHeader('Cache-Control', 'no-store');
   res.json({
@@ -863,7 +884,13 @@ router.get('/api/system/users', (req, res) => {
     page,
     pageSize,
     roles: roleItemsWithMembers(),
-    permissionGroups: PERMISSION_CATALOG
+    permissionGroups: PERMISSION_CATALOG,
+    counts: {
+      total: Number(counts.total || 0),
+      active: Number(counts.active || 0),
+      disabled: Number(counts.disabled || 0),
+      newThisMonth: Number(counts.newThisMonth || 0)
+    }
   });
 });
 
@@ -952,7 +979,7 @@ router.post('/api/system/users', (req, res) => {
     return loadUserById(id);
   });
 
-  res.status(201).json({ user: userItem(created), initialPassword: password, ...rbacPayload() });
+  res.status(201).json({ user: userItem(created, lastAdminIdOf()), initialPassword: password, ...rbacPayload() });
 });
 
 router.get('/api/system/users/:id', (req, res) => {
@@ -969,7 +996,7 @@ router.get('/api/system/users/:id', (req, res) => {
     .all(String(row.id), row.name)
     .map(auditItem);
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ user: userItem(row), impact, blocking, audit });
+  res.json({ user: userItem(row, lastAdminIdOf()), impact, blocking, audit });
 });
 
 router.patch('/api/system/users/:id', (req, res) => {
@@ -1100,7 +1127,7 @@ router.patch('/api/system/users/:id', (req, res) => {
     }
   });
 
-  res.json({ ...rbacPayload(), user: userItem(loadUserById(existing.id)), sessionsRevoked, tokensRevoked });
+  res.json({ ...rbacPayload(), user: userItem(loadUserById(existing.id), lastAdminIdOf()), sessionsRevoked, tokensRevoked });
 });
 
 router.post('/api/system/users/:id/reset-password', (req, res) => {
@@ -1227,7 +1254,7 @@ router.post('/api/system/users/:id/status', (req, res) => {
       });
     });
     res.json({
-      user: userItem(loadUserById(existing.id)),
+      user: userItem(loadUserById(existing.id), lastAdminIdOf()),
       status: 'disabled',
       sessionsRevoked,
       tokensRevoked,
@@ -1257,7 +1284,7 @@ router.post('/api/system/users/:id/status', (req, res) => {
       payload: { name: existing.name }
     });
   });
-  res.json({ user: userItem(loadUserById(existing.id)), status: 'active' });
+  res.json({ user: userItem(loadUserById(existing.id), lastAdminIdOf()), status: 'active' });
 });
 
 router.post('/api/system/users/:id/offboard', (req, res) => {
@@ -1324,7 +1351,7 @@ router.post('/api/system/users/:id/offboard', (req, res) => {
     disabled: true,
     sessionsRevoked,
     tokensRevoked,
-    user: userItem(loadUserById(existing.id))
+    user: userItem(loadUserById(existing.id), lastAdminIdOf())
   });
 });
 

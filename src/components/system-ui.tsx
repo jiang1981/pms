@@ -137,7 +137,8 @@ export function PermissionMatrix({
   onChange,
   disabled = false,
   searchable = true,
-  label = '权限矩阵'
+  label = '权限矩阵',
+  baseline
 }: {
   groups: PermissionGroup[];
   value: string[];
@@ -145,11 +146,17 @@ export function PermissionMatrix({
   disabled?: boolean;
   searchable?: boolean;
   label?: string;
+  /** 用于显示真实 diff 的基线（通常是已保存的权限） */
+  baseline?: string[];
 }) {
   const [query, setQuery] = useState('');
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // M5：默认全部折叠，按域查看与修改
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const visibleGroups = useMemo(() => visiblePermissionGroups(groups), [groups]);
   const selected = useMemo(() => new Set(value), [value]);
+  const baselineSet = useMemo(() => new Set(baseline || []), [baseline]);
+  const addedCount = value.filter((key) => !baselineSet.has(key)).length;
+  const removedCount = (baseline || []).filter((key) => !selected.has(key)).length;
   const keyword = query.trim().toLowerCase();
 
   const filtered = useMemo(() => {
@@ -187,6 +194,15 @@ export function PermissionMatrix({
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-[12px] font-[700] tracking-[0.04em] text-[color:var(--ink-900)]">{label}</strong>
         <Badge tone="success">已选 {value.length}</Badge>
+        {baseline ? (
+          addedCount || removedCount ? (
+            <Badge tone="warning">
+              变更 +{addedCount} / −{removedCount}
+            </Badge>
+          ) : (
+            <Badge tone="neutral">与已保存一致</Badge>
+          )
+        ) : null}
         {searchable ? (
           <input
             className={`${INPUT} ml-auto w-[210px] max-[760px]:w-full`}
@@ -206,9 +222,15 @@ export function PermissionMatrix({
       ) : null}
 
       {filtered.map((group) => {
-        const open = keyword ? true : !collapsed.has(group.key);
+        const open = keyword ? true : expanded.has(group.key);
         const onCount = group.permissions.filter((permission) => selected.has(permission.key)).length;
         const allOn = onCount === group.permissions.length;
+        const groupAdded = group.permissions.filter(
+          (permission) => selected.has(permission.key) && !baselineSet.has(permission.key)
+        ).length;
+        const groupRemoved = group.permissions.filter(
+          (permission) => !selected.has(permission.key) && baselineSet.has(permission.key)
+        ).length;
         return (
           <section key={group.key} className="rounded-xl border border-[var(--line)] bg-[var(--field-bg)]">
             <header className="flex flex-wrap items-center gap-2 px-[12px] py-[10px]">
@@ -217,7 +239,7 @@ export function PermissionMatrix({
                 className="inline-flex items-center gap-[6px] border-0 bg-transparent p-0 text-left"
                 aria-expanded={open}
                 onClick={() =>
-                  setCollapsed((current) => {
+                  setExpanded((current) => {
                     const next = new Set(current);
                     if (next.has(group.key)) next.delete(group.key);
                     else next.add(group.key);
@@ -233,6 +255,11 @@ export function PermissionMatrix({
                 <Badge tone={onCount ? 'success' : 'neutral'}>
                   {onCount}/{group.permissions.length}
                 </Badge>
+                {baseline && (groupAdded || groupRemoved) ? (
+                  <span className="text-[length:var(--text-meta)] text-[var(--warning-700)]">
+                    +{groupAdded} / −{groupRemoved}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"

@@ -21,7 +21,8 @@ import { MemberPicker } from '../components/MemberPicker';
 import { Select } from '../components/ui/select';
 import { Checkbox } from '../components/ui/checkbox';
 import { Badge, ConfirmDialog, ErrorBlock, FormField, LoadingBlock, Modal, PageHeader } from '../components/ui';
-import { DenyNotice, INPUT, MUTED, PANEL, PANEL_HEAD, PANEL_SUB, PANEL_TITLE } from '../components/system-ui';
+import { DenyNotice, DirtyBar, INPUT, MUTED, PANEL, PANEL_HEAD, PANEL_SUB, PANEL_TITLE } from '../components/system-ui';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import type { ApprovalFlowStepV2, ApprovalFlowV2, LegacyMirrorResult, RoleView } from '../lib/types';
 
 const SOURCE_OPTIONS: { value: ApprovalFlowStepV2['candidateSource']; label: string; hint: string }[] = [
@@ -88,7 +89,7 @@ function sourceLabel(source: string) {
 }
 
 export default function Flows() {
-  const { can, refresh } = useSession();
+  const { can, refreshSoft } = useSession();
   const { toast } = useToast();
   const { data, loading, error, reload } = useApi(() => api.listApprovalFlows(), []);
   const [activeKey, setActiveKey] = useState('requirementReview');
@@ -98,6 +99,7 @@ export default function Flows() {
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [addingType, setAddingType] = useState<'approval' | 'notify' | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [removingIndex, setRemovingIndex] = useState<number | null>(null);
   const [mirror, setMirror] = useState<LegacyMirrorResult | null>(null);
 
   const editable = can('system:flow');
@@ -132,6 +134,7 @@ export default function Flows() {
     [meta, steps]
   );
   const dirty = Boolean(baseline && current && baseline !== current);
+  const guard = useUnsavedGuard(dirty, '审批流还有未保存的节点或配置修改。');
   const singleFlow = flow && flows.length === 1;
 
   const updateStep = (index: number, step: ApprovalFlowStepV2) => {
@@ -167,7 +170,7 @@ export default function Flows() {
       });
       setMirror(result.legacyMirror);
       await reload();
-      await refresh();
+      await refreshSoft();
       toast(
         result.legacyMirror?.status === 'skipped'
           ? '审批流已保存；旧链路节点集合不一致，已保留旧配置'
@@ -187,7 +190,7 @@ export default function Flows() {
       const result = await api.resetApprovalFlow(flow.flowKey);
       setMirror(result.legacyMirror);
       await reload();
-      await refresh();
+      await refreshSoft();
       setResetting(false);
       toast(`「${flow.label}」已恢复默认链路`);
     } catch (resetError) {
@@ -425,7 +428,7 @@ export default function Flows() {
                         aria-label="删除节点"
                         disabled={!editable || Boolean(step.running)}
                         title={step.running ? '还有进行中的审批停在该节点，不能删除' : '删除节点'}
-                        onClick={() => removeStep(index)}
+                        onClick={() => setRemovingIndex(index)}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -452,6 +455,35 @@ export default function Flows() {
           </div>
         </div>
       </section>
+
+      <DirtyBar
+        count={dirty ? 1 : 0}
+        saving={saving}
+        onSave={save}
+        onReset={() => {
+          if (!flow) return;
+          setMeta(metaOf(flow));
+          setSteps(flow.steps.map((step) => ({ ...step })));
+        }}
+        hint="保存只影响新发起的流程，在途实例使用发起时快照。"
+      />
+      {guard.dialog}
+
+      <ConfirmDialog
+        open={removingIndex !== null}
+        onClose={() => setRemovingIndex(null)}
+        title="删除流程节点"
+        confirmText="确认删除"
+        description={
+          removingIndex !== null
+            ? `删除「${steps[removingIndex]?.label || ''}」后，新发起的审批将不再经过该节点；运行中的实例按快照保留。`
+            : ''
+        }
+        onConfirm={() => {
+          if (removingIndex !== null) removeStep(removingIndex);
+          setRemovingIndex(null);
+        }}
+      />
 
       <StepEditor
         open={addingType !== null || editingIndex !== null}

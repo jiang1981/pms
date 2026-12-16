@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   Copy,
@@ -38,6 +38,7 @@ import {
   ACTIONS,
   CONFIRM_TEXT,
   DenyNotice,
+  DirtyBar,
   INPUT,
   MUTED,
   PANEL,
@@ -51,8 +52,10 @@ import {
   TABLE,
   TABLE_WRAP
 } from '../components/system-ui';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import type { DepartmentOption, PermissionGroup, RoleView, SystemUserRowV2, UserImpact } from '../lib/types';
 import { formatDateTime, timeAgo } from '../lib/format';
+import { copyText, selectNodeText } from '../lib/clipboard';
 
 const STATUS_TABS: { key: '' | 'active' | 'disabled'; label: string }[] = [
   { key: '', label: '全部' },
@@ -82,12 +85,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isAdminUser(user: SystemUserRowV2): boolean {
-  return user.permissionKeys.includes('system:user') && user.permissionKeys.includes('system:role');
-}
-
 export default function Users() {
-  const { can, actor, refresh } = useSession();
+  const { can, actor, refreshSoft } = useSession();
   const { toast } = useToast();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [searchText, setSearchText] = useState('');
@@ -100,6 +99,7 @@ export default function Users() {
   const [pending, setPending] = useState<Record<number, { roleId?: number; departmentId?: number | null }>>({});
   const [savingInline, setSavingInline] = useState(false);
   const [resetResult, setResetResult] = useState<{ name: string; password: string; revoke: string } | null>(null);
+  const secretRef = useRef<HTMLElement | null>(null);
 
   const { data, loading, error, errorCode, reload } = useApi(
     () =>
@@ -131,16 +131,10 @@ export default function Users() {
     `${filters.keyword}|${filters.roleId}|${filters.departmentId}|${filters.status}`
   );
 
-  const adminCount = useMemo(
-    () => users.filter((user) => user.status === 'active' && isAdminUser(user)).length,
-    [users]
-  );
-  const lastAdminId = useMemo(() => {
-    if (adminCount !== 1) return null;
-    return users.find((user) => user.status === 'active' && isAdminUser(user))?.id ?? null;
-  }, [adminCount, users]);
+  const lastAdmin = users.find((user) => user.lastAdmin) || null;
 
   const dirtyCount = Object.keys(pending).length;
+  const guard = useUnsavedGuard(dirtyCount > 0, '账号列表还有未保存的角色/部门修改。');
 
   useEffect(() => {
     if (!data) return;
@@ -191,7 +185,7 @@ export default function Users() {
     setSavingInline(false);
     setPending({});
     await reload();
-    refresh();
+    refreshSoft();
     if (failures.length) toast(`已保存 ${ok} 项，${failures.length} 项失败：${failures[0]}`, 'error');
     else toast(`已保存 ${ok} 项变更`);
   };
@@ -230,6 +224,25 @@ export default function Users() {
           </div>
         }
       />
+
+      <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(154px,1fr))] gap-3">
+        {[
+          { label: '全部账号', value: data?.counts?.total ?? 0, hint: '不含服务账号' },
+          { label: '启用', value: data?.counts?.active ?? 0, hint: '可正常登录' },
+          { label: '停用', value: data?.counts?.disabled ?? 0, hint: '会话与令牌已撤销' },
+          { label: '本月新增', value: data?.counts?.newThisMonth ?? 0, hint: '按创建时间统计' }
+        ].map((item) => (
+          <section key={item.label} className="panel px-4 py-[13px]">
+            <p className="m-0 text-[length:var(--text-meta)] font-[600] tracking-[0.05em] text-[color:var(--ink-500)]">
+              {item.label}
+            </p>
+            <strong className="mt-1 block text-[22px] font-[650] leading-[1.15] tracking-[-0.04em] text-[color:var(--ink-900)]">
+              {item.value}
+            </strong>
+            <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)]">{item.hint}</span>
+          </section>
+        ))}
+      </div>
 
       <div className={TOOLBAR}>
         <div className="input-icon-wrap min-w-[190px] flex-[0_1_260px]">
@@ -283,13 +296,6 @@ export default function Users() {
         </button>
       </div>
 
-      {dirtyCount > 0 ? (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-3 py-[9px] text-[12px] text-[color:var(--warning-700)]">
-          <Badge tone="warning">{dirtyCount} 行待保存</Badge>
-          <span>角色与部门改动尚未生效，保存后立即生效。</span>
-        </div>
-      ) : null}
-
       <section className={PANEL}>
         <header className={PANEL_HEAD}>
           <div>
@@ -298,7 +304,7 @@ export default function Users() {
               共 {data?.total ?? 0} 个账号；当前筛选 {users.length} 个。最后管理员按有效权限保护，不能降级、停用或删除。
             </p>
           </div>
-          {lastAdminId ? <Badge tone="info">当前 1 名系统管理员</Badge> : null}
+          {lastAdmin ? <Badge tone="info">最后管理员：{lastAdmin.name}</Badge> : null}
         </header>
 
         {users.length === 0 ? (
@@ -316,15 +322,15 @@ export default function Users() {
           </div>
         ) : (
           <div className={TABLE_WRAP}>
-            <table className={TABLE}>
+            <table className={`${TABLE} min-w-[700px]!`}>
               <thead>
                 <tr>
                   <th className={TH}>成员</th>
                   <th className={TH}>部门</th>
                   <th className={TH}>角色</th>
-                  <th className={TH}>数据范围</th>
+                  <th className={`${TH} max-[900px]:hidden`}>数据范围</th>
                   <th className={TH}>状态</th>
-                  <th className={TH}>最近活跃</th>
+                  <th className={`${TH} max-[900px]:hidden`}>最近活跃</th>
                   <th className={`${TH} text-right`}>操作</th>
                 </tr>
               </thead>
@@ -341,10 +347,15 @@ export default function Users() {
                         ? String(patch.departmentId)
                         : '';
                   const isSelf = actor?.name === user.name;
-                  const isLastAdmin = lastAdminId === user.id;
+                  const isLastAdmin = user.lastAdmin;
                   const roleLocked = !editableRole || isSelf || isLastAdmin || user.isService;
                   return (
-                    <tr key={user.id} className={user.status === 'disabled' ? '[&_td]:text-[color:var(--ink-500)]' : ''}>
+                    <tr
+                      key={user.id}
+                      className={`${user.status === 'disabled' ? '[&_td]:text-[color:var(--ink-500)]' : ''} ${
+                        pending[user.id] ? 'bg-[var(--warning-50)]' : ''
+                      }`}
+                    >
                       <td className={TD}>
                         <div className="flex items-center gap-[10px]">
                           <Avatar name={user.name} size={30} />
@@ -409,12 +420,12 @@ export default function Users() {
                           </div>
                         )}
                       </td>
-                      <td className={TD}>
+                      <td className={`${TD} max-[900px]:hidden`}>
                         {roles.find((role) => role.id === user.roleId)?.dataScope
                           ? scopeLabel(roles.find((role) => role.id === user.roleId)?.dataScope, permissions.data?.dataScopes)
                           : '—'}
                       </td>
-                      <td className={TD}>
+                      <td className={`${TD} whitespace-nowrap`}>
                         <Badge
                           tone={user.status === 'active' ? 'success' : user.status === 'service' ? 'neutral' : 'warning'}
                           dot
@@ -425,7 +436,7 @@ export default function Users() {
                           <span className="ml-2 text-[length:var(--text-meta)] text-[color:var(--ink-500)]">待改密</span>
                         ) : null}
                       </td>
-                      <td className={TD}>{user.lastActiveAt ? timeAgo(user.lastActiveAt) : '未登录'}</td>
+                      <td className={`${TD} max-[900px]:hidden`}>{user.lastActiveAt ? timeAgo(user.lastActiveAt) : '未登录'}</td>
                       <td className={`${TD} ${ACTIONS}`}>
                         <button
                           className="icon-button"
@@ -461,22 +472,14 @@ export default function Users() {
         </div>
       </section>
 
-      {dirtyCount > 0 ? (
-        <div className="sticky bottom-3 z-20 mt-4 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-[var(--accent-200)] bg-[var(--surface)] px-4 py-[10px] shadow-[var(--shadow-lift)]">
-          <Badge tone="warning" dot>
-            {dirtyCount} 行未保存
-          </Badge>
-          <span className={MUTED}>保存后立即生效；角色与附加权限受「不得超出自身权限」约束。</span>
-          <div className="ml-auto flex items-center gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={() => setPending({})} disabled={savingInline}>
-              撤销
-            </button>
-            <button className="btn btn-primary btn-sm" onClick={saveInline} disabled={savingInline}>
-              {savingInline ? '保存中…' : `保存变更（${dirtyCount}）`}
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <DirtyBar
+        count={dirtyCount}
+        saving={savingInline}
+        onSave={saveInline}
+        onReset={() => setPending({})}
+        hint="保存后立即生效；角色与附加权限受「不得超出自身权限」约束。"
+      />
+      {guard.dialog}
 
       <UserFormModal
         open={editing !== null}
@@ -485,12 +488,12 @@ export default function Users() {
         departments={departmentOptions}
         permissionGroups={permissionGroups}
         canGrantRole={editableRole}
-        canEdit={!editing || editing === 'new' || editing.id !== lastAdminId}
+        canEdit={!editing || editing === 'new' || !editing.lastAdmin}
         onClose={() => setEditing(null)}
         onSaved={async (message, credentials) => {
           setEditing(null);
           await reload();
-          refresh();
+          refreshSoft();
           if (credentials) setResetResult(credentials);
           toast(message);
         }}
@@ -498,7 +501,7 @@ export default function Users() {
 
       <ActionModal
         user={actionUser}
-        isLastAdmin={actionUser ? lastAdminId === actionUser.id : false}
+        isLastAdmin={Boolean(actionUser?.lastAdmin)}
         isSelf={Boolean(actionUser && actor?.name === actionUser.name)}
         onClose={() => setActionUser(null)}
         onReset={() => {
@@ -595,6 +598,7 @@ export default function Users() {
         onClose={() => setResetResult(null)}
         title="临时密码只显示一次"
         width={520}
+        dismissible={false}
         footer={
           <button className="btn btn-primary" onClick={() => setResetResult(null)}>
             我已保存
@@ -607,14 +611,22 @@ export default function Users() {
               请把下面的临时密码交给「{resetResult.name}」，首次登录会被要求修改密码。
             </p>
             <div className="flex items-center gap-2 rounded-[10px] border border-[var(--accent-200)] bg-[var(--accent-50)] px-3 py-[10px]">
-              <code className="flex-1 text-[14px] font-[600] tracking-[0.04em] text-[color:var(--accent-800)]">
+              <code
+                ref={secretRef}
+                className="flex-1 select-all text-[14px] font-[600] tracking-[0.04em] text-[color:var(--accent-800)]"
+              >
                 {resetResult.password}
               </code>
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={async () => {
-                  await navigator.clipboard?.writeText(resetResult.password);
-                  toast('密码已复制');
+                  const ok = await copyText(resetResult.password);
+                  if (ok) {
+                    toast('密码已复制');
+                  } else {
+                    selectNodeText(secretRef.current);
+                    toast('复制不可用，已选中密码，请按 Ctrl/Cmd+C 手动复制', 'error');
+                  }
                 }}
               >
                 <Copy size={14} />

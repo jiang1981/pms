@@ -273,6 +273,7 @@ import {
   recalcTaskDatesForProject,
   requirementDisplayStatus,
   safeJson,
+  setMemberNameSource,
   taskView,
   unknownMemberName,
   viewProject
@@ -287,6 +288,13 @@ import {
 } from './date.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// D2：任务/变更/验收的责任人校验统一走启用账号名单（与 /api/members 同源）
+setMemberNameSource(() =>
+  db
+    .prepare("SELECT name FROM systemUsers WHERE status = 'active' AND COALESCE(isService, 0) = 0")
+    .all()
+    .map((row) => row.name)
+);
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 

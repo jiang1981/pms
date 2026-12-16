@@ -228,6 +228,14 @@ let reviewerA = null;
 let reviewerB = null;
 let outsider = null;
 
+async function writableProjectId() {
+  const rows = await querySql(
+    "SELECT id FROM projects WHERE status NOT IN ('completed', 'archived') ORDER BY id LIMIT 1"
+  );
+  assert.ok(rows.length, '应存在可写入的项目');
+  return Number(rows[0].id);
+}
+
 async function insertRequirement(code, status = 'withdrawn') {
   await execSql(
     `INSERT INTO requirements (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria, status, createdAt, updatedAt)
@@ -1402,11 +1410,20 @@ test('重要项：离职交接与代理作用于在途审批，收件箱与决�
   });
   assert.equal(offboard.status, 200, JSON.stringify(offboard.json));
   assert.ok(offboard.json.transferred.approvals >= 1);
+  const transferred = await querySql(
+    `SELECT userName, source FROM approvalNodeReviewers WHERE nodeId = ${nodeId}`
+  );
+  assert.ok(
+    transferred.some((row) => row.userName === '交接乙' && row.source === 'transferred'),
+    'D7：交接后的评审人来源应为 transferred'
+  );
 
   await withUser(handoverTo, async () => {
     const todo = await api('/api/approvals/inbox');
     assert.equal(todo.status, 200);
     assert.ok(todo.json.items.some((item) => item.id === instanceId), '交接后新负责人收件箱应有该待办');
+    const handoverItem = todo.json.items.find((item) => item.id === instanceId);
+    assert.equal(handoverItem.instanceId, instanceId, 'D6：收件箱条目应返回 instanceId');
     const approved = await api(`/api/approvals/${instanceId}/approve`, {
       method: 'POST',
       body: { nodeId, expectedVersion: 1, note: '交接后通过' },
@@ -1451,6 +1468,7 @@ test('重要项：离职交接与代理作用于在途审批，收件箱与决�
     assert.ok(hit, '代理人收件箱应包含委托人节点');
     assert.equal(hit.delegated, true);
     assert.equal(hit.delegatedFrom, '评审甲');
+    assert.equal(hit.instanceId, delegatedId, 'D6：代理条目也应返回 instanceId');
     const approved = await api(`/api/approvals/${delegatedId}/approve`, {
       method: 'POST',
       body: { nodeId: delegatedNode, expectedVersion: 1, note: '代理通过' },
@@ -1459,4 +1477,218 @@ test('重要项：离职交接与代理作用于在途审批，收件箱与决�
     assert.equal(approved.status, 200, JSON.stringify(approved.json));
   });
   await api(`/api/approval-delegations/${delegationId}`, { method: 'DELETE' });
+});
+
+test('D1：历史实例快照为空仍可继续审批，迁移会回填快照', async () => {
+  await loginAs('admin', adminPassword);
+  await cancelRunningApprovals('requirementReview');
+  await saveFlow('requirementReview', [
+    {
+      stepKey: 'd1a',
+      label: 'D1 历史快照节点',
+      candidateSource: 'specified',
+      defaultReviewers: ['林一'],
+      requiredPermission: ''
+    }
+  ]);
+  const requirementId = await insertRequirement('REQ-D1-SNAPSHOT', 'reviewing');
+  await execSql(
+    `INSERT INTO requirementReviewNodes
+       (requirementId, roleKey, roleLabel, sequence, nodeType, skipped, skipReason, reviewers, decision, checklist, createdAt)
+     VALUES (${requirementId}, 'd1a', 'D1 评审节点', 1, 'approval', 0, '', '["林一"]', 'pending', '[]', '2026-12-01T00:00:00.000Z')`
+  );
+  const script = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    await import('./server/db.js');
+    process.stdout.write(JSON.stringify({ done: true }));
+  `;
+  const childProcess = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT });
+  let output = '';
+  childProcess.stdout.on('data', (chunk) => {
+    output += chunk.toString();
+  });
+  await new Promise((resolve) => childProcess.once('exit', resolve));
+  const instances = await querySql(
+    `SELECT id FROM approvalInstances WHERE flowKey='requirementReview' AND bizId=${requirementId} ORDER BY id DESC LIMIT 1`
+  );
+  assert.ok(instances.length, '启动对账应投影历史需求审批实例');
+  const instanceId = Number(instances[0].id);
+  const snapshot = await querySql(`SELECT snapshot FROM approvalInstances WHERE id=${instanceId}`);
+  assert.ok(snapshot[0].snapshot.includes('d1a'), '迁移应回填节点快照');
+  // 模拟历史脏数据：快照为 {}
+  await execSql(`UPDATE approvalInstances SET snapshot='{}' WHERE id=${instanceId}`);
+  const detail = await api(`/api/approvals/${instanceId}`);
+  assert.equal(detail.status, 200);
+  const node = detail.json.nodes[0];
+  const approved = await api(`/api/approvals/${instanceId}/approve`, {
+    method: 'POST',
+    body: { nodeId: node.id, expectedVersion: detail.json.instance.version, note: '历史快照实例继续审批' },
+    headers: { 'Idempotency-Key': 'd1-snapshot-approve' }
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.json));
+  assert.equal(approved.json.instance.status, 'approved');
+});
+
+test('D2/D3/D4：新账号可指派、首登会话 200、令牌错误码与停用登录', async () => {
+  await loginAs('admin', adminPassword);
+  const newUser = await createUser('新指派甲', 'developer');
+  const projectId = await writableProjectId();
+  const task = await api(`/api/projects/${projectId}/tasks`, {
+    method: 'POST',
+    body: { title: 'D2 新账号指派任务', assignees: ['新指派甲'], estimateDays: 1 }
+  });
+  assert.equal(task.status, 201, JSON.stringify(task.json));
+  const bad = await api(`/api/projects/${projectId}/tasks`, {
+    method: 'POST',
+    body: { title: 'D2 无效成员任务', assignees: ['不存在的成员'] }
+  });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.message || '', /不是有效成员/);
+
+  // D3：首登改密期 /api/session 返回 200 且带 mustChangePassword
+  const pending = await createUser('首登会话乙', 'developer');
+  const session = { cookies: new Map(), csrf: '' };
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    csrf: false,
+    body: { username: pending.username, password: pending.password },
+    session
+  });
+  assert.equal(login.status, 200, JSON.stringify(login.json));
+  assert.equal(login.json.user.mustChangePassword, true);
+  const sessionResponse = await request('/api/session', { session });
+  assert.equal(sessionResponse.status, 200, JSON.stringify(sessionResponse.json));
+  assert.equal(
+    Boolean(sessionResponse.json.user?.mustChangePassword ?? sessionResponse.json.mustChangePassword),
+    true
+  );
+
+  // D4：令牌过期 / 吊销 / 账号停用分别返回契约错误码
+  const tokenOwner = await createUser('令牌错误码丁', 'developer');
+  await loginAs(tokenOwner.username, tokenOwner.password);
+  const issued = await api('/api/auth/tokens', {
+    method: 'POST',
+    body: { name: 'D4 令牌', scopes: ['requirement:read'], expiresInDays: 7 }
+  });
+  assert.equal(issued.status, 201, JSON.stringify(issued.json));
+  const tokenId = issued.json.id;
+  const okMe = await api('/api/auth/me', { bearer: issued.json.plaintext });
+  assert.equal(okMe.status, 200);
+  await execSql(
+    `UPDATE apiTokens SET expiresAt='2000-01-01T00:00:00.000Z' WHERE id=${Number(tokenId)}`
+  );
+  const expired = await api('/api/auth/me', { bearer: issued.json.plaintext });
+  assert.equal(expired.status, 401);
+  assert.equal(expired.json.code, 'TOKEN_EXPIRED');
+  await execSql(
+    `UPDATE apiTokens SET expiresAt='2099-01-01T00:00:00.000Z' WHERE id=${Number(tokenId)}`
+  );
+  const revoked = await api(`/api/auth/tokens/${tokenId}`, { method: 'DELETE' });
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.json));
+  const afterRevoke = await api('/api/auth/me', { bearer: issued.json.plaintext });
+  assert.equal(afterRevoke.status, 401);
+  assert.equal(afterRevoke.json.code, 'TOKEN_REVOKED');
+
+  await loginAs('admin', adminPassword);
+  const roles = await api('/api/system/roles');
+  const developerRole = roles.json.roles.find((role) => role.key === 'developer');
+  const disabledUser = await api('/api/system/users', {
+    method: 'POST',
+    body: {
+      name: '停用登录丙',
+      username: 'disabled.doc',
+      passwordMode: 'manual',
+      password: 'DisabledPwd#2026A',
+      roleId: developerRole.id
+    }
+  });
+  assert.equal(disabledUser.status, 201, JSON.stringify(disabledUser.json));
+  assert.equal(newUser.id > 0, true);
+  await execSql(`UPDATE systemUsers SET status='disabled' WHERE id=${disabledUser.json.user.id}`);
+  const disabledLogin = await request('/api/auth/login', {
+    method: 'POST',
+    csrf: false,
+    body: { username: 'disabled.doc', password: 'DisabledPwd#2026A' }
+  });
+  assert.equal(disabledLogin.status, 403);
+  assert.equal(disabledLogin.json.code, 'ACCOUNT_DISABLED');
+});
+
+test('D5：首次启动不产生 0 表空备份', async () => {
+  const freshDir = fs.mkdtempSync(path.join(path.dirname(DATA_DIR), 'pms-d5-'));
+  const script = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(freshDir)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    await import('./server/db.js');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const dir = path.join(${JSON.stringify(freshDir)}, 'backups');
+    const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    process.stdout.write(JSON.stringify({ files }));
+  `;
+  const childProcess = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT });
+  let output = '';
+  childProcess.stdout.on('data', (chunk) => {
+    output += chunk.toString();
+  });
+  await new Promise((resolve) => childProcess.once('exit', resolve));
+  const line = output.trim().split('\n').filter((item) => item.trim().startsWith('{')).pop();
+  assert.ok(line, output);
+  const { files } = JSON.parse(line);
+  // 首次启动允许为“实际迁移”留备份，但绝不能是 0 表/4096 字节的空备份
+  for (const name of files.filter((item) => item.endsWith('.db'))) {
+    const file = path.join(freshDir, 'backups', name);
+    const size = fs.statSync(file).size;
+    assert.ok(size > 4096, `空备份不应落盘：${name}（${size} 字节）`);
+    const tables = await querySql(
+      "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      file
+    );
+    assert.ok(Number(tables[0].count) > 0, `备份应包含业务表：${name}`);
+  }
+  fs.rmSync(freshDir, { recursive: true, force: true });
+});
+
+test('D8：历史需求变更/项目变更/验收在途数据可投影复测', async () => {
+  await loginAs('admin', adminPassword);
+  const requirementId = await insertRequirement('REQ-D8-CHANGE', 'approved');
+  const projectId = await writableProjectId();
+  const task = await api(`/api/projects/${projectId}/tasks`, {
+    method: 'POST',
+    body: { title: 'D8 验收任务', assignees: ['陈晨'], estimateDays: 1 }
+  });
+  assert.equal(task.status, 201, JSON.stringify(task.json));
+  const taskId = task.json.task.id;
+  await execSql(
+    `INSERT INTO requirementChanges (requirementId, code, status, applicant, reason, createdAt)
+     VALUES (${requirementId}, 'RC-D8-1', 'reviewing', '林一', 'D8 需求变更', '2026-12-01T00:00:00.000Z');
+     INSERT INTO requirementChangeNodes (changeId, roleKey, roleLabel, sequence, reviewers, decision, createdAt)
+     VALUES (last_insert_rowid(), 'd8a', 'D8 需求变更节点', 1, '["林一"]', 'pending', '2026-12-01T00:00:00.000Z');
+     INSERT INTO projectChanges (projectId, code, status, applicant, reason, createdAt)
+     VALUES (${projectId}, 'PC-D8-1', 'reviewing', '林一', 'D8 项目变更', '2026-12-01T00:00:00.000Z');
+     INSERT INTO projectChangeNodes (changeId, roleKey, roleLabel, sequence, reviewers, decision, createdAt)
+     VALUES (last_insert_rowid(), 'd8b', 'D8 项目变更节点', 1, '["林一"]', 'pending', '2026-12-01T00:00:00.000Z');
+     INSERT INTO taskAcceptances (taskId, applicant, result, reason, reviewer, appliedAt)
+     VALUES (${taskId}, '陈晨', 'pending', '', '林一', '2026-12-01T00:00:00.000Z');`
+  );
+  const script = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    await import('./server/db.js');
+    process.stdout.write(JSON.stringify({ done: true }));
+  `;
+  const childProcess = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT });
+  await new Promise((resolve) => childProcess.once('exit', resolve));
+  const projected = await querySql(
+    `SELECT legacyTable, status, snapshot FROM approvalInstances
+     WHERE legacyTable IN ('requirementChangeNodes','projectChangeNodes','taskAcceptances')
+     ORDER BY id DESC LIMIT 6`
+  );
+  for (const table of ['requirementChangeNodes', 'projectChangeNodes', 'taskAcceptances']) {
+    const row = projected.find((item) => item.legacyTable === table);
+    assert.ok(row, `D8：${table} 应投影为审批实例`);
+    assert.equal(row.status, 'running');
+    assert.ok(row.snapshot.includes('steps'), `D8：${table} 实例应带快照`);
+  }
 });

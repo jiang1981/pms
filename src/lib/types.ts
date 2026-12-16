@@ -2793,6 +2793,8 @@ export interface SystemUserRowV2 {
   dataScope: DataScopeV2;
   extraPermissions: string[];
   permissionKeys: string[];
+  /** 服务端按全量启用账号计算的最后管理员标记 */
+  lastAdmin: boolean;
   isService: boolean;
   mustChangePassword: boolean;
   lastActiveAt: string | null;
