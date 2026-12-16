@@ -70,7 +70,10 @@ export const PERMISSION_GROUPS = [
       { key: 'system:role', label: '角色与权限设置', hint: '调整角色权限矩阵、新建自定义角色' },
       { key: 'system:user', label: '成员账号管理', hint: '分配角色、启用或停用账号' },
       { key: 'system:team', label: '部门与团队管理', hint: '建立部门、为部门创建团队并跨部门调整归属' },
-      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布的角色链路与证据要求' },
+      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布与验收的节点链路与证据要求' },
+      { key: 'system:menu', label: '菜单管理', hint: '维护导航树、排序与可见性' },
+      { key: 'system:token', label: '令牌管理', hint: '查看并吊销全部用户的 API 令牌' },
+      { key: 'system:notify', label: '通知管理', hint: '维护通知模板、偏好与发件箱死信' },
       { key: 'system:audit', label: '查看配置留痕', hint: '查看权限变更历史' }
     ]
   }
@@ -87,12 +90,18 @@ PERMISSION_GROUPS.forEach((group) => {
   });
 });
 
-/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖 */
-export const DATA_SCOPE_KEYS = ['all', 'department', 'involved', 'owned', 'self'];
-export const DEFAULT_DATA_SCOPE = 'involved';
+/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖（P1 五档） */
+export const DATA_SCOPE_KEYS = ['all', 'departmentAndSub', 'department', 'project', 'self'];
+export const DEFAULT_DATA_SCOPE = 'project';
+
+/** 旧档位映射：involved→project、owned→self；非法值回落 project */
+export const DATA_SCOPE_ALIASES = { involved: 'project', owned: 'self' };
 
 export function normalizeDataScope(input, fallback = DEFAULT_DATA_SCOPE) {
-  return DATA_SCOPE_KEYS.includes(input) ? input : fallback;
+  const value = String(input || '');
+  const mapped = DATA_SCOPE_ALIASES[value] || value;
+  if (DATA_SCOPE_KEYS.includes(mapped)) return mapped;
+  return DATA_SCOPE_KEYS.includes(fallback) ? fallback : DEFAULT_DATA_SCOPE;
 }
 
 /** 全局可见权限由内置角色承载，不在可勾选权限清单中展示 */

@@ -236,7 +236,8 @@ test('2. 权限：未登录 401、CSRF 拦截、令牌作用域收敛', async ()
     body: { name: 'smoke', scopes: ['project:read'] }
   });
   assert.equal(issued.status, 201);
-  const token = issued.json.token;
+  // P1 起契约响应为 { token:{...}, plaintext }，明文只在 plaintext 返回一次
+  const token = issued.json.plaintext;
   assert.ok(token);
 
   const read = await api('/api/projects?page=1&size=3', { bearer: token, csrf: false });

@@ -26,9 +26,10 @@ export const TOKEN_MAX_TTL_DAYS = 365;
 const LAST_USED_THROTTLE_MS = 60 * 1000;
 const AUDIT_RETENTION_DAYS = 180;
 
-/** 令牌作用域：<domain>:read / <domain>:write / *；system 域禁止签发给令牌 */
-export const TOKEN_DOMAINS = ['project', 'issue', 'requirement', 'software', 'daily', 'workspace'];
+/** 令牌作用域：<domain>:read / <domain>:write / *；system 域禁止签发给令牌；审批只读 */
+export const TOKEN_DOMAINS = ['project', 'issue', 'requirement', 'software', 'daily', 'workspace', 'approvals'];
 const SCOPE_PATTERN = /^[a-z]+:(read|write)$/;
+const READ_ONLY_DOMAINS = new Set(['approvals']);
 
 function nowIso() {
   return new Date().toISOString();
@@ -52,7 +53,10 @@ export function assertScopesAllowed(scopes, permissions = []) {
     if (!SCOPE_PATTERN.test(scope)) throw new Error(`令牌作用域不合法：${scope}`);
     const domain = scope.split(':')[0];
     if (!TOKEN_DOMAINS.includes(domain)) throw new Error(`令牌作用域不允许：${scope}`);
-    if (permissions.length && !permissions.some((permission) => permission.startsWith(`${domain}:`))) {
+    if (READ_ONLY_DOMAINS.has(domain) && !scope.endsWith(':read')) {
+      throw new Error(`令牌作用域 ${scope} 不允许：审批只开放只读`);
+    }
+    if (permissions.length && !READ_ONLY_DOMAINS.has(domain) && !permissions.some((permission) => permission.startsWith(`${domain}:`))) {
       throw new Error(`令牌作用域超出用户权限：${scope}`);
     }
   }
@@ -312,6 +316,8 @@ const PATH_DOMAIN = [
   [/^\/api\/requirements(\/|$|\?)/, 'requirement'],
   [/^\/api\/reviews(\/|$|\?)/, 'requirement'],
   [/^\/api\/software(\/|$|\?)/, 'software'],
+  [/^\/api\/approvals(\/|$|\?)/, 'approvals'],
+  [/^\/api\/approval-delegations(\/|$|\?)/, 'approvals'],
   [/^\/api\/daily-reports(\/|$|\?)/, 'daily'],
   [/^\/api\/reports(\/|$|\?)/, 'daily'],
   [/^\/api\/weekly-reports(\/|$|\?)/, 'daily'],

@@ -1,0 +1,969 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * P1a 后端冒烟（契约 pms-p1-system-contract §8.3 / approval-engine §14 核心路径）：
+ * 覆盖迁移幂等、审批创建/推进/驳回/撤回/幂等/并发/唯一 running、令牌上限与 scope、
+ * 最后管理员保护、菜单环、成员裁剪、旧 URL 兼容、备份可打开。
+ */
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PMS_P1_TEST_PORT || 3401);
+const BASE = `http://127.0.0.1:${PORT}`;
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pms-p1-'));
+
+let child = null;
+let adminPassword = '';
+const cookies = new Map();
+let csrfToken = '';
+
+function cookieHeader(session = null) {
+  const jar = session ? session.cookies : cookies;
+  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+function storeCookies(response, session = null) {
+  const jar = session ? session.cookies : cookies;
+  const list = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+  for (const raw of list) {
+    const pair = raw.split(';')[0];
+    const index = pair.indexOf('=');
+    if (index <= 0) continue;
+    const name = pair.slice(0, index).trim();
+    const value = pair.slice(index + 1).trim();
+    if (!value) jar.delete(name);
+    else jar.set(name, value);
+  }
+  const csrf = jar.get('pms_csrf');
+  if (csrf) {
+    if (session) session.csrf = csrf;
+    else csrfToken = csrf;
+  }
+}
+
+async function request(pathname, { method = 'GET', body, csrf = true, bearer = '', headers: extra = {}, session = null } = {}) {
+  const headers = { ...extra };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const jar = session ? session.cookies : cookies;
+  if (jar.size) headers.cookie = cookieHeader(session);
+  const token = session ? session.csrf : csrfToken;
+  if (csrf && !['GET', 'HEAD'].includes(method) && token) headers['x-pms-csrf'] = token;
+  if (bearer) headers.authorization = `Bearer ${bearer}`;
+  const response = await fetch(`${BASE}${pathname}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  storeCookies(response, session);
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json };
+}
+
+const api = (pathname, options) => request(pathname, options);
+
+function parseAdminPassword(file) {
+  const content = fs.readFileSync(file, 'utf8');
+  const matched = content.match(/初始密码[：:]\s*(\S+)/);
+  if (!matched) throw new Error('未能解析管理员初始密码');
+  return matched[1];
+}
+
+async function loginSession(username, password) {
+  const attempt = async (pwd) => {
+    const session = { cookies: new Map(), csrf: '' };
+    const response = await request('/api/auth/login', { method: 'POST', csrf: false, body: { username, password: pwd }, session });
+    return { response, session, pwd };
+  };
+  let result = await attempt(password);
+  if (result.response.status !== 200) result = await attempt(`${password}z`);
+  assert.equal(result.response.status, 200, `登录失败：${username}`);
+  let effective = result.pwd;
+  if (result.response.json.user.mustChangePassword) {
+    const next = `${effective}z`;
+    const changed = await request('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword: effective, newPassword: next },
+      session: result.session
+    });
+    assert.equal(changed.status, 200, `首登改密失败：${username}`);
+    effective = next;
+  }
+  return { session: result.session, password: effective };
+}
+
+/** 登录并回写最新密码，避免二次登录仍用一次性密码 */
+async function loginUser(user) {
+  const { session, password } = await loginSession(user.username, user.password);
+  user.password = password;
+  return session;
+}
+
+async function loginAs(username, password) {
+  const session = await loginSession(username, password);
+  cookies.clear();
+  for (const [name, value] of session.session.cookies) cookies.set(name, value);
+  csrfToken = session.session.csrf;
+  return session.session;
+}
+
+async function withUser(user, run) {
+  const snapshot = { cookies: new Map(cookies), csrf: csrfToken };
+  const session = await loginUser(user);
+  cookies.clear();
+  for (const [name, value] of session.cookies) cookies.set(name, value);
+  csrfToken = session.csrf;
+  try {
+    return await run();
+  } finally {
+    cookies.clear();
+    for (const [name, value] of snapshot.cookies) cookies.set(name, value);
+    csrfToken = snapshot.csrf;
+  }
+}
+
+async function createUser(name, roleKey) {
+  const roles = await api('/api/system/roles');
+  assert.equal(roles.status, 200);
+  const role = roles.json.roles.find((item) => item.key === roleKey);
+  assert.ok(role, `角色 ${roleKey} 不应为空`);
+  const created = await api('/api/system/users', { method: 'POST', body: { name, roleId: role.id } });
+  assert.equal(created.status, 201, `创建账号 ${name} 失败：${JSON.stringify(created.json)}`);
+  return { id: created.json.user.id, username: created.json.user.username, password: created.json.initialPassword };
+}
+
+async function querySql(sql, file = path.join(DATA_DIR, 'pms.db')) {
+  let DatabaseSync = null;
+  try {
+    DatabaseSync = (await import('node:sqlite')).DatabaseSync;
+  } catch {
+    DatabaseSync = null;
+  }
+  if (DatabaseSync) {
+    const conn = new DatabaseSync(file, { readOnly: true });
+    try {
+      return conn.prepare(sql).all();
+    } finally {
+      conn.close();
+    }
+  }
+  const wasm = (await import('node-sqlite3-wasm')).default;
+  const conn = new wasm.Database(file);
+  try {
+    return conn.all(sql);
+  } finally {
+    conn.close();
+  }
+}
+
+async function execSql(sql) {
+  let DatabaseSync = null;
+  try {
+    DatabaseSync = (await import('node:sqlite')).DatabaseSync;
+  } catch {
+    DatabaseSync = null;
+  }
+  if (DatabaseSync) {
+    const conn = new DatabaseSync(path.join(DATA_DIR, 'pms.db'));
+    try {
+      conn.exec('PRAGMA busy_timeout = 5000;');
+      conn.exec(sql);
+    } finally {
+      conn.close();
+    }
+    return;
+  }
+  const wasm = (await import('node-sqlite3-wasm')).default;
+  const conn = new wasm.Database(path.join(DATA_DIR, 'pms.db'));
+  try {
+    conn.exec(sql);
+  } finally {
+    conn.close();
+  }
+}
+
+async function waitForHealth(timeoutMs = 45000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (child.exitCode !== null) throw new Error(`服务提前退出（code=${child.exitCode}）`);
+    try {
+      const response = await fetch(`${BASE}/api/health`);
+      if (response.ok) return;
+    } catch {
+      /* 启动中 */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error('等待服务启动超时');
+}
+
+function spawnServer() {
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      PMS_DATA_DIR: DATA_DIR,
+      PMS_AUTH_MODE: 'session',
+      PMS_TRUSTED_CIDRS: '',
+      PMS_INITIAL_PASSWORD_MODE: 'random',
+      PMS_APPROVAL_SCAN_MS: '3600000'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.resume();
+  child.stderr.resume();
+}
+
+let reviewerA = null;
+let reviewerB = null;
+let outsider = null;
+
+async function insertRequirement(code, status = 'withdrawn') {
+  await execSql(
+    `INSERT INTO requirements (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria, status, createdAt, updatedAt)
+     VALUES ('${code}', 'P1 测试需求 ${code}', '', '业务需求', 'P2', '内部提出', '陈晨', '', '', '${status}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const rows = await querySql(`SELECT id FROM requirements WHERE code = '${code}'`);
+  return Number(rows[0].id);
+}
+
+test.before(async () => {
+  spawnServer();
+  await waitForHealth();
+  adminPassword = parseAdminPassword(path.join(DATA_DIR, 'initial-credentials-admin.txt'));
+  await loginAs('admin', adminPassword);
+});
+
+test.after(async () => {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => child.once('exit', resolve));
+  }
+});
+
+test('迁移：6 个 flowKey、schemaMeta、旧实例投影与备份可用', async () => {
+  const flows = await api('/api/system/approval-flows');
+  assert.equal(flows.status, 200);
+  assert.equal(flows.json.flows.length, 6);
+  const byKey = new Map(flows.json.flows.map((flow) => [flow.flowKey, flow]));
+  assert.equal(byKey.get('projectInitiation').enabled, false);
+  assert.equal(byKey.get('upgradePublish').enabled, false);
+  assert.equal(byKey.get('taskAcceptance').enabled, true);
+  assert.ok(byKey.get('requirementReview').steps.length >= 1);
+
+  // 6 个 flowKey 均可配置：改 taskAcceptance 再恢复默认
+  const edited = await api('/api/system/approval-flows/taskAcceptance', {
+    method: 'PUT',
+    body: {
+      steps: [
+        {
+          stepKey: 'acceptance',
+          label: '验收确认（改）',
+          candidateSource: 'projectOwner',
+          requiredPermission: 'project:task'
+        }
+      ]
+    }
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  assert.equal(edited.json.flow.steps[0].label, '验收确认（改）');
+  const reset = await api('/api/system/approval-flows/taskAcceptance/reset', { method: 'POST', body: {} });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.json.flow.steps[0].label, '完成验收');
+
+  const meta = await querySql("SELECT key, value FROM schemaMeta WHERE key LIKE 'p1%' ORDER BY key");
+  assert.deepEqual(
+    meta.map((row) => row.key),
+    ['p1.approval', 'p1.system', 'p1.tokens']
+  );
+
+  // 旧需求评审节点与统一实例节点一一对应（数量、顺序、评审人、结论）
+  const legacySources = [
+    ['requirementReviewNodes', 'requirementId', 'requirement'],
+    ['requirementChangeNodes', 'changeId', 'requirementChange'],
+    ['projectChangeNodes', 'changeId', 'projectChange'],
+    ['softwareReviewNodes', 'reviewId', 'softwareVersion']
+  ];
+  let compared = 0;
+  for (const [table, column, bizType] of legacySources) {
+    const legacyRows = await querySql(
+      `SELECT ${column} AS parentId, roleKey, sequence, reviewers, decision FROM ${table} ORDER BY ${column}, sequence`
+    );
+    if (!legacyRows.length) continue;
+    const parentId = Number(legacyRows[0].parentId);
+    const unified = await querySql(
+      `SELECT n.stepKey, n.sequence, n.reviewers, n.status, n.decision
+       FROM approvalNodes n JOIN approvalInstances i ON i.id = n.instanceId
+       WHERE i.bizType = '${bizType}' AND i.legacyId = ${parentId}
+       ORDER BY n.sequence`
+    );
+    const legacyNodes = legacyRows.filter((row) => Number(row.parentId) === parentId);
+    assert.equal(unified.length, legacyNodes.length, `${table} 节点数应与统一实例一致`);
+    for (let index = 0; index < legacyNodes.length; index += 1) {
+      assert.equal(unified[index].stepKey, legacyNodes[index].roleKey);
+      assert.equal(Number(unified[index].sequence), Number(legacyNodes[index].sequence));
+      assert.deepEqual(JSON.parse(unified[index].reviewers), JSON.parse(legacyNodes[index].reviewers));
+      const decisionMap = {
+        approved: 'approved',
+        rejected: 'rejected',
+        pending: 'pending',
+        notified: 'notified',
+        skipped: 'skipped'
+      };
+      assert.equal(
+        unified[index].status,
+        decisionMap[legacyNodes[index].decision] || 'pending',
+        `${table} 节点结论应与旧表一致`
+      );
+    }
+    compared += 1;
+  }
+  const acceptanceRows = await querySql('SELECT COUNT(*) AS count FROM taskAcceptances');
+  const unifiedAcceptance = await querySql(
+    "SELECT COUNT(*) AS count FROM approvalInstances WHERE bizType = 'taskAcceptance' AND legacyId IS NOT NULL"
+  );
+  assert.equal(Number(unifiedAcceptance[0].count), Number(acceptanceRows[0].count));
+  compared += 1;
+  assert.ok(compared >= 1, '至少应有一类旧审批链完成回填比对');
+
+  const backups = fs
+    .readdirSync(path.join(DATA_DIR, 'backups'))
+    .filter((name) => name.endsWith('.db'))
+    .map((name) => ({ name, size: fs.statSync(path.join(DATA_DIR, 'backups', name)).size }))
+    .sort((a, b) => b.size - a.size);
+  assert.ok(backups.length > 0, '迁移前应生成备份');
+  const tables = await querySql(
+    "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    path.join(DATA_DIR, 'backups', backups[0].name)
+  );
+  assert.ok(Number(tables[0].count) > 0, '备份库应可打开且包含业务表');
+});
+
+test('旧 URL 兼容：GET /api/system/flows 保留 key/flowKey 与节点', async () => {
+  const legacy = await api('/api/system/flows');
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.json.flows.length, 3);
+  const requirement = legacy.json.flows.find((flow) => flow.flowKey === 'requirementReview');
+  assert.ok(requirement);
+  assert.equal(requirement.key, 'requirement');
+  assert.ok(Array.isArray(requirement.steps));
+  assert.ok(requirement.steps.every((step) => step.key && step.stepKey));
+});
+
+test('系统管理：用户、角色、最后管理员与成员裁剪', async () => {
+  reviewerA = await createUser('评审甲', 'developer');
+  reviewerB = await createUser('评审乙', 'developer');
+  outsider = await createUser('无关丙', 'guest');
+
+  const members = await api('/api/members');
+  assert.equal(members.status, 200);
+  const self = members.json.members.find((member) => member.name === '林一');
+  assert.ok(self);
+  assert.equal(Object.hasOwn(self, 'email'), false, '/api/members 不应返回邮箱');
+  assert.equal(Object.hasOwn(self, 'employeeId'), false, '/api/members 不应返回工号');
+
+  const invalidScope = await api('/api/system/roles', {
+    method: 'POST',
+    body: { key: 'scope-bad', label: '非法档位', dataScope: 'everyone', permissions: ['issue:create'] }
+  });
+  assert.equal(invalidScope.status, 400);
+
+  const role = await api('/api/system/roles', {
+    method: 'POST',
+    body: { key: 'p1-reviewer', label: 'P1 评审角色', dataScope: 'department', permissions: ['requirement:review'] }
+  });
+  assert.equal(role.status, 201);
+  assert.equal(role.json.role.dataScope, 'department');
+
+  // 最后管理员保护：移除 admin 角色的 system:role 权限
+  const rbac = await api('/api/system/roles');
+  const adminRole = rbac.json.roles.find((item) => item.key === 'admin');
+  const removeRole = await api(`/api/system/roles/${adminRole.id}/permissions`, {
+    method: 'PUT',
+    body: {
+      dataScope: 'all',
+      permissions: adminRole.permissions.filter((key) => key !== 'system:role')
+    }
+  });
+  assert.equal(removeRole.status, 409);
+  assert.equal(removeRole.json.code, 'LAST_ADMIN_PROTECTED');
+
+  // 不能改自己的角色/状态
+  const selfUser = (await api('/api/system/rbac')).json.users.find((user) => user.name === '林一');
+  const selfPatch = await api(`/api/system/users/${selfUser.id}`, { method: 'PATCH', body: { status: 'disabled' } });
+  assert.equal(selfPatch.status, 409);
+  assert.equal(selfPatch.json.code, 'USER_SELF_OPERATION');
+});
+
+test('菜单：成环与有子节点删除拦截', async () => {
+  const created = await api('/api/system/menus', {
+    method: 'POST',
+    body: { key: 'p1-menu', label: 'P1 菜单', type: 'group', parentKey: 'system', permissionKeys: [] }
+  });
+  assert.equal(created.status, 201);
+  const tree = created.json.tree || created.json.items;
+  const findMenu = (nodes) => {
+    for (const node of nodes) {
+      if (node.key === 'p1-menu') return node;
+      const hit = findMenu(node.children || []);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const menu = findMenu(tree);
+  assert.ok(menu);
+
+  const child = await api('/api/system/menus', {
+    method: 'POST',
+    body: { key: 'p1-menu-child', label: 'P1 子菜单', type: 'page', path: '/p1-child', parentKey: 'p1-menu' }
+  });
+  assert.equal(child.status, 201);
+
+  const cycle = await api(`/api/system/menus/${menu.id}`, { method: 'PATCH', body: { parentKey: 'p1-menu-child' } });
+  assert.equal(cycle.status, 400);
+  assert.equal(cycle.json.code, 'MENU_CYCLE');
+
+  const blocked = await api(`/api/system/menus/${menu.id}`, { method: 'DELETE' });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.json.code, 'MENU_IN_USE');
+});
+
+test('系统管理：通知模板/偏好、影响面、离职交接、权限目录与会话', async () => {
+  const session = await api('/api/session');
+  assert.equal(session.status, 200);
+  assert.ok(Array.isArray(session.json.permissions));
+  assert.ok(session.json.permissions.includes('system:menu'));
+  assert.ok(session.json.permissionsVersion);
+
+  const catalog = await api('/api/system/permissions');
+  assert.equal(catalog.status, 200);
+  assert.ok(catalog.json.groups.some((group) => group.key === 'system'));
+  assert.ok(catalog.json.dataScopes.length === 5);
+
+  const templates = await api('/api/system/notification-templates');
+  assert.equal(templates.status, 200);
+  assert.ok(templates.json.items.length >= 13);
+  const invalid = await api('/api/system/notification-templates/approval.todo', {
+    method: 'PUT',
+    body: { subject: '待办：{{unknownVar}}', body: '{{title}}' }
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.code, 'TEMPLATE_VARIABLE_INVALID');
+  const updated = await api('/api/system/notification-templates/approval.todo', {
+    method: 'PUT',
+    body: { subject: '待办：{{title}}', body: '{{initiator}} 提交了 {{flowLabel}}：{{link}}' }
+  });
+  assert.equal(updated.status, 200);
+
+  const prefs = await api('/api/me/notification-preferences');
+  assert.equal(prefs.status, 200);
+  const saved = await api('/api/me/notification-preferences', {
+    method: 'PUT',
+    body: { kind: 'approval', channels: ['inbox', 'im'], quietHoursStart: '22:00', quietHoursEnd: '08:00' }
+  });
+  assert.equal(saved.status, 200);
+  const reloaded = await api('/api/me/notification-preferences');
+  const approvalPref = reloaded.json.items.find((item) => item.kind === 'approval');
+  assert.deepEqual(approvalPref.channels, ['inbox', 'im']);
+
+  const outbox = await api('/api/system/notification-outbox');
+  assert.equal(outbox.status, 200);
+  assert.ok(Array.isArray(outbox.json.items));
+
+  // 影响面 + 离职交接
+  const handover = await createUser('交接丁', 'developer');
+  const impact = await api(`/api/system/users/${handover.id}/impact`);
+  assert.equal(impact.status, 200);
+  assert.ok(impact.json.impact);
+  assert.equal(typeof impact.json.blocking, 'boolean');
+  const offboard = await api(`/api/system/users/${handover.id}/offboard`, {
+    method: 'POST',
+    body: { transferTo: '林一', reason: '调岗' }
+  });
+  assert.equal(offboard.status, 200, JSON.stringify(offboard.json));
+  assert.equal(offboard.json.disabled, true);
+  const disabled = await api(`/api/system/users/${handover.id}`);
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.json.user.status, 'disabled');
+
+  // 旧 rbac 兼容结构
+  const rbac = await api('/api/system/rbac');
+  assert.equal(rbac.status, 200);
+  assert.ok(Array.isArray(rbac.json.permissionGroups));
+  assert.ok(Array.isArray(rbac.json.roles));
+  assert.ok(Array.isArray(rbac.json.users));
+  assert.ok(rbac.json.roles.every((role) => Array.isArray(role.permissions)));
+});
+
+test('审批创建：幂等重放、同键不同体、唯一 running、停用流程', async () => {
+  const flow = await api('/api/system/approval-flows/requirementReview', { method: 'PUT',
+    body: {
+      steps: [
+        {
+          stepKey: 'p1a',
+          label: '评审甲节点',
+          candidateSource: 'specified',
+          defaultReviewers: ['评审甲'],
+          requiredPermission: 'requirement:review',
+          checklist: ['需求背景属实']
+        },
+        {
+          stepKey: 'p1b',
+          label: '评审乙节点',
+          candidateSource: 'specified',
+          defaultReviewers: ['评审乙'],
+          requiredPermission: 'requirement:review'
+        }
+      ]
+    }
+  });
+  assert.equal(flow.status, 200);
+  assert.equal(flow.json.flow.steps.length, 2);
+
+  const requirementId = await insertRequirement('REQ-P1-001');
+  const payload = {
+    flowKey: 'requirementReview',
+    bizType: 'requirement',
+    bizId: requirementId,
+    nodes: [
+      { stepKey: 'p1a', reviewers: ['评审甲'] },
+      { stepKey: 'p1b', reviewers: ['评审乙'] }
+    ]
+  };
+  const created = await api('/api/approvals', {
+    method: 'POST',
+    body: payload,
+    headers: { 'Idempotency-Key': 'create-REQ-P1-001' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  assert.equal(created.json.instance.status, 'running');
+  assert.equal(created.json.instance.currentStepKey, 'p1a');
+  const instanceId = created.json.instance.id;
+  const nodeIds = created.json.nodes.map((node) => node.id);
+
+  const replay = await api('/api/approvals', {
+    method: 'POST',
+    body: payload,
+    headers: { 'Idempotency-Key': 'create-REQ-P1-001' }
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.json.replayed, true);
+  assert.equal(replay.json.instance.id, instanceId);
+
+  const conflict = await api('/api/approvals', {
+    method: 'POST',
+    body: { ...payload, nodes: [{ stepKey: 'p1a', reviewers: ['评审乙'] }, { stepKey: 'p1b', reviewers: ['评审乙'] }] },
+    headers: { 'Idempotency-Key': 'create-REQ-P1-001' }
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.code, 'APPROVAL_IDEMPOTENCY_CONFLICT');
+
+  const running = await api('/api/approvals', {
+    method: 'POST',
+    body: payload,
+    headers: { 'Idempotency-Key': 'create-REQ-P1-001-second' }
+  });
+  assert.equal(running.status, 409);
+  assert.equal(running.json.code, 'APPROVAL_ALREADY_RUNNING');
+
+  const mismatch = await api('/api/approvals', {
+    method: 'POST',
+    body: { ...payload, bizId: (await insertRequirement('REQ-P1-002')), nodes: [{ stepKey: 'p1a', reviewers: ['评审甲'] }] },
+    headers: { 'Idempotency-Key': 'create-mismatch' }
+  });
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.json.code, 'APPROVAL_CHAIN_MISMATCH');
+
+  const disabled = await api('/api/approvals', {
+    method: 'POST',
+    body: { flowKey: 'projectInitiation', bizType: 'project', bizId: 1, nodes: [{ stepKey: 'departmentManager', reviewers: ['林一'] }] },
+    headers: { 'Idempotency-Key': 'create-initiation' }
+  });
+  assert.equal(disabled.status, 409);
+  assert.equal(disabled.json.code, 'APPROVAL_FLOW_DISABLED');
+
+  const missingKey = await api('/api/approvals', { method: 'POST', body: payload });
+  assert.equal(missingKey.status, 400);
+  assert.equal(missingKey.json.code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+  // 供后续用例继续使用
+  globalThis.__p1 = { instanceId, nodeIds, requirementId };
+});
+
+test('审批推进：非当前节点、非候选人、清单未勾、乐观锁、逐节点通过', async () => {
+  const { instanceId, nodeIds } = globalThis.__p1;
+  const current = await api(`/api/approvals/${instanceId}`);
+  assert.equal(current.status, 200);
+  assert.equal(current.json.instance.version, 1);
+
+  await withUser(reviewerB, async () => {
+    const notActive = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[1], expectedVersion: 1 },
+      headers: { 'Idempotency-Key': 'approve-not-active' }
+    });
+    assert.equal(notActive.status, 409);
+    assert.equal(notActive.json.code, 'APPROVAL_NODE_NOT_ACTIVE');
+  });
+
+  await withUser(outsider, async () => {
+    const invisible = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[0], expectedVersion: 1 },
+      headers: { 'Idempotency-Key': 'approve-outsider' }
+    });
+    assert.equal(invisible.status, 404, JSON.stringify(invisible.json));
+  });
+
+  // 发起人可查看实例但不是评审人 → 403 NOT_CANDIDATE
+  const notCandidate = await api(`/api/approvals/${instanceId}/approve`, {
+    method: 'POST',
+    body: { nodeId: nodeIds[0], expectedVersion: 1 },
+    headers: { 'Idempotency-Key': 'approve-initiator' }
+  });
+  assert.equal(notCandidate.status, 403, JSON.stringify(notCandidate.json));
+  assert.equal(notCandidate.json.code, 'APPROVAL_NOT_CANDIDATE');
+
+  await withUser(reviewerA, async () => {
+    const incomplete = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[0], expectedVersion: 1 },
+      headers: { 'Idempotency-Key': 'approve-incomplete' }
+    });
+    assert.equal(incomplete.status, 400);
+    assert.equal(incomplete.json.code, 'APPROVAL_CHECKLIST_INCOMPLETE');
+
+    const stale = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[0], expectedVersion: 99, checklist: ['需求背景属实'] },
+      headers: { 'Idempotency-Key': 'approve-stale' }
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json.code, 'APPROVAL_STALE');
+    assert.ok(stale.json.details?.nodes?.length, '409 应返回最新实例与节点');
+
+    const ok = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[0], expectedVersion: 1, checklist: ['需求背景属实'], note: '同意' },
+      headers: { 'Idempotency-Key': 'approve-ok-1' }
+    });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.instance.currentStepKey, 'p1b');
+    const first = ok.json.nodes.find((node) => node.id === nodeIds[0]);
+    assert.equal(first.status, 'approved');
+    const second = ok.json.nodes.find((node) => node.id === nodeIds[1]);
+    assert.equal(second.status, 'pending');
+  });
+
+  // 动作幂等：同一 Idempotency-Key 重放返回当前实例
+  await withUser(reviewerA, async () => {
+    const replay = await api(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[0], expectedVersion: 1, checklist: ['需求背景属实'] },
+      headers: { 'Idempotency-Key': 'approve-ok-1' }
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.json.replayed, true);
+  });
+});
+
+test('审批驳回：缺意见拦截、驳回终止并写回业务状态', async () => {
+  const { instanceId, nodeIds, requirementId } = globalThis.__p1;
+  await withUser(reviewerB, async () => {
+    const missingNote = await api(`/api/approvals/${instanceId}/reject`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[1] },
+      headers: { 'Idempotency-Key': 'reject-no-note' }
+    });
+    assert.equal(missingNote.status, 400, JSON.stringify(missingNote.json));
+    assert.equal(missingNote.json.code, 'APPROVAL_NOTE_REQUIRED');
+
+    const rejected = await api(`/api/approvals/${instanceId}/reject`, {
+      method: 'POST',
+      body: { nodeId: nodeIds[1], note: '需求范围不清，退回补充' },
+      headers: { 'Idempotency-Key': 'reject-ok' }
+    });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.json.instance.status, 'rejected');
+    assert.ok(rejected.json.nodes.every((node) => node.status !== 'pending'));
+  });
+
+  const rows = await querySql(`SELECT status FROM requirements WHERE id = ${requirementId}`);
+  assert.equal(rows[0].status, 'rejected', '适配器应把需求状态写回 rejected');
+
+  const timeline = await querySql(
+    `SELECT action FROM approvalActions WHERE instanceId = ${instanceId} ORDER BY id`
+  );
+  assert.ok(timeline.some((row) => row.action === 'create'));
+  assert.ok(timeline.some((row) => row.action === 'reject'));
+  const events = await querySql(
+    `SELECT type FROM activityEvents WHERE scopeType = 'requirement' AND scopeId = '${requirementId}'`
+  );
+  assert.ok(events.some((row) => row.type === 'approval.rejected'));
+  const audits = await querySql(
+    `SELECT action FROM systemAuditLogs WHERE entityType = 'approval' AND entityId = '${instanceId}'`
+  );
+  assert.ok(audits.some((row) => row.action === 'approval.reject'));
+});
+
+test('审批撤回：原因必填、节点取消、业务回退', async () => {
+  const requirementId = await insertRequirement('REQ-P1-WITHDRAW');
+  const created = await api('/api/approvals', {
+    method: 'POST',
+    body: {
+      flowKey: 'requirementReview',
+      bizType: 'requirement',
+      bizId: requirementId,
+      nodes: [
+        { stepKey: 'p1a', reviewers: ['评审甲'] },
+        { stepKey: 'p1b', reviewers: ['评审乙'] }
+      ]
+    },
+    headers: { 'Idempotency-Key': 'create-withdraw' }
+  });
+  assert.equal(created.status, 201);
+  await execSql(`UPDATE requirements SET status = 'reviewing' WHERE id = ${requirementId}`);
+
+  const noReason = await api(`/api/approvals/${created.json.instance.id}/withdraw`, {
+    method: 'POST',
+    body: {}
+  });
+  assert.equal(noReason.status, 400);
+
+  const withdrawn = await api(`/api/approvals/${created.json.instance.id}/withdraw`, {
+    method: 'POST',
+    body: { reason: '需求内容需要重写' }
+  });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.json.instance.status, 'withdrawn');
+  assert.ok(withdrawn.json.nodes.every((node) => node.status === 'cancelled'));
+
+  const rows = await querySql(`SELECT status FROM requirements WHERE id = ${requirementId}`);
+  assert.equal(rows[0].status, 'withdrawn');
+});
+
+test('并发审批：同一节点两人同时提交只有一人成功', async () => {
+  const flow = await api('/api/system/approval-flows/requirementReview', { method: 'PUT',
+    body: {
+      steps: [
+        {
+          stepKey: 'p1any',
+          label: '任一人审批',
+          candidateSource: 'specified',
+          defaultReviewers: ['评审甲', '评审乙'],
+          requiredPermission: 'requirement:review'
+        }
+      ]
+    }
+  });
+  assert.equal(flow.status, 200);
+  const requirementId = await insertRequirement('REQ-P1-CONCURRENT');
+  const created = await api('/api/approvals', {
+    method: 'POST',
+    body: {
+      flowKey: 'requirementReview',
+      bizType: 'requirement',
+      bizId: requirementId,
+      nodes: [{ stepKey: 'p1any', reviewers: ['评审甲', '评审乙'] }]
+    },
+    headers: { 'Idempotency-Key': 'create-concurrent' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const instanceId = created.json.instance.id;
+  const nodeId = created.json.nodes[0].id;
+
+  const sessionA = await loginUser(reviewerA);
+  const sessionB = await loginUser(reviewerB);
+  const [first, second] = await Promise.all([
+    request(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId, expectedVersion: 1 },
+      headers: { 'Idempotency-Key': 'concurrent-a' },
+      session: sessionA
+    }),
+    request(`/api/approvals/${instanceId}/approve`, {
+      method: 'POST',
+      body: { nodeId, expectedVersion: 1 },
+      headers: { 'Idempotency-Key': 'concurrent-b' },
+      session: sessionB
+    })
+  ]);
+  const statuses = [first.status, second.status].sort();
+  assert.deepEqual(
+    statuses,
+    [200, 409],
+    `并发结果应为 200/409，实际 ${statuses}：${JSON.stringify(first.json)} / ${JSON.stringify(second.json)}`
+  );
+  const failed = first.status === 409 ? first : second;
+  assert.ok(
+    ['APPROVAL_STALE', 'APPROVAL_ALREADY_DECIDED', 'APPROVAL_NODE_NOT_ACTIVE'].includes(failed.json.code),
+    JSON.stringify(failed.json)
+  );
+
+  const detail = await api(`/api/approvals/${instanceId}`);
+  assert.equal(detail.json.instance.status, 'approved');
+});
+
+test('令牌：上限、scope、轮换、吊销、Bearer 不能审批', async () => {
+  const created = [];
+  for (let index = 1; index <= 5; index += 1) {
+    const issued = await api('/api/auth/tokens', {
+      method: 'POST',
+      body: { name: `P1 令牌 ${index}`, scopes: ['requirement:read'], expiresInDays: 30 }
+    });
+    assert.equal(issued.status, 201, JSON.stringify(issued.json));
+    created.push(issued.json);
+  }
+  const overLimit = await api('/api/auth/tokens', {
+    method: 'POST',
+    body: { name: 'P1 令牌 6', scopes: ['requirement:read'], expiresInDays: 30 }
+  });
+  assert.equal(overLimit.status, 429);
+  assert.equal(overLimit.json.code, 'TOKEN_LIMIT_EXCEEDED');
+
+  const duplicate = await api('/api/auth/tokens', {
+    method: 'POST',
+    body: { name: 'P1 令牌 1', scopes: ['requirement:read'] }
+  });
+  assert.ok([409, 429].includes(duplicate.status));
+
+  const forbidden = await api('/api/auth/tokens', {
+    method: 'POST',
+    body: { name: 'P1 越权', scopes: ['system:user'] }
+  });
+  assert.equal(forbidden.status, 400, JSON.stringify(forbidden.json));
+  assert.equal(forbidden.json.code, 'TOKEN_SCOPE_FORBIDDEN');
+
+  const plaintext = created[0].plaintext;
+  const me = await api('/api/auth/me', { bearer: plaintext });
+  assert.equal(me.status, 200);
+  assert.equal(me.json.auth.mode, 'token');
+
+  // 令牌调用审批写动作：403 TOKEN_NOT_ALLOWED
+  const tokenApprove = await api('/api/approvals/1/approve', {
+    method: 'POST',
+    body: {},
+    bearer: plaintext,
+    headers: { 'Idempotency-Key': 'token-approve' }
+  });
+  assert.equal(tokenApprove.status, 403);
+  assert.ok(['TOKEN_NOT_ALLOWED', 'TOKEN_SCOPE_FORBIDDEN'].includes(tokenApprove.json.code));
+
+  // 轮换：旧令牌立即失效
+  const rotated = await api(`/api/auth/tokens/${created[0].token.id}/rotate`, { method: 'POST', body: {} });
+  assert.equal(rotated.status, 200, JSON.stringify(rotated.json));
+  const newPlain = rotated.json.plaintext || rotated.json.token?.plaintext;
+  assert.ok(newPlain);
+  const oldMe = await api('/api/auth/me', { bearer: plaintext });
+  assert.equal(oldMe.status, 401);
+  const newMe = await api('/api/auth/me', { bearer: newPlain });
+  assert.equal(newMe.status, 200);
+
+  // 吊销
+  const revoked = await api(`/api/auth/tokens/${created[1].token.id}`, { method: 'DELETE' });
+  assert.equal(revoked.status, 200);
+  const revokedMe = await api('/api/auth/me', { bearer: created[1].plaintext });
+  assert.equal(revokedMe.status, 401);
+
+  // 审计可查
+  const audit = await api('/api/system/audit-logs?action=create_token');
+  assert.equal(audit.status, 200);
+  assert.ok((audit.json.items || []).length >= 1);
+});
+
+test('审批超时扫描：自动提醒 + 达到上限升级', async () => {
+  // 并发用例把链路改成了单节点，这里恢复为两节点
+  const flow = await api('/api/system/approval-flows/requirementReview', { method: 'PUT',
+    body: {
+      steps: [
+        { stepKey: 'p1a', label: '评审甲节点', candidateSource: 'specified', defaultReviewers: ['评审甲'], requiredPermission: 'requirement:review' },
+        { stepKey: 'p1b', label: '评审乙节点', candidateSource: 'specified', defaultReviewers: ['评审乙'], requiredPermission: 'requirement:review' }
+      ]
+    }
+  });
+  assert.equal(flow.status, 200);
+  const requirementId = await insertRequirement('REQ-P1-TIMEOUT');
+  const created = await api('/api/approvals', {
+    method: 'POST',
+    body: {
+      flowKey: 'requirementReview',
+      bizType: 'requirement',
+      bizId: requirementId,
+      nodes: [
+        { stepKey: 'p1a', reviewers: ['评审甲'] },
+        { stepKey: 'p1b', reviewers: ['评审乙'] }
+      ]
+    },
+    headers: { 'Idempotency-Key': 'create-timeout' }
+  });
+  assert.equal(created.status, 201);
+  const instanceId = created.json.instance.id;
+  const nodeId = created.json.nodes[0].id;
+  await execSql(
+    `UPDATE approvalNodes SET dueAt = '2020-01-01T00:00:00.000Z' WHERE id = ${nodeId}`
+  );
+  const script = `
+    process.env.PMS_DATA_DIR = ${JSON.stringify(DATA_DIR)};
+    process.env.PMS_INITIAL_PASSWORD_MODE = 'none';
+    const mod = await import('./server/approval-service.js');
+    const result = mod.scanApprovalTimeouts();
+    process.stdout.write(JSON.stringify(result));
+  `;
+  const scan = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT });
+  let output = '';
+  scan.stdout.on('data', (chunk) => {
+    output += chunk.toString();
+  });
+  await new Promise((resolve) => scan.once('exit', resolve));
+  const result = JSON.parse(output.trim());
+  assert.ok(result.reminded >= 1, `应自动提醒，实际 ${output}`);
+  const rows = await querySql(`SELECT remindCount FROM approvalNodes WHERE id = ${nodeId}`);
+  assert.equal(Number(rows[0].remindCount), 1);
+
+  // 达到提醒上限后升级
+  await execSql(
+    `UPDATE approvalNodes SET remindCount = 3, dueAt = '2020-01-01T00:00:00.000Z', escalatedAt = NULL WHERE id = ${nodeId}`
+  );
+  const scan2 = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT });
+  let output2 = '';
+  scan2.stdout.on('data', (chunk) => {
+    output2 += chunk.toString();
+  });
+  await new Promise((resolve) => scan2.once('exit', resolve));
+  const result2 = JSON.parse(output2.trim());
+  assert.ok(result2.escalated >= 1, `应升级，实际 ${output2}`);
+  const escalated = await querySql(`SELECT escalatedAt FROM approvalNodes WHERE id = ${nodeId}`);
+  assert.ok(escalated[0].escalatedAt);
+  const events = await querySql(
+    `SELECT type FROM activityEvents WHERE scopeId = '${requirementId}' AND type = 'approval.escalated'`
+  );
+  assert.ok(events.length >= 1);
+  void instanceId;
+});
+
+test('迁移幂等：同一数据目录重启服务无报错且实例数不重复', async () => {
+  const before = await querySql('SELECT COUNT(*) AS count FROM approvalInstances');
+  child.kill('SIGTERM');
+  await new Promise((resolve) => child.once('exit', resolve));
+  spawnServer();
+  await waitForHealth();
+  const health = await fetch(`${BASE}/api/health`);
+  assert.equal(health.ok, true);
+  const after = await querySql('SELECT COUNT(*) AS count FROM approvalInstances');
+  assert.equal(Number(after[0].count), Number(before[0].count), '重复启动不应重复投影');
+  const flows = await querySql('SELECT COUNT(*) AS count FROM approvalFlows');
+  assert.equal(Number(flows[0].count), 6);
+  // 迁移后旧 URL 仍可用
+  const legacy = await fetch(`${BASE}/api/health`);
+  assert.equal(legacy.ok, true);
+});

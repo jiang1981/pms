@@ -38,11 +38,25 @@ export function departmentNameOf(departmentId) {
   return db.prepare('SELECT name FROM departments WHERE id = ?').get(id)?.name ?? null;
 }
 
+/** 部门及下级（递归深度上限 8，防环） */
+export function departmentSubtree(departmentId, depth = 0) {
+  const id = Number(departmentId);
+  if (!Number.isInteger(id) || id <= 0 || depth > 8) return [];
+  const root = db.prepare('SELECT id, parentId, name, status FROM departments WHERE id = ?').get(id);
+  if (!root) return [];
+  const rows = [root];
+  for (const child of db.prepare('SELECT id, parentId, name, status FROM departments WHERE parentId = ?').all(id)) {
+    rows.push(...departmentSubtree(child.id, depth + 1));
+  }
+  return rows;
+}
+
 /**
- * departmentId 查询参数校验（P0b）：
+ * departmentId 查询参数校验（P0b/P1）：
  * - 省略 → null（不额外过滤）；
  * - all 档位可传任意部门；
- * - 其他档位只能传本部门，否则 403 DEPARTMENT_FORBIDDEN。
+ * - department 档位只能传本部门，departmentAndSub 可传本部门及下级；
+ * - 其他档位不支持部门筛选，传值即 403 DEPARTMENT_FORBIDDEN。
  */
 export function assertDepartmentAllowed(req, requested) {
   if (requested === undefined || requested === null || String(requested).trim() === '') return null;
@@ -54,29 +68,40 @@ export function assertDepartmentAllowed(req, requested) {
     throw httpError(404, '部门不存在', { code: 'DEPARTMENT_NOT_FOUND' });
   }
   if (canViewAllProjects(req)) return id;
+  const scope = dataScopeOf(req);
   const mine = departmentIdOf(req.actorName, req.user?.departmentId ?? null);
   if (mine !== null && id === Number(mine)) return id;
+  if (mine !== null && scope === 'departmentAndSub') {
+    const subtree = departmentSubtree(mine).map((row) => Number(row.id));
+    if (subtree.includes(id)) return id;
+  }
   throw httpError(403, '无权查看其他部门的项目', { code: 'DEPARTMENT_FORBIDDEN' });
 }
 
 const PROJECT_LABELS = { owner: '项目负责人', task: '承担任务', change: '发起过变更' };
 
 /**
- * 各档位可见项目集合：
+ * 各档位可见项目集合（P1 五档）：
  * - all：全部项目
- * - department：本部门项目 + 我是负责人 + 我承担任务 + 我参与的需求/变更/Issue 所属项目
- * - owned：我负责的项目 + 我承担任务的项目 + 我参与的需求所转项目
- * - involved：owned + 我提交/被指派的 Issue 所属项目 + 我参与变更的项目
- * - self：只有我负责的项目 + 我承担任务的项目（不因需求/Issue/变更参与而扩展）
+ * - departmentAndSub：本部门及下级项目 + 我是负责人/承担任务/参与的需求、Issue、变更
+ * - department：本部门项目 + 个人关系
+ * - project：我负责 + 承担任务 + 参与的需求/Issue/变更
+ * - self：只有我负责的项目 + 我承担任务的项目
  */
 export function relatedProjectMap(actorName, scope = DEFAULT_DATA_SCOPE, departmentId = null) {
   const map = new Map();
-  // 本部门先占位；负责人/任务等个人关系标签稍后覆盖
-  if (scope === 'department') {
+  // 本部门（及下级）先占位；负责人/任务等个人关系标签稍后覆盖
+  if (scope === 'department' || scope === 'departmentAndSub') {
     const department = departmentIdOf(actorName, departmentId);
     if (department !== null) {
-      for (const row of db.prepare('SELECT id FROM projects WHERE departmentId = ?').all(department)) {
-        map.set(row.id, '本部门项目');
+      const ids =
+        scope === 'departmentAndSub'
+          ? departmentSubtree(department).map((row) => row.id)
+          : [department];
+      for (const id of ids) {
+        for (const row of db.prepare('SELECT id FROM projects WHERE departmentId = ?').all(id)) {
+          map.set(row.id, '本部门项目');
+        }
       }
     }
   }
@@ -95,7 +120,7 @@ export function relatedProjectMap(actorName, scope = DEFAULT_DATA_SCOPE, departm
   }
   if (scope === 'self') return map;
 
-  if (scope === 'involved' || scope === 'department') {
+  if (scope === 'project' || scope === 'department' || scope === 'departmentAndSub') {
     for (const row of db.prepare('SELECT projectId FROM projectChanges WHERE applicant = ?').all(actorName)) {
       setRole(row.projectId, PROJECT_LABELS.change);
     }
@@ -116,6 +141,10 @@ export function relatedProjectMap(actorName, scope = DEFAULT_DATA_SCOPE, departm
       setRole(row.projectId, '我参与的 Issue');
     }
   }
+  const memberRows = db
+    .prepare('SELECT projectId FROM projectMembers WHERE userName = ?')
+    .all(actorName);
+  for (const row of memberRows) setRole(row.projectId, '项目成员');
 
   // 需求→项目的反向补全：除了 self 档位都保留「参与需求」口径
   const linkedRequirements = db
@@ -367,21 +396,21 @@ export function scopeHint(req, subject) {
   const labels = {
     requirement: {
       self: '仅显示你提交的需求',
+      departmentAndSub: '仅显示本部门及下级相关与你参与的需求（你提交、评审或被知会的）',
       department: '仅显示本部门相关与你参与的需求（你提交、评审或被知会的）',
-      owned: '仅显示你参与的需求（你提交、评审或被知会的）',
-      involved: '仅显示你参与的需求（你提交、评审或被知会的）'
+      project: '仅显示你参与的需求（你提交、评审或被知会的）'
     },
     issue: {
       self: '仅显示你登记的 Issue',
+      departmentAndSub: '仅显示本部门及下级项目下的 Issue，以及你提出或被指派的 Issue',
       department: '仅显示本部门项目下的 Issue，以及你提出或被指派的 Issue',
-      owned: '仅显示你负责或承担任务的项目下的 Issue，以及你提出的 Issue',
-      involved: '仅显示你参与项目下的 Issue，以及你提出或被指派的 Issue'
+      project: '仅显示你参与项目下的 Issue，以及你提出或被指派的 Issue'
     },
     software: {
       self: '仅显示你负责的工控软件',
+      departmentAndSub: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）',
       department: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）',
-      owned: '仅显示你负责或登记版本的工控软件',
-      involved: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
+      project: '仅显示与你相关的工控软件（你负责的、你登记版本的、以及需要你评审的）'
     }
   };
   return labels[subject]?.[scope] || '';

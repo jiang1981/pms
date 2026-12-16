@@ -31,6 +31,7 @@ import {
 import { CURRENT_USER, assigneeColumns } from './domain.js';
 import { hashPassword, randomPassword } from './password.js';
 import { seedMenus } from './menus.js';
+import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -3087,7 +3088,8 @@ function migrateDepartmentsAndScope() {
 const P0_SCHEMA_VERSIONS = {
   p0a: '2026.12.p0a.2',
   'p0a.mcp': '2026.12.p0a.mcp.2',
-  p0b: '2026.12.p0b'
+  p0b: '2026.12.p0b',
+  ...P1_SCHEMA_VERSIONS
 };
 
 /** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
@@ -3156,6 +3158,8 @@ function runP0Migrations() {
     migrateAuthFoundation();
     migrateMcpAuth();
     migrateDepartmentsAndScope();
+    // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）
+    runP1Migrations();
     db.exec('COMMIT');
   } catch (error) {
     try {
