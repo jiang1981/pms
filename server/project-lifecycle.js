@@ -42,13 +42,17 @@ function hasReviewingProjectChange(projectId) {
  * 启动确认优先于变更审批；两者并存时 changeReviewing 作为附加标记返回。
  * 终态不展示变更子状态（变更发起已被终态拦截，避免历史残留造成误导）。
  */
-export function deriveProjectSubState(project) {
+export function deriveProjectSubState(project, hints = {}) {
   if (!project) {
     return { subState: null, subStateLabel: '', subStateTone: 'neutral', changeReviewing: false };
   }
   const status = project.status;
-  const startup = activeStartupRound(project.id);
-  const reviewing = status !== 'completed' && status !== 'aborted' && hasReviewingProjectChange(project.id);
+  // 批量装配传入预取结果，避免逐项目查询；单项目详情不传时保持原查询
+  const startup = hints.startup !== undefined ? hints.startup : activeStartupRound(project.id);
+  const reviewing =
+    hints.reviewing !== undefined
+      ? hints.reviewing
+      : status !== 'completed' && status !== 'aborted' && hasReviewingProjectChange(project.id);
 
   if (status === 'planning') {
     return {

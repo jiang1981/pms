@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, nextCode, notify, uploadsDir } from './db.js';
+import { db, nextCode, notify, uploadsDir, beginSqlTrace, endSqlTrace, beginConfigSnapshot, endConfigSnapshot } from './db.js';
 import {
   dailyCoverageSummary,
   dailyReportDetail,
@@ -3330,11 +3330,41 @@ app.post(
 );
 
 // ---------------- Projects ----------------
-/** P2e 自检：仅在显式开启 SQL 跟踪时回传 ProjectSummary 聚合查询次数 */
-function summaryQueryMeta(req) {
-  if (String(process.env.PMS_P2_SQL_TRACE || '') !== '1') return undefined;
-  return { summarySqlCount: req.__summarySqlCount || 0 };
-}
+/**
+ * P2e/P2 验收：真实 SQL 计数。
+ * 只统计 GET /api/projects 与 /api/projects/board 的完整请求（含列表上下文、健康度、摘要聚合），
+ * 回传 meta.summarySqlCount；未开启 PMS_P2_SQL_TRACE 时不产生额外开销。
+ */
+const SQL_TRACE_ENABLED = String(process.env.PMS_P2_SQL_TRACE || '') === '1';
+
+app.use(['/api/projects', '/api/projects/board'], (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  // 配置快照：每请求只读一次 appConfig
+  beginConfigSnapshot();
+  const tracing = SQL_TRACE_ENABLED;
+  if (tracing) beginSqlTrace();
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    endConfigSnapshot();
+    if (tracing) req.__requestSqlCount = endSqlTrace();
+  };
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    close();
+    if (tracing && body && typeof body === 'object' && !Array.isArray(body)) {
+      body.meta = {
+        ...(body.meta || {}),
+        summarySqlCount: req.__summarySqlCount ?? 0,
+        requestSqlCount: req.__requestSqlCount ?? 0
+      };
+    }
+    return originalJson(body);
+  };
+  res.on('finish', close);
+  next();
+});
 
 app.get(
   '/api/projects',
@@ -3353,7 +3383,6 @@ app.get(
         summary: summaryById.get(Number(item.id)) ?? null
       }));
       payload.projects = payload.items;
-      payload.meta = summaryQueryMeta(req);
       res.json(payload);
       return;
     }
@@ -3409,7 +3438,6 @@ app.get(
       ...group,
       items: group.items.map((item) => ({ ...item, summary: summaryById.get(Number(item.id)) ?? null }))
     }));
-    payload.meta = summaryQueryMeta(req);
     res.json(payload);
   })
 );

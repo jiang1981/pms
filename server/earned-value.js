@@ -101,10 +101,8 @@ function dependenciesOf(projectId) {
  * 按关键路径剩余工时与依赖排程，估算完成日期。
  * 每个任务按 hoursPerDay 折算工作日工期，前置任务完成后次日开工。
  */
-export function forecastCompletion(projectId, date = toDateStr()) {
-  const tasks = projectLeafTasks(projectId);
-  const hoursPerDay = Number(configValue('hoursPerDay', 8)) || 8;
-  const deps = dependenciesOf(projectId);
+export function forecastCompletionFrom(tasks, deps, date = toDateStr(), hoursPerDayInput = null) {
+  const hoursPerDay = Number(hoursPerDayInput ?? configValue('hoursPerDay', 8)) || 8;
   const taskMap = new Map(tasks.map((task) => [task.id, task]));
   const durationOf = (task) =>
     remainingOfTask(task) > 0 ? Math.max(1, Math.ceil(remainingOfTask(task) / hoursPerDay)) : 0;
@@ -168,6 +166,10 @@ export function forecastCompletion(projectId, date = toDateStr()) {
   };
 }
 
+export function forecastCompletion(projectId, date = toDateStr()) {
+  return forecastCompletionFrom(projectLeafTasks(projectId), dependenciesOf(projectId), date);
+}
+
 /** 单个任务的 PV/EV 分量 */
 export function taskEarnedValues(tasks, date) {
   let bac = 0;
@@ -191,12 +193,12 @@ export function taskEarnedValues(tasks, date) {
  * 挣值指标：PV/EV/AC、SPI/CPI、EAC、预计完工日期。
  * PV 不足总 BAC 的 10% 时只展示、不参与评分（scoreEnabled=false）。
  */
-export function projectEarnedValue(projectId, date = toDateStr()) {
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+export function earnedValueFrom(project, tasksInput, deps, date = toDateStr()) {
   if (!project) return null;
-  const tasks = projectLeafTasks(projectId);
+  const parentIds = new Set(tasksInput.filter((task) => task.parentId).map((task) => task.parentId));
+  const tasks = tasksInput.filter((task) => !parentIds.has(task.id));
   const base = taskEarnedValues(tasks, date);
-  const forecast = forecastCompletion(projectId, date);
+  const forecast = forecastCompletionFrom(tasks, deps || [], date);
   const spi = base.pv > 0 ? round(base.ev / base.pv, 3) : null;
   const cpi = base.ac > 0 ? round(base.ev / base.ac, 3) : null;
   const pvScoreFloor = Number(configValue('pvScoreFloor', 0.1));
@@ -234,6 +236,12 @@ export function projectEarnedValue(projectId, date = toDateStr()) {
     criticalRemainingHours: forecast.criticalRemainingHours,
     criticalTaskIds: forecast.criticalTaskIds
   };
+}
+
+export function projectEarnedValue(projectId, date = toDateStr()) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+  if (!project) return null;
+  return earnedValueFrom(project, projectLeafTasks(projectId), dependenciesOf(projectId), date);
 }
 
 /** 趋势：PV 按基线计划折算，EV/AC 与燃尽均取当日叶子任务快照（父任务只做汇总，避免重复计入） */

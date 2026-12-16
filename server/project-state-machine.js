@@ -680,14 +680,27 @@ export function executeTransition(req, project, body = {}, deps = {}) {
 }
 
 /** 当前可用动作与准入原因（A2） */
-export function projectTransitions(req, project) {
-  const state = projectStateOf(project);
-  const running = runningApprovalsOf(project.id);
-  const startup = activeStartupRound(project.id);
-  const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
+export function projectTransitions(req, project, hints = {}) {
+  // P2 验收：批量装配传入预取结果（子状态/审批/启动确认/任务/结项检查/权限），避免逐项目 N+1
+  const state = hints.state || projectStateOf(project);
+  const running = hints.running || runningApprovalsOf(project.id);
+  const startup = hints.startup !== undefined ? hints.startup : activeStartupRound(project.id);
+  const tasks = hints.tasks || db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);
   const check = launchCheck(project, tasks);
-  const close = project.status === 'in_progress' || project.status === 'on_hold' ? closeCheck(project.id) : null;
-  const manager = canManage(req, project);
+  const close =
+    project.status === 'in_progress' || project.status === 'on_hold'
+      ? hints.close !== undefined
+        ? hints.close
+        : closeCheck(project.id)
+      : null;
+  const manager =
+    hints.manager !== undefined
+      ? hints.manager
+      : canManage(req, project);
+  const departmentManager =
+    hints.departmentManager !== undefined
+      ? hints.departmentManager
+      : isDepartmentManagerOf(req, project);
   const actions = [];
 
   const push = (action, enabled, extra = {}) => {
@@ -750,7 +763,7 @@ export function projectTransitions(req, project) {
   }
   // abort
   if (['planning', 'in_progress', 'on_hold'].includes(project.status)) {
-    const abortEnabled = (manager || isDepartmentManagerOf(req, project)) && !running.close;
+    const abortEnabled = (manager || departmentManager) && !running.close;
     push('abort', abortEnabled, { reason: abortEnabled ? '' : '已有在途结项审批' });
   }
   // restart
@@ -796,8 +809,16 @@ export function projectTransitions(req, project) {
     actions,
     blockers,
     warnings,
-    nextActions: nextActionsOf(req, project, { startup, running, close }),
-    capabilities: projectCapabilities(req, project, { actions, running, startup })
+    nextActions: nextActionsOf(req, project, { startup, running, close, tasks }),
+    capabilities: projectCapabilities(req, project, {
+      actions,
+      running,
+      startup,
+      manager,
+      state,
+      departmentManager,
+      projectManager: hints.projectManager
+    })
   };
 }
 
@@ -807,16 +828,20 @@ function pushChangeBlocker(blockers, change) {
 
 /** 下一步最多 3 条：阻塞类优先，其次里程碑/状态，最后常规维护 */
 export function nextActionsOf(req, project, context = {}) {
-  const startup = context.startup ?? activeStartupRound(project.id);
-  const running = context.running ?? runningApprovalsOf(project.id);
-  const close = context.close ?? closeCheck(project.id);
-  const mine = db
-    .prepare(
-      `SELECT COUNT(*) AS count FROM tasks t
-       WHERE t.projectId = ? AND t.progress < 100
-         AND (t.assignee = ? OR t.assignees LIKE ?)`
-    )
-    .get(project.id, req.actorName, `%${req.actorName}%`).count;
+  const startup = context.startup !== undefined ? context.startup : activeStartupRound(project.id);
+  const running = context.running !== undefined ? context.running : runningApprovalsOf(project.id);
+  const close = context.close !== undefined ? context.close : closeCheck(project.id);
+  const mine = context.tasks
+    ? context.tasks.filter(
+        (task) => Number(task.progress) < 100 && (task.assignee === req.actorName || String(task.assignees || '').includes(req.actorName))
+      ).length
+    : db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM tasks t
+           WHERE t.projectId = ? AND t.progress < 100
+             AND (t.assignee = ? OR t.assignees LIKE ?)`
+        )
+        .get(project.id, req.actorName, `%${req.actorName}%`).count;
   const items = [];
   const finish = (item) => {
     if (items.length < 3 && item) items.push(item);
@@ -837,7 +862,10 @@ export function nextActionsOf(req, project, context = {}) {
   if (running.close) {
     finish({ key: 'close', label: '处理在途结项审批', href: '/notifications', tone: 'warning' });
   }
-  const acceptance = close.acceptancePending || pendingAcceptanceCount(project.id);
+  const acceptance =
+    close?.acceptancePending !== undefined
+      ? close.acceptancePending
+      : pendingAcceptanceCount(project.id);
   if (acceptance) {
     finish({ key: 'acceptance', label: `验收 ${acceptance} 个任务`, href: '?tab=overview', tone: 'warning' });
   }
@@ -855,11 +883,11 @@ export function nextActionsOf(req, project, context = {}) {
 }
 
 export function projectCapabilities(req, project, context = {}) {
-  const manager = canManage(req, project);
+  const manager = context.manager !== undefined ? context.manager : canManage(req, project);
   const closed = isProjectClosed(project.status);
-  const running = context.running ?? runningApprovalsOf(project.id);
-  const startup = context.startup ?? activeStartupRound(project.id);
-  const state = deriveProjectSubState(project);
+  const running = context.running !== undefined ? context.running : runningApprovalsOf(project.id);
+  const startup = context.startup !== undefined ? context.startup : activeStartupRound(project.id);
+  const state = context.state || deriveProjectSubState(project);
   // 与 actions 单一判定：页面看到的 capabilities 必须与 transition 准入完全一致
   const actionMap = new Map((context.actions || []).map((item) => [item.action, Boolean(item.enabled)]));
   const enabledOf = (action, fallback) => (context.actions ? actionMap.get(action) === true : fallback);
@@ -881,7 +909,8 @@ export function projectCapabilities(req, project, context = {}) {
     ),
     abort: enabledOf(
       'abort',
-      ['planning', 'in_progress', 'on_hold'].includes(project.status) && (manager || isDepartmentManagerOf(req, project))
+      ['planning', 'in_progress', 'on_hold'].includes(project.status) &&
+        (manager || (context.departmentManager !== undefined ? context.departmentManager : isDepartmentManagerOf(req, project)))
     ),
     restart: enabledOf('restart', project.status === 'aborted' && manager && !running.close),
     changePeriod: enabledOf(
@@ -892,7 +921,8 @@ export function projectCapabilities(req, project, context = {}) {
       'change_structure',
       ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
     ),
-    recordStatus: !closed && (manager || hasProjectManagerRole(req, project.id)),
+    recordStatus:
+    !closed && (manager || (context.projectManager !== undefined ? context.projectManager : hasProjectManagerRole(req, project.id))),
     archive: closed && manager && !project.archivedAt
   };
 }

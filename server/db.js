@@ -73,6 +73,7 @@ export const db = {
     sqlite.exec(sql);
   },
   prepare(sql) {
+    if (sqlTrace.enabled) sqlTrace.count += 1;
     let statement = statementCache.get(sql);
     if (!statement) {
       statement = sqlite.prepare(sql);
@@ -85,6 +86,32 @@ export const db = {
     };
   }
 };
+
+/**
+ * 真实 SQL 计数：每次 prepare（即每次语句执行）计 1，不区分是否命中语句缓存。
+ * 用于 P2 聚合指标自检；只统计显式 begin/end 之间的语句。
+ */
+export const sqlTrace = { enabled: false, count: 0, depth: 0 };
+
+export function beginSqlTrace() {
+  sqlTrace.depth += 1;
+  if (sqlTrace.depth === 1) {
+    sqlTrace.count = 0;
+    sqlTrace.enabled = true;
+  }
+}
+
+export function sqlCount() {
+  return sqlTrace.count;
+}
+
+export function endSqlTrace() {
+  sqlTrace.depth = Math.max(0, sqlTrace.depth - 1);
+  if (sqlTrace.depth === 0) {
+    sqlTrace.enabled = false;
+  }
+  return sqlTrace.count;
+}
 
 if (useNodeSqlite) db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -2303,8 +2330,61 @@ function seedWorkProgressConfig() {
   }
 }
 
+/**
+ * 请求级配置快照：一次 SELECT 读取全部 appConfig，期间所有 configValue 命中内存。
+ * 批量健康度/列表/看板在入口开启，结束时恢复，避免每项目重复查配置（架构评审阻塞 1）。
+ */
+let configSnapshot = null;
+
+function loadConfigSnapshot() {
+  const snapshot = new Map();
+  try {
+    for (const row of db.prepare('SELECT key, value FROM appConfig').all()) {
+      try {
+        snapshot.set(row.key, JSON.parse(row.value));
+      } catch {
+        snapshot.set(row.key, row.value);
+      }
+    }
+  } catch {
+    // appConfig 尚未建表时退回逐项读取
+  }
+  return snapshot;
+}
+
+/** 请求级开启：整个请求内所有 configValue 只读一次表 */
+export function beginConfigSnapshot() {
+  if (!configSnapshot) configSnapshot = loadConfigSnapshot();
+}
+
+export function endConfigSnapshot() {
+  configSnapshot = null;
+}
+
+export function configSnapshotActive() {
+  return Boolean(configSnapshot);
+}
+
+export function withConfigSnapshot(fn) {
+  if (configSnapshot) return fn(configSnapshot);
+  const snapshot = loadConfigSnapshot();
+  configSnapshot = snapshot;
+  try {
+    return fn(snapshot);
+  } finally {
+    configSnapshot = null;
+  }
+}
+
 /** 读取配置原始值（迁移期间 appConfig 已就绪）。 */
+export function configEntries() {
+  return configSnapshot || loadConfigSnapshot();
+}
+
 export function configValue(key, fallback) {
+  if (configSnapshot) {
+    return configSnapshot.has(key) ? configSnapshot.get(key) : fallback;
+  }
   const row = db.prepare('SELECT value FROM appConfig WHERE key = ?').get(key);
   if (!row) return fallback;
   try {

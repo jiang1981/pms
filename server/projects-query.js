@@ -197,13 +197,15 @@ function changeNodeMap() {
 function activeChangeContext(req, rows) {
   const global = hasGlobalScope(req);
   const related = global ? null : relatedChangeIds(req.actorName, dataScopeOf(req));
-  const changes = db
-    .prepare(
-      `SELECT c.*, (SELECT COUNT(*) FROM projectChangeItems i WHERE i.changeId = c.id) AS itemCount
-       FROM projectChanges c WHERE c.status = 'reviewing' ORDER BY c.id`
-    )
-    .all();
-  const nodes = changeNodeMap();
+  const changes = reqMemo(req, 'changes:reviewing', () =>
+    db
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM projectChangeItems i WHERE i.changeId = c.id) AS itemCount
+         FROM projectChanges c WHERE c.status = 'reviewing' ORDER BY c.id`
+      )
+      .all()
+  );
+  const nodes = reqMemo(req, 'changes:nodes', () => changeNodeMap());
   const map = new Map();
   const today = toDateStr();
   for (const change of changes) {
@@ -281,10 +283,23 @@ function approvalProjectIds(req) {
 }
 
 /** 组装一次查询所需的上下文：可见行、任务、健康度缓存、变更与待办。 */
+function reqMemo(req, key, loader) {
+  if (!req) return loader();
+  const cache = req.__projectQueryCache || (req.__projectQueryCache = new Map());
+  if (cache.has(key)) return cache.get(key);
+  const value = loader();
+  cache.set(key, value);
+  return value;
+}
+
 function buildContext(req, rows) {
   const today = toDateStr();
   const global = hasGlobalScope(req);
-  const related = global ? null : relatedProjectMap(req.actorName, dataScopeOf(req));
+  const related = global
+    ? null
+    : reqMemo(req, `related:${req.actorName}:${dataScopeOf(req)}`, () =>
+        relatedProjectMap(req.actorName, dataScopeOf(req))
+      );
   const myRole = new Map();
   let visible = rows;
   if (global) {
@@ -295,7 +310,7 @@ function buildContext(req, rows) {
   }
 
   const tasksByProject = new Map();
-  for (const task of db.prepare('SELECT * FROM tasks ORDER BY sortOrder, id').all()) {
+  for (const task of reqMemo(req, 'tasks:all', () => db.prepare('SELECT * FROM tasks ORDER BY sortOrder, id').all())) {
     if (!tasksByProject.has(task.projectId)) tasksByProject.set(task.projectId, []);
     tasksByProject.get(task.projectId).push(task);
   }
@@ -303,8 +318,37 @@ function buildContext(req, rows) {
   const changeContext = activeChangeContext(req, visible);
 
   const departmentNames = new Map(
-    db.prepare('SELECT id, name FROM departments').all().map((row) => [Number(row.id), row.name])
+    reqMemo(req, 'departments', () => db.prepare('SELECT id, name FROM departments').all()).map((row) => [
+      Number(row.id),
+      row.name
+    ])
   );
+
+  // 启动确认：一次读取涉及项目的最新轮次，避免 deriveProjectSubState 逐项目查询
+  const startupByProject = new Map();
+  const projectIds = visible.map((row) => Number(row.id));
+  if (projectIds.length) {
+    const startupRows = db
+      .prepare(
+        `SELECT projectId, round, status FROM projectStartupConfirmations
+         WHERE projectId IN (${projectIds.map(() => '?').join(',')})
+         ORDER BY projectId, round DESC, id DESC`
+      )
+      .all(...projectIds);
+    const byProject = new Map();
+    for (const row of startupRows) {
+      if (!byProject.has(Number(row.projectId))) byProject.set(Number(row.projectId), []);
+      byProject.get(Number(row.projectId)).push(row);
+    }
+    for (const [projectId, rows] of byProject) {
+      const round = Number(rows[0].round);
+      const current = rows.filter((row) => Number(row.round) === round);
+      if (!current.length) continue;
+      if (!current.some((row) => row.status === 'pending')) continue;
+      if (current.some((row) => row.status === 'rejected')) continue;
+      startupByProject.set(projectId, { round });
+    }
+  }
 
   return {
     today,
@@ -312,10 +356,14 @@ function buildContext(req, rows) {
     actorName: req.actorName,
     rows: visible,
     myRole,
+    req,
     departmentNames,
+    startupByProject,
     tasksByProject,
-    involvedIds: new Set(relatedProjectMap(req.actorName, 'involved').keys()),
-    approvalIds: approvalProjectIds(req),
+    involvedIds: new Set(
+      reqMemo(req, `involved:${req.actorName}`, () => relatedProjectMap(req.actorName, 'involved')).keys()
+    ),
+    approvalIds: reqMemo(req, 'approvalIds', () => approvalProjectIds(req)),
     activeChanges: changeContext.map,
     pendingForMe: changeContext.pendingForMe,
     healthCache: new Map(),
@@ -354,8 +402,18 @@ function ensureHealth(context, rows) {
     if (!context.healthCache.has(row.id)) missing.push(row.id);
   }
   if (!missing.length) return;
-  const batch = computeProjectHealthBatch(missing, context.today);
-  for (const id of missing) context.healthCache.set(id, slimHealth(batch.get(id)));
+  const shared = context.req
+    ? context.req.__projectHealthCache || (context.req.__projectHealthCache = new Map())
+    : null;
+  const pending = shared ? missing.filter((id) => !shared.has(id)) : missing;
+  if (pending.length) {
+    const batch = computeProjectHealthBatch(pending, context.today);
+    if (shared) for (const [id, value] of batch) shared.set(id, value);
+  }
+  for (const id of missing) {
+    const value = shared ? shared.get(id) : undefined;
+    context.healthCache.set(id, slimHealth(value));
+  }
 }
 
 function healthOf(context, row) {
@@ -406,7 +464,13 @@ function contextOwner(req, row) {
 function toListItem(req, context, row, coverage) {
   const health = healthOf(context, row);
   const { progress, selfProgress, viewed } = progressOf(context, row);
-  const state = healthAlignedState(deriveProjectSubState(row), health);
+  const state = healthAlignedState(
+    deriveProjectSubState(row, {
+      startup: context.startupByProject.get(Number(row.id)) || null,
+      reviewing: row.status !== 'completed' && row.status !== 'aborted' && context.activeChanges.has(row.id)
+    }),
+    health
+  );
   const mergedIds = safeJson(row.mergedRequirementIds, [])
     .map((id) => Number(id))
     .filter((id) => Number.isInteger(id) && id > 0);
@@ -567,7 +631,10 @@ function queryEcho(query, extra = {}) {
 }
 
 function loadContext(req) {
-  return buildContext(req, db.prepare(baseProjectSql()).all());
+  return buildContext(
+    req,
+    reqMemo(req, 'projects:all', () => db.prepare(baseProjectSql()).all())
+  );
 }
 
 /** GET /api/projects（分页模式）。 */
@@ -653,11 +720,17 @@ export function projectListItem(req, projectId) {
 }
 
 /** P2e：一次装载多个项目行，供列表/看板/详情共用同一 summary 装配口径 */
-export function projectRowsByIds(ids) {
+export function projectRowsByIds(ids, req = null) {
   const list = Array.from(
     new Set((ids || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   if (!list.length) return [];
+  if (req) {
+    // 与列表上下文共用一次全量项目读取，避免同一请求重复查询
+    const all = reqMemo(req, 'projects:all', () => db.prepare(baseProjectSql()).all());
+    const byId = new Map(all.map((row) => [Number(row.id), row]));
+    return list.map((id) => byId.get(id)).filter(Boolean);
+  }
   const placeholders = list.map(() => '?').join(',');
   const rows = db.prepare(`${baseProjectSql()} WHERE p.id IN (${placeholders})`).all(...list);
   const byId = new Map(rows.map((row) => [Number(row.id), row]));

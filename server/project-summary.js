@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { db, sqlCount, sqlTrace } from './db.js';
 import { isProjectClosed, safeJson } from './domain.js';
 import { toDateStr } from './date.js';
 import { projectListItemsForRows, projectRowsByIds } from './projects-query.js';
@@ -17,12 +17,6 @@ import { managementCheckinSummaryBatch } from './management-checkin-service.js';
  * 详情头、概览、列表、看板、部门下钻全部共用 loadProjectSummaries，
  * 聚合查询一次批量装载，查询数不随项目数增长。
  */
-
-/** 记录 ProjectSummary 聚合 SQL 次数（测试与 ?sqlStats=1 自检用，不含健康度子系统内部查询） */
-function countSql(req) {
-  if (!req) return;
-  req.__summarySqlCount = (req.__summarySqlCount || 0) + 1;
-}
 
 function placeholdersOf(ids) {
   return ids.map(() => '?').join(',');
@@ -95,6 +89,60 @@ function tasksByProjectBatch(ids) {
   return result;
 }
 
+function startupBatch(ids) {
+  const result = new Map();
+  if (!ids.length) return result;
+  const rows = db
+    .prepare(
+      `SELECT projectId, round, status FROM projectStartupConfirmations
+       WHERE projectId IN (${placeholdersOf(ids)})
+       ORDER BY projectId, round DESC, id DESC`
+    )
+    .all(...ids);
+  const byProject = new Map();
+  for (const row of rows) {
+    const key = Number(row.projectId);
+    if (!byProject.has(key)) byProject.set(key, []);
+    byProject.get(key).push(row);
+  }
+  for (const [projectId, list] of byProject) {
+    const round = Number(list[0].round);
+    const current = list.filter((row) => Number(row.round) === round);
+    if (!current.some((row) => row.status === 'pending')) continue;
+    if (current.some((row) => row.status === 'rejected')) continue;
+    result.set(projectId, { round, pending: current.filter((row) => row.status === 'pending').length });
+  }
+  return result;
+}
+
+function projectManagersBatch(ids) {
+  const result = new Map();
+  if (!ids.length) return result;
+  const rows = db
+    .prepare(
+      `SELECT projectId, userName FROM projectMembers
+       WHERE role = 'manager' AND projectId IN (${placeholdersOf(ids)})`
+    )
+    .all(...ids);
+  for (const row of rows) {
+    const key = Number(row.projectId);
+    if (!result.has(key)) result.set(key, new Set());
+    result.get(key).add(row.userName);
+  }
+  return result;
+}
+
+function managerDepartmentsOf(req) {
+  const userId = req?.user?.id ?? null;
+  if (!userId) return new Set();
+  return new Set(
+    db
+      .prepare('SELECT id FROM departments WHERE managerId = ?')
+      .all(userId)
+      .map((row) => Number(row.id))
+  );
+}
+
 function verdictOf({ status, health, progress, expectedProgress, daysLeft, issueStats }) {
   if (isProjectClosed(status)) {
     return {
@@ -135,9 +183,85 @@ function verdictOf({ status, health, progress, expectedProgress, daysLeft, issue
 
 function assembleSummary(req, item, project, aggregates) {
   const projectId = Number(project.id);
-  const transitions = projectTransitions(req, project);
+  const running = aggregates.approvals.get(projectId) || { change: null, close: null, any: false, changeNodeRole: null };
+  const tasks = aggregates.tasks.get(projectId) || [];
   const acceptance = aggregates.acceptance.get(projectId) || { pending: 0, returned: 0 };
-  const issueStats = aggregates.issues.get(projectId) || { open: 0, blocking: 0, overdue: 0, p0p1: 0 };
+  const issues = aggregates.issues.get(projectId) || { open: 0, blocking: 0, overdue: 0, p0p1: 0 };
+  const milestoneStats = aggregates.milestones.get(projectId) || {
+    total: 0,
+    achieved: 0,
+    missed: 0,
+    dueSoon: 0,
+    nextDueDate: null,
+    nextName: null
+  };
+  const parentIds = new Set(tasks.filter((task) => task.parentId).map((task) => task.parentId));
+  const leaves = tasks.filter((task) => !parentIds.has(task.id));
+  const unfinished = leaves.filter((task) => Number(task.confirmedProgress ?? task.progress) < 100);
+  const closeErrors = [];
+  const closeWarnings = [];
+  if (unfinished.length) {
+    closeErrors.push({
+      code: 'TASK_UNFINISHED',
+      label: '任务未完成',
+      count: unfinished.length,
+      message: `${unfinished.length} 个叶子任务确认进度未达 100%`
+    });
+  }
+  if (acceptance.pending) {
+    closeErrors.push({
+      code: 'ACCEPTANCE_PENDING',
+      label: '待验收任务',
+      count: acceptance.pending,
+      message: `还有 ${acceptance.pending} 条待验收申请`
+    });
+  }
+  if (running.any) {
+    closeErrors.push({
+      code: 'APPROVAL_IN_PROGRESS',
+      label: '在途审批',
+      count: 1,
+      message: '项目还有在途的项目变更或结项审批'
+    });
+  }
+  if (issues.blocking) {
+    closeWarnings.push({
+      code: 'ISSUE_BLOCKING',
+      label: '阻塞 Issue',
+      count: issues.blocking,
+      message: `${issues.blocking} 个阻塞 Issue 未闭环`
+    });
+  }
+  if (milestoneStats.missed) {
+    closeWarnings.push({
+      code: 'MILESTONE_UNMET',
+      label: '里程碑未达成',
+      count: milestoneStats.missed,
+      message: `${milestoneStats.missed} 个里程碑已到期未达成`
+    });
+  }
+  if (!leaves.length) {
+    closeWarnings.push({ code: 'NO_LEAF_TASK', label: '没有叶子任务', count: 0, message: '项目还没有可交付的叶子任务' });
+  }
+  const permissions = req.actor?.permissions || req.permissions || [];
+  const transitions = projectTransitions(req, project, {
+    state: {
+      status: item.status,
+      statusLabel: item.statusLabel,
+      subState: item.subState,
+      subStateLabel: item.subStateLabel,
+      subStateTone: item.subStateTone,
+      changeReviewing: Boolean(item.changeReviewing)
+    },
+    running,
+    startup: aggregates.startup.get(projectId) || null,
+    tasks,
+    close: { errors: closeErrors, warnings: closeWarnings, acceptancePending: acceptance.pending },
+    manager: item.owner === req.actorName || permissions.includes('project:settings'),
+    departmentManager: aggregates.managerDepartments.has(Number(project.departmentId)),
+    projectManager: Boolean(aggregates.projectManagers.get(projectId)?.has(req.actorName))
+  });
+  const issueStats = issues;
   const checkin =
     aggregates.checkins.get(projectId) || {
       status: 'not_required',
@@ -150,7 +274,6 @@ function assembleSummary(req, item, project, aggregates) {
       conclusion: null
     };
   const statusUpdate = aggregates.statusUpdates.get(projectId);
-  const running = aggregates.approvals.get(projectId) || { change: null, close: null, any: false, changeNodeRole: null };
   const summary = {
     id: item.id,
     code: item.code,
@@ -174,14 +297,7 @@ function assembleSummary(req, item, project, aggregates) {
     },
     health: item.health,
     taskStats: item.taskStats,
-    milestoneStats: aggregates.milestones.get(projectId) || {
-      total: 0,
-      achieved: 0,
-      missed: 0,
-      dueSoon: 0,
-      nextDueDate: null,
-      nextName: null
-    },
+    milestoneStats,
     issueStats,
     checkin,
     statusUpdate,
@@ -258,40 +374,41 @@ function assembleSummary(req, item, project, aggregates) {
  * 聚合查询固定 9 条，不随项目数增长；健康度由列表上下文按需批量计算。
  */
 export function loadProjectSummaries(req, ids, { date } = {}) {
+  const traceStart = sqlTrace.enabled ? sqlCount() : 0;
   const list = Array.from(
     new Set((ids || []).map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))
   );
   const cache = req.__projectSummaryCache || (req.__projectSummaryCache = new Map());
   const missing = list.filter((id) => !cache.has(id));
   if (missing.length) {
-    const projectRows = projectRowsByIds(missing);
-    countSql(req);
+    const projectRows = projectRowsByIds(missing, req);
     const items = projectListItemsForRows(req, projectRows);
     if (items.length) {
       const itemById = new Map(items.map((item) => [Number(item.id), item]));
       const milestones = milestoneRowsBatch(missing);
-      countSql(req);
       const tasksByProject = tasksByProjectBatch(missing);
-      countSql(req);
       const aggregates = {
+        tasks: tasksByProject,
         issues: issueStatsBatch(missing),
         acceptance: acceptanceStatsBatch(missing),
         milestones: milestoneStatsBatch(tasksByProject, milestones, String(date || toDateStr())),
         checkins: managementCheckinSummaryBatch(projectRows),
         statusUpdates: statusUpdateSummaryBatch(missing),
-        approvals: runningApprovalsBatch(missing)
+        approvals: runningApprovalsBatch(missing),
+        startup: startupBatch(missing),
+        projectManagers: projectManagersBatch(missing),
+        managerDepartments: managerDepartmentsOf(req)
       };
-      countSql(req);
-      countSql(req);
-      countSql(req);
-      countSql(req);
-      countSql(req);
       for (const project of projectRows) {
         const item = itemById.get(Number(project.id));
         if (!item) continue;
         cache.set(Number(project.id), assembleSummary(req, item, project, aggregates));
       }
     }
+  }
+  if (sqlTrace.enabled && req) {
+    // 真实语句数：本次装配实际执行（prepare）的 SQL，包含健康度/EVM 批量预取
+    req.__summarySqlCount = (req.__summarySqlCount || 0) + (sqlCount() - traceStart);
   }
   return list.map((id) => cache.get(id)).filter(Boolean);
 }
