@@ -13,6 +13,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Requirements = lazy(() => import('./pages/Requirements'));
 const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
 const Projects = lazy(() => import('./pages/Projects'));
+const BoardPage = lazy(() => import('./pages/Board'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
 const Issues = lazy(() => import('./pages/Issues'));
 const IssueDetail = lazy(() => import('./pages/IssueDetail'));
@@ -152,6 +153,7 @@ export default function App() {
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
+        <Route path="board" element={<BoardPage />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />

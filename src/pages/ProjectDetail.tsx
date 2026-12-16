@@ -1245,6 +1245,7 @@ export default function ProjectDetail() {
   );
   const [quickSavingId, setQuickSavingId] = useState<number | null>(null);
   const [drawerTask, setDrawerTask] = useState<Task | null>(null);
+  const [drawerPrefill, setDrawerPrefill] = useState<{ remainingHours: number; blocked: boolean; blocker: string } | null>(null);
   const [reportEmbedOpen, setReportEmbedOpen] = useState(false);
   const drawerDaily = useApi(
     () => (drawerTask ? api.getProjectDailyReports(id!, toDateInput(new Date())) : Promise.resolve(null)),
@@ -1261,34 +1262,19 @@ export default function ProjectDetail() {
   /** P2b：项目周状态 */
   const [statusOpen, setStatusOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
-  const [statusForm, setStatusForm] = useState({ state: 'on_track', summary: '', risks: '', nextSteps: '' });
+  const [statusForm, setStatusForm] = useState({ state: 'on_track', summary: '', risks: '', nextSteps: '', periodStart: '' });
 
   const quickUpdateTask = async (
     target: Task,
     input: { remainingHours: number; blocked: boolean; blocker: string }
   ) => {
+    // P2c：行内改动不再直接写任务，统一落到当日项目日报条目；这里预填抽屉表单
     setQuickSavingId(target.id);
-    try {
-      await api.updateTask(target.id, {
-        title: target.title,
-        description: target.description,
-        assignee: target.assignee ?? '',
-        assignees: assigneeNames(target),
-        priority: target.priority,
-        estimateDays: target.estimateDays,
-        startDate: target.startDate ?? '',
-        dueDate: target.dueDate ?? '',
-        remainingHours: input.remainingHours,
-        blocked: input.blocked,
-        blocker: input.blocker
-      });
-      toast('任务已更新');
-      reload();
-    } catch (updateError) {
-      toast(updateError instanceof Error ? updateError.message : '更新任务失败', 'error');
-    } finally {
-      setQuickSavingId(null);
-    }
+    setDrawerPrefill(input);
+    setDrawerTask(target);
+    setReportEmbedOpen(false);
+    toast('已带入任务抽屉，请在当日日报中提交剩余工时与阻塞说明');
+    setQuickSavingId(null);
   };
 
   const saveWeeklyStatus = async () => {
@@ -2831,7 +2817,8 @@ export default function ProjectDetail() {
                     state: (brief.statusUpdate?.latestState as string) || 'on_track',
                     summary: brief.statusUpdate?.latestSummary || '',
                     risks: '',
-                    nextSteps: ''
+                    nextSteps: '',
+                    periodStart: brief.statusUpdate?.options?.[0]?.periodStart || brief.statusUpdate?.periodStart || ''
                   });
                   setStatusOpen(true);
                 }}
@@ -3953,7 +3940,10 @@ export default function ProjectDetail() {
                           key={task.id}
                           type="button"
                           className="w-full rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-left transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent-500)] focus-visible:outline-offset-2"
-                          onClick={() => setDrawerTask(task)}
+                          onClick={() => {
+                            setDrawerPrefill(null);
+                            setDrawerTask(task);
+                          }}
                         >
                           <span className="line-clamp-2 text-[12px] font-[600] leading-[1.45] text-[var(--ink-900)]">{task.title}</span>
                           <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--ink-500)]">
@@ -4302,7 +4292,7 @@ export default function ProjectDetail() {
 
       {/* P2b 任务抽屉：字段 + 今日日报内嵌，不跳转页面 */}
       {drawerTask ? (
-        <div className="fixed inset-0 z-40 flex justify-end bg-[var(--ink-900)]/25" role="presentation" onClick={() => setDrawerTask(null)}>
+        <div className="fixed inset-0 z-40 flex justify-end bg-[var(--ink-900)]/25" role="presentation" onClick={() => { setDrawerPrefill(null); setDrawerTask(null); }}>
           <aside
             className="h-full w-[min(480px,100vw)] overflow-y-auto border-l border-[var(--line)] bg-[var(--surface)] shadow-xl"
             role="dialog"
@@ -4348,6 +4338,13 @@ export default function ProjectDetail() {
               {drawerTask.blocked && drawerTask.blocker ? (
                 <p className="m-0 flex items-start gap-1.5 rounded-[9px] bg-[var(--danger-50)] px-3 py-2 text-[11.5px] leading-[1.6] text-[var(--danger-700)]">
                   <AlertTriangle size={13} className="mt-0.5 flex-none" /> {drawerTask.blocker}
+                </p>
+              ) : null}
+              {drawerPrefill ? (
+                <p className="m-0 rounded-[9px] border border-[var(--info-100)] bg-[var(--info-50)] px-3 py-2 text-[11.5px] leading-[1.6] text-[var(--info-700)]">
+                  行内改动待写入日报：剩余 {drawerPrefill.remainingHours}h
+                  {drawerPrefill.blocked ? `，阻塞${drawerPrefill.blocker ? `：${drawerPrefill.blocker}` : ''}` : '，未阻塞'}。
+                  请点「写日报」在当日项目日报中提交，任务进度才会生效。
                 </p>
               ) : null}
               <section className="rounded-[10px] border border-[var(--line)]">
@@ -4544,6 +4541,22 @@ export default function ProjectDetail() {
         }
       >
         <div className="flex flex-col gap-3">
+          {(brief?.statusUpdate?.options?.length || 0) > 1 ? (
+            <label className="flex flex-col gap-1 text-[11.5px] font-[600] text-[var(--ink-600)]">
+              更新周期
+              <select
+                className="h-9 rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-2.5 text-[12px] text-[var(--ink-800)]"
+                value={statusForm.periodStart}
+                onChange={(event) => setStatusForm({ ...statusForm, periodStart: event.target.value })}
+              >
+                {brief?.statusUpdate?.options?.map((option) => (
+                  <option key={option.key} value={option.periodStart}>
+                    {option.label}（{option.periodStart} ~ {option.periodEnd}）
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="flex flex-col gap-1 text-[11.5px] font-[600] text-[var(--ink-600)]">
             本周状态
             <select

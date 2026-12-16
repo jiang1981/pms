@@ -18,7 +18,13 @@ const DATA_DIR = process.env.PMS_DATA_DIR ? path.resolve(process.env.PMS_DATA_DI
 const DB_FILE = path.join(DATA_DIR, 'pms.db');
 const OUT_DIR = path.join(DATA_DIR, `rollback-p2-${new Date().toISOString().replace(/[:.]/g, '-')}`);
 
-const TABLES = ['projectMilestones', 'milestoneCheckpoints', 'projectStatusUpdates'];
+const TABLES = [
+  'projectMilestones',
+  'milestoneCheckpoints',
+  'projectStatusUpdates',
+  'managementCheckins',
+  'managementCheckinReminders'
+];
 
 async function openDb(file) {
   try {

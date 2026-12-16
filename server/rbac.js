@@ -59,6 +59,7 @@ export const PERMISSION_GROUPS = [
     hint: '部门驾驶舱与团队成员维护',
     permissions: [
       { key: 'team:view', label: '查看经营驾驶舱', hint: '按团队成员口径统计需求、项目、任务与日报' },
+      { key: 'board:view', label: '查看部门看板', hint: '按部门范围查看项目组合、健康度与双周点检' },
       { key: 'team:members', label: '维护团队成员', hint: '在自己所属部门内建立团队、增减成员并设定岗位' }
     ]
   },
@@ -183,6 +184,7 @@ export const BUILTIN_ROLES = [
       'daily:write',
       'daily:viewAll',
       'team:view',
+      'board:view',
       'team:members'
     ]
   },

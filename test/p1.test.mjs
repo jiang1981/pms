@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { statusUpdateWindowAt } from '../server/status-window.js';
+import { statusUpdateWindowOptions } from '../server/status-window.js';
 import { p2Flag } from '../server/p2-flags.js';
 
 /**
@@ -2608,4 +2609,186 @@ test('P2a-F7：结项流程不可用时返回明确错误码，不回落成 comp
     `SELECT COUNT(*) AS count FROM activityEvents WHERE projectId = ${projectId} AND type = 'project.closed'`
   );
   assert.equal(Number(events[0].count), 0);
+});
+
+test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导出', async () => {
+  const owner = await adminDisplayName();
+  const department = await querySql('SELECT id FROM departments ORDER BY id LIMIT 1');
+  assert.ok(department.length, '应存在部门');
+  const departmentId = Number(department[0].id);
+  const admin = await querySql("SELECT id FROM systemUsers WHERE username = 'admin'");
+  await execSql(`UPDATE departments SET managerId = ${admin[0].id} WHERE id = ${departmentId}`);
+  const projectId = await insertP2aProject('P2C-B1', {
+    owner,
+    status: 'in_progress',
+    taskProgress: 50,
+    taskStatus: 'in_progress',
+    departmentId
+  });
+
+  const board = await api(`/api/board/departments/${departmentId}?includeSub=1`);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  assert.equal(board.json.department.id, departmentId);
+  assert.ok(board.json.scope.departmentIds.includes(departmentId));
+  assert.equal(board.json.metrics.projects.total >= 1, true);
+  assert.ok(Array.isArray(board.json.lanes));
+  const laneTotal = board.json.lanes.reduce((sum, lane) => sum + Number(lane.count || 0), 0);
+  assert.equal(laneTotal, board.json.metrics.projects.total, '泳道 count 与指标项目数必须同源');
+  const card = board.json.lanes.flatMap((lane) => lane.items).find((item) => item.id === projectId);
+  assert.ok(card, '看板应包含新建项目');
+
+  const detail = await api(`/api/projects/${projectId}`);
+  assert.equal(detail.status, 200);
+  assert.deepEqual(card.summary.progress, detail.json.summary.progress, '看板卡片与详情进度必须同源');
+  assert.equal(card.health.score, detail.json.summary.health.score);
+
+  const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  assert.equal(drill.status, 200, JSON.stringify(drill.json));
+  assert.equal(drill.json.project.id, projectId);
+  assert.deepEqual(drill.json.project.progress, detail.json.summary.progress);
+  assert.ok(drill.json.evm, '下钻应带 EVM 摘要');
+
+  const version = drill.json.project.version;
+  const checkin = await api('/api/management-checkins', {
+    method: 'POST',
+    body: {
+      projectId,
+      expectedVersion: version,
+      conclusion: 'at_risk',
+      risks: '接口联调延后',
+      actions: '本周补齐测试环境',
+      nextSteps: '12-23 前完成 UAT'
+    }
+  });
+  assert.equal(checkin.status, 201, JSON.stringify(checkin.json));
+  assert.equal(checkin.json.revision, 1);
+  const revised = await api('/api/management-checkins', {
+    method: 'POST',
+    body: { projectId, expectedVersion: version, conclusion: 'on_track', risks: '风险已缓解' }
+  });
+  assert.equal(revised.status, 201, JSON.stringify(revised.json));
+  assert.equal(revised.json.revision, 2, '同周期修正必须追加 revision');
+  const rows = await querySql(`SELECT revision FROM managementCheckins WHERE projectId = ${projectId} ORDER BY revision`);
+  assert.deepEqual(rows.map((row) => Number(row.revision)), [1, 2], '历史 revision 不能被覆盖');
+
+  const stale = await api('/api/management-checkins', {
+    method: 'POST',
+    body: { projectId, expectedVersion: version + 5, conclusion: 'on_track' }
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'CHECKIN_SNAPSHOT_STALE');
+  assert.ok(stale.json.details?.latest, '409 应返回最新快照');
+
+  const guest = await createUser('P2C看板访客', 'guest');
+  await withUser(guest, async () => {
+    const denied = await api(`/api/board/departments/${departmentId}`);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.json.code, 'BOARD_FORBIDDEN');
+    const deniedCheckin = await api('/api/management-checkins', {
+      method: 'POST',
+      body: { projectId, expectedVersion: version, conclusion: 'on_track' }
+    });
+    assert.equal(deniedCheckin.status, 403);
+    assert.equal(deniedCheckin.json.code, 'BOARD_FORBIDDEN');
+  });
+
+  const csvResponse = await fetch(`${BASE}/api/board/departments/${departmentId}/export?type=projects`, {
+    headers: { cookie: cookieHeader() }
+  });
+  assert.equal(csvResponse.status, 200);
+  const csvBuffer = Buffer.from(await csvResponse.arrayBuffer());
+  assert.deepEqual([...csvBuffer.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'CSV 应带 UTF-8 BOM');
+  const csv = csvBuffer.toString('utf8');
+  assert.ok(csv.includes('# 口径：'), 'CSV 应带口径行');
+  assert.ok(csv.includes('P2C-B1'), 'CSV 应包含项目行');
+
+  const systemMenus = await api('/api/system/menus');
+  const flattenMenus = (nodes) => nodes.flatMap((node) => [node, ...flattenMenus(node.children || [])]);
+  const boardMenu = flattenMenus(systemMenus.json.items).find((menu) => menu.key === 'project-board');
+  assert.ok(boardMenu, '项目组下应有部门看板二级菜单');
+  assert.equal(boardMenu.parentKey, 'projects');
+  assert.equal(boardMenu.path, '/board');
+});
+
+test('P2c-B2：双周点检提醒去重、7 天升级、点检后停止', async () => {
+  const owner = await adminDisplayName();
+  const department = await querySql('SELECT id FROM departments ORDER BY id LIMIT 1');
+  const departmentId = Number(department[0].id);
+  const admin = await querySql("SELECT id FROM systemUsers WHERE username = 'admin'");
+  await execSql(`UPDATE departments SET managerId = ${admin[0].id} WHERE id = ${departmentId}`);
+  const projectId = await insertP2aProject('P2C-B2', {
+    owner,
+    status: 'in_progress',
+    taskProgress: 20,
+    departmentId
+  });
+
+  const dueDay = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-17' } });
+  assert.equal(dueDay.status, 200, JSON.stringify(dueDay.json));
+  const firstKinds = await querySql(
+    `SELECT kind FROM managementCheckinReminders WHERE projectId = ${projectId} ORDER BY kind`
+  );
+  assert.deepEqual(firstKinds.map((row) => row.kind), ['due']);
+  const repeat = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-17' } });
+  assert.equal(repeat.status, 200);
+  const repeatKinds = await querySql(`SELECT COUNT(*) AS count FROM managementCheckinReminders WHERE projectId = ${projectId}`);
+  assert.equal(Number(repeatKinds[0].count), 1, '同一周期同一提醒只发一次');
+
+  const overdue = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-21' } });
+  assert.equal(overdue.status, 200);
+  const overdueKinds = await querySql(`SELECT kind FROM managementCheckinReminders WHERE projectId = ${projectId} ORDER BY kind`);
+  assert.deepEqual(overdueKinds.map((row) => row.kind), ['due', 'overdue1']);
+
+  const escalate = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-27' } });
+  assert.equal(escalate.status, 200);
+  const escalated = await querySql(
+    `SELECT COUNT(*) AS count FROM notifications WHERE kind = 'management_checkin_overdue' AND title LIKE '%P2C-B2%'`
+  );
+  assert.ok(Number(escalated[0].count) >= 1, '逾期 7 天应抄送管理员');
+
+  const versionRow = await querySql(`SELECT version FROM projects WHERE id = ${projectId}`);
+  const done = await api('/api/management-checkins', {
+    method: 'POST',
+    body: {
+      projectId,
+      expectedVersion: Number(versionRow[0].version),
+      conclusion: 'on_track',
+      risks: ''
+    }
+  });
+  assert.equal(done.status, 201, JSON.stringify(done.json));
+  const after = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-18' } });
+  assert.equal(after.status, 200);
+  const later = await querySql(
+    `SELECT COUNT(*) AS count FROM managementCheckinReminders WHERE projectId = ${projectId} AND kind = 'overdue1'`
+  );
+  assert.equal(Number(later[0].count), 1, '点检完成后不再追加提醒');
+});
+
+test('P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期', async () => {
+  const monday = new Date('2026-12-21T10:00:00+08:00');
+  const options = statusUpdateWindowOptions(monday);
+  assert.equal(options.options.length, 2);
+  assert.equal(options.options[0].key, 'previous');
+  assert.equal(options.options[0].periodStart, '2026-12-14');
+  assert.equal(options.options[1].key, 'current');
+  assert.equal(options.options[1].periodStart, '2026-12-21');
+  assert.equal(options.current.periodStart, '2026-12-14', '默认补交上一周期');
+
+  const sunday = new Date('2026-12-20T10:00:00+08:00');
+  const single = statusUpdateWindowOptions(sunday);
+  assert.equal(single.options.length, 1);
+  assert.equal(single.options[0].key, 'current');
+
+  const projectId = await insertP2aProject('P2C-B3', { status: 'in_progress' });
+  const rejected = await api(`/api/projects/${projectId}/status-updates`, {
+    method: 'POST',
+    body: {
+      periodStart: '2026-12-07',
+      state: 'on_track',
+      summary: '尝试写入非当前周期应被拒绝'
+    }
+  });
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.json.code, 'STATUS_UPDATE_PERIOD_CLOSED');
 });

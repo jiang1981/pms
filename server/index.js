@@ -204,6 +204,12 @@ import {
 } from './milestone-service.js';
 import { getStatusUpdates, upsertStatusUpdate } from './status-updates.js';
 import { p2Flag } from './p2-flags.js';
+import { buildBoardProjectDrill, buildDepartmentBoard, exportDepartmentBoard, resolveBoardScope } from './board-service.js';
+import {
+  createManagementCheckin,
+  getManagementCheckins,
+  runManagementCheckinReminders
+} from './management-checkin-service.js';
 import {
   allowedBizTypesOf,
   approve,
@@ -5436,8 +5442,9 @@ app.post(
     assertPermission(req, 'system:audit');
     const date = parseDateInput(req.body?.date, '评估日期') || toDateStr();
     const result = evaluateAlerts({ date });
+    const managementCheckins = runManagementCheckinReminders({ date });
     audit(req.actor, 'run_alerts', date, `新建 ${result.created}，更新 ${result.updated}，升级 ${result.escalated}`);
-    res.json(result);
+    res.json({ ...result, managementCheckins });
   })
 );
 
@@ -5893,6 +5900,93 @@ function milestoneProject(req) {
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
   return project;
 }
+
+// P2c 部门看板：关闭 PMS_P2_BOARD 后整体 404，已有点检数据保留
+app.use('/api/board', (req, res, next) => {
+  if (p2Flag('board')) return next();
+  next(httpError(404, '部门看板已关闭', { code: 'P2_BOARD_DISABLED' }));
+});
+app.use('/api/management-checkins', (req, res, next) => {
+  if (p2Flag('board')) return next();
+  next(httpError(404, '双周点检已关闭', { code: 'P2_BOARD_DISABLED' }));
+});
+
+app.get(
+  '/api/board/departments/:departmentId',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildDepartmentBoard(req, req.params.departmentId, req.query));
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/projects/:projectId',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(
+      buildBoardProjectDrill(req, req.params.departmentId, req.params.projectId, {
+        includeSub: String(req.query.includeSub ?? '1') !== '0'
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/checkins',
+  route((req, res) => {
+    const access = resolveBoardScope(req, req.params.departmentId, {
+      includeSub: String(req.query.includeSub ?? '1') !== '0'
+    });
+    res.json(
+      getManagementCheckins({
+        departmentId: access.department.id,
+        projectId: req.query.projectId || null,
+        periodStart: req.query.periodStart || null,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/export',
+  route((req, res) => {
+    const result = exportDepartmentBoard(req, req.params.departmentId, req.query);
+    const file = `board-${result.board.department.name}-${toDateStr().replace(/-/g, '')}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file)}`);
+    res.send(result.body);
+  })
+);
+
+app.get(
+  '/api/management-checkins',
+  route((req, res) => {
+    if (!req.query.departmentId) {
+      throw httpError(400, '请指定部门', { code: 'INVALID_ARGUMENT', field: 'departmentId' });
+    }
+    const access = resolveBoardScope(req, req.query.departmentId, {
+      includeSub: String(req.query.includeSub ?? '1') !== '0'
+    });
+    res.json(
+      getManagementCheckins({
+        departmentId: access.department.id,
+        projectId: req.query.projectId || null,
+        periodStart: req.query.periodStart || null,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/management-checkins',
+  route((req, res) => {
+    res.status(201).json(createManagementCheckin(req, req.body || {}));
+  })
+);
 
 // P2 回滚开关：关闭后新入口整体不可用，已产生的数据保留
 app.use('/api/projects/:id/milestones', (req, res, next) => {

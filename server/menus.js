@@ -6,7 +6,9 @@ import { safeJson } from './domain.js';
  */
 const MENUS = [
   { key: 'workbench', parentKey: null, label: '工作台', path: '/', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
-  { key: 'projects', parentKey: null, label: '项目', path: '/projects', icon: 'FolderKanban', groupKey: 'main', sortOrder: 20, permissionKeys: [] },
+  { key: 'projects', parentKey: null, label: '项目', path: null, icon: 'FolderKanban', groupKey: 'main', sortOrder: 20, permissionKeys: [] },
+  { key: 'projects-list', parentKey: 'projects', label: '项目列表', path: '/projects', icon: 'List', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
+  { key: 'project-board', parentKey: 'projects', label: '部门看板', path: '/board', icon: 'Gauge', groupKey: 'main', sortOrder: 20, permissionKeys: ['board:view'] },
   { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 30, permissionKeys: [] },
   { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
   { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },

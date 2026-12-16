@@ -6,6 +6,7 @@ import { projectTransitions, projectVersionOf, runningApprovalsOf } from './proj
 import { isProjectLocked } from './project-change.js';
 import { milestoneStats } from './milestone-service.js';
 import { statusUpdateSummary } from './status-updates.js';
+import { managementCheckinSummary } from './management-checkin-service.js';
 
 /**
  * P2a/P2b 项目读模型（契约 §7.1）：详情头、概览、列表共用同一装配口径。
@@ -116,8 +117,8 @@ export function loadProjectSummary(req, projectId) {
     taskStats: item.taskStats,
     milestoneStats: milestoneStats(project.id),
     issueStats,
-    // P2c 部门双周点检数据接入前的稳定占位
-    checkin: { lastAt: null, lastBy: null, periodStart: null, periodEnd: null, status: 'not_required' },
+    // P2c：部门双周点检（最新 revision 与当前周期状态）
+    checkin: managementCheckinSummary(project.id),
     statusUpdate: statusUpdateSummary(project.id),
     acceptance,
     activeApproval: running.close

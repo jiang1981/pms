@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { currentStatusUpdateWindow } from './status-window.js';
+import { currentStatusUpdateWindow, statusUpdateWindowOptions } from './status-window.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { httpError } from './validate.js';
 
@@ -41,6 +41,7 @@ function viewOf(row) {
 /** 详情/列表摘要用：最新一条 + 当前周期是否已更新、是否逾期 */
 export function statusUpdateSummary(projectId, now = new Date()) {
   const window = currentStatusUpdateWindow(now);
+  const options = statusUpdateWindowOptions(now).options;
   const row = latestRow(projectId);
   const current = row && row.periodStart === window.periodStart ? row : null;
   const latest = viewOf(row);
@@ -53,6 +54,7 @@ export function statusUpdateSummary(projectId, now = new Date()) {
     periodStart: window.periodStart,
     periodEnd: window.periodEnd,
     expectedAt: window.expectedAt,
+    options,
     latest: latest
       ? {
           state: latest.state,
@@ -87,13 +89,16 @@ export function upsertStatusUpdate(projectId, body = {}, ctx = {}) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
   const window = currentStatusUpdateWindow();
-  const periodStart = body.periodStart ? String(body.periodStart) : window.periodStart;
-  if (periodStart !== window.periodStart) {
-    throw httpError(409, '只能更新当前周期的项目周状态', {
+  const options = statusUpdateWindowOptions().options;
+  const requested = body.periodStart ? String(body.periodStart) : window.periodStart;
+  const chosen = options.find((option) => option.periodStart === requested);
+  if (!chosen) {
+    throw httpError(409, '只能更新当前或待补交周期的项目周状态', {
       code: 'STATUS_UPDATE_PERIOD_CLOSED',
-      details: { periodStart: window.periodStart }
+      details: { periodStart: window.periodStart, options: options.map((option) => ({ key: option.key, periodStart: option.periodStart })) }
     });
   }
+  const periodStart = chosen.periodStart;
   const state = STATES.includes(body.state) ? body.state : '';
   if (!state) throw httpError(400, '请选择项目周状态', { code: 'STATUS_UPDATE_REQUIRED' });
   const summary = String(body.summary || '').trim();
@@ -117,7 +122,7 @@ export function upsertStatusUpdate(projectId, body = {}, ctx = {}) {
              narrativeState = ?, actor = ?, actorId = ?, revision = revision + 1, updatedAt = ?
        WHERE id = ?`
     ).run(
-      window.periodEnd,
+      chosen.periodEnd,
       state,
       summary,
       risks,
@@ -141,7 +146,7 @@ export function upsertStatusUpdate(projectId, body = {}, ctx = {}) {
       .run(
         Number(projectId),
         periodStart,
-        window.periodEnd,
+        chosen.periodEnd,
         state,
         summary,
         risks,

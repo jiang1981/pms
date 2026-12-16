@@ -28,25 +28,45 @@ function isoAt(date, hour) {
   return next.toISOString();
 }
 
-/** 返回指定时刻所在周的周期与截止时间 */
-export function statusUpdateWindowAt(now = new Date()) {
-  let start = startOfWeekDate(now);
-  // 周一 09:00 起，上一周期的周状态进入逾期提醒；此时以“待补交周期”为窗口
-  if (now.getDay() === 1 && now.getHours() >= 9) {
-    start = addDays(start, -7);
-  }
+/** 返回指定周偏移（0=本周）的时间窗 */
+export function statusUpdateWeekWindow(now = new Date(), offsetWeeks = 0) {
+  const start = addDays(startOfWeekDate(now), offsetWeeks * 7);
   const end = addDays(start, 6);
   const expectedAt = isoAt(addDays(start, 4), 18);
   const overdueAt = isoAt(addDays(start, 7), 9);
-  const time = now.getTime();
   return {
     periodStart: toDateStr(start),
     periodEnd: toDateStr(end),
     expectedAt,
     overdueAt,
-    due: time > new Date(expectedAt).getTime(),
-    overdue: time > new Date(overdueAt).getTime()
+    due: now.getTime() > new Date(expectedAt).getTime(),
+    overdue: now.getTime() > new Date(overdueAt).getTime()
   };
+}
+
+/**
+ * P2c：周一 09:00 后同时给出“补交上一周期”和“本周”两个窗口，默认补交上一周期。
+ * 其他时刻只有本周窗口。
+ */
+export function statusUpdateWindowOptions(now = new Date()) {
+  const thisWeek = statusUpdateWeekWindow(now, 0);
+  const previousWeek = statusUpdateWeekWindow(now, -1);
+  const mondayAfterNine = now.getDay() === 1 && now.getHours() >= 9;
+  const options = mondayAfterNine
+    ? [
+        { key: 'previous', label: '补交上一周期', ...previousWeek },
+        { key: 'current', label: '本周', ...thisWeek }
+      ]
+    : [{ key: 'current', label: '本周', ...thisWeek }];
+  return {
+    current: mondayAfterNine ? { ...previousWeek, key: 'previous' } : { ...thisWeek, key: 'current' },
+    options
+  };
+}
+
+/** 返回指定时刻所在周的周期与截止时间 */
+export function statusUpdateWindowAt(now = new Date()) {
+  return statusUpdateWindowOptions(now).current;
 }
 
 export function currentStatusUpdateWindow(now = new Date()) {

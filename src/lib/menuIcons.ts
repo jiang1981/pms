@@ -12,6 +12,7 @@ import {
   Inbox,
   KeyRound,
   LayoutDashboard,
+  List,
   ListTree,
   Settings,
   Users,
@@ -26,6 +27,7 @@ import {
 export const MENU_ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
   FolderKanban,
+  List,
   Inbox,
   BookOpenText,
   CircleAlert,

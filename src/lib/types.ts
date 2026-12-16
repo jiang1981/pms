@@ -1918,6 +1918,7 @@ export interface StatusUpdateSummary {
   periodStart: string;
   periodEnd: string;
   expectedAt: string;
+  options?: { key: 'previous' | 'current'; label: string; periodStart: string; periodEnd: string }[];
   latest: {
     state: ProjectStatusUpdate['state'];
     summary: string;
@@ -1957,12 +1958,119 @@ export interface ProjectSummaryView {
     nextName?: string | null;
   };
   issueStats?: { open: number; blocking: number; overdue: number; p0p1: number };
+  checkin?: {
+    status: 'done' | 'due' | 'overdue' | 'not_required';
+    periodStart?: string;
+    periodEnd?: string;
+    due?: string;
+    lastAt?: string | null;
+    lastBy?: string | null;
+    revision?: number;
+    conclusion?: string | null;
+  };
   statusUpdate?: StatusUpdateSummary;
   verdict?: { tone: string; label: string; title: string; detail: string };
   nextActions?: { key: string; label: string; href: string; tone: string }[];
   capabilities?: Record<string, boolean>;
   actions?: { action: string; label: string; enabled: boolean; reason?: string; mode: string }[];
   version?: number;
+}
+
+export interface DepartmentBoardCard {
+  id: number;
+  code: string;
+  name: string;
+  departmentId: number | null;
+  departmentName: string | null;
+  owner: string;
+  status: string;
+  statusLabel: string;
+  subState?: string | null;
+  progress: { confirmed: number; self: number; expected: number };
+  health: { score: number; level: 'green' | 'yellow' | 'red' | 'neutral'; label: string };
+  milestone: { total: number; achieved: number; nextDueDate?: string | null; nextName?: string | null };
+  checkin: { status: string; statusLabel: string; lastAt?: string | null; lastBy?: string | null; due?: string | null };
+  issue: { open: number; p0p1: number; overdue: number; blocking: number };
+  statusUpdate: { state: string | null; summary: string; updatedAt: string | null; due: boolean; overdue: boolean };
+  nextAction: { key: string; label: string; href?: string; tone?: string } | null;
+  daysLeft: number | null;
+  endDate: string | null;
+  updatedAt: string;
+  version: number;
+  summary: ProjectSummaryView;
+}
+
+export interface ManagementCheckin {
+  id: number;
+  projectId: number;
+  periodStart: string;
+  periodEnd: string;
+  revision: number;
+  conclusion: 'on_track' | 'at_risk' | 'off_track';
+  conclusionLabel: string;
+  risks: string;
+  actions: string;
+  nextSteps: string;
+  note: string;
+  progressSnapshot: { confirmed?: number; self?: number; expected?: number; taskDone?: number; taskTotal?: number };
+  healthSnapshot: { score?: number; level?: string; reasons?: string[] };
+  milestoneSnapshot: { total?: number; achieved?: number; missed?: number };
+  issueSnapshot: { open?: number; blocking?: number; overdue?: number };
+  checkinBy: string;
+  createdAt: string;
+}
+
+export interface DepartmentBoardResponse {
+  department: { id: number; name: string; parentId: number | null; manager: string | null; status: string };
+  scope: { dataScope: string; departmentIds: number[]; includeSub: boolean; canViewAll: boolean; note: string };
+  period: { start: string; end: string; cycle: string; checkinDue: string; overdue: boolean };
+  metrics: {
+    projects: { total: number; planning: number; in_progress: number; on_hold: number; completed: number; aborted: number; active: number };
+    onTimeRate: number | null;
+    risk: { red: number; yellow: number; top: { id: number; code: string; name: string; level: string; score: number }[] };
+    progress: { weighted: number | null; buckets: number[] };
+    milestones: { achieved: number; missed: number; rate: number | null; dueSoon: number };
+    checkins: { coverage: number | null; done: number; due: number; overdue: number; total: number; periodStart: string; periodEnd: string; checkinDue: string };
+    issues: { open: number; p0p1: number; overdue: number; blocking: number };
+    acceptance: { pending: number; projects: number };
+    statusUpdate: { coverage: number | null; done: number };
+    tasks: { overdue: number; blocked: number };
+    generatedAt: string;
+    window: string;
+    freshness: string | null;
+  };
+  lanes: { key: string; label: string; count: number; hasMore: boolean; items: DepartmentBoardCard[] }[];
+  query: Record<string, unknown>;
+  capabilities: { recordCheckin: boolean; export: boolean };
+  generatedAt: string;
+}
+
+export interface BoardProjectDrill {
+  project: {
+    id: number;
+    code: string;
+    name: string;
+    owner: string;
+    status: string;
+    subState?: string | null;
+    progress: { confirmed: number; self: number; expected: number | null };
+    daysLeft: number | null;
+    version: number;
+    summary: ProjectSummaryView;
+  };
+  health: { score?: number; level: string; label?: string; reasons: string[]; dimensions?: { key: string; label: string; score: number }[] };
+  evm: { bac: number; ac: number; pv: number; ev: number; spi: number | null; cpi: number | null; eac: number; forecastFinishDate?: string } | null;
+  issues: { counts: Record<string, number>; recent: { id: number; code: string; title: string; severity: string; status: string }[] };
+  milestones: { summary: ProjectSummaryView['milestoneStats']; items: ProjectMilestone[] };
+  checkins: { status: string; due: string; recent: ManagementCheckin[] };
+  statusUpdate: StatusUpdateSummary;
+  links: {
+    requirements: { id: number; code: string; title: string }[];
+    versions: { id: number; version: string; status: string }[];
+    issues: { count: number };
+  };
+  currentSnapshot: Record<string, unknown>;
+  capabilities: { recordCheckin: boolean; openProject: boolean };
 }
 
 export interface ProjectDetailData {

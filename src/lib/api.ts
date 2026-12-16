@@ -42,6 +42,9 @@ import type {
   ProjectListQuery,
   ProjectListResponse,
   ProjectBoardResponse,
+  DepartmentBoardResponse,
+  BoardProjectDrill,
+  ManagementCheckin,
   ProjectMetrics,
   ProjectQuickCreateInput,
   ProjectQuickCreateResponse,
@@ -735,6 +738,38 @@ export const api = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request<ProjectBoardResponse>(`/api/projects/board${suffix}`);
   },
+  getDepartmentBoard: (departmentId: number | string, query: Record<string, string | number | undefined> = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<DepartmentBoardResponse>(`/api/board/departments/${departmentId}${suffix}`);
+  },
+  getBoardProject: (departmentId: number | string, projectId: number | string, includeSub = true) =>
+    request<BoardProjectDrill>(
+      `/api/board/departments/${departmentId}/projects/${projectId}?includeSub=${includeSub ? 1 : 0}`
+    ),
+  getManagementCheckins: (query: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    return request<{ items: ManagementCheckin[]; total: number; page: number; size: number }>(
+      `/api/management-checkins?${params.toString()}`
+    );
+  },
+  createManagementCheckin: (input: {
+    projectId: number;
+    expectedVersion: number;
+    conclusion: 'on_track' | 'at_risk' | 'off_track';
+    risks?: string;
+    actions?: string;
+    nextSteps?: string;
+    note?: string;
+  }) => request<{ checkin: ManagementCheckin; revision: number; next: unknown }>('/api/management-checkins', json('POST', input)),
   quickCreateProject: (input: ProjectQuickCreateInput) =>
     request<ProjectQuickCreateResponse>('/api/projects/quick', json('POST', input)),
   bulkProjects: (input: {

@@ -33,6 +33,7 @@ import { hashPassword, randomPassword } from './password.js';
 import { seedMenus } from './menus.js';
 import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
 import { runP2bMigrations } from './p2b-migration.js';
+import { runP2cMigrations } from './p2c-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -3199,6 +3200,8 @@ function runP0Migrations() {
     runP1Migrations();
     // P2b：里程碑、点检与项目周状态（只增表/列，幂等）
     runP2bMigrations();
+    // P2c：部门看板与双周点检（只增表/配置，幂等）
+    runP2cMigrations();
     db.exec('COMMIT');
   } catch (error) {
     try {
