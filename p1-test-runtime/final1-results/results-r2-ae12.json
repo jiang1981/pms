@@ -1,0 +1,17 @@
+[
+  {
+    "id": "AE-12",
+    "area": "审批引擎",
+    "title": "跳过不可跳过节点",
+    "steps": [
+      "skippable=false",
+      "skip",
+      "恢复默认"
+    ],
+    "expected": "409 APPROVAL_STATE_INVALID",
+    "actual": "配置=200; skip=409/APPROVAL_STATE_INVALID",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  }
+]

@@ -22,7 +22,7 @@
     ],
     "expected": "202 创建 projectChange 实例；撤回 200；项目保持 in_progress",
     "actual": "202 change=PC-2026-001; inst=1; withdraw=200; 在途=0; 项目=in_progress",
-    "status": "PASS",
+    "status": "FAIL",
     "note": ""
   },
   {

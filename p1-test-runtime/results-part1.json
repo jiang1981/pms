@@ -265,7 +265,7 @@
       "POST status=disabled force=false"
     ],
     "expected": "409 USER_HAS_OPEN_WORK，返回影响面",
-    "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":2}",
+    "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":1}",
     "status": "PASS",
     "evidence": [
       56,
@@ -452,7 +452,7 @@
       "再次读取会话"
     ],
     "expected": "permissionsVersion 变化，权限生效",
-    "actual": "版本 2026-12-16T10:33:09.371Z → 2026-12-16T10:33:09.385Z; 新权限包含 requirement:review=true",
+    "actual": "版本 2026-12-16T11:02:16.398Z → 2026-12-16T11:02:16.412Z; 新权限包含 requirement:review=true",
     "status": "PASS",
     "evidence": [
       88,
@@ -651,7 +651,7 @@
       "GET 我的令牌"
     ],
     "expected": "201，明文只返回一次；列表不含明文/hash",
-    "actual": "签发=201 前缀=pms_pat_u89RiVuZ; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "actual": "签发=201 前缀=pms_pat_Xj5qjnWr; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
     "status": "PASS",
     "evidence": [
       118,
@@ -667,15 +667,15 @@
       "同一用户连续签发 6 个令牌"
     ],
     "expected": "第 6 个 429 TOKEN_LIMIT_EXCEEDED",
-    "actual": "401,401,401,401,401 → 401 UNAUTHENTICATED",
-    "status": "FAIL",
+    "actual": "429 TOKEN_LIMIT_EXCEEDED",
+    "status": "PASS",
     "evidence": [
-      121,
       122,
       123,
       124,
       125,
-      126
+      126,
+      127
     ],
     "note": ""
   },
@@ -690,7 +690,7 @@
     "actual": "403 SCOPE_FORBIDDEN",
     "status": "PASS",
     "evidence": [
-      127
+      128
     ],
     "note": ""
   },
@@ -706,11 +706,11 @@
     "actual": "过期=401 TOKEN_EXPIRED; 吊销=200→401 TOKEN_REVOKED",
     "status": "PASS",
     "evidence": [
-      128,
       129,
       130,
       131,
-      132
+      132,
+      133
     ],
     "note": ""
   },
@@ -726,10 +726,10 @@
     "actual": "轮换=200; 旧=401 TOKEN_REVOKED; 新=200",
     "status": "PASS",
     "evidence": [
-      133,
       134,
       135,
-      136
+      136,
+      137
     ],
     "note": ""
   },
@@ -745,9 +745,9 @@
     "actual": "200；revokedBy=林一 reason=安全审计测试；原令牌=401 TOKEN_REVOKED",
     "status": "PASS",
     "evidence": [
-      137,
       138,
-      139
+      139,
+      140
     ],
     "note": ""
   },
@@ -763,8 +763,8 @@
     "actual": "action 过滤 total=7 全匹配=true; entityId 过滤 total=5",
     "status": "PASS",
     "evidence": [
-      140,
-      141
+      141,
+      142
     ],
     "note": ""
   }

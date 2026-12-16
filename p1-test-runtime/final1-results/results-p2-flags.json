@@ -1,0 +1,72 @@
+[
+  {
+    "id": "P2-FLAG-01",
+    "area": "开关",
+    "title": "默认全开基线",
+    "steps": [
+      "启动默认环境",
+      "访问 state/board/trace/milestone"
+    ],
+    "expected": "4 个入口均 200",
+    "actual": "state=200; board=200; trace=200; milestone=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2-FLAG-02",
+    "area": "开关",
+    "title": "PMS_P2_STATE=0",
+    "steps": [
+      "关闭状态机",
+      "GET transitions",
+      "POST transition",
+      "GET board"
+    ],
+    "expected": "transitions/transition 503 P2_STATE_DISABLED；board 仍 200",
+    "actual": "503 P2_STATE_DISABLED / 503 P2_STATE_DISABLED / board=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2-FLAG-03",
+    "area": "开关",
+    "title": "PMS_P2_BOARD=0",
+    "steps": [
+      "关闭看板",
+      "GET board",
+      "GET export",
+      "GET milestones"
+    ],
+    "expected": "board/export 404 P2_BOARD_DISABLED；milestones 仍 200",
+    "actual": "404 P2_BOARD_DISABLED / 404 P2_BOARD_DISABLED / ms=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2-FLAG-04",
+    "area": "开关",
+    "title": "PMS_P2_TRACE=0 / MILESTONE=0",
+    "steps": [
+      "关闭链路与里程碑",
+      "GET/POST links",
+      "GET milestones/derive",
+      "GET transitions"
+    ],
+    "expected": "links/milestones 404 对应开关码；transitions 仍 200",
+    "actual": "404 P2_TRACE_DISABLED / 404 P2_TRACE_DISABLED / 404 P2_MILESTONE_DISABLED / 404 P2_MILESTONE_DISABLED / state=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2-FLAG-05",
+    "area": "开关",
+    "title": "关闭开关后数据保留",
+    "steps": [
+      "对比关闭前后表行数"
+    ],
+    "expected": "里程碑/点检/链路数据不丢失",
+    "actual": "milestones=4→4; checkins=2→2; links=1→1",
+    "status": "PASS",
+    "note": ""
+  }
+]

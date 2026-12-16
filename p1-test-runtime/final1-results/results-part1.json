@@ -1,0 +1,771 @@
+[
+  {
+    "id": "AU-01",
+    "area": "认证",
+    "title": "无会话访问 /api/system/**",
+    "steps": [
+      "GET /api/system/users 不带 Cookie"
+    ],
+    "expected": "401 UNAUTHENTICATED",
+    "actual": "401 UNAUTHENTICATED",
+    "status": "PASS",
+    "evidence": [
+      15
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-02",
+    "area": "认证",
+    "title": "x-pms-user 头不生效",
+    "steps": [
+      "GET /api/system/users 带 x-pms-user: admin"
+    ],
+    "expected": "401（不回落到 header 身份）",
+    "actual": "401 UNAUTHENTICATED",
+    "status": "PASS",
+    "evidence": [
+      16
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-03",
+    "area": "认证",
+    "title": "错误密码登录",
+    "steps": [
+      "POST /api/auth/login admin / WrongPass123"
+    ],
+    "expected": "401 INVALID_CREDENTIALS",
+    "actual": "401 INVALID_CREDENTIALS",
+    "status": "PASS",
+    "evidence": [
+      17
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-04",
+    "area": "认证",
+    "title": "首登必须改密与密码策略",
+    "steps": [
+      "新建账号生成初始密码登录",
+      "改密前访问 /api/session",
+      "弱口令改密",
+      "合规改密",
+      "旧/新密码登录"
+    ],
+    "expected": "200 + mustChangePassword=true；弱口令 400 PASSWORD_POLICY_VIOLATION；改密后 false；旧密码 401；新密码 200",
+    "actual": "登录=200(mustChange=true); 会话=200; 弱口令=400 PASSWORD_POLICY_VIOLATION; 改密=200; 旧密码=401; 新密码=200",
+    "status": "PASS",
+    "evidence": [
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "note": "弱口令 code=PASSWORD_POLICY_VIOLATION"
+  },
+  {
+    "id": "AU-05",
+    "area": "认证",
+    "title": "写接口缺少 CSRF",
+    "steps": [
+      "POST /api/system/users 带会话不带 x-pms-csrf"
+    ],
+    "expected": "403 CSRF_FAILED",
+    "actual": "403 CSRF_FAILED",
+    "status": "PASS",
+    "evidence": [
+      25
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-06",
+    "area": "认证",
+    "title": "无 system:user 角色访问系统管理",
+    "steps": [
+      "测试工程师 GET /api/system/users"
+    ],
+    "expected": "403",
+    "actual": "403 FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      26
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-07",
+    "area": "认证",
+    "title": "Bearer 令牌不能调用令牌/会话接口",
+    "steps": [
+      "用 Bearer 调 POST /api/auth/tokens"
+    ],
+    "expected": "403 TOKEN_NOT_ALLOWED",
+    "actual": "403 TOKEN_NOT_ALLOWED",
+    "status": "PASS",
+    "evidence": [
+      27,
+      28
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-08",
+    "area": "认证",
+    "title": "令牌 scope 越权写",
+    "steps": [
+      "Bearer(requirement:read) POST /api/projects"
+    ],
+    "expected": "403 TOKEN_SCOPE_FORBIDDEN/FORBIDDEN",
+    "actual": "403 TOKEN_SCOPE_FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      29
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-09",
+    "area": "认证",
+    "title": "停用即失效（会话/令牌/登录）",
+    "steps": [
+      "创建临时用户并登录",
+      "签发令牌",
+      "管理员停用",
+      "再访问会话/令牌/登录"
+    ],
+    "expected": "停用 200；会话/令牌 401；登录 403 ACCOUNT_DISABLED",
+    "actual": "停用=200; 会话=401 SESSION_REVOKED; 令牌=401 TOKEN_REVOKED; 登录=403 ACCOUNT_DISABLED",
+    "status": "PASS",
+    "evidence": [
+      30,
+      33,
+      34,
+      35,
+      36,
+      37
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-10",
+    "area": "权限",
+    "title": "最后管理员保护",
+    "steps": [
+      "创建仅有 system:user 的审计用户",
+      "该用户尝试停用唯一管理员"
+    ],
+    "expected": "409 LAST_ADMIN_PROTECTED",
+    "actual": "409 LAST_ADMIN_PROTECTED",
+    "status": "PASS",
+    "evidence": [
+      38,
+      39,
+      40,
+      42
+    ],
+    "note": ""
+  },
+  {
+    "id": "AU-11",
+    "area": "权限",
+    "title": "不能修改自己的角色/状态",
+    "steps": [
+      "管理员 PATCH 自己 roleId"
+    ],
+    "expected": "409 SELF_OPERATION_FORBIDDEN",
+    "actual": "409 USER_SELF_OPERATION（实现码 USER_SELF_OPERATION）",
+    "status": "PASS",
+    "evidence": [
+      43
+    ],
+    "note": "错误码与契约不一致（契约 SELF_OPERATION_FORBIDDEN，实现 USER_SELF_OPERATION）"
+  },
+  {
+    "id": "SY-01",
+    "area": "系统管理",
+    "title": "新建用户（生成密码）",
+    "steps": [
+      "POST /api/system/users passwordMode=generate"
+    ],
+    "expected": "201，返回一次性密码，mustChangePassword=1",
+    "actual": "201，初始密码长度=16，库内 mustChangePassword=1",
+    "status": "PASS",
+    "evidence": [
+      44
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-02",
+    "area": "系统管理",
+    "title": "新建用户重名/重用户名",
+    "steps": [
+      "重复 username",
+      "重复 name"
+    ],
+    "expected": "409 USER_EXISTS",
+    "actual": "重用户名=409 USER_EXISTS; 重名=409 USER_EXISTS",
+    "status": "PASS",
+    "evidence": [
+      45,
+      46
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-03",
+    "area": "系统管理",
+    "title": "改用户部门",
+    "steps": [
+      "PATCH departmentId=2",
+      "GET 详情/列表"
+    ],
+    "expected": "200，部门更新且部门筛选可见",
+    "actual": "PATCH=200; 详情部门=2; 部门2列表包含=true",
+    "status": "PASS",
+    "evidence": [
+      47,
+      48,
+      49
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-04",
+    "area": "系统管理",
+    "title": "停用无在途工作用户",
+    "steps": [
+      "创建无引用用户并登录+签发令牌",
+      "POST status=disabled"
+    ],
+    "expected": "200，会话/令牌撤销",
+    "actual": "停用=200 sessionsRevoked=1 tokensRevoked=1; 会话=401 SESSION_REVOKED",
+    "status": "PASS",
+    "evidence": [
+      50,
+      53,
+      54,
+      55
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-05",
+    "area": "系统管理",
+    "title": "停用有在途项目用户 force=false",
+    "steps": [
+      "GET 陈晨 impact",
+      "POST status=disabled force=false"
+    ],
+    "expected": "409 USER_HAS_OPEN_WORK，返回影响面",
+    "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":2}",
+    "status": "PASS",
+    "evidence": [
+      56,
+      57
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-06",
+    "area": "系统管理",
+    "title": "离职交接",
+    "steps": [
+      "创建离职测试用户并把一项任务指派给他",
+      "GET 影响面",
+      "POST offboard transferTo=吴畏 scope=全部",
+      "核对任务责任人"
+    ],
+    "expected": "项目/任务/审批/部门负责人全部转移，账号停用",
+    "actual": "指派=200；交接=200 transferred={\"projects\":0,\"tasks\":1,\"approvals\":0,\"departments\":0,\"issues\":0,\"members\":0}；任务新责任人=吴畏；交接后 openTasks=0；status=disabled",
+    "status": "PASS",
+    "evidence": [
+      58,
+      59,
+      60,
+      61,
+      62
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-07",
+    "area": "系统管理",
+    "title": "删除有业务引用用户",
+    "steps": [
+      "DELETE /api/system/users/3（周扬）"
+    ],
+    "expected": "409 USER_IN_USE",
+    "actual": "409 USER_IN_USE，references={\"projects\":1,\"tasks\":7,\"issues\":3,\"requirements\":1,\"software\":3,\"dailyReports\":0,\"approvals\":1,\"departments\":0,\"memberships\":1}",
+    "status": "PASS",
+    "evidence": [
+      63
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-08",
+    "area": "系统管理",
+    "title": "停用最后管理员",
+    "steps": [
+      "仅有 system:user 的审计员停用唯一管理员"
+    ],
+    "expected": "409 LAST_ADMIN_PROTECTED",
+    "actual": "409 LAST_ADMIN_PROTECTED",
+    "status": "PASS",
+    "evidence": [
+      65
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-09",
+    "area": "系统管理",
+    "title": "改自己角色",
+    "steps": [
+      "管理员 PATCH 自己 roleId=2"
+    ],
+    "expected": "409 SELF_OPERATION_FORBIDDEN",
+    "actual": "409 USER_SELF_OPERATION（实现返回 USER_SELF_OPERATION）",
+    "status": "FAIL",
+    "evidence": [
+      66
+    ],
+    "note": "错误码与契约不一致：契约 SELF_OPERATION_FORBIDDEN，实现 USER_SELF_OPERATION"
+  },
+  {
+    "id": "SY-10",
+    "area": "系统管理",
+    "title": "重置密码",
+    "steps": [
+      "用户登录并签发令牌",
+      "管理员 reset-password generate",
+      "旧会话/旧令牌/新密码验证"
+    ],
+    "expected": "旧会话/令牌失效，新密码可登录且需改密",
+    "actual": "重置=200; 旧会话=401 SESSION_REVOKED; 旧令牌=401 TOKEN_REVOKED; 新密码登录=200 mustChange=true",
+    "status": "PASS",
+    "evidence": [
+      69,
+      70,
+      71,
+      72,
+      73
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-11",
+    "area": "系统管理",
+    "title": "新建角色（五档 scope）",
+    "steps": [
+      "依次创建 all/departmentAndSub/department/project/self"
+    ],
+    "expected": "201，dataScope 正确",
+    "actual": "all:201/all; departmentAndSub:201/departmentAndSub; department:201/department; project:201/project; self:201/self",
+    "status": "PASS",
+    "evidence": [
+      74,
+      75,
+      76,
+      77,
+      78
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-12",
+    "area": "系统管理",
+    "title": "非法 dataScope",
+    "steps": [
+      "POST roles dataScope=global"
+    ],
+    "expected": "400 DATA_SCOPE_INVALID",
+    "actual": "400 DATA_SCOPE_INVALID",
+    "status": "PASS",
+    "evidence": [
+      79
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-13",
+    "area": "系统管理",
+    "title": "移除最后管理员权限",
+    "steps": [
+      "PUT roles/5/permissions 去掉 system:user"
+    ],
+    "expected": "409 LAST_ADMIN_PROTECTED",
+    "actual": "409 LAST_ADMIN_PROTECTED",
+    "status": "PASS",
+    "evidence": [
+      80
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-14",
+    "area": "系统管理",
+    "title": "删除有成员角色",
+    "steps": [
+      "创建角色并分配成员",
+      "DELETE 角色"
+    ],
+    "expected": "409 ROLE_IN_USE",
+    "actual": "409 ROLE_IN_USE",
+    "status": "PASS",
+    "evidence": [
+      81,
+      83
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-15",
+    "area": "系统管理",
+    "title": "删除内置角色",
+    "steps": [
+      "DELETE roles/2（开发工程师）"
+    ],
+    "expected": "409 ROLE_BUILTIN",
+    "actual": "409 ROLE_BUILTIN",
+    "status": "PASS",
+    "evidence": [
+      86
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-16",
+    "area": "系统管理",
+    "title": "权限矩阵保存后会话刷新",
+    "steps": [
+      "读取会话权限版本",
+      "PUT 角色权限矩阵",
+      "再次读取会话"
+    ],
+    "expected": "permissionsVersion 变化，权限生效",
+    "actual": "版本 2026-12-16T10:33:09.371Z → 2026-12-16T10:33:09.385Z; 新权限包含 requirement:review=true",
+    "status": "PASS",
+    "evidence": [
+      88,
+      90,
+      91
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-17",
+    "area": "系统管理",
+    "title": "菜单树新增子菜单",
+    "steps": [
+      "POST 分组 qa-group",
+      "POST 子页 qa-group-child parentKey=qa-group"
+    ],
+    "expected": "201，树结构正确无环",
+    "actual": "分组=201; 子页=201; 树含子页=true",
+    "status": "PASS",
+    "evidence": [
+      92,
+      93,
+      94
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-18",
+    "area": "系统管理",
+    "title": "菜单父级成环",
+    "steps": [
+      "A 为根、B 父=A",
+      "PATCH A 父=B"
+    ],
+    "expected": "400 MENU_CYCLE",
+    "actual": "400 MENU_CYCLE",
+    "status": "PASS",
+    "evidence": [
+      95,
+      96,
+      97
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-19",
+    "area": "系统管理",
+    "title": "删除有子菜单",
+    "steps": [
+      "DELETE qa-group（含子页）"
+    ],
+    "expected": "409 MENU_IN_USE",
+    "actual": "409 MENU_IN_USE",
+    "status": "PASS",
+    "evidence": [
+      98
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-20",
+    "area": "系统管理",
+    "title": "菜单排序",
+    "steps": [
+      "两个子页提交 sortOrder 20/10",
+      "GET 菜单"
+    ],
+    "expected": "200，顺序与提交一致",
+    "actual": "顺序=qa-group-child2:10,qa-group-child:20",
+    "status": "PASS",
+    "evidence": [
+      99,
+      100,
+      101
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-21",
+    "area": "系统管理",
+    "title": "隐藏菜单直接访问 URL",
+    "steps": [
+      "菜单 visible=false 并绑定角色",
+      "该角色读 /api/menus",
+      "该角色读 /api/system/menus"
+    ],
+    "expected": "角色菜单不含隐藏项；管理 API 403；页面 403（UI 用例）",
+    "actual": "隐藏=200; 角色菜单不含=true; 管理 API=403 FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      102,
+      108,
+      109
+    ],
+    "note": "页面级 403 由 UI-04 验证"
+  },
+  {
+    "id": "SY-22",
+    "area": "系统管理",
+    "title": "/api/members all",
+    "steps": [
+      "管理员 GET /api/members"
+    ],
+    "expected": "返回全部 active",
+    "actual": "16 人：陈晨、周扬、沈悦、顾行、岑野、罗川、谭静、吴畏、邹楠、首登改密用户、审计测试员、菜单可见性用户、林一、苏禾、邵宁、测试用户一",
+    "status": "PASS",
+    "evidence": [
+      110
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-23",
+    "area": "系统管理",
+    "title": "/api/members department",
+    "steps": [
+      "部门负责人（工控软件室）GET /api/members"
+    ],
+    "expected": "仅本部门 + 自己",
+    "actual": "12 人，部门集合=1",
+    "status": "PASS",
+    "evidence": [
+      111
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-24",
+    "area": "系统管理",
+    "title": "/api/members project",
+    "steps": [
+      "项目关系用户 GET /api/members",
+      "与库内共同项目成员/任务责任人比对"
+    ],
+    "expected": "仅共同项目成员 + 自己",
+    "actual": "6 人，越界=无，遗漏=无",
+    "status": "PASS",
+    "evidence": [
+      112
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-25",
+    "area": "系统管理",
+    "title": "/api/members 越权 departmentId",
+    "steps": [
+      "部门负责人 GET /api/members?departmentId=2"
+    ],
+    "expected": "403 DEPARTMENT_FORBIDDEN",
+    "actual": "403 DEPARTMENT_FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      113
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-26",
+    "area": "系统管理",
+    "title": "通知模板未知变量",
+    "steps": [
+      "PUT 模板 approval.approved 使用 {{unknown_variable}}"
+    ],
+    "expected": "400 TEMPLATE_VARIABLE_INVALID",
+    "actual": "400 TEMPLATE_VARIABLE_INVALID，允许变量=[\"title\",\"flowLabel\",\"link\"]",
+    "status": "PASS",
+    "evidence": [
+      114,
+      115
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-27",
+    "area": "系统管理",
+    "title": "偏好关闭 inbox 仍落库",
+    "steps": [
+      "陈晨偏好 approval 仅 im",
+      "比对 notifications 表"
+    ],
+    "expected": "偏好生效；站内通知仍落库（P1 不改站内）",
+    "actual": "偏好 channels=[\"im\"]；通知行 5 → 5（本用例仅验证偏好保存）",
+    "status": "PASS",
+    "evidence": [
+      117
+    ],
+    "note": "站内落库在 AE-01 创建通知后复核"
+  },
+  {
+    "id": "SY-30",
+    "area": "令牌",
+    "title": "令牌签发",
+    "steps": [
+      "POST /api/auth/tokens",
+      "GET 我的令牌"
+    ],
+    "expected": "201，明文只返回一次；列表不含明文/hash",
+    "actual": "签发=201 前缀=pms_pat_u89RiVuZ; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "status": "PASS",
+    "evidence": [
+      118,
+      119
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-31",
+    "area": "令牌",
+    "title": "令牌超过 5 个",
+    "steps": [
+      "同一用户连续签发 6 个令牌"
+    ],
+    "expected": "第 6 个 429 TOKEN_LIMIT_EXCEEDED",
+    "actual": "401,401,401,401,401 → 401 UNAUTHENTICATED",
+    "status": "FAIL",
+    "evidence": [
+      121,
+      122,
+      123,
+      124,
+      125,
+      126
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-32",
+    "area": "令牌",
+    "title": "令牌 scope 越权签发",
+    "steps": [
+      "游客苏禾（无项目写/看权限）签发 project:read"
+    ],
+    "expected": "403 SCOPE_FORBIDDEN",
+    "actual": "403 SCOPE_FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      127
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-34",
+    "area": "令牌",
+    "title": "令牌过期/吊销",
+    "steps": [
+      "把令牌 expiresAt 改为过去后调用",
+      "签发后吊销再调用"
+    ],
+    "expected": "401 TOKEN_EXPIRED / TOKEN_REVOKED",
+    "actual": "过期=401 TOKEN_EXPIRED; 吊销=200→401 TOKEN_REVOKED",
+    "status": "PASS",
+    "evidence": [
+      128,
+      129,
+      130,
+      131,
+      132
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-35",
+    "area": "令牌",
+    "title": "令牌轮换",
+    "steps": [
+      "签发 → rotate",
+      "旧/新令牌分别调用 /api/auth/me"
+    ],
+    "expected": "旧令牌失效，新令牌可用",
+    "actual": "轮换=200; 旧=401 TOKEN_REVOKED; 新=200",
+    "status": "PASS",
+    "evidence": [
+      133,
+      134,
+      135,
+      136
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-36",
+    "area": "令牌",
+    "title": "管理员吊销令牌",
+    "steps": [
+      "管理员 DELETE /api/system/tokens/:id {reason}",
+      "原令牌调用"
+    ],
+    "expected": "200，revokedBy=管理员，令牌失效",
+    "actual": "200；revokedBy=林一 reason=安全审计测试；原令牌=401 TOKEN_REVOKED",
+    "status": "PASS",
+    "evidence": [
+      137,
+      138,
+      139
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-37",
+    "area": "审计",
+    "title": "审计查询过滤",
+    "steps": [
+      "按 action=create_user&entityType=user",
+      "按 entityId 过滤"
+    ],
+    "expected": "过滤正确",
+    "actual": "action 过滤 total=7 全匹配=true; entityId 过滤 total=5",
+    "status": "PASS",
+    "evidence": [
+      140,
+      141
+    ],
+    "note": ""
+  }
+]

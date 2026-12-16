@@ -1,0 +1,103 @@
+[
+  {
+    "id": "D2",
+    "area": "回归",
+    "title": "新账号可被指派任务",
+    "steps": [
+      "新建 qa.assign2",
+      "PATCH task assignee",
+      "GET /api/members"
+    ],
+    "expected": "200 且成员列表可见",
+    "actual": "assign=200 ; members含=true",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D2 对应 SY-06"
+  },
+  {
+    "id": "D3",
+    "area": "回归",
+    "title": "首登改密期 /api/session 200",
+    "steps": [
+      "新账号登录",
+      "改密前 GET /api/session"
+    ],
+    "expected": "200 且 mustChangePassword=true",
+    "actual": "login=200; session=200/ mustChange=true; 改密=200",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D3 对应 AU-04"
+  },
+  {
+    "id": "D4",
+    "area": "回归",
+    "title": "令牌过期/吊销/停用与停用登录错误码",
+    "steps": [
+      "过期令牌调用",
+      "吊销令牌调用",
+      "停用账号令牌调用",
+      "停用账号登录"
+    ],
+    "expected": "TOKEN_EXPIRED/TOKEN_REVOKED/TOKEN_USER_DISABLED；登录 403 ACCOUNT_DISABLED",
+    "actual": "过期=401/TOKEN_EXPIRED; 吊销=401/TOKEN_REVOKED; 停用令牌(接口停用)=401/TOKEN_REVOKED; 停用令牌(库内停用)=201/401/TOKEN_USER_DISABLED; 登录=403/ACCOUNT_DISABLED",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D4 对应 AU-09/SY-34"
+  },
+  {
+    "id": "D6",
+    "area": "回归",
+    "title": "收件箱显式 instanceId",
+    "steps": [
+      "创建评审实例",
+      "评审人读取 inbox"
+    ],
+    "expected": "条目含 instanceId 且等于实例 id",
+    "actual": "条目=存在; instanceId=26",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D6"
+  },
+  {
+    "id": "D7",
+    "area": "回归",
+    "title": "转办来源 transferred 且收件箱可见",
+    "steps": [
+      "周扬转办给陈晨",
+      "查 approvalNodeReviewers",
+      "陈晨 inbox"
+    ],
+    "expected": "source=transferred，陈晨收件箱含该实例",
+    "actual": "transfer=200; source=transferred; reviewer=陈晨; 陈晨可见=true",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D7"
+  },
+  {
+    "id": "AE-25",
+    "area": "回归",
+    "title": "令牌调审批 approve 被拒",
+    "steps": [
+      "签发 approvals:read 令牌",
+      "Bearer 调 approve"
+    ],
+    "expected": "403（TOKEN_NOT_ALLOWED/TOKEN_SCOPE_FORBIDDEN）",
+    "actual": "403/TOKEN_SCOPE_FORBIDDEN",
+    "status": "PASS",
+    "evidence": [],
+    "note": "对应 SY-33；v7 后错误码可能为 TOKEN_NOT_ALLOWED"
+  },
+  {
+    "id": "D5",
+    "area": "回归",
+    "title": "首次启动日备份非空",
+    "steps": [
+      "检查 data/backups/pms-YYYYMMDD.db"
+    ],
+    "expected": "可打开且表数>0",
+    "actual": "pms-20261216044948.db:tables=53/ok",
+    "status": "PASS",
+    "evidence": [],
+    "note": "上轮 D5"
+  }
+]

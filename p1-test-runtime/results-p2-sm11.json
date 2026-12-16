@@ -1,0 +1,16 @@
+[
+  {
+    "id": "SM-11",
+    "area": "状态机",
+    "title": "change_period 发起与撤回（API 复测）",
+    "steps": [
+      "GET transitions",
+      "POST transition change_period",
+      "GET 项目变更",
+      "POST withdraw"
+    ],
+    "expected": "202 创建 reviewing；撤回 200；项目 in_progress；无在途",
+    "actual": "POST=202 change=PC-2026-002; before=reviewing; withdraw=200; 在途=0; 项目=in_progress",
+    "status": "PASS"
+  }
+]

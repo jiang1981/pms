@@ -1,0 +1,108 @@
+[
+  {
+    "id": "AE-35",
+    "area": "审批引擎",
+    "title": "候选人七种来源解析",
+    "steps": [
+      "PUT 项目变更流为 7 个来源节点",
+      "逐节点预览 candidates",
+      "单独验证 initiator（allowSelfApprove=true）",
+      "恢复默认"
+    ],
+    "expected": "7 种来源均可解析",
+    "actual": "role:200[陈晨|周扬|谭静|吴畏|邹楠|首登改密用户|测试用户一|UI首登用户]; permission:200[陈晨|周扬|顾行|岑野|罗川|谭静|吴畏|邹楠|邵宁|首登改密用户|审计测试员|测试用户一|UI首登用户]; projectMember:200[陈晨]; departmentManager:200[罗川]; projectOwner:200[陈晨]; initiator:200[]; specified:200[周扬]；initiator(allowSelfApprove=true)=林一",
+    "status": "PASS",
+    "evidence": [],
+    "note": "默认 allowSelfApprove=0 时 initiator 按自审禁令剔除；开启后正常解析，属策略预期"
+  },
+  {
+    "id": "AE-36",
+    "area": "审批引擎",
+    "title": "动作幂等（approve 重放）",
+    "steps": [
+      "同一 idempotencyKey 连续 approve 两次"
+    ],
+    "expected": "首次 200，重放 200 replayed=true",
+    "actual": "首次=200，重放=200 replayed=true",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "AE-20",
+    "area": "审批引擎",
+    "title": "超时自动提醒",
+    "steps": [
+      "副本库把 current 节点 dueAt 置为过去",
+      "启动服务触发扫描"
+    ],
+    "expected": "自动通知，remindCount+1",
+    "actual": "remindCount=1；system remind action=1；超时通知=1",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "AE-21",
+    "area": "审批引擎",
+    "title": "超时升级",
+    "steps": [
+      "remindCount 预置为 maxRemind(3)",
+      "dueAt 置为过去并扫描"
+    ],
+    "expected": "通知部门负责人+发起人，escalatedAt 写入",
+    "actual": "escalatedAt=2026-12-16T04:10:03.982Z；escalate action=1；升级通知=2",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "MIG-01",
+    "area": "迁移",
+    "title": "迁移重复启动幂等",
+    "steps": [
+      "复制已迁移数据目录",
+      "连续启动服务两次",
+      "比对关键表行数"
+    ],
+    "expected": "两次行数完全一致，无重复回填",
+    "actual": "一致=true；{\"systemUsers\":20,\"systemRoles\":13,\"menus\":23,\"projects\":4,\"tasks\":28,\"dailyReports\":0,\"requirements\":8,\"approvalInstances\":2,\"approvalNodes\":8,\"approvalFlowSteps\":12,\"projectMembers\":4,\"departments\":2,\"schemaMeta\":7}",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "MIG-02",
+    "area": "迁移",
+    "title": "迁移前备份可打开",
+    "steps": [
+      "打开 backups 下的迁移前备份",
+      "PRAGMA integrity_check"
+    ],
+    "expected": "可打开且 integrity_check=ok",
+    "actual": "pms-pre-p0-2026-12-16T04-04-19-051Z.db: integrity=ok, tables=53",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "SY-40",
+    "area": "兼容",
+    "title": "回滚开关（legacy 引擎）",
+    "steps": [
+      "PMS_APPROVAL_ENGINE=legacy 启动副本服务",
+      "访问旧接口"
+    ],
+    "expected": "服务启动，旧 URL 200，无 500",
+    "actual": "login=200；/api/system/flows=200；review-config=200；change-config=200；review-config=200；session=200；approvals=200；health=200",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "AE-33",
+    "area": "兼容",
+    "title": "回滚开关启动与旧 URL",
+    "steps": [
+      "同上"
+    ],
+    "expected": "服务启动，旧 URL 可用，无 500",
+    "actual": "同 SY-40：全部 200，无 ERR_INVALID_ARG_TYPE",
+    "status": "PASS",
+    "evidence": []
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "id": "SY-31",
+    "area": "令牌",
+    "title": "令牌超过 5 个",
+    "steps": [
+      "同一用户连续签发 6 个令牌"
+    ],
+    "expected": "第 6 个 429 TOKEN_LIMIT_EXCEEDED",
+    "actual": "201,201,201,201,201 → 429/TOKEN_LIMIT_EXCEEDED",
+    "status": "PASS",
+    "evidence": [],
+    "note": "改用既有密码复测；suite 未做密码回退"
+  }
+]

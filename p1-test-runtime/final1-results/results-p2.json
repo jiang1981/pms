@@ -1,0 +1,280 @@
+[
+  {
+    "id": "SM-01",
+    "area": "状态机",
+    "title": "8 个动作与状态可见性",
+    "steps": [
+      "GET 项目 3/2 transitions"
+    ],
+    "expected": "进行中含 pause/complete/abort/change_*；规划中含 start",
+    "actual": "项目3=pause,complete,abort,change_period,change_structure; 项目2=start,abort,change_period,change_structure",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-02",
+    "area": "状态机",
+    "title": "暂停/恢复（direct）",
+    "steps": [
+      "pause",
+      "resume"
+    ],
+    "expected": "200，状态 on_hold → in_progress",
+    "actual": "pause=200=on_hold; resume=200=in_progress",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-04",
+    "area": "状态机",
+    "title": "并发状态迁移只成功一次",
+    "steps": [
+      "同一 expectedVersion 并发 pause 两次"
+    ],
+    "expected": "一个 200，一个 409 PROJECT_VERSION_CONFLICT/STATE_CONFLICT",
+    "actual": "200 / 409 PROJECT_VERSION_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-05",
+    "area": "状态机",
+    "title": "close-check 阻断项",
+    "steps": [
+      "POST 项目4 close-check"
+    ],
+    "expected": "200，ok=false，返回 TASK_UNFINISHED/taskStats/checkedAt",
+    "actual": "200；errors=TASK_UNFINISHED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-06",
+    "area": "状态机",
+    "title": "有未完成任务时结项被阻断",
+    "steps": [
+      "项目4 complete"
+    ],
+    "expected": "409（close-check 阻断/需审批）",
+    "actual": "409 CLOSE_CHECK_FAILED；action enabled=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-07",
+    "area": "状态机",
+    "title": "非法 action",
+    "steps": [
+      "action=teleport"
+    ],
+    "expected": "400 PROJECT_ACTION_INVALID",
+    "actual": "400 PROJECT_ACTION_INVALID",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-08",
+    "area": "状态机",
+    "title": "旧状态入口退场",
+    "steps": [
+      "POST /api/projects/3/status"
+    ],
+    "expected": "410 PROJECT_STATUS_GONE",
+    "actual": "410 PROJECT_STATUS_GONE",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-09",
+    "area": "状态机",
+    "title": "projectClose 审批（abort）",
+    "steps": [
+      "项目3 abort",
+      "按节点清单完成 projectClose 审批"
+    ],
+    "expected": "创建 projectClose 实例；通过后项目 aborted",
+    "actual": "transition=202 inst=13 审批=dept_review:邵宁:200 > pm_review:陈晨:200 实例=approved 项目=aborted",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MS-01",
+    "area": "里程碑",
+    "title": "按任务派生且幂等",
+    "steps": [
+      "derive 两次"
+    ],
+    "expected": "首次创建>0，二次创建=0，权重为正且幂等",
+    "actual": "首次=4; 二次=0; 条数=4; 权重合计=184（BAC 小时，不要求 100）",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MS-02",
+    "area": "里程碑",
+    "title": "加权进度/叶子任务/汇总",
+    "steps": [
+      "GET milestones"
+    ],
+    "expected": "每项含 progress/leafCount，summary 存在",
+    "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":1,\"dueSoon\":0,\"nextDueDate\":\"2026-11-29\",\"nextName\":\"方案与交互设计\"}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MS-03",
+    "area": "里程碑",
+    "title": "点检写入/重复/达成前置",
+    "steps": [
+      "checkpoint on_track",
+      "同日重复",
+      "achieved 未验收"
+    ],
+    "expected": "201；重复 409 CHECKPOINT_DUPLICATE；达成 409 MILESTONE_NOT_READY",
+    "actual": "201 / 409 CHECKPOINT_DUPLICATE / 409 MILESTONE_NOT_READY",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "WK-01",
+    "area": "周状态",
+    "title": "周状态写入/未来周期/长度校验",
+    "steps": [
+      "写入本周",
+      "GET latest",
+      "未来周期",
+      "过短摘要"
+    ],
+    "expected": "200；未来 409 PERIOD_CLOSED；过短 400 REQUIRED",
+    "actual": "200 / latest=on_track / 409 STATUS_UPDATE_PERIOD_CLOSED / 400 STATUS_UPDATE_REQUIRED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-01",
+    "area": "部门看板",
+    "title": "11 项指标与双周期",
+    "steps": [
+      "GET board dept1"
+    ],
+    "expected": "metrics 含 11 键，scope/period 正确",
+    "actual": "missing=无; period=2027-01-04~2027-01-17",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-02",
+    "area": "部门看板",
+    "title": "departmentAndSub 范围",
+    "steps": [
+      "includeSub=0/1"
+    ],
+    "expected": "两次均 200，scope.includeSub 与 departmentIds 一致",
+    "actual": "0=false/1; 1=true/1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-03",
+    "area": "部门看板",
+    "title": "跨部门 403",
+    "steps": [
+      "罗川看 dept1",
+      "罗川看 dept2"
+    ],
+    "expected": "dept1 200，dept2 403（BOARD_FORBIDDEN/DEPARTMENT_FORBIDDEN）",
+    "actual": "200 / 403 DEPARTMENT_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-04",
+    "area": "部门看板",
+    "title": "列表/下钻进度 0 差异",
+    "steps": [
+      "看板 lane 项目4",
+      "下钻项目4"
+    ],
+    "expected": "progress 完全一致",
+    "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-05",
+    "area": "部门看板",
+    "title": "CSV 导出",
+    "steps": [
+      "GET export type=projects"
+    ],
+    "expected": "200 text/csv，带 BOM 与表头",
+    "actual": "status=200; bom=true; header=# 口径：当前显示所选部门�",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "BD-06",
+    "area": "部门看板",
+    "title": "导出超限拒绝",
+    "steps": [
+      "boardExportMaxRows=1 后导出项目"
+    ],
+    "expected": "413 EXPORT_TOO_LARGE",
+    "actual": "413 EXPORT_TOO_LARGE",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CK-01",
+    "area": "双周点检",
+    "title": "快照 revision/冲突/权限",
+    "steps": [
+      "罗川提交点检 2 次",
+      "过期快照",
+      "陈晨越权"
+    ],
+    "expected": "revision 1→2；过期 409 SNAPSHOT_STALE；非负责人 403",
+    "actual": "cfg=200 period=2026-12-13; ck1=201/1; ck2=201/2; stale=409 CHECKIN_SNAPSHOT_STALE; chen=403 BOARD_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "LK-01",
+    "area": "链路",
+    "title": "实体链路查询/深度/写删",
+    "steps": [
+      "GET depth1",
+      "depth3",
+      "POST link",
+      "DELETE"
+    ],
+    "expected": "200；depth3 400；创建 201；删除 204",
+    "actual": "200 total=0; depth3=400 INVALID_ARGUMENT; post=409 REQUIREMENT_STATUS_INVALID; after=11; del=404",
+    "status": "FAIL",
+    "note": ""
+  },
+  {
+    "id": "LK-02",
+    "area": "链路",
+    "title": "测试角色权限裁剪",
+    "steps": [
+      "guxing GET project4 links"
+    ],
+    "expected": "200，permissions.canLink=false（只读）",
+    "actual": "status=200; perms={\"canLink\":false,\"canUnlink\":false}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "LK-03",
+    "area": "链路",
+    "title": "P2d 回填对账记录",
+    "steps": [
+      "查 schemaMeta p2.trace.backfill"
+    ],
+    "expected": "存在回填报告（计数/时间）",
+    "actual": "{\"at\":\"2026-12-16T10:32:33.369Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
+    "status": "PASS",
+    "note": ""
+  }
+]

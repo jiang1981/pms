@@ -114,7 +114,7 @@
       "Bearer 调用写/读接口后查 mcpToolCalls"
     ],
     "expected": "记录身份、令牌、目标实体、结果",
-    "actual": "4 行；样例 tool=http:POST /api/approvals/6/approve actor=林一 tokenId=12 status=denied http=403",
+    "actual": "4 行；样例 tool=http:POST /api/approvals/6/approve actor=林一 tokenId=17 status=denied http=403",
     "status": "PASS",
     "evidence": [],
     "note": ""
@@ -127,7 +127,7 @@
       "抽查 create_user 审计行"
     ],
     "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
-    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=4d2e3fdd-d6ef-47ec-baaf-94ea193773ba ip=::ffff:127.0.0.1",
+    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=507b7ab5-9016-40df-8565-ae74810467f3 ip=::ffff:127.0.0.1",
     "status": "PASS",
     "evidence": [],
     "note": ""

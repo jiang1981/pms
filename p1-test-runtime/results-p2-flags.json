@@ -65,7 +65,7 @@
       "对比关闭前后表行数"
     ],
     "expected": "里程碑/点检/链路数据不丢失",
-    "actual": "milestones=4→4; checkins=2→2; links=1→1",
+    "actual": "milestones=4→4; checkins=3→3; links=1→1",
     "status": "PASS",
     "note": ""
   }

@@ -24,7 +24,7 @@
       "核对状态/版本/事件"
     ],
     "expected": "500；项目状态与版本不变；无新增事件",
-    "actual": "pause=500 ERR_SQLITE_ERROR; 状态=in_progress→in_progress; 版本=3→3; 事件=38→38",
+    "actual": "pause=500 ERR_SQLITE_ERROR; 状态=in_progress→in_progress; 版本=3→3; 事件=36→36",
     "status": "PASS",
     "note": ""
   },

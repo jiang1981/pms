@@ -1,0 +1,20 @@
+[
+  {
+    "id": "UI-04",
+    "area": "UI",
+    "title": "首登强制改密与会话保持",
+    "steps": [
+      "新建随机初始密码账号",
+      "首登",
+      "GET /api/session（等价刷新）",
+      "弱密码",
+      "强密码改密",
+      "新密码重登",
+      "旧密码重登"
+    ],
+    "expected": "首登 mustChangePassword=true；刷新会话不丢；弱密码 400；改密 200；新密码可登、旧密码 401",
+    "actual": "创建=201 首登=200/must=true; session=200/must=true; weak=400; change=200; session2.must=false; 新密=200; 旧密=401",
+    "status": "PASS",
+    "note": "浏览器 F5 停留改密页的行为沿用 P1 Round2 实测；本轮 P2 构建以会话接口复验"
+  }
+]

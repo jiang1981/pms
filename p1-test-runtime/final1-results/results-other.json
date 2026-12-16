@@ -1,0 +1,148 @@
+[
+  {
+    "id": "SY-38",
+    "area": "兼容",
+    "title": "旧 /api/system/flows",
+    "steps": [
+      "GET /api/system/flows"
+    ],
+    "expected": "200，与新定义接口响应兼容（含 key/flowKey/stepKey）",
+    "actual": "200；flow=requirement/requirementReview；首节点=proposerLead/proposerLead；成员=16",
+    "status": "PASS",
+    "evidence": [
+      2
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-38b",
+    "area": "兼容",
+    "title": "旧 PATCH/reset 审批流",
+    "steps": [
+      "PATCH /api/system/flows/:flowKey（旧字段）",
+      "POST /api/system/flows/:flowKey/reset"
+    ],
+    "expected": "200，旧入口可用",
+    "actual": "200 / 200",
+    "status": "PASS",
+    "evidence": [
+      4,
+      5
+    ],
+    "note": ""
+  },
+  {
+    "id": "NOTIFY-01",
+    "area": "通知",
+    "title": "未接通通道不产生死信",
+    "steps": [
+      "IM 未配置时检查发件箱"
+    ],
+    "expected": "无 im 待发/死信，站内通知正常",
+    "actual": "im 行=0；dead=0；站内通知=81；outbox 总数=0",
+    "status": "PASS",
+    "evidence": [
+      15
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-28",
+    "area": "通知",
+    "title": "死信重试成功",
+    "steps": [
+      "配置 imWebhookUrl 到本地接收端",
+      "插入 failed 发件行",
+      "POST retry"
+    ],
+    "expected": "状态 sent，接收端收到，审计记录",
+    "actual": "配置=200；重试=200；状态=sent attempts=2；接收端命中=1；审计=1",
+    "status": "PASS",
+    "evidence": [
+      16,
+      17
+    ],
+    "note": ""
+  },
+  {
+    "id": "SY-29",
+    "area": "通知",
+    "title": "死信丢弃",
+    "steps": [
+      "插入 failed 行",
+      "POST discard"
+    ],
+    "expected": "状态 dead 保留，审计记录",
+    "actual": "200；状态=dead；审计=1",
+    "status": "PASS",
+    "evidence": [
+      18
+    ],
+    "note": ""
+  },
+  {
+    "id": "AUD-01",
+    "area": "审计",
+    "title": "写操作审计覆盖（§8.2）",
+    "steps": [
+      "执行系统管理全量写操作后核对 action"
+    ],
+    "expected": "22 个 action 全部出现",
+    "actual": "全部出现；actorType=system/user",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AUD-02",
+    "area": "审计",
+    "title": "活动事件同步写 system.*",
+    "steps": [
+      "核对 activityEvents"
+    ],
+    "expected": "system.* 事件齐全",
+    "actual": "17 类：system.menu.created、system.menu.deleted、system.menu.reordered、system.menu.updated、system.role.created、system.role.deleted、system.role.permissions_changed、system.role.updated、system.token.created、system.token.revoked、system.token.rotated、system.user.created…",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AUD-03",
+    "area": "审计",
+    "title": "MCP 令牌调用审计",
+    "steps": [
+      "Bearer 调用写/读接口后查 mcpToolCalls"
+    ],
+    "expected": "记录身份、令牌、目标实体、结果",
+    "actual": "4 行；样例 tool=http:POST /api/approvals/6/approve actor=林一 tokenId=12 status=denied http=403",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AUD-04",
+    "area": "审计",
+    "title": "审计字段完整性",
+    "steps": [
+      "抽查 create_user 审计行"
+    ],
+    "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
+    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=4d2e3fdd-d6ef-47ec-baaf-94ea193773ba ip=::ffff:127.0.0.1",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "SY-39",
+    "area": "迁移",
+    "title": "迁移后旧需求评审继续审批",
+    "steps": [
+      "检查种子库历史需求评审实例"
+    ],
+    "expected": "存在迁移后的需求评审实例",
+    "actual": "种子库无历史需求评审实例（仅 softwareRelease 1 条）",
+    "status": "BLOCKED",
+    "evidence": [],
+    "note": ""
+  }
+]
