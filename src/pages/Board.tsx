@@ -18,7 +18,8 @@ import type {
   DepartmentBoardResponse,
   ManagementCheckin
 } from '../lib/types';
-import { Badge, EmptyState, ErrorBlock, LoadingBlock, ProgressBar } from '../components/ui';
+import { Badge, EmptyState, ErrorBlock, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
+import Drawer from '../components/Drawer';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
@@ -163,7 +164,11 @@ function CheckinForm({
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     conclusion: 'on_track' as 'on_track' | 'at_risk' | 'off_track',
-    risks: (drill.health.reasons || []).slice(0, 3).join('；'),
+    risks: (drill.health.reasons || [])
+      .slice(0, 3)
+      .map((reason) => (typeof reason === 'string' ? reason : reason?.message || reason?.label || ''))
+      .filter(Boolean)
+      .join('；'),
     actions: '',
     nextSteps: drill.project.summary.nextActions?.[0]?.label || '',
     note: ''
@@ -230,32 +235,29 @@ function DrillDrawer({
   departmentId,
   projectId,
   includeSub,
-  onClose
+  onClose,
+  onChanged
 }: {
   departmentId: number;
   projectId: number;
   includeSub: boolean;
   onClose: () => void;
+  onChanged?: () => void;
 }) {
   const drill = useApi(() => api.getBoardProject(departmentId, projectId, includeSub), [departmentId, projectId, includeSub]);
   const data = drill.data;
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-[var(--ink-900)]/25" role="presentation" onClick={onClose}>
-      <aside
-        className="flex h-full w-[520px] max-w-[92vw] flex-col overflow-hidden border-l border-[var(--line)] bg-[var(--surface)] shadow-[var(--shadow-lg)]"
-        role="dialog"
-        aria-label="项目下钻"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Drawer open onClose={onClose} title="项目下钻" width={560}>
+      <>
         <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
           <div className="min-w-0">
-            <div className="text-[10.5px] font-[650] tracking-[0.06em] text-[var(--ink-400)]">PROJECT SNAPSHOT</div>
-            <h2 className="m-0 mt-0.5 truncate text-[15px] font-[680] text-[var(--ink-900)]">
+            <div className="eyebrow">PROJECT SNAPSHOT</div>
+            <h2 className="m-0 mt-0.5 truncate text-[16px] font-[680] text-[var(--ink-900)]">
               {data?.project.name || '加载中…'}
             </h2>
             {data ? (
-              <div className="mt-0.5 text-[11px] text-[var(--ink-500)]">
-                {data.project.code} · {data.project.owner} · {data.project.progress.confirmed}%
+              <div className="mt-0.5 text-[11.5px] text-[var(--ink-500)]">
+                {data.project.code} · {data.project.owner} · 确认 {data.project.progress.confirmed}%
               </div>
             ) : null}
           </div>
@@ -263,7 +265,7 @@ function DrillDrawer({
             <X size={16} />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="drawer-body px-4 py-3">
           {drill.loading ? <LoadingBlock label="加载项目快照…" /> : null}
           {drill.error ? <ErrorBlock message={drill.error} onRetry={drill.reload} /> : null}
           {data ? (
@@ -325,7 +327,11 @@ function DrillDrawer({
                           <span className="text-[var(--ink-400)]">rev {item.revision} · {item.checkinBy}</span>
                         </div>
                         <div className="mt-0.5 text-[var(--ink-500)]">{item.periodStart} ~ {item.periodEnd}</div>
-                        {item.risks ? <div className="mt-0.5 text-[var(--ink-600)]">风险：{item.risks}</div> : null}
+                        {item.risks ? (
+                          <div className="mt-0.5 text-[var(--ink-600)]">
+                            风险：{String(item.risks).includes('[object Object]') ? '历史记录含结构化风险，请以最新 revision 为准' : item.risks}
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -349,7 +355,14 @@ function DrillDrawer({
                 <Badge tone="neutral">Issue {data.links.issues.count}</Badge>
               </section>
               {data.capabilities.recordCheckin && data.checkins?.status !== 'not_started' ? (
-                <CheckinForm drill={data} onDone={() => { drill.reload(); onClose(); }} />
+                <CheckinForm
+                  drill={data}
+                  onDone={() => {
+                    drill.reload();
+                    onChanged?.();
+                    onClose();
+                  }}
+                />
               ) : null}
               <Link className="btn btn-secondary h-8 justify-center text-[12px]" to={`/projects/${data.project.id}`}>
                 打开项目详情
@@ -357,8 +370,8 @@ function DrillDrawer({
             </div>
           ) : null}
         </div>
-      </aside>
-    </div>
+      </>
+    </Drawer>
   );
 }
 
@@ -419,54 +432,63 @@ export default function Board() {
   const canView = ['all', 'departmentAndSub', 'department'].includes(scopeKey);
   if (!canView) {
     return (
-      <div className="page-shell">
+      <div className="page">
+        <PageHeader eyebrow="交付中心 · 部门视角" title="部门看板" description="按部门查看项目健康度、进度与双周点检" />
         <EmptyState
           icon={ShieldOff}
           title="没有部门看板权限"
-          description="部门看板仅对部门负责人、dataScope 为部门及以上的角色开放。"
+          description="部门看板仅对部门负责人、dataScope 为部门及以上的角色开放，可返回项目列表继续查看自己参与的项目。"
+          action={<Link className="btn btn-secondary" to="/projects">返回项目列表</Link>}
         />
       </div>
     );
   }
 
-  const exportUrl = departmentId
-    ? `/api/board/departments/${departmentId}/export?${new URLSearchParams({
-        type: 'projects',
-        includeSub: includeSub ? '1' : '0',
-        status,
-        health,
-        owner,
-        q,
-        groupBy,
-        sort
-      }).toString()}`
-    : '#';
+  const exportHref = (type: 'projects' | 'checkins' | 'metrics') =>
+    departmentId
+      ? `/api/board/departments/${departmentId}/export?${new URLSearchParams({
+          type,
+          includeSub: includeSub ? '1' : '0',
+          status,
+          health,
+          owner,
+          q,
+          groupBy,
+          sort
+        }).toString()}`
+      : '#';
 
   const metrics = data?.metrics;
   const empty = data && (metrics?.projects.total ?? 0) === 0;
   const filteredEmpty = data && data.lanes.every((lane) => lane.count === 0);
 
   return (
-    <div className="page-shell flex flex-col gap-3">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="page flex flex-col gap-3">
+      <PageHeader
+        eyebrow="交付中心 · 部门视角"
+        title="部门看板"
+        description={
+          <span>
+            {data?.department?.name || '部门'} ·{' '}
+            {data?.period
+              ? !data.period.active
+                ? `双周点检将于 ${data.period.start} 开始`
+                : `双周点检截至 ${data.period.checkinDue}`
+              : '加载中'}
+            {' · '}指标与项目详情同源
+          </span>
+        }
+        actions={
           <div className="flex items-center gap-2">
-            <h1 className="m-0 text-[20px] font-[680] text-[var(--ink-900)]">部门看板</h1>
-            {data?.period ? <Badge tone="neutral">{data.period.start} ~ {data.period.end}</Badge> : null}
+            <button className="btn btn-secondary h-8" onClick={board.reload}>
+              <RefreshCw size={13} /> 刷新
+            </button>
+            <a className={`btn btn-secondary h-8 ${board.error ? 'pointer-events-none opacity-50' : ''}`} href={exportHref('projects')} download>
+              <Download size={13} /> 导出 CSV
+            </a>
           </div>
-          <p className="m-0 mt-1 text-[12px] text-[var(--ink-500)]">
-            {data?.department?.name || '部门'} · 双周点检截至 {data?.period?.checkinDue || '—'} · 指标与项目详情同源
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="btn btn-secondary h-8" onClick={board.reload}>
-            <RefreshCw size={13} /> 刷新
-          </button>
-          <a className="btn btn-secondary h-8" href={exportUrl} download>
-            <Download size={13} /> 导出 CSV
-          </a>
-        </div>
-      </header>
+        }
+      />
 
       {data && (!data.scope.canViewAll || data.scope.dataScope !== 'all') ? (
         <div className="rounded-[8px] border border-[var(--info-100)] bg-[var(--info-50)] px-3 py-2 text-[11.5px] text-[var(--info-700)]">
@@ -474,14 +496,14 @@ export default function Board() {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2">
+      <div className="panel flex flex-wrap items-center gap-2 px-3 py-2.5">
         <Filter size={13} className="text-[var(--ink-400)]" />
         <FilterSelect label="部门" value={String(departmentId || '')} onChange={(value) => update({ departmentId: value })}>
           {departmentOptions.map((item) => (
             <option key={item.id} value={item.id}>{item.name}</option>
           ))}
         </FilterSelect>
-        <label className="flex items-center gap-1 text-[11px] text-[var(--ink-600)]">
+        <label className="flex items-center gap-1 text-[11.5px] text-[var(--ink-600)]">
           <input type="checkbox" checked={includeSub} onChange={(event) => update({ includeSub: event.target.checked ? '1' : '0' })} />
           含下级
         </label>
@@ -503,10 +525,22 @@ export default function Board() {
           <option value="status">按状态</option>
           <option value="owner">按负责人</option>
         </FilterSelect>
-        <label className="flex items-center gap-1 text-[11px] text-[var(--ink-600)]">
+        <FilterSelect label="排序" value={sort} onChange={(value) => update({ sort: value })}>
+          <option value="attention">按关注度</option>
+          <option value="progress">按进度</option>
+          <option value="updated">按更新时间</option>
+          <option value="name">按名称</option>
+        </FilterSelect>
+        <label className="flex items-center gap-1 text-[11.5px] text-[var(--ink-600)]">
           <input type="checkbox" checked={mineCheckin} onChange={(event) => update({ mineCheckin: event.target.checked ? '1' : '0' })} />
           只看待点检
         </label>
+        <input
+          className="h-[28px] w-[110px] rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px] outline-none"
+          placeholder="负责人"
+          value={owner}
+          onChange={(event) => update({ owner: event.target.value })}
+        />
         <div className="ml-auto flex items-center gap-1 rounded-[7px] border border-[var(--line)] px-2">
           <Search size={12} className="text-[var(--ink-400)]" />
           <input
@@ -518,14 +552,33 @@ export default function Board() {
               if (event.key === 'Enter') update({ q: search });
             }}
           />
+          {q || status || health || owner || mineCheckin ? (
+            <button
+              className="text-[11px] text-[var(--ink-400)] hover:text-[var(--accent-700)]"
+              onClick={() => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0' })}
+            >
+              清空
+            </button>
+          ) : null}
         </div>
       </div>
 
-      {board.loading && !data ? <LoadingBlock label="加载部门指标…" /> : null}
+      {board.loading && !data ? (
+        <div className="panel"><LoadingBlock label="加载部门指标…" /></div>
+      ) : null}
       {board.error ? (
-        board.error.includes('看板')
-          ? <EmptyState icon={ShieldOff} title="没有部门看板权限" description={board.error} />
-          : <ErrorBlock message={board.error} onRetry={board.reload} />
+        /无权|需要部门负责人|不支持部门看板/.test(board.error) ? (
+          <div className="panel">
+            <EmptyState
+              icon={ShieldOff}
+              title="没有该部门的查看权限"
+              description={board.error}
+              action={<Link className="btn btn-secondary" to="/projects">返回项目列表</Link>}
+            />
+          </div>
+        ) : (
+          <div className="panel"><ErrorBlock message={board.error} onRetry={board.reload} /></div>
+        )
       ) : null}
 
       {data ? (
@@ -545,9 +598,14 @@ export default function Board() {
             <MetricCard label="周状态覆盖" value={pct(metrics!.statusUpdate.coverage)} hint={`${metrics!.statusUpdate.done} 个项目已更新`} />
           </div>
 
-          <div className="flex items-center justify-between text-[10.5px] text-[var(--ink-400)]">
-            <span>数据截至 {metrics!.freshness ? formatDate(metrics!.freshness) : '—'}</span>
-            <span>点检 {metrics!.checkins.periodStart} ~ {metrics!.checkins.periodEnd}</span>
+          <div className="flex items-center justify-between text-[11px] text-[var(--ink-400)]">
+            <span>
+              数据截至 {metrics!.freshness ? formatDate(String(metrics!.freshness).slice(0, 10)) : '—'}
+              {metrics!.filtered ? ' · 当前为筛选口径' : ' · 部门全量口径'}
+            </span>
+            <span>
+              点检 {metrics!.checkins.periodStart} ~ {metrics!.checkins.periodEnd}
+            </span>
           </div>
 
           {empty ? (
@@ -576,15 +634,21 @@ export default function Board() {
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[10.5px] text-[var(--ink-400)]">
             <span>口径：指标与泳道同源；点检只写快照，不改项目、任务与进度。</span>
             <span className="flex items-center gap-2">
-              <a className="hover:text-[var(--accent-600)]" href={`${exportUrl}&type=checkins`}>导出点检</a>
-              <a className="hover:text-[var(--accent-600)]" href={`${exportUrl}&type=metrics`}>导出指标</a>
+              <a className="hover:text-[var(--accent-600)]" href={exportHref('checkins')}>导出点检</a>
+              <a className="hover:text-[var(--accent-600)]" href={exportHref('metrics')}>导出指标</a>
             </span>
           </footer>
         </>
       ) : null}
 
       {drillId && departmentId ? (
-        <DrillDrawer departmentId={departmentId} projectId={drillId} includeSub={includeSub} onClose={() => setDrillId(null)} />
+        <DrillDrawer
+          departmentId={departmentId}
+          projectId={drillId}
+          includeSub={includeSub}
+          onClose={() => setDrillId(null)}
+          onChanged={board.reload}
+        />
       ) : null}
     </div>
   );

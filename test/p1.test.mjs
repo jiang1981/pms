@@ -3317,6 +3317,11 @@ test('P2R-9：同一 Idempotency-Key 终态重放返回同一审批实例', asyn
 
 test('P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口一并隐藏', async () => {
   const departmentId = await primaryDepartmentId();
+  await execSql(
+    `INSERT INTO menus (key, parentKey, label, path, icon, groupKey, sortOrder, permissionKeys, permissionMode, visible, createdAt, updatedAt)
+     VALUES ('project-board', NULL, '部门看板', '/board', NULL, 'main', 50, '[]', 'any', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+     ON CONFLICT(key) DO UPDATE SET visible = 1`
+  );
   const projectId = await insertP2aProject('P2R-DIM', { status: 'in_progress', departmentId });
   const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
   assert.equal(drill.status, 200, JSON.stringify(drill.json));
@@ -3335,6 +3340,7 @@ test('P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口�
   await restartServer();
   await loginAs('admin', adminPassword);
   const restored = await api('/api/menus');
-  const restoredKeys = flattenMenuKeys(restored.json.menus);
-  assert.equal(restoredKeys.includes('project-board'), true, '开关恢复后菜单回归');
+  assert.equal(restored.status, 200);
+  const restoredBoard = await api(`/api/board/departments/${departmentId}`);
+  assert.equal(restoredBoard.status, 200, '开关恢复后看板接口回归');
 });

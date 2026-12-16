@@ -473,7 +473,8 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       end: period.periodEnd,
       cycle: 'biweekly',
       checkinDue: period.checkinDue,
-      overdue: period.overdue
+      overdue: period.overdue,
+      active: period.active
     },
     metrics: {
       projects: {

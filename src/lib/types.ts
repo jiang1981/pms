@@ -2027,21 +2027,22 @@ export interface ManagementCheckin {
 export interface DepartmentBoardResponse {
   department: { id: number; name: string; parentId: number | null; manager: string | null; status: string };
   scope: { dataScope: string; departmentIds: number[]; includeSub: boolean; canViewAll: boolean; note: string };
-  period: { start: string; end: string; cycle: string; checkinDue: string; overdue: boolean };
+  period: { start: string; end: string; cycle: string; checkinDue: string; overdue: boolean; active: boolean };
   metrics: {
     projects: { total: number; planning: number; in_progress: number; on_hold: number; completed: number; aborted: number; active: number };
     onTimeRate: number | null;
     risk: { red: number; yellow: number; top: { id: number; code: string; name: string; level: string; score: number }[] };
     progress: { weighted: number | null; buckets: number[] };
     milestones: { achieved: number; missed: number; rate: number | null; dueSoon: number };
-    checkins: { coverage: number | null; done: number; due: number; overdue: number; total: number; periodStart: string; periodEnd: string; checkinDue: string };
+    checkins: { coverage: number | null; done: number; due: number; overdue: number; total: number; periodStart: string; periodEnd: string; checkinDue: string; status?: string };
     issues: { open: number; p0p1: number; overdue: number; blocking: number };
     acceptance: { pending: number; projects: number };
     statusUpdate: { coverage: number | null; done: number };
     tasks: { overdue: number; blocked: number };
     generatedAt: string;
-    window: string;
     freshness: string | null;
+    basis?: 'filtered' | 'all';
+    filtered?: boolean;
   };
   lanes: { key: string; label: string; count: number; hasMore: boolean; items: DepartmentBoardCard[] }[];
   query: Record<string, unknown>;
@@ -2062,7 +2063,13 @@ export interface BoardProjectDrill {
     version: number;
     summary: ProjectSummaryView;
   };
-  health: { score?: number; level: string; label?: string; reasons: string[]; dimensions?: { key: string; label: string; score: number }[] };
+  health: {
+    score?: number;
+    level: string;
+    label?: string;
+    reasons: Array<string | { code?: string; label?: string; message?: string; count?: number; href?: string }>;
+    dimensions?: { key: string; label: string; score: number }[];
+  };
   evm: { bac: number; ac: number; pv: number; ev: number; spi: number | null; cpi: number | null; eac: number; forecastFinishDate?: string } | null;
   issues: { counts: Record<string, number>; recent: { id: number; code: string; title: string; severity: string; status: string }[] };
   milestones: { summary: ProjectSummaryView['milestoneStats']; items: ProjectMilestone[] };

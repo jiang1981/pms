@@ -91,6 +91,7 @@ import ChangeDecisionModal from '../components/ChangeDecisionModal';
 import ReportEditorModal from '../components/ReportEditorModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import TraceLinksPanel from '../components/TraceLinksPanel';
+import Drawer from '../components/Drawer';
 import DetailKicker from '../components/DetailKicker';
 import EChart from '../components/EChart';
 import { Tabs } from '../components/Tabs';
@@ -4302,24 +4303,25 @@ export default function ProjectDetail() {
 
       {/* P2b 任务抽屉：字段 + 今日日报内嵌，不跳转页面 */}
       {drawerTask ? (
-        <div className="fixed inset-0 z-40 flex justify-end bg-[var(--ink-900)]/25" role="presentation" onClick={() => { setDrawerPrefill(null); setDrawerTask(null); }}>
-          <aside
-            className="h-full w-[min(480px,100vw)] overflow-y-auto border-l border-[var(--line)] bg-[var(--surface)] shadow-xl"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`任务详情：${drawerTask.title}`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
-              <div className="min-w-0">
-                <span className="text-[10.5px] font-[650] tracking-[0.06em] text-[var(--ink-400)]">TASK</span>
-                <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{drawerTask.title}</h2>
-              </div>
-              <button className="icon-button" aria-label="关闭任务抽屉" onClick={() => setDrawerTask(null)}>
-                <X size={15} />
-              </button>
-            </header>
-            <div className="flex flex-col gap-4 px-5 py-4">
+        <Drawer
+          open
+          onClose={() => {
+            setDrawerPrefill(null);
+            setDrawerTask(null);
+          }}
+          title={`任务详情：${drawerTask.title}`}
+          width={480}
+        >
+          <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
+            <div className="min-w-0">
+              <span className="eyebrow">TASK</span>
+              <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{drawerTask.title}</h2>
+            </div>
+            <button className="icon-button" aria-label="关闭任务抽屉" onClick={() => setDrawerTask(null)}>
+              <X size={15} />
+            </button>
+          </header>
+          <div className="drawer-body flex flex-col gap-4 px-5 py-4">
               <div className="flex flex-wrap items-center gap-2">
                 <TaskStatusBadge status={aggregateTaskStatus(drawerTask)} />
                 <PriorityBadge priority={drawerTask.priority} />
@@ -4386,36 +4388,26 @@ export default function ProjectDetail() {
                 <button className="btn btn-secondary btn-sm" onClick={() => setDrawerTask(null)}>关闭</button>
               </div>
             </div>
-          </aside>
-        </div>
+          </Drawer>
       ) : null}
-
-      {/* P2b 里程碑抽屉：关联任务、点检历史与记录点检 */}
       {milestoneDrawer ? (
-        <div className="fixed inset-0 z-40 flex justify-end bg-[var(--ink-900)]/25" role="presentation" onClick={() => setMilestoneDrawer(null)}>
-          <aside
-            className="h-full w-[min(480px,100vw)] overflow-y-auto border-l border-[var(--line)] bg-[var(--surface)] shadow-xl"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`里程碑详情：${milestoneDrawer.name}`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
-              <div className="min-w-0">
-                <span className="text-[10.5px] font-[650] tracking-[0.06em] text-[var(--ink-400)]">MILESTONE</span>
-                <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{milestoneDrawer.name}</h2>
-                <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <Badge tone={milestoneDrawer.source === 'derived' ? 'neutral' : 'info'}>{milestoneDrawer.source === 'derived' ? '派生' : '手工'}</Badge>
-                  <Badge tone={milestoneDrawer.status === 'achieved' ? 'success' : milestoneDrawer.status === 'missed' ? 'danger' : 'neutral'}>
-                    {milestoneDrawer.status === 'achieved' ? '已达成' : milestoneDrawer.status === 'missed' ? '已延期' : milestoneDrawer.status === 'in_progress' ? '进行中' : milestoneDrawer.status === 'cancelled' ? '已关闭' : '未开始'}
-                  </Badge>
-                </span>
-              </div>
-              <button className="icon-button" aria-label="关闭里程碑抽屉" onClick={() => setMilestoneDrawer(null)}>
-                <X size={15} />
-              </button>
-            </header>
-            <div className="flex flex-col gap-4 px-5 py-4">
+        <Drawer open onClose={() => setMilestoneDrawer(null)} title={`里程碑详情：${milestoneDrawer.name}`} width={480}>
+          <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
+            <div className="min-w-0">
+              <span className="eyebrow">MILESTONE</span>
+              <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{milestoneDrawer.name}</h2>
+              <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Badge tone={milestoneDrawer.source === 'derived' ? 'neutral' : 'info'}>{milestoneDrawer.source === 'derived' ? '派生' : '手工'}</Badge>
+                <Badge tone={milestoneDrawer.status === 'achieved' ? 'success' : milestoneDrawer.status === 'missed' ? 'danger' : 'neutral'}>
+                  {milestoneDrawer.status === 'achieved' ? '已达成' : milestoneDrawer.status === 'missed' ? '已延期' : milestoneDrawer.status === 'in_progress' ? '进行中' : milestoneDrawer.status === 'cancelled' ? '已关闭' : '未开始'}
+                </Badge>
+              </span>
+            </div>
+            <button className="icon-button" aria-label="关闭里程碑抽屉" onClick={() => setMilestoneDrawer(null)}>
+              <X size={15} />
+            </button>
+          </header>
+          <div className="drawer-body flex flex-col gap-4 px-5 py-4">
               <dl className="m-0 grid grid-cols-2 gap-2 text-[11.5px]">
                 {[
                   ['计划日期', milestoneDrawer.dueDate ? formatDate(milestoneDrawer.dueDate) : '未设置'],
@@ -4527,8 +4519,7 @@ export default function ProjectDetail() {
                 </div>
               ) : null}
             </div>
-          </aside>
-        </div>
+          </Drawer>
       ) : null}
 
       {/* P2b 周状态编辑 */}

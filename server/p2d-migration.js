@@ -261,5 +261,11 @@ export function runP2dMigrations() {
 
   backfillProjectRequirements();
 
+  // UI 评审 B2：早期版本把 health.reasons 对象数组 join 成 [object Object] 写入点检快照，
+  // 这里做一次可追溯的兼容清理，避免历史抽屉继续展示乱码。
+  db.prepare(
+    "UPDATE managementCheckins SET risks = '（历史版本结构化风险，已清理）' WHERE risks LIKE '%[object Object]%'"
+  ).run();
+
   for (const [key, value] of Object.entries(P2D_SCHEMA_VERSIONS)) setSchemaValue(key, value);
 }
