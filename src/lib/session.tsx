@@ -9,7 +9,7 @@ import {
   type ReactNode
 } from 'react';
 import { ApiError, api } from './api';
-import { setAccountRoles } from './constants';
+import { setAccountRoles, setMemberDirectory } from './constants';
 import { setIdentity } from './identity';
 import type {
   Actor,
@@ -61,6 +61,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setAccountRoles(data.memberRoles || []);
   }, []);
 
+  // F3：成员目录改由服务端提供，替换前端硬编码花名册
+  const loadMembers = useCallback(async () => {
+    try {
+      const data = await api.getMembers();
+      setMemberDirectory(data.members);
+    } catch {
+      /* 成员目录失败不阻塞会话；下拉保留种子兜底 */
+    }
+  }, []);
+
   const clear = useCallback(() => {
     setSession(null);
     setUser(null);
@@ -89,6 +99,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         applySession(data);
         setStatus('authenticated');
+        void loadMembers();
       } catch (requestError) {
         if (!active) return;
         const apiError = requestError as ApiError;
@@ -103,7 +114,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [version, applySession, clear]);
+  }, [version, applySession, clear, loadMembers]);
 
   // 任意接口 401：统一清空会话；并发 401 只处理一次
   useEffect(() => {
@@ -126,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const result = await api.login(input);
       setUser(result.user);
       setIdentity(result.user.name);
+      void loadMembers();
       if (result.user.mustChangePassword) {
         setSession(null);
         setStatus('authenticated');
@@ -136,7 +148,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStatus('authenticated');
       return result.user;
     },
-    [applySession]
+    [applySession, loadMembers]
   );
 
   const logout = useCallback(async () => {
@@ -153,8 +165,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const data = await api.getSession();
       applySession(data);
       setStatus('authenticated');
+      void loadMembers();
     },
-    [applySession]
+    [applySession, loadMembers]
   );
 
   const value = useMemo<SessionValue>(() => {

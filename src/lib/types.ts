@@ -32,6 +32,9 @@ export interface Member {
   color: string;
   /** 账号（姓名拼音全拼），与 systemUsers.employeeId 对应 */
   employeeId?: string;
+  /** P0b：主部门，用于创建项目时按部门收敛负责人候选 */
+  departmentId?: number | null;
+  departmentName?: string | null;
 }
 
 export interface Health {
@@ -499,8 +502,6 @@ export interface ProjectListQuery {
   departmentId?: number;
 }
 
-export type ProjectDataScope = 'all' | 'department' | 'involved' | 'owned' | 'self';
-
 export interface ProjectCapabilities {
   edit: boolean;
   changeOwner: boolean;
@@ -606,7 +607,7 @@ export interface ProjectListResponse {
   total: number;
   counts: ProjectListCounts;
   /** P0b：当前会话的数据范围；canViewAll 仅 all 档位为 true */
-  dataScope?: ProjectDataScope;
+  dataScope?: DataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { mine?: string; q?: string; status?: string; priority?: string; health?: string };
 }
@@ -622,7 +623,7 @@ export interface ProjectBoardGroup {
 export interface ProjectBoardResponse {
   groups: ProjectBoardGroup[];
   totals: ProjectListCounts;
-  dataScope?: ProjectDataScope;
+  dataScope?: DataScope;
   canViewAll: boolean;
   query: ProjectListQuery & { groupBy: 'status'; limit: number };
 }
@@ -1841,7 +1842,8 @@ export interface PermissionGroup {
   permissions: PermissionMeta[];
 }
 
-export type DataScope = 'all' | 'owned' | 'involved' | 'self';
+/** 五档数据范围：all / department / owned / involved / self（P0b 起前端与服务端一致） */
+export type DataScope = 'all' | 'department' | 'owned' | 'involved' | 'self';
 
 export interface Actor {
   name: string;
@@ -1850,7 +1852,9 @@ export interface Actor {
   roleLabel: string;
   dataScope: DataScope;
   permissions: string[];
-  accountStatus: 'active' | 'disabled' | 'unassigned';
+  departmentId: number | null;
+  departmentName: string | null;
+  accountStatus: 'active' | 'disabled' | 'unassigned' | 'service';
 }
 
 export interface AccountOption {

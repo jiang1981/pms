@@ -118,6 +118,22 @@ function readCookie(name: string): string {
   return '';
 }
 
+/** 服务端返回过的 CSRF（Cookie 缺失时兜底），CSRF_FAILED 后刷新 */
+let csrfFallback = '';
+
+async function refreshCsrf(): Promise<string> {
+  try {
+    const response = await fetch('/api/auth/me', { credentials: 'include' });
+    if (!response.ok) return '';
+    const payload = await response.json().catch(() => null);
+    const token = String(payload?.session?.csrfToken || readCookie('pms_csrf') || '');
+    if (token) csrfFallback = token;
+    return token;
+  } catch {
+    return '';
+  }
+}
+
 const AUTH_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/auth/change-password'];
 
 async function request<T>(url: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
@@ -127,7 +143,7 @@ async function request<T>(url: string, options: RequestInit = {}, allowRetry = t
     ...((options.headers as Record<string, string>) || {})
   };
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    const csrf = readCookie('pms_csrf');
+    const csrf = readCookie('pms_csrf') || csrfFallback;
     if (csrf) headers['x-pms-csrf'] = csrf;
   }
 
@@ -153,9 +169,12 @@ async function request<T>(url: string, options: RequestInit = {}, allowRetry = t
     if (response.status === 401 && !AUTH_PATHS.includes(url.split('?')[0])) {
       window.dispatchEvent(new CustomEvent('pms:unauthorized'));
     }
-    // CSRF 令牌可能已被轮换：刷新会话后重试一次
+    // CSRF 已过期：先向 /api/auth/me 换取新令牌（服务端同时续期 Cookie），拿到后才重试一次
     if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry && method !== 'GET') {
-      await fetch('/api/auth/me', { credentials: 'include' });
+      const token = await refreshCsrf();
+      if (!token) {
+        throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
+      }
       return request<T>(url, options, false);
     }
     throw error;
@@ -600,6 +619,19 @@ export const api = {
       json('POST', { content })
     ),
 
+  getMembers: () =>
+    request<{
+      members: {
+        id: number;
+        name: string;
+        employeeId: string | null;
+        email: string | null;
+        departmentId: number | null;
+        departmentName: string | null;
+        roleKey: string;
+        roleLabel: string;
+      }[];
+    }>('/api/members'),
   getDepartments: () =>
     request<{
       departments: { id: number; name: string; parentId: number | null; managerId: number | null; managerName: string | null }[];

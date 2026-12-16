@@ -363,8 +363,17 @@ export default function ProjectFormModal({
     return can('project:create');
   }, [can, requirements]);
 
-  // 花名册候选项；兼容需求提出人等历史数据不在花名册中的情况
-  const roster = MEMBERS.map((member) => ({ name: member.name, role: roleOf(member.name) }));
+  // 花名册候选项；非全局档位按部门收敛（F3），并兼容历史数据不在花名册的情况
+  const rosterSource =
+    actor?.dataScope === 'all' || !actor?.departmentId
+      ? MEMBERS
+      : MEMBERS.filter(
+          (member) => member.departmentId == null || member.departmentId === actor.departmentId
+        );
+  const roster = (rosterSource.length ? rosterSource : MEMBERS).map((member) => ({
+    name: member.name,
+    role: roleOf(member.name)
+  }));
   const ownerOptions =
     form.owner && !roster.some((member) => member.name === form.owner)
       ? [{ name: form.owner, role: roleOf(form.owner) }, ...roster]

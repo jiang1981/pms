@@ -2699,7 +2699,9 @@ function migrateAuthFoundation() {
     mustChangePassword: 'INTEGER NOT NULL DEFAULT 0',
     failedLoginCount: 'INTEGER NOT NULL DEFAULT 0',
     lockedUntil: 'TEXT',
-    lastLoginAt: 'TEXT'
+    lastLoginAt: 'TEXT',
+    // 服务账号标记：1=仅用于 Agent 令牌与审计，不可登录、不参与初始密码生成
+    isService: 'INTEGER NOT NULL DEFAULT 0'
   })) {
     ensureColumn('systemUsers', name, definition);
   }
@@ -2769,15 +2771,15 @@ function migrateAuthFoundation() {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_systemUsers_username ON systemUsers(username)');
 
   const mode = String(process.env.PMS_INITIAL_PASSWORD_MODE || 'random').toLowerCase();
-  const serviceActor = String(process.env.PMS_SERVICE_ACTOR || 'mcp-service').trim() || 'mcp-service';
   const generated = [];
   if (mode !== 'none') {
     const rows = db
       .prepare(
         `SELECT id, name, username, status, passwordHash FROM systemUsers
-         WHERE passwordHash IS NULL AND status = 'active' AND name <> ? ORDER BY id`
+         WHERE passwordHash IS NULL AND status = 'active' AND COALESCE(isService, 0) = 0
+           AND name NOT LIKE 'service:%' ORDER BY id`
       )
-      .all(serviceActor);
+      .all();
     const updatePassword = db.prepare(
       `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
          failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
@@ -2846,8 +2848,6 @@ function migrateAuthFoundation() {
   ).run();
 }
 
-migrateAuthFoundation();
-
 /**
  * P0a 补丁：Agent/MCP 令牌与调用审计。
  * - apiTokens：每用户令牌或服务令牌，库里只存 SHA-256，明文只在签发时展示一次；
@@ -2859,12 +2859,15 @@ function migrateMcpAuth() {
     CREATE TABLE IF NOT EXISTS apiTokens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       tokenHash TEXT NOT NULL UNIQUE,
+      tokenPrefix TEXT NOT NULL DEFAULT '',
       userId INTEGER NOT NULL REFERENCES systemUsers(id) ON DELETE CASCADE,
       name TEXT NOT NULL DEFAULT '',
       kind TEXT NOT NULL DEFAULT 'user',
       scopes TEXT NOT NULL DEFAULT '[]',
-      expiresAt TEXT,
+      expiresAt TEXT NOT NULL,
       revokedAt TEXT,
+      revokedBy TEXT NOT NULL DEFAULT '',
+      revokeReason TEXT NOT NULL DEFAULT '',
       lastUsedAt TEXT,
       createdAt TEXT NOT NULL
     );
@@ -2875,14 +2878,20 @@ function migrateMcpAuth() {
       requestId TEXT NOT NULL DEFAULT '',
       toolName TEXT NOT NULL,
       actor TEXT NOT NULL DEFAULT '',
+      actorType TEXT NOT NULL DEFAULT '',
+      actorUserId INTEGER,
       tokenId INTEGER,
+      client TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT '',
       argsDigest TEXT NOT NULL DEFAULT '',
       entityType TEXT NOT NULL DEFAULT '',
       entityId TEXT NOT NULL DEFAULT '',
       method TEXT NOT NULL DEFAULT '',
       path TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'ok',
+      status TEXT NOT NULL DEFAULT 'success',
+      result TEXT NOT NULL DEFAULT '',
       httpStatus INTEGER,
+      errorCode TEXT NOT NULL DEFAULT '',
       durationMs INTEGER NOT NULL DEFAULT 0,
       error TEXT NOT NULL DEFAULT '',
       createdAt TEXT NOT NULL
@@ -2891,13 +2900,35 @@ function migrateMcpAuth() {
     CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_created ON mcpToolCalls(createdAt DESC);
   `);
 
+  // 旧库补列（幂等）：审计与令牌契约字段
+  ensureColumn('apiTokens', 'tokenPrefix', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('apiTokens', 'revokedBy', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('apiTokens', 'revokeReason', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'actorType', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'actorUserId', 'INTEGER');
+  ensureColumn('mcpToolCalls', 'client', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'ip', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'result', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'errorCode', "TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_apiTokens_expiry ON apiTokens(expiresAt);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_actor ON mcpToolCalls(actorUserId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_entity ON mcpToolCalls(entityType, entityId);
+    CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_status ON mcpToolCalls(status, createdAt DESC);
+  `);
+  // 统一审计状态口径：success / failed / denied（历史行一次性归一）
+  db.prepare("UPDATE mcpToolCalls SET status = 'success' WHERE status = 'ok'").run();
+  db.prepare("UPDATE mcpToolCalls SET status = 'failed' WHERE status = 'error'").run();
+  // 历史令牌补默认过期时间（90 天），避免存在永不过期的令牌；空作用域保持拒绝语义
+  db.prepare('UPDATE apiTokens SET expiresAt = ? WHERE expiresAt IS NULL').run(
+    new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString()
+  );
+
   db.prepare(
     `INSERT INTO schemaMeta (key, value) VALUES ('p0a.mcp', '2026.12.p0a.mcp')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run();
 }
-
-migrateMcpAuth();
 
 /**
  * P0b：部门组织与项目归属。
@@ -3038,4 +3069,41 @@ function migrateDepartmentsAndScope() {
   ).run();
 }
 
-migrateDepartmentsAndScope();
+/**
+ * 启动迁移编排（契约 §2.3）：
+ * 1. 首次升级前把当前库复制到 data/backups/；
+ * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
+ * 3. `schemaMeta` 与数据变更同事务落盘，避免"半成品"状态。
+ */
+function backupBeforeP0Migration() {
+  if (db.prepare("SELECT value FROM schemaMeta WHERE key = 'p0b'").get()) return;
+  const databaseFile = path.join(dataDir, 'pms.db');
+  if (!fs.existsSync(databaseFile)) return;
+  const backupDir = path.join(dataDir, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const target = path.join(backupDir, `pms-pre-p0-${stamp}.db`);
+  fs.copyFileSync(databaseFile, target);
+  console.log(`[db] 迁移前备份：${target}`);
+}
+
+function runP0Migrations() {
+  backupBeforeP0Migration();
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    migrateAuthFoundation();
+    migrateMcpAuth();
+    migrateDepartmentsAndScope();
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* 回滚失败时保留原始错误 */
+    }
+    console.error('[db] P0 迁移失败，已回滚，服务拒绝启动：', error);
+    process.exit(1);
+  }
+}
+
+runP0Migrations();

@@ -123,6 +123,7 @@ import {
   assertProjectVisible,
   assertRequirementVisible,
   assertSoftwareVisible,
+  canViewAllDaily,
   canViewAllProjects,
   dataScopeOf,
   departmentNameOf,
@@ -138,22 +139,35 @@ import {
   scopeSoftware
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
-import { ensureServiceToken, mcpCallAudit } from './mcp-auth.js';
+import {
+  cleanupMcpArtifacts,
+  enforceTokenScopes,
+  ensureServiceToken,
+  issueToken,
+  listTokens,
+  mcpCallAudit,
+  revokeToken,
+  revokeUserTokens
+} from './mcp-auth.js';
 import {
   authContext,
   changePasswordForUser,
   csrfTokenOf,
   endSession,
+  ensureCsrfCookie,
   login,
   menusFor,
   provisionAccount,
   requireCsrf,
   requirePasswordChanged,
   requireSession,
+  revokeUserSessions,
   startSession,
   startSessionCleanup,
-  userPayload
+  userPayload,
+  userRowById
 } from './auth.js';
+import { hashPassword, randomPassword } from './password.js';
 import {
   boardProjects,
   isPagedQuery,
@@ -234,8 +248,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
-// 反向代理/HTTPS 场景下由 x-forwarded-proto 判断 Secure Cookie
-app.set('trust proxy', true);
+// 反向代理/HTTPS 场景下由 x-forwarded-proto 判断 Secure Cookie。
+// B4：只信任显式配置的跳数/网段（默认仅 loopback），不再使用 true，避免 X-Forwarded-For 伪造 req.ip。
+const trustProxyRaw = String(process.env.PMS_TRUST_PROXY ?? '').trim();
+const trustProxyValue =
+  trustProxyRaw === ''
+    ? 'loopback'
+    : /^(false|0|no)$/i.test(trustProxyRaw)
+      ? false
+      : /^(true|1|yes)$/i.test(trustProxyRaw)
+        ? true
+        : /^\d+$/.test(trustProxyRaw)
+          ? Number(trustProxyRaw)
+          : trustProxyRaw;
+app.set('trust proxy', trustProxyValue);
 app.use(express.json({ limit: '16mb' }));
 
 const route = (handler) => (req, res, next) => {
@@ -250,8 +276,9 @@ const route = (handler) => (req, res, next) => {
  * P0a 身份链路：会话优先，dual/header 模式下允许受信网段的 header 兜底。
  * 业务路由统一用 req.actor / req.actorName；缺失身份不再回落到默认用户。
  */
-app.use('/api', authContext);
 app.use('/api', mcpCallAudit);
+app.use('/api', authContext);
+app.use('/api', enforceTokenScopes);
 app.use('/api', requireSession);
 app.use('/api', requireCsrf);
 app.use('/api', requirePasswordChanged);
@@ -305,6 +332,10 @@ app.post(
 app.post(
   '/api/auth/logout',
   route((req, res) => {
+    // B2：令牌不得登出/换出浏览器会话；无会话时幂等返回 200（I10）
+    if (req.authMode === 'token') {
+      throw httpError(403, '令牌不能调用登出接口', { code: 'TOKEN_NOT_ALLOWED' });
+    }
     const actor = req.actor;
     endSession(req, res);
     if (actor) audit(actor, 'auth_logout', actor.name, '退出当前会话');
@@ -315,17 +346,29 @@ app.post(
 app.get(
   '/api/auth/me',
   route((req, res) => {
+    if (req.authMode === 'token') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        user: userPayload(req.user),
+        session: { expiresAt: null, idleExpiresAt: null, csrfToken: null },
+        auth: { mode: 'token', tokenId: req.tokenId, scopes: req.tokenScopes || [] }
+      });
+      return;
+    }
     const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
     const user = userPayload(req.user);
     if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
+    // F1：CSRF Cookie 与会话同寿命，缺失时补发，保证长时间在线后写操作不会永久 403
+    const csrfToken = ensureCsrfCookie(req, res, req.session);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       user,
       session: {
         expiresAt: req.session?.absoluteExpiresAt || null,
         idleExpiresAt: req.session?.idleExpiresAt || null,
-        csrfToken: csrfTokenOf(req)
-      }
+        csrfToken
+      },
+      auth: { mode: req.authMode || 'session', expiresAt: req.session?.absoluteExpiresAt || null }
     });
   })
 );
@@ -351,11 +394,129 @@ app.post(
   })
 );
 
+/** 只读成员目录：负责人/指派人选择器数据源（F3），排除停用与服务账号 */
+app.get(
+  '/api/members',
+  route((req, res) => {
+    const members = db
+      .prepare(
+        `SELECT u.id, u.name, u.employeeId, u.email, u.departmentId, d.name AS departmentName,
+                r.key AS roleKey, r.label AS roleLabel
+         FROM systemUsers u
+         JOIN systemRoles r ON r.id = u.roleId
+         LEFT JOIN departments d ON d.id = u.departmentId
+         WHERE u.status = 'active' AND COALESCE(u.isService, 0) = 0
+         ORDER BY u.departmentId, u.id`
+      )
+      .all();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ members });
+  })
+);
+
 app.get(
   '/api/menus',
   route((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ menus: menusFor(req.user) });
+  })
+);
+
+/* ---------------------------------------------------------------------------
+ * 令牌管理 API（契约 §5.7.1–5.7.3；界面留到 P1）
+ * 只能由浏览器会话调用；令牌请求一律 403 TOKEN_NOT_ALLOWED。
+ * ------------------------------------------------------------------------- */
+function requireSessionOnly(req) {
+  if (req.authMode === 'token' || /^bearer\s+/i.test(String(req.get('authorization') || ''))) {
+    throw httpError(403, '令牌不能管理令牌', { code: 'TOKEN_NOT_ALLOWED' });
+  }
+}
+
+function tokenView(row) {
+  return {
+    id: row.id,
+    tokenPrefix: row.tokenPrefix || '',
+    name: row.name,
+    kind: row.kind,
+    scopes: safeJson(row.scopes, []),
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    revokedBy: row.revokedBy || '',
+    revokeReason: row.revokeReason || '',
+    lastUsedAt: row.lastUsedAt,
+    createdAt: row.createdAt
+  };
+}
+
+app.get(
+  '/api/auth/tokens',
+  route((req, res) => {
+    requireSessionOnly(req);
+    const isAdmin = req.actor?.permissions?.includes('system:user');
+    const targetId = isAdmin && req.query.userId ? Number(req.query.userId) : req.user.id;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ tokens: listTokens(targetId).map(tokenView) });
+  })
+);
+
+app.post(
+  '/api/auth/tokens',
+  route((req, res) => {
+    requireSessionOnly(req);
+    const body = req.body || {};
+    const isAdmin = req.actor?.permissions?.includes('system:user');
+    const targetId = isAdmin && body.userId ? Number(body.userId) : req.user.id;
+    const target = userRowById(targetId);
+    if (!target) throw httpError(404, '用户不存在', { code: 'USER_NOT_FOUND' });
+    if (!isAdmin && target.id !== req.user.id) {
+      throw httpError(403, '只能为自己签发令牌', { code: 'FORBIDDEN' });
+    }
+    const scopes = Array.isArray(body.scopes) && body.scopes.length
+      ? body.scopes
+      : ['project:read', 'issue:read', 'issue:write'];
+    let issued;
+    try {
+      issued = issueToken({
+        userId: target.id,
+        name: body.name ?? '',
+        kind: 'user',
+        scopes,
+        expiresAt: body.expiresAt ?? null,
+        permissions: mergePermissions(target.rolePermissions, target.extraPermissions),
+        createdBy: req.user.name
+      });
+    } catch (error) {
+      throw httpError(400, error instanceof Error ? error.message : '令牌参数不合法', {
+        code: 'TOKEN_SCOPE_FORBIDDEN',
+        field: 'scopes'
+      });
+    }
+    audit({ name: req.user.name }, 'auth_token_issue', target.name, `签发令牌 #${issued.id}`);
+    res.status(201).json({
+      ok: true,
+      id: issued.id,
+      token: issued.token,
+      tokenPrefix: issued.tokenPrefix,
+      scopes: issued.scopes,
+      expiresAt: issued.expiresAt,
+      note: '令牌明文只显示一次，请立即保存'
+    });
+  })
+);
+
+app.delete(
+  '/api/auth/tokens/:id',
+  route((req, res) => {
+    requireSessionOnly(req);
+    const id = Number(req.params.id);
+    const row = db.prepare('SELECT id, userId, revokedAt FROM apiTokens WHERE id = ?').get(id);
+    const isAdmin = req.actor?.permissions?.includes('system:user');
+    if (!row || (!isAdmin && Number(row.userId) !== Number(req.user.id))) {
+      throw httpError(404, '令牌不存在', { code: 'TOKEN_NOT_FOUND' });
+    }
+    revokeToken(id, { by: req.user.name, reason: 'user_revoked' });
+    audit({ name: req.user.name }, 'auth_token_revoke', req.user.name, `吊销令牌 #${id}`);
+    res.json({ ok: true });
   })
 );
 
@@ -3230,6 +3391,20 @@ function resolveProjectDepartment(req, requested, ownerName) {
   const ownerRow = db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(ownerName);
   const actorDepartment = req.user?.departmentId ?? null;
   const fallback = ownerRow?.departmentId ?? actorDepartment ?? null;
+  if (!canViewAllProjects(req)) {
+    // F3：非全局档位不得借外部门负责人绕过 DEPARTMENT_FORBIDDEN
+    if (ownerRow?.departmentId != null && Number(ownerRow.departmentId) !== Number(actorDepartment)) {
+      throw queryError(403, 'DEPARTMENT_FORBIDDEN', '负责人不属于你所在部门，不能跨部门创建项目', {
+        field: 'owner'
+      });
+    }
+    if (requested !== undefined && requested !== null && String(requested).trim() !== '') {
+      const target = Number(requested);
+      if (!Number.isInteger(target) || target !== Number(actorDepartment)) {
+        throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+      }
+    }
+  }
   if (requested === undefined || requested === null || String(requested).trim() === '') return fallback;
   const id = Number(requested);
   if (!Number.isInteger(id) || id <= 0) {
@@ -4803,7 +4978,7 @@ function assertProjectReviewer(req, projectId) {
  */
 function canReadReportContent(req, author, projectId) {
   if (author && author === req.actorName) return true;
-  if (hasGlobalScope(req) || can(req.actor, 'daily:viewAll')) return true;
+  if (hasGlobalScope(req) || canViewAllDaily(req)) return true;
   return Boolean(projectId) && isProjectOwner(req, projectId);
 }
 
@@ -5113,7 +5288,7 @@ function canReadAlert(req, row) {
     }
   }
   if (row.targetType === 'member') {
-    if (hasGlobalScope(req) || can(req.actor, 'team:view') || can(req.actor, 'daily:viewAll')) {
+    if (hasGlobalScope(req) || can(req.actor, 'team:view') || canViewAllDaily(req)) {
       return true;
     }
     return row.memberName === req.actorName;
@@ -7401,7 +7576,7 @@ function assertDailyReportProjectAccess(req, projectIds) {
 app.get(
   '/api/daily-reports',
   route((req, res) => {
-    const canViewAll = hasGlobalScope(req) || can(req.actor, 'daily:viewAll');
+    const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
     const reports = listDailyReports({ actorName: req.actorName, canViewAll });
     const today = toDateStr();
     const currentDayReport =
@@ -7449,7 +7624,7 @@ app.get(
     if (!data) throw httpError(404, '项目不存在');
     // 沿用日报权限口径：非全局 / 非 viewAll / 非项目负责人只看本人内容
     const canReadAll =
-      hasGlobalScope(req) || can(req.actor, 'daily:viewAll') || isProjectOwner(req, projectId);
+      hasGlobalScope(req) || canViewAllDaily(req) || isProjectOwner(req, projectId);
     if (!canReadAll) {
       data.reports = data.reports.filter((report) => report.author === req.actorName);
     }
@@ -7546,7 +7721,7 @@ app.get(
     if (
       report.author !== req.actorName &&
       !hasGlobalScope(req) &&
-      !can(req.actor, 'daily:viewAll') &&
+      !canViewAllDaily(req) &&
       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
     ) {
       throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人日报`);
@@ -8526,11 +8701,14 @@ function rbacPayload() {
         return {
           id: row.id,
           name: row.name,
+          username: row.username || '',
           employeeId: row.employeeId || '',
           email: row.email || '',
           roleId: row.roleId,
           roleKey: row.roleKey,
           roleLabel: row.roleLabel,
+          dataScope: row.dataScope,
+          isService: Boolean(row.isService),
           extraPermissions,
           permissionKeys: mergePermissions(row.rolePermissions, extraPermissions),
           status: row.status,
@@ -8707,8 +8885,21 @@ app.post(
     const created = db
       .prepare('SELECT * FROM systemUsers WHERE id = ?')
       .get(result.lastInsertRowid);
+    // 白名单回显，绝不返回 passwordHash（评审 I10）
     res.status(201).json({
-      user: { ...created, roleKey: role.key, roleLabel: role.label },
+      user: {
+        id: created.id,
+        name: created.name,
+        username: created.username,
+        employeeId: created.employeeId || '',
+        email: created.email || '',
+        roleId: created.roleId,
+        roleKey: role.key,
+        roleLabel: role.label,
+        status: created.status,
+        mustChangePassword: Boolean(created.mustChangePassword),
+        departmentId: created.departmentId ?? null
+      },
       initialPassword: credential.password,
       ...rbacPayload()
     });
@@ -8721,6 +8912,7 @@ app.patch(
     assertPermission(req, 'system:user');
     const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
     if (!existing) throw httpError(404, '账号不存在');
+    if (existing.isService) throw httpError(409, '服务账号由部署配置维护，不能在界面调整');
     if (existing.name === req.actorName) {
       throw httpError(409, '不能调整当前登录账号的角色或状态，请让另一位管理员代为操作');
     }
@@ -8747,17 +8939,34 @@ app.patch(
         ? normalizeUserExtraPermissions(existing.extraPermissions)
         : normalizeUserExtraPermissions(body.extraPermissions);
 
-    db.prepare(
-      'UPDATE systemUsers SET employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
-    ).run(
-      body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
-      body.email === undefined ? existing.email : text(body.email),
-      role.id,
-      JSON.stringify(extraPermissions),
-      status,
-      new Date().toISOString(),
-      existing.id
-    );
+    // B1：状态变更与凭证撤销在同一事务，避免"已停用但会话仍有效"的中间态
+    let revokedTokens = 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        'UPDATE systemUsers SET employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
+      ).run(
+        body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
+        body.email === undefined ? existing.email : text(body.email),
+        role.id,
+        JSON.stringify(extraPermissions),
+        status,
+        new Date().toISOString(),
+        existing.id
+      );
+      if (existing.status === 'active' && status !== 'active') {
+        revokeUserSessions(existing.id);
+        revokedTokens = revokeUserTokens(existing.id, { by: req.user.name, reason: 'user_disabled' });
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        /* 保留原始错误 */
+      }
+      throw error;
+    }
 
     const previousRole = db.prepare('SELECT label FROM systemRoles WHERE id = ?').get(existing.roleId)?.label || '';
     const previousExtra = normalizePermissions(existing.extraPermissions);
@@ -8776,7 +8985,31 @@ app.patch(
         .filter(Boolean)
         .join(' · ')
     );
+    if (revokedTokens) {
+      audit(req.actor, 'revoke_credentials', existing.name, `停用账号并撤销会话与 ${revokedTokens} 个令牌`);
+    }
     res.json(rbacPayload());
+  })
+);
+
+/** 管理员重置密码（契约 §4 / I4）：一次性临时密码 + 强制改密 + 撤销会话与令牌 */
+app.post(
+  '/api/system/users/:id/reset-password',
+  route((req, res) => {
+    assertPermission(req, 'system:user');
+    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
+    if (!existing) throw httpError(404, '账号不存在');
+    if (existing.isService) throw httpError(409, '服务账号没有可重置的密码');
+    const password = randomPassword(16);
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 1,
+         failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
+    ).run(hashPassword(password), now, now, existing.id);
+    revokeUserSessions(existing.id);
+    const revoked = revokeUserTokens(existing.id, { by: req.user.name, reason: 'password_reset' });
+    audit(req.actor, 'reset_password', existing.name, `重置临时密码并撤销会话与 ${revoked} 个令牌`);
+    res.json({ ok: true, initialPassword: password, revokedTokens: revoked });
   })
 );
 

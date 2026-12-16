@@ -11,7 +11,7 @@ import {
   verifyPassword
 } from './password.js';
 import { mergePermissions } from './rbac.js';
-import { resolveBearerToken } from './mcp-auth.js';
+import { cleanupMcpArtifacts, resolveBearerToken, revokeUserTokens } from './mcp-auth.js';
 import { httpError } from './validate.js';
 
 export const SESSION_COOKIE = process.env.PMS_SESSION_COOKIE || 'pms_session';
@@ -121,9 +121,12 @@ function ipInCidrs(ip, cidrs) {
 }
 
 function isTrustedHeaderSource(req) {
-  if (String(process.env.PMS_TRUSTED_CIDRS || '').trim() === '' && !req.ip) return false;
-  const cidrs = process.env.PMS_TRUSTED_CIDRS || '127.0.0.1/32,::1/128';
-  return ipInCidrs(req.ip, cidrs);
+  // B4：来源判定只信 socket 地址（不可伪造）；PMS_TRUSTED_CIDRS 显式空串表示禁用兜底
+  const configured = process.env.PMS_TRUSTED_CIDRS;
+  const cidrs = configured === undefined ? '127.0.0.1/32,::1/128' : String(configured).trim();
+  if (!cidrs) return false;
+  const address = req.socket?.remoteAddress || req.ip;
+  return ipInCidrs(address, cidrs);
 }
 
 export function csrfTokenOf(req) {
@@ -214,7 +217,7 @@ function loadSessionByToken(token) {
   const row = db
     .prepare(
       `SELECT s.id AS sessionId, s.tokenHash, s.createdAt AS sessionCreatedAt, s.lastSeenAt,
-              s.idleExpiresAt, s.absoluteExpiresAt, s.revokedAt, u.id AS id
+              s.idleExpiresAt, s.absoluteExpiresAt, s.revokedAt, u.id AS id, u.status AS userStatus
        FROM authSessions s JOIN systemUsers u ON u.id = s.userId
        WHERE s.tokenHash = ?`
     )
@@ -225,6 +228,8 @@ function loadSessionByToken(token) {
   if (now >= Date.parse(row.absoluteExpiresAt) || now >= Date.parse(row.idleExpiresAt)) {
     return { error: 'SESSION_EXPIRED' };
   }
+  // 停用账号立即失效（B1）：已签发的 Cookie 不再可用
+  if (row.userStatus !== 'active') return { error: 'UNAUTHENTICATED' };
   const user = userRowById(row.id);
   if (!user) return { error: 'UNAUTHENTICATED' };
   return { session: row, user };
@@ -248,10 +253,26 @@ function touchSession(req, res, session) {
   }
   if (now - lastSeen >= COOKIE_REFRESH_MS) {
     const cookies = parseCookies(req.get('cookie'));
+    const maxAge = Math.max(1, Math.floor((nextIdle - now) / 1000));
     if (cookies[SESSION_COOKIE]) {
-      setSessionCookie(req, res, cookies[SESSION_COOKIE], Math.floor((nextIdle - now) / 1000));
+      setSessionCookie(req, res, cookies[SESSION_COOKIE], maxAge);
+    }
+    // CSRF Cookie 与会话同寿命（F1）：续期会话时同步续期 CSRF，避免 8 小时后写操作永久 403
+    if (cookies[CSRF_COOKIE]) {
+      setCsrfCookie(req, res, cookies[CSRF_COOKIE], maxAge);
     }
   }
+}
+
+/** 确保当前会话的 CSRF Cookie 存在且与会话同寿命；返回可用的 CSRF 令牌 */
+export function ensureCsrfCookie(req, res, session) {
+  const cookies = parseCookies(req.get('cookie'));
+  const existing = cookies[CSRF_COOKIE] || '';
+  const token = existing || randomToken(32);
+  const idle = session?.idleExpiresAt ? Date.parse(session.idleExpiresAt) : Date.now() + IDLE_MS;
+  const maxAge = Math.max(60, Math.floor((idle - Date.now()) / 1000));
+  setCsrfCookie(req, res, token, maxAge);
+  return token;
 }
 
 export function revokeSession(sessionId) {
@@ -276,69 +297,91 @@ function recordAttempt(username, ip, success, reason) {
 
 function recentFailures({ username, ip }) {
   const cutoff = new Date(Date.now() - LOCK_WINDOW_MS).toISOString();
-  if (username) {
-    return db
-      .prepare('SELECT COUNT(*) AS count FROM loginAttempts WHERE username = ? AND success = 0 AND createdAt >= ?')
-      .get(String(username).toLowerCase(), cutoff).count;
-  }
+  const key = String(username || '').toLowerCase();
+  const address = normalizeIp(ip);
+  // 只统计该「账号+来源」在上一次成功登录之后的失败，成功登录即清零窗口（I2）
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM loginAttempts
+       WHERE username = ? AND ip = ? AND success = 0 AND createdAt >= ?
+         AND createdAt > COALESCE(
+           (SELECT MAX(createdAt) FROM loginAttempts WHERE username = ? AND ip = ? AND success = 1),
+           '1970-01-01T00:00:00.000Z')`
+    )
+    .get(key, address, cutoff, key, address).count;
+}
+
+function countIpFailures(ip) {
+  const cutoff = new Date(Date.now() - LOCK_WINDOW_MS).toISOString();
   return db
     .prepare('SELECT COUNT(*) AS count FROM loginAttempts WHERE ip = ? AND success = 0 AND createdAt >= ?')
     .get(normalizeIp(ip), cutoff).count;
 }
 
 function assertIpNotThrottled(ip) {
-  if (recentFailures({ ip }) < MAX_IP_FAILURES) return;
+  if (countIpFailures(ip) < MAX_IP_FAILURES) return;
   throw httpError(429, '尝试次数过多，请稍后再试', {
     code: 'TOO_MANY_ATTEMPTS',
     headers: { 'Retry-After': '900' }
   });
 }
 
-export function login({ username, password, remember, req }) {
-  const account = userRowByUsername(String(username || '').trim());
-  assertIpNotThrottled(req.ip);
+let dummyPasswordHash = null;
+/** 未知账号也做一次等价 scrypt，抹平响应时间差（I3 防枚举） */
+function dummyHash() {
+  if (!dummyPasswordHash) dummyPasswordHash = hashPassword(randomToken(16));
+  return dummyPasswordHash;
+}
 
-  if (account?.lockedUntil && Date.parse(account.lockedUntil) > Date.now()) {
-    const retryAfter = Math.max(1, Math.ceil((Date.parse(account.lockedUntil) - Date.now()) / 1000));
-    recordAttempt(username, req.ip, false, 'locked');
-    throw httpError(423, `账号已锁定，请 ${Math.ceil(retryAfter / 60)} 分钟后重试`, {
-      code: 'ACCOUNT_LOCKED',
-      details: { retryAfter },
-      headers: { 'Retry-After': String(retryAfter) }
-    });
+function accountLockedError() {
+  const retryAfter = Math.ceil(LOCK_MS / 1000);
+  return httpError(423, '登录尝试过多，请稍后再试', {
+    code: 'ACCOUNT_LOCKED',
+    details: { retryAfter },
+    headers: { 'Retry-After': String(retryAfter) }
+  });
+}
+
+export function login({ username, password, remember, req }) {
+  const rawUsername = String(username || '').trim();
+  const key = rawUsername.toLowerCase();
+  const ip = normalizeIp(req.ip);
+  assertIpNotThrottled(ip);
+
+  // 账号+来源 5 次失败锁定 15 分钟；未知账号同样计数并返回 423，避免定向 DoS 与账号枚举
+  if (recentFailures({ username: key, ip }) >= MAX_ACCOUNT_FAILURES) {
+    recordAttempt(rawUsername, ip, false, 'locked');
+    throw accountLockedError();
   }
 
-  const verified = Boolean(account && account.passwordHash && verifyPassword(password, account.passwordHash));
+  const account = userRowByUsername(rawUsername);
+  const storedHash =
+    account?.passwordHash && account.passwordHash.startsWith('scrypt$') ? account.passwordHash : dummyHash();
+  const matched = verifyPassword(String(password ?? ''), storedHash);
+  const verified = Boolean(account?.passwordHash) && matched;
+
   if (!verified) {
-    recordAttempt(username, req.ip, false, account ? 'bad_password' : 'unknown_user');
+    recordAttempt(rawUsername, ip, false, account ? 'bad_password' : 'unknown_user');
     if (account) {
-      // 本次失败已写入 loginAttempts，窗口内失败次数直接取当前值
-      const failures = recentFailures({ username });
-      const lockedUntil =
-        failures >= MAX_ACCOUNT_FAILURES ? new Date(Date.now() + LOCK_MS).toISOString() : null;
-      db.prepare(
-        'UPDATE systemUsers SET failedLoginCount = ?, lockedUntil = COALESCE(?, lockedUntil), updatedAt = ? WHERE id = ?'
-      ).run(failures, lockedUntil, nowIso(), account.id);
-      if (lockedUntil) {
-        throw httpError(423, '账号已锁定，请 15 分钟后重试', {
-          code: 'ACCOUNT_LOCKED',
-          details: { retryAfter: Math.ceil(LOCK_MS / 1000) },
-          headers: { 'Retry-After': String(Math.ceil(LOCK_MS / 1000)) }
-        });
-      }
+      db.prepare('UPDATE systemUsers SET failedLoginCount = failedLoginCount + 1, updatedAt = ? WHERE id = ?').run(
+        nowIso(),
+        account.id
+      );
     }
+    if (recentFailures({ username: key, ip }) >= MAX_ACCOUNT_FAILURES) throw accountLockedError();
     throw httpError(401, '用户名或密码错误', { code: 'INVALID_CREDENTIALS' });
   }
 
   if (account.status !== 'active') {
-    recordAttempt(username, req.ip, false, 'disabled');
-    throw httpError(403, '账号已停用，请联系系统管理员', { code: 'ACCOUNT_DISABLED' });
+    // 停用/服务账号与密码错误统一文案，避免通过 403 与 401 的差异枚举账号
+    recordAttempt(rawUsername, ip, false, account.status === 'service' ? 'service_account' : 'disabled');
+    throw httpError(401, '用户名或密码错误', { code: 'INVALID_CREDENTIALS' });
   }
 
   db.prepare(
     'UPDATE systemUsers SET failedLoginCount = 0, lockedUntil = NULL, lastLoginAt = ?, updatedAt = ? WHERE id = ?'
   ).run(nowIso(), nowIso(), account.id);
-  recordAttempt(username, req.ip, true, 'ok');
+  recordAttempt(rawUsername, ip, true, 'ok');
 
   const session = createSession(req, account, remember);
   const fresh = userRowById(account.id);
@@ -376,6 +419,10 @@ export function endSession(req, res) {
 }
 
 export function changePasswordForUser(row, { currentPassword, newPassword, req, res, sessionId }) {
+  // 调用改密的身份只能来自浏览器会话，令牌不得换出 Cookie 会话（B2）
+  if (req?.authMode === 'token') {
+    throw httpError(403, '令牌不能调用改密接口', { code: 'TOKEN_NOT_ALLOWED' });
+  }
   if (!row.passwordHash || !verifyPassword(currentPassword, row.passwordHash)) {
     throw httpError(401, '当前密码不正确', { code: 'INVALID_CREDENTIALS' });
   }
@@ -387,11 +434,25 @@ export function changePasswordForUser(row, { currentPassword, newPassword, req, 
     throw httpError(400, policyError, { code: 'PASSWORD_POLICY_VIOLATION', field: 'newPassword' });
   }
   const now = nowIso();
-  db.prepare(
-    `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 0,
-       failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
-  ).run(hashPassword(newPassword), now, now, row.id);
-  revokeUserSessions(row.id, sessionId);
+  // B1：改密与撤销会话/令牌在同一事务，避免"密码已改但旧会话仍可用"的中间态
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `UPDATE systemUsers SET passwordHash = ?, passwordUpdatedAt = ?, mustChangePassword = 0,
+         failedLoginCount = 0, lockedUntil = NULL, updatedAt = ? WHERE id = ?`
+    ).run(hashPassword(newPassword), now, now, row.id);
+    revokeUserSessions(row.id, sessionId ?? null);
+    // 改密后旧令牌必须失效（契约 §5.7.4）
+    revokeUserTokens(row.id, { by: row.name, reason: 'password_changed' });
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* 保留原始错误 */
+    }
+    throw error;
+  }
 
   // 轮换当前会话：旧令牌立即失效，避免改密前的 Cookie 继续可用
   const fresh = createSession(req, row, false);
@@ -440,12 +501,13 @@ function loadAuthContext(req, res) {
       throw httpError(401, 'API 令牌无效或已失效，请重新签发', { code: 'UNAUTHENTICATED' });
     }
     const user = userRowById(resolved.userId);
-    if (!user || user.status !== 'active') {
+    if (!user || !['active', 'service'].includes(user.status)) {
       throw httpError(401, 'API 令牌绑定的账号不可用', { code: 'UNAUTHENTICATED' });
     }
     req.user = user;
     req.session = null;
     req.tokenId = resolved.tokenId;
+    req.tokenScopes = resolved.scopes;
     req.authMode = 'token';
     return;
   }
@@ -516,13 +578,13 @@ function actorViewFromRow(row) {
     departmentId: row.departmentId ?? null,
     departmentName: row.departmentName ?? null,
     permissions: mergePermissions(row.rolePermissions, row.extraPermissions),
-    accountStatus: 'active'
+    accountStatus: row.status || 'active'
   };
 }
 
 export function requireSession(req, res, next) {
   const path = req.originalUrl.split('?')[0];
-  if (path === '/api/health' || path === LOGIN_PATH) return next();
+  if (path === '/api/health' || path === LOGIN_PATH || path === LOGOUT_PATH) return next();
   if (req.user) return next();
   const code = req.authError || 'UNAUTHENTICATED';
   const message =
@@ -590,6 +652,7 @@ export function startSessionCleanup() {
     );
     const attemptCutoff = new Date(Date.now() - 30 * DAY).toISOString();
     db.prepare('DELETE FROM loginAttempts WHERE createdAt < ?').run(attemptCutoff);
+    cleanupMcpArtifacts();
   };
   run();
   const timer = setInterval(run, HOUR);

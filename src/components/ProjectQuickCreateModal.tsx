@@ -9,6 +9,7 @@ import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { MemberPicker } from './MemberPicker';
 import { useToast } from './Toast';
+import { useSession } from '../lib/session';
 
 const PRIORITY_OPTIONS = PRIORITIES.map((priority) => ({
   value: priority,
@@ -29,6 +30,7 @@ export function ProjectQuickCreateModal({
   onCreated: (project: ProjectListItem) => void;
 }) {
   const { toast } = useToast();
+  const { actor } = useSession();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [owner, setOwner] = useState(defaultOwner);
@@ -40,7 +42,19 @@ export function ProjectQuickCreateModal({
   const [error, setError] = useState('');
   const [fieldError, setFieldError] = useState('');
 
-  const members = useMemo(() => MEMBERS.map((member) => ({ name: member.name, employeeId: member.employeeId })), []);
+  // F3：非全局档位只展示本部门成员，避免选到外部门负责人被服务端 403
+  const members = useMemo(() => {
+    const inScope =
+      actor?.dataScope === 'all' || !actor?.departmentId
+        ? MEMBERS
+        : MEMBERS.filter(
+            (member) => member.departmentId == null || member.departmentId === actor.departmentId
+          );
+    return (inScope.length ? inScope : MEMBERS).map((member) => ({
+      name: member.name,
+      employeeId: member.employeeId
+    }));
+  }, [actor?.dataScope, actor?.departmentId]);
 
   useEffect(() => {
     if (!open) return;
