@@ -551,6 +551,35 @@ export function projectLegacyBundle(bundle) {
 
   replaceNodes(instanceId, bundle.nodes);
 
+  // 旧接口已经做出的节点结论也补记动作流水，保证统一时间线完整（幂等）
+  const nodeActionMap = {
+    approve: 'approve',
+    approved: 'approve',
+    reject: 'reject',
+    rejected: 'reject',
+    skip: 'skip',
+    skipped: 'skip',
+    notify: 'notify',
+    notified: 'notify'
+  };
+  for (const node of bundle.nodes) {
+    const action = nodeActionMap[node.decision];
+    if (!action) continue;
+    const nodeRow = db
+      .prepare('SELECT id FROM approvalNodes WHERE instanceId = ? AND stepKey = ?')
+      .get(instanceId, node.stepKey);
+    writeAction({
+      instanceId,
+      nodeId: nodeRow?.id ?? null,
+      action,
+      actor: node.decidedBy || 'system',
+      actorType: node.decidedBy ? 'user' : 'system',
+      note: node.note || '',
+      payload: { legacy: true, stepKey: node.stepKey },
+      createdAt: node.decidedAt || stamp
+    });
+  }
+
   if (bundle.status !== 'running') {
     const terminal = bundle.status === 'approved' ? 'approve' : bundle.status === 'rejected' ? 'reject' : 'withdraw';
     writeAction({

@@ -925,7 +925,9 @@ test('审批超时扫描：自动提醒 + 达到上限升级', async () => {
     output += chunk.toString();
   });
   await new Promise((resolve) => scan.once('exit', resolve));
-  const result = JSON.parse(output.trim());
+  // 启动模块时迁移日志也会打印到 stdout，只取最后一行 JSON
+  const lastJson = (text) => JSON.parse(text.trim().split('\n').filter((line) => line.trim().startsWith('{')).pop());
+  const result = lastJson(output);
   assert.ok(result.reminded >= 1, `应自动提醒，实际 ${output}`);
   const rows = await querySql(`SELECT remindCount FROM approvalNodes WHERE id = ${nodeId}`);
   assert.equal(Number(rows[0].remindCount), 1);
@@ -940,7 +942,7 @@ test('审批超时扫描：自动提醒 + 达到上限升级', async () => {
     output2 += chunk.toString();
   });
   await new Promise((resolve) => scan2.once('exit', resolve));
-  const result2 = JSON.parse(output2.trim());
+  const result2 = lastJson(output2);
   assert.ok(result2.escalated >= 1, `应升级，实际 ${output2}`);
   const escalated = await querySql(`SELECT escalatedAt FROM approvalNodes WHERE id = ${nodeId}`);
   assert.ok(escalated[0].escalatedAt);

@@ -433,12 +433,133 @@ function backfillMenuTypes() {
   db.prepare("UPDATE menus SET status = 'active' WHERE status IS NULL OR status = ''").run();
 }
 
+function parsedList(value) {
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parsedObject(value) {
+  try {
+    const parsed = JSON.parse(value || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 用当前流程定义构造实例快照（与 approval-service 的 snapshotOf 结构一致） */
+function definitionSnapshot(flowKey) {
+  const flow = db.prepare('SELECT * FROM approvalFlows WHERE flowKey = ?').get(flowKey);
+  if (!flow) return null;
+  const steps = db
+    .prepare('SELECT * FROM approvalFlowSteps WHERE flowId = ? AND active = 1 ORDER BY sequence')
+    .all(flow.id)
+    .map((step) => ({
+      stepKey: step.stepKey,
+      label: step.label,
+      sequence: step.sequence,
+      nodeType: step.nodeType,
+      candidateSource: step.candidateSource,
+      candidateRoleKeys: parsedList(step.candidateRoleKeys),
+      candidatePermissions: parsedList(step.candidatePermissions),
+      candidateProjectRoles: parsedList(step.candidateProjectRoles),
+      defaultReviewers: parsedList(step.defaultReviewers),
+      requiredPermission: step.requiredPermission,
+      approvalMode: step.approvalMode,
+      skippable: Number(step.skippable) === 1,
+      checklist: parsedList(step.checklist),
+      evidence: parsedObject(step.evidence),
+      timeoutHours: step.timeoutHours,
+      remindIntervalHours: step.remindIntervalHours,
+      maxRemind: step.maxRemind
+    }));
+  if (!steps.length) return null;
+  return {
+    flowKey,
+    flowVersion: flow.version,
+    allowSelfApprove: Number(flow.allowSelfApprove) === 1,
+    allowSkip: Number(flow.allowSkip) === 1,
+    steps
+  };
+}
+
+/**
+ * 幂等修复：旧链路投影出来的实例没有快照，补齐后清单校验、跳过开关、超时提醒
+ * 才能按定义生效；已有快照的实例不覆盖（保证在途流程不受改配置影响）。
+ */
+export function ensureInstanceSnapshots() {
+  let repaired = 0;
+  const cache = new Map();
+  for (const row of db.prepare('SELECT id, flowKey, snapshot FROM approvalInstances').all()) {
+    const current = parsedObject(row.snapshot);
+    if (Array.isArray(current.steps) && current.steps.length) continue;
+    if (!cache.has(row.flowKey)) cache.set(row.flowKey, definitionSnapshot(row.flowKey));
+    const snapshot = cache.get(row.flowKey);
+    if (!snapshot) continue;
+    db.prepare('UPDATE approvalInstances SET snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), row.id);
+    repaired += 1;
+  }
+  return repaired;
+}
+
 function writeReport(lines) {
   try {
     fs.writeFileSync(path.join(dataDir, 'p1-migration-report.txt'), `${lines.join('\n')}\n`);
   } catch (error) {
     console.warn('[p1] 迁移报告写入失败：', error?.message || error);
   }
+}
+
+/**
+ * 幂等修复：旧链路投影出的实例，其节点已有结论时补记 approvalActions，
+ * 让统一时间线完整（旧接口在 P1 灰度期仍会写旧表，投影层负责补流水）。
+ */
+export function backfillLegacyActions() {
+  const actionMap = {
+    approve: 'approve',
+    approved: 'approve',
+    reject: 'reject',
+    rejected: 'reject',
+    skip: 'skip',
+    skipped: 'skip',
+    notify: 'notify',
+    notified: 'notify'
+  };
+  let inserted = 0;
+  const rows = db
+    .prepare(
+      `SELECT n.id AS nodeId, n.instanceId, n.stepKey, n.decision, n.decidedBy, n.decidedAt, n.note
+       FROM approvalNodes n JOIN approvalInstances i ON i.id = n.instanceId
+       WHERE i.legacyTable IS NOT NULL
+         AND n.decision IN ('approve', 'approved', 'reject', 'rejected', 'skip', 'skipped', 'notify', 'notified')`
+    )
+    .all();
+  for (const row of rows) {
+    const action = actionMap[row.decision];
+    const exists = db
+      .prepare('SELECT id FROM approvalActions WHERE instanceId = ? AND action = ? AND COALESCE(nodeId, 0) = ?')
+      .get(row.instanceId, action, row.nodeId);
+    if (exists) continue;
+    db.prepare(
+      `INSERT INTO approvalActions (instanceId, nodeId, action, actor, actorType, note, payload, requestId, ip, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '', '', ?)`
+    ).run(
+      row.instanceId,
+      row.nodeId,
+      action,
+      row.decidedBy || 'system',
+      row.decidedBy ? 'user' : 'system',
+      row.note || '',
+      JSON.stringify({ legacy: true, stepKey: row.stepKey }),
+      row.decidedAt || nowIso()
+    );
+    inserted += 1;
+  }
+  return inserted;
 }
 
 /**
@@ -452,6 +573,10 @@ export function runP1Migrations() {
   const createdFlows = seedDefinitions();
   seedNotificationTemplates();
   backfillMenuTypes();
+  const repairedSnapshots = ensureInstanceSnapshots();
+  if (repairedSnapshots > 0) console.log(`[p1] 已补齐 ${repairedSnapshots} 个旧实例的流程快照`);
+  const repairedActions = backfillLegacyActions();
+  if (repairedActions > 0) console.log(`[p1] 已补记 ${repairedActions} 条旧链路审批动作`);
 
   let projected = {};
   let members = 0;
