@@ -209,7 +209,7 @@ async function waitForHealth(timeoutMs = 45000) {
   throw new Error('等待服务启动超时');
 }
 
-function spawnServer() {
+function spawnServer(extraEnv = {}) {
   child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
     env: {
@@ -219,7 +219,8 @@ function spawnServer() {
       PMS_AUTH_MODE: 'session',
       PMS_TRUSTED_CIDRS: '',
       PMS_INITIAL_PASSWORD_MODE: 'random',
-      PMS_APPROVAL_SCAN_MS: '3600000'
+      PMS_APPROVAL_SCAN_MS: '3600000',
+      ...extraEnv
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -2618,6 +2619,8 @@ test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导�
   const departmentId = Number(department[0].id);
   const admin = await querySql("SELECT id FROM systemUsers WHERE username = 'admin'");
   await execSql(`UPDATE departments SET managerId = ${admin[0].id} WHERE id = ${departmentId}`);
+  // 点检锚点固定在 2027-01-04；测试把锚点前移，保证当前周期已开始（生产行为不变）
+  await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
   const projectId = await insertP2aProject('P2C-B1', {
     owner,
     status: 'in_progress',
@@ -2648,12 +2651,12 @@ test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导�
   assert.deepEqual(drill.json.project.progress, detail.json.summary.progress);
   assert.ok(drill.json.evm, '下钻应带 EVM 摘要');
 
-  const version = drill.json.project.version;
+  const version = drill.json.currentSnapshot.snapshotVersion;
   const checkin = await api('/api/management-checkins', {
     method: 'POST',
     body: {
       projectId,
-      expectedVersion: version,
+      expectedSnapshot: version,
       conclusion: 'at_risk',
       risks: '接口联调延后',
       actions: '本周补齐测试环境',
@@ -2664,7 +2667,7 @@ test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导�
   assert.equal(checkin.json.revision, 1);
   const revised = await api('/api/management-checkins', {
     method: 'POST',
-    body: { projectId, expectedVersion: version, conclusion: 'on_track', risks: '风险已缓解' }
+    body: { projectId, expectedSnapshot: version, conclusion: 'on_track', risks: '风险已缓解' }
   });
   assert.equal(revised.status, 201, JSON.stringify(revised.json));
   assert.equal(revised.json.revision, 2, '同周期修正必须追加 revision');
@@ -2673,7 +2676,7 @@ test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导�
 
   const stale = await api('/api/management-checkins', {
     method: 'POST',
-    body: { projectId, expectedVersion: version + 5, conclusion: 'on_track' }
+    body: { projectId, expectedSnapshot: 'stale-snapshot-token', conclusion: 'on_track' }
   });
   assert.equal(stale.status, 409);
   assert.equal(stale.json.code, 'CHECKIN_SNAPSHOT_STALE');
@@ -2716,6 +2719,8 @@ test('P2c-B2：双周点检提醒去重、7 天升级、点检后停止', async 
   const departmentId = Number(department[0].id);
   const admin = await querySql("SELECT id FROM systemUsers WHERE username = 'admin'");
   await execSql(`UPDATE departments SET managerId = ${admin[0].id} WHERE id = ${departmentId}`);
+  // 点检锚点固定在 2027-01-04；测试把锚点前移，保证当前周期已开始（生产行为不变）
+  await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
   const projectId = await insertP2aProject('P2C-B2', {
     owner,
     status: 'in_progress',
@@ -2723,41 +2728,50 @@ test('P2c-B2：双周点检提醒去重、7 天升级、点检后停止', async 
     departmentId
   });
 
-  const dueDay = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-17' } });
+  const dueDay = await api('/api/alerts/run', { method: 'POST', body: { date: '2026-12-27' } });
   assert.equal(dueDay.status, 200, JSON.stringify(dueDay.json));
   const firstKinds = await querySql(
     `SELECT kind FROM managementCheckinReminders WHERE projectId = ${projectId} ORDER BY kind`
   );
   assert.deepEqual(firstKinds.map((row) => row.kind), ['due']);
-  const repeat = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-17' } });
+  const dueEvent = await querySql(
+    `SELECT COUNT(*) AS count FROM activityEvents WHERE type = 'management_checkin.due' AND projectId = ${projectId}`
+  );
+  assert.ok(Number(dueEvent[0].count) >= 1, 'due 提醒也要写 activityEvents');
+  const repeat = await api('/api/alerts/run', { method: 'POST', body: { date: '2026-12-27' } });
   assert.equal(repeat.status, 200);
   const repeatKinds = await querySql(`SELECT COUNT(*) AS count FROM managementCheckinReminders WHERE projectId = ${projectId}`);
   assert.equal(Number(repeatKinds[0].count), 1, '同一周期同一提醒只发一次');
 
-  const overdue = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-21' } });
+  const overdue = await api('/api/alerts/run', { method: 'POST', body: { date: '2026-12-31' } });
   assert.equal(overdue.status, 200);
   const overdueKinds = await querySql(`SELECT kind FROM managementCheckinReminders WHERE projectId = ${projectId} ORDER BY kind`);
   assert.deepEqual(overdueKinds.map((row) => row.kind), ['due', 'overdue1']);
+  const ownerNotified = await querySql(
+    `SELECT COUNT(*) AS count FROM notifications WHERE kind = 'management_checkin_todo' AND title LIKE '%P2C-B2%'`
+  );
+  assert.ok(Number(ownerNotified[0].count) >= 2, '提醒需同时覆盖部门负责人与项目负责人');
 
-  const escalate = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-27' } });
+  const escalate = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-06' } });
   assert.equal(escalate.status, 200);
   const escalated = await querySql(
     `SELECT COUNT(*) AS count FROM notifications WHERE kind = 'management_checkin_overdue' AND title LIKE '%P2C-B2%'`
   );
   assert.ok(Number(escalated[0].count) >= 1, '逾期 7 天应抄送管理员');
 
-  const versionRow = await querySql(`SELECT version FROM projects WHERE id = ${projectId}`);
+  const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  assert.equal(drill.status, 200, JSON.stringify(drill.json));
   const done = await api('/api/management-checkins', {
     method: 'POST',
     body: {
       projectId,
-      expectedVersion: Number(versionRow[0].version),
+      expectedSnapshot: drill.json.currentSnapshot.snapshotVersion,
       conclusion: 'on_track',
       risks: ''
     }
   });
   assert.equal(done.status, 201, JSON.stringify(done.json));
-  const after = await api('/api/alerts/run', { method: 'POST', body: { date: '2027-01-18' } });
+  const after = await api('/api/alerts/run', { method: 'POST', body: { date: '2026-12-31' } });
   assert.equal(after.status, 200);
   const later = await querySql(
     `SELECT COUNT(*) AS count FROM managementCheckinReminders WHERE projectId = ${projectId} AND kind = 'overdue1'`
@@ -2797,12 +2811,12 @@ test('P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期', a
 /* P2d 可追溯链路                                                       */
 /* ------------------------------------------------------------------ */
 
-async function restartServer() {
+async function restartServer(extraEnv = {}) {
   if (child && child.exitCode === null) {
     child.kill('SIGTERM');
     await new Promise((resolve) => child.once('exit', resolve));
   }
-  spawnServer();
+  spawnServer(extraEnv);
   await waitForHealth();
 }
 
@@ -2881,14 +2895,15 @@ test('P2d-T2：links 权限裁剪（可见根 + 不可见相邻实体不返回�
   const owner = await adminDisplayName();
 
   const guest = await createUser('P2D链路访客', 'guest');
-  // 访客是成员（项目可见），但 self 档位下项目内他人 Issue 不可见 → 相邻实体被裁剪
+  // 收紧为 self 档位：项目因「我负责」可见，项目内他人 Issue 不可见
+  await execSql("UPDATE systemRoles SET dataScope = 'self' WHERE key = 'guest'");
   await execSql(`
     INSERT INTO projects (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, createdAt, updatedAt)
-    VALUES ('P2D-T2-MEMBER', 'P2d 成员项目', '', '', NULL, '[]', '${owner}', 'in_progress', 'P2', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    VALUES ('P2D-T2-MEMBER', 'P2d 成员项目', '', '', NULL, '[]', 'P2D链路访客', 'in_progress', 'P2', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
     INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
-    VALUES (last_insert_rowid(), ${guest.id}, 'P2D链路访客', 'member', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    VALUES ((SELECT id FROM projects WHERE code = 'P2D-T2-MEMBER'), ${guest.id}, 'P2D链路访客', 'member', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
     INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, createdAt, updatedAt)
-    VALUES ('P2D-ISS-HIDDEN', last_insert_rowid(), '成员看不到的 Issue', 'x', 'risk', 'P2', 'open', '${owner}', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    VALUES ('P2D-ISS-HIDDEN', (SELECT id FROM projects WHERE code = 'P2D-T2-MEMBER'), '成员看不到的 Issue', 'x', 'risk', 'P2', 'open', '${owner}', '${owner}', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
   `);
   const memberProject = Number((await querySql("SELECT id FROM projects WHERE code = 'P2D-T2-MEMBER'"))[0].id);
   const hiddenIssue = Number((await querySql("SELECT id FROM issues WHERE code = 'P2D-ISS-HIDDEN'"))[0].id);
@@ -2918,6 +2933,7 @@ test('P2d-T2：links 权限裁剪（可见根 + 不可见相邻实体不返回�
     );
     assert.deepEqual(trimmed.json.groups, [], '被裁剪实体不计入分组计数');
   });
+  await execSql("UPDATE systemRoles SET dataScope = 'involved' WHERE key = 'guest'");
 });
 
 test('P2d-T3：depth 上限、类型白名单与八类实体解析', async () => {
@@ -3053,4 +3069,272 @@ test('P2d-T4：四类实体跳转、链路写入与主需求解除保护', async
   assert.equal(cleared[0].requirementId, null);
   const remaining = await querySql(`SELECT COUNT(*) AS count FROM projectRequirements WHERE projectId = ${single}`);
   assert.equal(Number(remaining[0].count), 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* P2b/P2c 评审修复回归                                                */
+/* ------------------------------------------------------------------ */
+
+async function primaryDepartmentId() {
+  const rows = await querySql("SELECT id FROM departments WHERE status = 'active' ORDER BY id LIMIT 1");
+  return Number(rows[0].id);
+}
+
+function flattenMenuKeys(nodes = []) {
+  return nodes.flatMap((node) => [node.key, ...flattenMenuKeys(node.children || [])]);
+}
+
+test('P2R-1：三条写路径事务回滚（审计失败不落业务数据）', async () => {
+  const departmentId = await primaryDepartmentId();
+  await execSql(
+    `UPDATE departments SET managerId = (SELECT id FROM systemUsers WHERE username = 'admin') WHERE id = ${departmentId}`
+  );
+  const projectId = await insertP2aProject('P2R-TX', { status: 'in_progress', departmentId });
+  const milestoneRows = await execSql(
+    `INSERT INTO projectMilestones (projectId, name, status, source, createdAt, updatedAt)
+     VALUES (${projectId}, 'P2R 事务里程碑', 'planned', 'manual', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const milestoneId = Number((await querySql(`SELECT id FROM projectMilestones WHERE projectId = ${projectId}`))[0].id);
+  const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  assert.equal(drill.status, 200, JSON.stringify(drill.json));
+  const snapshotVersion = drill.json.currentSnapshot.snapshotVersion;
+
+  await execSql(
+    "CREATE TRIGGER IF NOT EXISTS p2r_fail_audit BEFORE INSERT ON systemAuditLogs BEGIN SELECT RAISE(ABORT, 'audit down'); END;"
+  );
+  try {
+    const statusRes = await api(`/api/projects/${projectId}/status-updates`, {
+      method: 'POST',
+      body: { state: 'on_track', summary: '事务回滚验证：审计写入失败时周状态不得落库' }
+    });
+    assert.ok(statusRes.status >= 500, `周状态写入应失败，实际 ${statusRes.status}`);
+    const statusRows = await querySql(`SELECT COUNT(*) AS count FROM projectStatusUpdates WHERE projectId = ${projectId}`);
+    assert.equal(Number(statusRows[0].count), 0, '审计失败时周状态必须整体回滚');
+
+    const checkpointRes = await api(`/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`, {
+      method: 'POST',
+      body: { note: '事务回滚验证' }
+    });
+    assert.ok(checkpointRes.status >= 500, `里程碑点检应失败，实际 ${checkpointRes.status}`);
+    const checkpointRows = await querySql(
+      `SELECT COUNT(*) AS count FROM milestoneCheckpoints WHERE milestoneId = ${milestoneId}`
+    );
+    assert.equal(Number(checkpointRows[0].count), 0, '审计失败时点检记录必须整体回滚');
+
+    const checkinRes = await api('/api/management-checkins', {
+      method: 'POST',
+      body: { projectId, expectedSnapshot: snapshotVersion, conclusion: 'on_track' }
+    });
+    assert.ok(checkinRes.status >= 500, `双周点检应失败，实际 ${checkinRes.status}`);
+    const checkinRows = await querySql(`SELECT COUNT(*) AS count FROM managementCheckins WHERE projectId = ${projectId}`);
+    assert.equal(Number(checkinRows[0].count), 0, '审计失败时双周点检必须整体回滚');
+  } finally {
+    await execSql('DROP TRIGGER IF EXISTS p2r_fail_audit');
+  }
+});
+
+test('P2R-2：列表项并入同一 ProjectSummary（逐字段 0 差异）', async () => {
+  const list = await api('/api/projects?page=1&pageSize=5');
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  const item = list.json.items[0];
+  assert.ok(item?.summary, '列表项应带 summary');
+  const detail = await api(`/api/projects/${item.id}`);
+  assert.equal(detail.status, 200);
+  assert.deepEqual(
+    Object.keys(item.summary).sort(),
+    Object.keys(detail.json.summary).sort(),
+    '列表与详情 summary 字段集合必须一致'
+  );
+  assert.deepEqual(item.summary.progress, detail.json.summary.progress);
+  assert.equal(item.summary.progress.confirmed, detail.json.summary.progress.confirmed);
+  assert.equal(item.summary.health.score, detail.json.summary.health.score);
+  assert.equal(item.summary.taskStats?.done, detail.json.summary.taskStats?.done);
+});
+
+test('P2R-3：CSV 导出走完整筛选结果，超限才 413', async () => {
+  const departmentId = await primaryDepartmentId();
+  const board = await api(`/api/board/departments/${departmentId}?includeSub=1`);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  const expected = board.json.metrics.projects.total;
+  const response = await fetch(`${BASE}/api/board/departments/${departmentId}/export?type=projects&includeSub=1`, {
+    headers: { cookie: cookieHeader() }
+  });
+  assert.equal(response.status, 200);
+  const lines = (await response.text()).trim().split('\n');
+  assert.equal(lines.length, expected + 2, '导出行数应等于筛选后项目数（口径行 + 表头 + 数据行）');
+
+  await execSql(
+    "INSERT INTO appConfig (key, value, updatedAt) VALUES ('boardExportMaxRows', '1', '2026-12-01T00:00:00.000Z') ON CONFLICT(key) DO UPDATE SET value = '1', updatedAt = '2026-12-01T00:00:00.000Z'"
+  );
+  try {
+    const tooLarge = await fetch(`${BASE}/api/board/departments/${departmentId}/export?type=projects&includeSub=1`, {
+      headers: { cookie: cookieHeader() }
+    });
+    assert.equal(tooLarge.status, 413);
+    const payload = await tooLarge.json();
+    assert.equal(payload.code, 'EXPORT_TOO_LARGE');
+  } finally {
+    await execSql("UPDATE appConfig SET value = '5000' WHERE key = 'boardExportMaxRows'");
+  }
+});
+
+test('P2R-4：指标卡与泳道同口径，window 参数已移除', async () => {
+  const departmentId = await primaryDepartmentId();
+  const board = await api(`/api/board/departments/${departmentId}?includeSub=1&health=red`);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  const laneCount = board.json.lanes.reduce((sum, lane) => sum + lane.items.length, 0);
+  assert.equal(board.json.metrics.projects.total, laneCount, '指标总数应等于泳道条目数');
+  assert.equal(board.json.metrics.risk.red, board.json.metrics.projects.total, '健康筛选下风险数应等于总数');
+  assert.equal(board.json.metrics.basis, 'filtered');
+  assert.equal('window' in board.json.metrics, false);
+  assert.equal('window' in board.json.query, false);
+});
+
+test('P2R-5：加权进度为 0 不再回落任务 progress', async () => {
+  const projectId = await insertP2aProject('P2R-PROG', { status: 'in_progress' });
+  await execSql(
+    `INSERT INTO tasks (projectId, title, assignee, assignees, priority, estimateDays, bacHours, confirmedProgress, selfProgress, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, 'P2R 有进度无工时任务', '林一', '["林一"]', 'P2', 2, 10, 0, 0, 50, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const detail = await api(`/api/projects/${projectId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  assert.equal(detail.json.summary.progress.confirmed, 0, 'BAC 加权为 0 时确认进度必须是 0');
+  assert.equal(detail.json.summary.progress.self, 0, '自报进度同样不得回落');
+  const list = await api('/api/projects?page=1&pageSize=100&q=P2R-PROG');
+  const item = list.json.items.find((row) => row.code === 'P2R-PROG');
+  assert.ok(item);
+  assert.equal(item.summary.progress.confirmed, 0, '列表与详情同口径');
+});
+
+test('P2R-6：锚点未开始时不可写未来周期', async () => {
+  const departmentId = await primaryDepartmentId();
+  await execSql("UPDATE appConfig SET value = '2027-01-04' WHERE key = 'managementCheckinAnchorDate'");
+  try {
+    const projectId = await insertP2aProject('P2R-FUTURE', { status: 'in_progress', departmentId });
+    const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+    assert.equal(drill.status, 200, JSON.stringify(drill.json));
+    assert.equal(drill.json.checkins.status, 'not_started');
+    const write = await api('/api/management-checkins', {
+      method: 'POST',
+      body: { projectId, expectedSnapshot: drill.json.currentSnapshot.snapshotVersion, conclusion: 'on_track' }
+    });
+    assert.equal(write.status, 409);
+    assert.equal(write.json.code, 'CHECKIN_NOT_STARTED');
+  } finally {
+    await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
+  }
+});
+
+test('P2R-7：expectedSnapshot 跟踪任务进度内容，而非 projects.version', async () => {
+  const departmentId = await primaryDepartmentId();
+  const projectId = await insertP2aProject('P2R-SNAP', { status: 'in_progress', departmentId });
+  await execSql(
+    `INSERT INTO tasks (projectId, title, assignee, assignees, priority, estimateDays, bacHours, confirmedProgress, selfProgress, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, 'P2R 快照任务', '林一', '["林一"]', 'P2', 2, 10, 0, 0, 0, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const taskId = Number(
+    (await querySql(`SELECT id FROM tasks WHERE projectId = ${projectId} AND title = 'P2R 快照任务'`))[0].id
+  );
+  const before = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  const oldSnapshot = before.json.currentSnapshot.snapshotVersion;
+
+  await execSql(`UPDATE tasks SET confirmedProgress = 60 WHERE id = ${taskId}`);
+  const stale = await api('/api/management-checkins', {
+    method: 'POST',
+    body: { projectId, expectedSnapshot: oldSnapshot, conclusion: 'on_track' }
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.code, 'CHECKIN_SNAPSHOT_STALE');
+
+  const after = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  assert.notEqual(after.json.currentSnapshot.snapshotVersion, oldSnapshot, '任务进度变化应产生新快照版本');
+  const ok = await api('/api/management-checkins', {
+    method: 'POST',
+    body: { projectId, expectedSnapshot: after.json.currentSnapshot.snapshotVersion, conclusion: 'on_track' }
+  });
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+});
+
+test('P2R-8：任务 PATCH 支持挂叶子任务到手工里程碑', async () => {
+  const projectId = await insertP2aProject('P2R-MILE', { status: 'in_progress' });
+  await execSql(
+    `INSERT INTO projectMilestones (projectId, name, status, source, createdAt, updatedAt)
+     VALUES (${projectId}, 'P2R 手工里程碑', 'planned', 'manual', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const milestoneId = Number((await querySql(`SELECT id FROM projectMilestones WHERE projectId = ${projectId}`))[0].id);
+  const leaf = Number((await querySql(`SELECT id FROM tasks WHERE projectId = ${projectId}`))[0].id);
+  const patched = await api(`/api/tasks/${leaf}`, { method: 'PATCH', body: { milestoneId } });
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  const row = await querySql(`SELECT milestoneId FROM tasks WHERE id = ${leaf}`);
+  assert.equal(Number(row[0].milestoneId), milestoneId);
+
+  await execSql(
+    `INSERT INTO tasks (projectId, parentId, title, assignee, assignees, priority, estimateDays, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, NULL, 'P2R 父任务', '林一', '["林一"]', 'P2', 3, 0, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const parentId = Number((await querySql(`SELECT id FROM tasks WHERE projectId = ${projectId} AND title = 'P2R 父任务'`))[0].id);
+  await execSql(
+    `INSERT INTO tasks (projectId, parentId, title, assignee, assignees, priority, estimateDays, progress, status, createdAt, updatedAt)
+     VALUES (${projectId}, ${parentId}, 'P2R 子任务', '林一', '["林一"]', 'P2', 1, 0, 'todo', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`
+  );
+  const rejected = await api(`/api/tasks/${parentId}`, { method: 'PATCH', body: { milestoneId } });
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.json.code, 'MILESTONE_TASK_NOT_LEAF');
+});
+
+test('P2R-9：同一 Idempotency-Key 终态重放返回同一审批实例', async () => {
+  const requirementId = await insertRequirement('REQ-P2R-IDEM');
+  const flows = await api('/api/system/approval-flows');
+  assert.equal(flows.status, 200);
+  const flow = flows.json.flows.find((row) => row.flowKey === 'requirementReview');
+  const steps = flow?.steps || [];
+  assert.ok(steps.length, '需求评审流应有节点定义');
+  const payload = {
+    flowKey: 'requirementReview',
+    bizType: 'requirement',
+    bizId: requirementId,
+    nodes: steps.map((step) => ({ stepKey: step.stepKey, reviewers: ['评审甲'] }))
+  };
+  const created = await api('/api/approvals', {
+    method: 'POST',
+    body: payload,
+    headers: { 'Idempotency-Key': 'p2r-idem-1' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const instanceId = created.json.instance.id;
+  await execSql(`UPDATE approvalInstances SET status = 'rejected' WHERE id = ${instanceId}`);
+
+  const replay = await api('/api/approvals', {
+    method: 'POST',
+    body: payload,
+    headers: { 'Idempotency-Key': 'p2r-idem-1' }
+  });
+  assert.equal(replay.status, 200, JSON.stringify(replay.json));
+  assert.equal(replay.json.replayed, true);
+  assert.equal(replay.json.instance.id, instanceId, '终态实例也必须原样返回，不得派生新实例');
+  assert.equal(replay.json.instance.status, 'rejected');
+});
+
+test('P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口一并隐藏', async () => {
+  const departmentId = await primaryDepartmentId();
+  const projectId = await insertP2aProject('P2R-DIM', { status: 'in_progress', departmentId });
+  const drill = await api(`/api/board/departments/${departmentId}/projects/${projectId}`);
+  assert.equal(drill.status, 200, JSON.stringify(drill.json));
+  assert.ok(Array.isArray(drill.json.health.dimensions));
+  assert.ok(drill.json.health.dimensions.length > 0, '下钻 health.dimensions 不应为空');
+
+  await restartServer({ PMS_P2_BOARD: '0' });
+  await loginAs('admin', adminPassword);
+  const menus = await api('/api/menus');
+  const keys = flattenMenuKeys(menus.json.menus);
+  assert.equal(keys.includes('project-board'), false, '开关关闭时下发菜单同步隐藏');
+  const disabled = await api(`/api/board/departments/${departmentId}`);
+  assert.equal(disabled.status, 404);
+  assert.equal(disabled.json.code, 'P2_BOARD_DISABLED');
+
+  await restartServer();
+  await loginAs('admin', adminPassword);
+  const restored = await api('/api/menus');
+  const restoredKeys = flattenMenuKeys(restored.json.menus);
+  assert.equal(restoredKeys.includes('project-board'), true, '开关恢复后菜单回归');
 });

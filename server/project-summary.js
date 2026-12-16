@@ -76,8 +76,11 @@ function verdictOf({ status, health, progress, expectedProgress, daysLeft, issue
   };
 }
 
-/** 单个项目摘要：列表、详情头、概览、下钻共用 */
+/** 单个项目摘要：列表、详情头、概览、下钻共用；请求内按项目缓存，避免同一页重复装配 */
 export function loadProjectSummary(req, projectId) {
+  const cache = req.__projectSummaryCache || (req.__projectSummaryCache = new Map());
+  const key = Number(projectId);
+  if (cache.has(key)) return cache.get(key);
   const item = projectListItem(req, projectId);
   if (!item) return null;
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
@@ -146,7 +149,7 @@ export function loadProjectSummary(req, projectId) {
   summary.mergedRequirementIds = safeJson(project.mergedRequirementIds, []);
   summary.requirementId = project.requirementId ?? null;
   summary.isLocked = isProjectLocked(project);
-  return {
+  const result = {
     head: {
       id: item.id,
       code: item.code,
@@ -186,4 +189,6 @@ export function loadProjectSummary(req, projectId) {
     nextActions: transitions.nextActions,
     version: summary.version
   };
+  cache.set(key, result);
+  return result;
 }

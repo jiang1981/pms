@@ -16,6 +16,7 @@ import {
   getManagementCheckins
 } from './management-checkin-service.js';
 import { auditWrite } from './audit-write.js';
+import { computeProjectHealth } from './health.js';
 import { httpError } from './validate.js';
 
 /**
@@ -139,8 +140,8 @@ function taskRiskOf(projectIds) {
   const row = db
     .prepare(
       `SELECT
-         SUM(CASE WHEN t.dueDate IS NOT NULL AND t.dueDate < ? AND COALESCE(t.confirmedProgress, t.progress) < 100 THEN 1 ELSE 0 END) AS overdue,
-         SUM(CASE WHEN t.blocked = 1 AND COALESCE(t.confirmedProgress, t.progress) < 100 THEN 1 ELSE 0 END) AS blocked
+         SUM(CASE WHEN t.dueDate IS NOT NULL AND t.dueDate < ? AND t.confirmedProgress < 100 THEN 1 ELSE 0 END) AS overdue,
+         SUM(CASE WHEN t.blocked = 1 AND t.confirmedProgress < 100 THEN 1 ELSE 0 END) AS blocked
        FROM tasks t
        WHERE t.projectId IN (${placeholders})
          AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)`
@@ -149,17 +150,26 @@ function taskRiskOf(projectIds) {
   return { overdue: Number(row?.overdue) || 0, blocked: Number(row?.blocked) || 0 };
 }
 
-function bacTotals(projectId) {
-  const row = db
+function bacTotalsBatch(projectIds) {
+  if (!projectIds.length) return new Map();
+  const placeholders = projectIds.map(() => '?').join(',');
+  const rows = db
     .prepare(
-      `SELECT
-         SUM(MAX(0, t.bacHours)) AS bac,
-         SUM(MAX(0, t.bacHours) * COALESCE(t.confirmedProgress, t.progress) / 100.0) AS confirmed
+      `SELECT t.projectId,
+              SUM(MAX(0, t.bacHours)) AS bac,
+              SUM(MAX(0, t.bacHours) * t.confirmedProgress / 100.0) AS confirmed
        FROM tasks t
-       WHERE t.projectId = ? AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)`
+       WHERE t.projectId IN (${placeholders})
+         AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+       GROUP BY t.projectId`
     )
-    .get(Number(projectId));
-  return { bac: Number(row?.bac) || 0, confirmed: Number(row?.confirmed) || 0 };
+    .all(...projectIds);
+  return new Map(
+    rows.map((row) => [
+      Number(row.projectId),
+      { bac: Number(row.bac) || 0, confirmed: Number(row.confirmed) || 0 }
+    ])
+  );
 }
 
 function issueTotals(projectIds) {
@@ -400,17 +410,18 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     items: lane.items.slice(0, laneSize).map(cardOf)
   }));
 
-  const active = baseSummaries.filter((item) => ['planning', 'in_progress', 'on_hold'].includes(item.status));
-  const inProgress = baseSummaries.filter((item) => item.status === 'in_progress');
+  const active = filtered.filter((item) => ['planning', 'in_progress', 'on_hold'].includes(item.status));
+  const inProgress = filtered.filter((item) => item.status === 'in_progress');
   const overdueActive = inProgress.filter((item) => item.endDate && item.endDate < toDateStr());
   const statusCounts = Object.fromEntries(activeStatuses.map((status) => [status, 0]));
-  for (const item of baseSummaries) statusCounts[item.status] = (statusCounts[item.status] || 0) + 1;
+  for (const item of filtered) statusCounts[item.status] = (statusCounts[item.status] || 0) + 1;
 
+  const bacMap = bacTotalsBatch(filtered.map((item) => Number(item.id)));
   const weighted = (() => {
     let bac = 0;
     let confirmed = 0;
     for (const item of filtered) {
-      const totals = bacTotals(item.id);
+      const totals = bacMap.get(Number(item.id)) || { bac: 0, confirmed: 0 };
       bac += totals.bac;
       confirmed += totals.confirmed;
     }
@@ -435,10 +446,10 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     }));
   const projectIds = filtered.map((item) => item.id);
   const milestone = milestoneTotals(projectIds);
-  const checkins = checkinCoverage(baseSummaries, period);
+  const checkins = checkinCoverage(filtered, period);
   const issues = issueTotals(projectIds);
   const acceptance = acceptanceTotals(projectIds);
-  const statusCoverage = statusUpdateCoverage(baseSummaries);
+  const statusCoverage = statusUpdateCoverage(filtered);
   const tasks = taskRiskOf(projectIds);
   const projectPlaceholders = projectIds.map(() => '?').join(',');
   const freshness = projectIds.length
@@ -454,7 +465,7 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     : { latest: null };
   const generatedAt = new Date().toISOString();
 
-  return {
+  const board = {
     department: access.department,
     scope: access.scope,
     period: {
@@ -466,7 +477,7 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     },
     metrics: {
       projects: {
-        total: baseSummaries.length,
+        total: filtered.length,
         planning: statusCounts.planning,
         in_progress: statusCounts.in_progress,
         on_hold: statusCounts.on_hold,
@@ -486,7 +497,8 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       statusUpdate: statusCoverage,
       tasks,
       generatedAt,
-      window: String(query.window || 'current'),
+      basis: 'filtered',
+      filtered: Boolean(queryNorm.owner || queryNorm.status.length || queryNorm.health || queryNorm.mineCheckin || queryNorm.q),
       freshness: freshness?.latest || null
     },
     lanes,
@@ -496,7 +508,6 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
       status: queryNorm.status,
       health: queryNorm.health || null,
       owner: queryNorm.owner || null,
-      window: String(query.window || 'current'),
       mineCheckin: queryNorm.mineCheckin ? 1 : 0,
       q: queryNorm.q,
       groupBy: query.groupBy === 'owner' ? 'owner' : 'status',
@@ -505,6 +516,9 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     capabilities: { recordCheckin: access.canCheckin, export: true },
     generatedAt
   };
+  // 导出走完整筛选结果，不受泳道分页截断影响；不进入 API JSON
+  Object.defineProperty(board, 'allRows', { value: sorted, enumerable: false });
+  return board;
 }
 
 /** 下钻抽屉：一次返回项目快照、健康、EVM、Issue、里程碑、点检、周状态与链路 */
@@ -580,7 +594,7 @@ export function buildBoardProjectDrill(req, departmentId, projectId, { includeSu
       ...summary.health,
       level: healthLevel(summary.health),
       reasons: summary.health?.reasons || summary.blockers || [],
-      dimensions: summary.health?.dimensions || []
+      dimensions: computeProjectHealth(project.id)?.dimensions || summary.health?.dimensions || []
     },
     evm: evm
       ? {
@@ -621,6 +635,13 @@ function csvLine(values) {
 }
 
 /** CSV 导出：projects / checkins / metrics，带口径行与 BOM；>5000 行拒绝 */
+/** 导出上限：默认 5000，可在 appConfig 调整（仅运维口径，不参与前端计算） */
+function maxExportRows() {
+  const row = db.prepare("SELECT value FROM appConfig WHERE key = 'boardExportMaxRows'").get();
+  const value = Number(row?.value);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 5000;
+}
+
 export function exportDepartmentBoard(req, departmentId, query = {}) {
   const type = ['projects', 'checkins', 'metrics'].includes(String(query.type)) ? String(query.type) : 'projects';
   const board = buildDepartmentBoard(req, departmentId, query);
@@ -630,8 +651,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
   if (type === 'projects') {
     name = '项目清单';
     header = ['编号', '名称', '部门', '负责人', '状态', '子状态', '确认进度', '自报进度', '计划进度', '健康分', '健康档', '任务完成/总数', '里程碑达成/总数', '最近点检状态', 'Issue 未闭环', 'P0/P1', '剩余天数', '更新时间'];
-    rows = board.lanes.flatMap((lane) =>
-      lane.items.map((item) => [
+    rows = board.allRows.map(cardOf).map((item) => [
         item.code,
         item.name,
         item.departmentName,
@@ -650,8 +670,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
         item.issue.p0p1,
         item.daysLeft ?? '',
         item.updatedAt
-      ])
-    );
+      ]);
   } else if (type === 'checkins') {
     name = '点检清单';
     header = ['项目编号', '项目名称', '周期起', '周期止', '结论', '健康分', '确认进度', '里程碑达成', 'Issue 未闭环', '风险', '行动项', '下一步', '点检人', '点检时间', 'revision'];
@@ -683,23 +702,27 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
     });
   } else {
     name = '指标';
-    header = ['指标键', '名称', '值', '口径', '窗口'];
+    header = ['指标键', '名称', '值', '口径'];
     const metrics = board.metrics;
     rows = [
-      ['projects.total', '项目数', metrics.projects.total, '部门范围内项目总数', metrics.window],
-      ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停', metrics.window],
-      ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中', metrics.window],
-      ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险', metrics.window],
-      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权', metrics.window],
-      ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)', metrics.window],
-      ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目', metrics.window],
-      ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress', metrics.window],
-      ['acceptance.pending', '验收积压', metrics.acceptance.pending, 'pending 验收数', metrics.window],
-      ['statusUpdate.coverage', '周状态覆盖率', metrics.statusUpdate.coverage ?? '—', '本周已更新/活跃项目', metrics.window]
+      ['projects.total', '项目数', metrics.projects.total, '当前筛选范围内项目总数'],
+      ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停'],
+      ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中'],
+      ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险'],
+      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权'],
+      ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)'],
+      ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目'],
+      ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress'],
+      ['acceptance.pending', '验收积压', metrics.acceptance.pending, 'pending 验收数'],
+      ['statusUpdate.coverage', '周状态覆盖率', metrics.statusUpdate.coverage ?? '—', '本周已更新/活跃项目']
     ];
   }
-  if (rows.length > 5000) {
-    throw httpError(413, '导出行数超过 5000，请收窄筛选', { code: 'EXPORT_TOO_LARGE', details: { rows: rows.length } });
+  const limit = maxExportRows();
+  if (rows.length > limit) {
+    throw httpError(413, `导出行数超过 ${limit}，请收窄筛选`, {
+      code: 'EXPORT_TOO_LARGE',
+      details: { rows: rows.length, limit }
+    });
   }
   const stamp = board.metrics.generatedAt;
   const note = `# 口径：${board.scope.note}，数据截至 ${stamp}；本文件由 PMS 导出`;

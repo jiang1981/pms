@@ -2073,7 +2073,7 @@ export interface BoardProjectDrill {
     versions: { id: number; version: string; status: string }[];
     issues: { count: number };
   };
-  currentSnapshot: Record<string, unknown>;
+  currentSnapshot: Record<string, unknown> & { snapshotVersion?: string; snapshotRevision?: number };
   capabilities: { recordCheckin: boolean; openProject: boolean };
 }
 

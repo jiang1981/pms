@@ -363,15 +363,15 @@ function healthOf(context, row) {
   return context.healthCache.get(row.id);
 }
 
-/** 确认/自报进度：BAC 加权优先，历史任务缺工时数据时回落到任务 progress 汇总。 */
+/** 确认/自报进度：只认叶子任务 BAC 加权，加权为 0 不再回落任务 progress（与详情/看板同口径） */
 function progressOf(context, row) {
   if (context.progressCache.has(row.id)) return context.progressCache.get(row.id);
   const tasks = context.tasksByProject.get(row.id) || [];
   const viewed = viewProject(row, tasks);
   const rollup = rollupProject(tasks);
-  const confirmed = rollup.confirmedProgress > 0 ? rollup.confirmedProgress : viewed.progress;
+  const confirmed = rollup.confirmedProgress;
   const progress = row.status === 'completed' && !tasks.length ? 100 : confirmed;
-  const selfProgress = rollup.selfProgress > 0 ? rollup.selfProgress : progress;
+  const selfProgress = rollup.selfProgress;
   const result = { progress, selfProgress, viewed };
   context.progressCache.set(row.id, result);
   return result;

@@ -35,6 +35,7 @@ const CHECKIN_LABEL: Record<string, string> = {
   done: '已点检',
   due: '待点检',
   overdue: '已逾期',
+  not_started: '尚未开始',
   not_required: '无需点检'
 };
 
@@ -172,7 +173,7 @@ function CheckinForm({
     try {
       await api.createManagementCheckin({
         projectId: drill.project.id,
-        expectedVersion: drill.project.version,
+        expectedSnapshot: drill.currentSnapshot?.snapshotVersion,
         ...form
       });
       toast('点检已记录，快照已留痕');
@@ -347,7 +348,7 @@ function DrillDrawer({
                 <Badge tone="neutral">版本 {data.links.versions.length}</Badge>
                 <Badge tone="neutral">Issue {data.links.issues.count}</Badge>
               </section>
-              {data.capabilities.recordCheckin ? (
+              {data.capabilities.recordCheckin && data.checkins?.status !== 'not_started' ? (
                 <CheckinForm drill={data} onDone={() => { drill.reload(); onClose(); }} />
               ) : null}
               <Link className="btn btn-secondary h-8 justify-center text-[12px]" to={`/projects/${data.project.id}`}>

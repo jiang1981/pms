@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import { db, notify } from './db.js';
 import { addDays, daysBetween, toDateStr } from './date.js';
 import { projectListItem } from './projects-query.js';
 import { milestoneStats } from './milestone-service.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { httpError } from './validate.js';
+import { inTransaction } from './transaction.js';
 
 /**
  * P2c 部门双周点检（契约 department-board §4/§5）：
@@ -178,11 +180,13 @@ export function managementCheckinSummary(projectId, period = checkinPeriodAt()) 
   const closed = ['completed', 'aborted', 'archived'].includes(project.status);
   const status = closed
     ? 'not_required'
-    : latest
-      ? 'done'
-      : period.overdue
-        ? 'overdue'
-        : 'due';
+    : !period.active
+      ? 'not_started'
+      : latest
+        ? 'done'
+        : period.overdue
+          ? 'overdue'
+          : 'due';
   return {
     status,
     periodStart: period.periodStart,
@@ -240,7 +244,7 @@ function progressSnapshotOf(req, project) {
 export function buildCheckinSnapshot(req, project) {
   const listItem = projectListItem(req, project.id);
   const milestone = milestoneStats(project.id);
-  return {
+  const snapshot = {
     progressSnapshot: progressSnapshotOf(req, project),
     healthSnapshot: {
       score: Number(listItem?.health?.score ?? 0),
@@ -257,6 +261,18 @@ export function buildCheckinSnapshot(req, project) {
     },
     issueSnapshot: issueStats(project.id)
   };
+  // 快照内容指纹：任务进度/健康/里程碑/Issue 任一变化都会产生新版本，避免只看 projects.version
+  const digest = crypto
+    .createHash('sha1')
+    .update(JSON.stringify([
+      snapshot.progressSnapshot,
+      snapshot.healthSnapshot,
+      snapshot.milestoneSnapshot,
+      snapshot.issueSnapshot
+    ]))
+    .digest('hex');
+  const revision = Number(BigInt(`0x${digest.slice(0, 8)}`) % 2147483647n) || 1;
+  return { ...snapshot, snapshotVersion: digest, snapshotRevision: revision };
 }
 
 function assertDepartmentManager(req, project) {
@@ -275,6 +291,10 @@ export function assertProjectInDepartment(project, departmentIds) {
 }
 
 export function createManagementCheckin(req, body = {}) {
+  return inTransaction(() => createManagementCheckinLocked(req, body));
+}
+
+function createManagementCheckinLocked(req, body = {}) {
   const projectId = Number(body.projectId);
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
@@ -283,8 +303,9 @@ export function createManagementCheckin(req, body = {}) {
     throw httpError(409, '项目已结束，无需点检', { code: 'CHECKIN_NOT_REQUIRED' });
   }
   const expectedVersion = Number(body.expectedVersion);
-  if (!Number.isInteger(expectedVersion) || expectedVersion <= 0) {
-    throw httpError(400, '请带项目版本号提交点检', { code: 'INVALID_ARGUMENT', field: 'expectedVersion' });
+  const expectedSnapshot = String(body.expectedSnapshot || '');
+  if (!Number.isInteger(expectedVersion) && !expectedSnapshot) {
+    throw httpError(400, '请带项目快照版本号提交点检', { code: 'INVALID_ARGUMENT', field: 'expectedVersion' });
   }
   const conclusion = String(body.conclusion || '');
   if (!CHECKIN_CONCLUSIONS.includes(conclusion)) {
@@ -302,12 +323,23 @@ export function createManagementCheckin(req, body = {}) {
   const nextSteps = text(body.nextSteps, 800, '下一步');
   const note = text(body.note, 500, '备注');
   const period = checkinPeriodAt();
+  if (!period.active) {
+    throw httpError(409, '双周点检尚未开始，不能提前写入', { code: 'CHECKIN_NOT_STARTED' });
+  }
 
   const snapshot = buildCheckinSnapshot(req, project);
-  if (Number(project.version) !== expectedVersion) {
+  const contentMatches = expectedSnapshot
+    ? expectedSnapshot === snapshot.snapshotVersion
+    : expectedVersion === snapshot.snapshotRevision;
+  if (!contentMatches) {
     throw httpError(409, '项目数据已更新，请使用最新快照重新提交', {
       code: 'CHECKIN_SNAPSHOT_STALE',
-      details: { latest: snapshot, version: Number(project.version) || 1 }
+      details: {
+        latest: snapshot,
+        version: Number(project.version) || 1,
+        snapshotVersion: snapshot.snapshotVersion,
+        snapshotRevision: snapshot.snapshotRevision
+      }
     });
   }
 
@@ -434,7 +466,8 @@ export function currentCheckinWithSnapshot(projectId) {
 export function runManagementCheckinReminders({ date = toDateStr() } = {}) {
   const today = String(date || toDateStr());
   const period = reminderPeriodAt(today);
-  if (today < period.periodEnd) return { reminders: 0, escalated: 0 };
+  // 锚点尚未开始时不产生任何「未来周期」提醒
+  if (today < period.periodStart || today < period.periodEnd) return { reminders: 0, escalated: 0 };
   const projects = db
     .prepare(
       `SELECT p.*, d.name AS departmentName, d.managerId
@@ -494,12 +527,25 @@ export function runManagementCheckinReminders({ date = toDateStr() } = {}) {
         payload: { periodStart: period.periodStart, days: overdueDays }
       });
     } else {
-      notify({
-        kind: 'management_checkin_todo',
-        title: `待点检：${project.code} ${project.name}`,
-        body: `${project.departmentName || '部门'} 双周点检将于 ${period.checkinDue} 截止，请部门负责人记录本周期结论。`,
-        recipient: manager,
-        link: `/board?departmentId=${project.departmentId}`
+      // 提醒同时覆盖部门负责人与项目负责人，避免只在部门层积压
+      const recipients = new Set([manager, project.owner].filter(Boolean));
+      for (const recipient of recipients) {
+        notify({
+          kind: 'management_checkin_todo',
+          title: `待点检：${project.code} ${project.name}`,
+          body: `${project.departmentName || '部门'} 双周点检将于 ${period.checkinDue} 截止，请部门负责人记录本周期结论。`,
+          recipient,
+          link: `/board?departmentId=${project.departmentId}`
+        });
+      }
+      emitActivity({
+        scopeType: 'department',
+        scopeId: String(project.departmentId || ''),
+        projectId: project.id,
+        type: kind === 'due' ? 'management_checkin.due' : 'management_checkin.overdue',
+        actor: 'system',
+        actorType: 'system',
+        payload: { periodStart: period.periodStart, kind, days: overdueDays }
       });
       reminders += 1;
     }

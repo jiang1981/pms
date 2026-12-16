@@ -1324,17 +1324,13 @@ export function createInstance(input, ctx = {}) {
     if (existing.requestHash && existing.requestHash !== hash) {
       throw fail(409, 'APPROVAL_IDEMPOTENCY_CONFLICT', '同一幂等键提交了不同内容');
     }
-    // P2a 修复：幂等键命中非 running 实例（驳回/撤回/已通过）时视为重新提交，
-    // 派生新键创建新实例，避免把已终止的审批原样返回给前端。
-    if (existing.status === 'running') {
-      return {
-        replaied: true,
-        replayed: true,
-        instance: instanceView(existing),
-        nodes: nodesOf(existing.id)
-      };
-    }
-    effectiveKey = `${idempotencyKey}#retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // P2b 评审：同一幂等键重放一律返回同一实例（含已通过/驳回/撤回），不再派生新实例
+    return {
+      replayed: true,
+      replaied: true,
+      instance: instanceView(existing),
+      nodes: nodesOf(existing.id)
+    };
   }
   const running = db
     .prepare("SELECT * FROM approvalInstances WHERE flowKey = ? AND bizType = ? AND bizId = ? AND status = 'running'")

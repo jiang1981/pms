@@ -3,6 +3,7 @@ import { toDateStr, addDays, daysBetween } from './date.js';
 import { getConfig } from './work-progress.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { httpError } from './validate.js';
+import { inTransaction } from './transaction.js';
 
 /**
  * P2b 里程碑（契约 §4）：
@@ -312,10 +313,30 @@ export function deriveMilestones(projectId, ctx = {}) {
       });
     }
   }
-  if (created || updated) {
-    auditMilestone(ctx, 'milestone_derive', Number(projectId), '', null, { created, updated });
+  // 变更审批删除/合并一级任务后，清理不再对应任何任务的派生里程碑
+  const rootIds = new Set(roots.map((root) => Number(root.id)));
+  let cancelled = 0;
+  for (const row of db
+    .prepare(
+      `SELECT id, derivedTaskId, name FROM projectMilestones
+       WHERE projectId = ? AND source = 'derived' AND derivedTaskId IS NOT NULL
+         AND status NOT IN ('achieved', 'cancelled')`
+    )
+    .all(Number(projectId))) {
+    if (rootIds.has(Number(row.derivedTaskId))) continue;
+    db.prepare("UPDATE projectMilestones SET status = 'cancelled', updatedAt = ? WHERE id = ?").run(now, row.id);
+    cancelled += 1;
+    emitMilestone(ctx, Number(projectId), 'milestone.cancelled', {
+      milestoneId: row.id,
+      name: row.name,
+      source: 'derived',
+      reason: 'task_removed'
+    });
   }
-  return { created, updated, skipped, ...listMilestones(projectId) };
+  if (created || updated || cancelled) {
+    auditMilestone(ctx, 'milestone_derive', Number(projectId), '', null, { created, updated, cancelled });
+  }
+  return { created, updated, cancelled, skipped, ...listMilestones(projectId) };
 }
 
 export function createMilestone(projectId, body = {}, ctx = {}) {
@@ -457,6 +478,10 @@ export function listCheckpoints(projectId, milestoneId, { page = 1, size = 20 } 
 }
 
 export function appendCheckpoint(projectId, milestoneId, body = {}, ctx = {}) {
+  return inTransaction(() => appendCheckpointLocked(projectId, milestoneId, body, ctx));
+}
+
+function appendCheckpointLocked(projectId, milestoneId, body = {}, ctx = {}) {
   const row = milestoneOfProject(projectId, milestoneId);
   if (row.status === 'achieved') {
     throw httpError(409, '里程碑已达成，点检已冻结', { code: 'MILESTONE_ACHIEVED_LOCKED' });

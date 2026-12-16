@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { currentStatusUpdateWindow, statusUpdateWindowOptions } from './status-window.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { httpError } from './validate.js';
+import { inTransaction } from './transaction.js';
 
 /**
  * P2b 项目周状态（契约 §5.1）：
@@ -86,6 +87,10 @@ export function getStatusUpdates(projectId, { scope = 'latest', page = 1, size =
 }
 
 export function upsertStatusUpdate(projectId, body = {}, ctx = {}) {
+  return inTransaction(() => upsertStatusUpdateLocked(projectId, body, ctx));
+}
+
+function upsertStatusUpdateLocked(projectId, body = {}, ctx = {}) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
   if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
   const window = currentStatusUpdateWindow();

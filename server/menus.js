@@ -1,4 +1,5 @@
 import { safeJson } from './domain.js';
+import { p2Flag } from './p2-flags.js';
 
 /**
  * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
@@ -105,6 +106,8 @@ export function seedMenus(db) {
 
 function matches(menu, permissions, roleKey) {
   if (menu.visible !== 1) return false;
+  // P2 开关关闭时菜单同步隐藏，避免前端出现不可用入口
+  if (menu.key === 'project-board' && !p2Flag('board')) return false;
   if (roleKey === 'admin') return true;
   const keys = safeJson(menu.permissionKeys, []);
   if (!keys.length) return true;

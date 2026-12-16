@@ -3335,7 +3335,14 @@ app.get(
   route((req, res) => {
     // P1 分页模式：带 page 或任一新参数时走 projects-query；只带 status 的旧链接保持旧行为
     if (isPagedQuery(req.query)) {
-      res.json(listProjects(req, req.query));
+      const payload = listProjects(req, req.query);
+      // P2b 评审：列表项并入同一 ProjectSummary，与详情/看板逐字段 0 差异
+      payload.items = payload.items.map((item) => ({
+        ...item,
+        summary: loadProjectSummary(req, item.id)?.summary ?? null
+      }));
+      payload.projects = payload.items;
+      res.json(payload);
       return;
     }
     const status = text(req.query.status);
@@ -4633,6 +4640,12 @@ app.post(
             })),
             reviewer
           );
+          // P2b 评审：变更生效后同步/清理派生里程碑（新增任务补里程碑，删除任务取消里程碑）
+          deriveMilestones(project.id, {
+            actor: reviewer,
+            actorId: req.user?.id ?? null,
+            requestId: req.auditContext?.requestId || ''
+          });
           const approvedCount = latest.filter((item) => item.decision === 'approved').length;
           const path = latest.map((item) => item.roleLabel).join(' → ');
           db.prepare(
@@ -6382,6 +6395,39 @@ app.patch(
       );
     }
     saveTaskWorkSetup(task.id, body, owners);
+    // P2b 评审：叶子任务可挂到手工里程碑，挂载变更写事件，进度仍只读
+    if (body.milestoneId !== undefined) {
+      const raw = body.milestoneId === null || body.milestoneId === '' ? null : Number(body.milestoneId);
+      let milestone = null;
+      if (raw) {
+        milestone = db
+          .prepare('SELECT * FROM projectMilestones WHERE id = ? AND projectId = ?')
+          .get(raw, task.projectId);
+        if (!milestone) throw httpError(404, '里程碑不存在', { code: 'MILESTONE_NOT_FOUND' });
+        if (milestone.status === 'cancelled') {
+          throw httpError(409, '里程碑已取消，不能挂载任务', { code: 'MILESTONE_CANCELLED' });
+        }
+        const childCount = Number(
+          db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count
+        );
+        if (childCount) {
+          throw httpError(409, '只有叶子任务可以挂到里程碑', { code: 'MILESTONE_TASK_NOT_LEAF' });
+        }
+      }
+      if ((task.milestoneId ?? null) !== raw) {
+        db.prepare('UPDATE tasks SET milestoneId = ?, updatedAt = ? WHERE id = ?').run(raw, now, task.id);
+        emitActivity({
+          scopeType: 'project',
+          scopeId: String(task.projectId),
+          projectId: task.projectId,
+          type: raw ? 'milestone.task_linked' : 'milestone.task_unlinked',
+          actor: req.actorName,
+          actorType: 'user',
+          payload: { taskId: task.id, milestoneId: raw, before: task.milestoneId ?? null },
+          createdAt: now
+        });
+      }
+    }
     // P2b：一级任务的名称/日期同步到派生里程碑（已达成/已关闭的不动）
     if (!task.parentId) {
       const synced = db

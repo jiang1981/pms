@@ -767,7 +767,8 @@ export const api = {
   },
   createManagementCheckin: (input: {
     projectId: number;
-    expectedVersion: number;
+    expectedVersion?: number;
+    expectedSnapshot?: string;
     conclusion: 'on_track' | 'at_risk' | 'off_track';
     risks?: string;
     actions?: string;
