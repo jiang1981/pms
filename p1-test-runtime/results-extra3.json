@@ -1,0 +1,17 @@
+[
+  {
+    "id": "SY-06",
+    "area": "系统管理",
+    "title": "离职交接（既有成员复测）",
+    "steps": [
+      "把任务 18 指派给既有成员邹楠",
+      "GET 影响面",
+      "offboard 到吴畏"
+    ],
+    "expected": "任务转移，账号停用",
+    "actual": "指派=200; impact openTasks=1; 交接=200 transferred={\"projects\":0,\"tasks\":1,\"approvals\":0,\"departments\":0,\"issues\":0,\"members\":0}; 任务新责任人=吴畏; status=disabled",
+    "status": "PASS",
+    "evidence": [],
+    "note": "首轮用新建账号 qa.off 指派失败（400 不是有效成员），暴露 D4；本行为既有成员复测"
+  }
+]

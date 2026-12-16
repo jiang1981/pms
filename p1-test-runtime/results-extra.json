@@ -1,0 +1,28 @@
+[
+  {
+    "id": "AU-12",
+    "area": "权限",
+    "title": "dataScope=self 成员可见范围",
+    "steps": [
+      "创建 self 角色用户",
+      "GET /api/members"
+    ],
+    "expected": "仅自己",
+    "actual": "200; 仅本人范围用户（1人）",
+    "status": "PASS",
+    "evidence": []
+  },
+  {
+    "id": "AU-13",
+    "area": "权限",
+    "title": "dataScope=departmentAndSub 成员可见范围",
+    "steps": [
+      "创建 departmentAndSub 角色用户",
+      "GET /api/members"
+    ],
+    "expected": "本部门及下级 + 自己",
+    "actual": "200; 15人，含林一=false",
+    "status": "PASS",
+    "evidence": []
+  }
+]

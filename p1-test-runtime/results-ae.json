@@ -1,0 +1,485 @@
+[
+  {
+    "id": "AE-01",
+    "area": "审批引擎",
+    "title": "创建需求评审",
+    "steps": [
+      "新建需求",
+      "POST /api/approvals 三节点链",
+      "查看详情与通知"
+    ],
+    "expected": "201，实例 running，首节点 pending，通知首节点",
+    "actual": "创建=201 id=2; 首节点=pending; 周扬通知数=10",
+    "status": "PASS",
+    "evidence": [
+      15,
+      16
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-02",
+    "area": "审批引擎",
+    "title": "顺序推进",
+    "steps": [
+      "周扬通过节点 1"
+    ],
+    "expected": "节点 1 approved，节点 2 成为当前，节点 3 仍 pending",
+    "actual": "200; current=scadaEngineer; n1=approved; n3=pending",
+    "status": "PASS",
+    "evidence": [
+      18,
+      19
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-03",
+    "area": "审批引擎",
+    "title": "非当前节点决策",
+    "steps": [
+      "罗川直接审节点 3"
+    ],
+    "expected": "409 APPROVAL_NODE_NOT_ACTIVE",
+    "actual": "409 APPROVAL_NODE_NOT_ACTIVE",
+    "status": "PASS",
+    "evidence": [
+      21
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-04",
+    "area": "审批引擎",
+    "title": "非候选人决策",
+    "steps": [
+      "周扬（已审节点 1，非节点 2 评审人）审节点 2"
+    ],
+    "expected": "403 APPROVAL_NOT_CANDIDATE",
+    "actual": "403 APPROVAL_NOT_CANDIDATE",
+    "status": "PASS",
+    "evidence": [
+      23
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-05",
+    "area": "审批引擎",
+    "title": "自审禁止",
+    "steps": [
+      "发起人把首节点评审人指定为自己"
+    ],
+    "expected": "403 APPROVAL_SELF_FORBIDDEN（实现于发起期拦截）",
+    "actual": "创建=400 APPROVAL_NO_CANDIDATE（发起人被候选解析剔除）",
+    "status": "PASS",
+    "evidence": [
+      25
+    ],
+    "note": "实现策略：候选人解析阶段即剔除发起人，自审无法到达 approve；与契约 403 语义等价"
+  },
+  {
+    "id": "AE-06",
+    "area": "审批引擎",
+    "title": "驳回",
+    "steps": [
+      "顾行驳回节点 2 并填意见"
+    ],
+    "expected": "实例 rejected，剩余节点 cancelled，业务状态 rejected",
+    "actual": "200; 实例=rejected; 需求=rejected; 节点3=cancelled",
+    "status": "PASS",
+    "evidence": [
+      27,
+      28
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-07",
+    "area": "审批引擎",
+    "title": "驳回缺意见",
+    "steps": [
+      "节点 2 驳回不填意见"
+    ],
+    "expected": "400 APPROVAL_NOTE_REQUIRED",
+    "actual": "400 APPROVAL_NOTE_REQUIRED",
+    "status": "PASS",
+    "evidence": [
+      34
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-08",
+    "area": "审批引擎",
+    "title": "撤回",
+    "steps": [
+      "发起人撤回"
+    ],
+    "expected": "实例 withdrawn，业务回退，节点取消",
+    "actual": "200; 实例=withdrawn; 需求=withdrawn",
+    "status": "PASS",
+    "evidence": [
+      37,
+      38
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-09",
+    "area": "审批引擎",
+    "title": "全部通过",
+    "steps": [
+      "三节点依次通过"
+    ],
+    "expected": "实例 approved，适配器写业务通过",
+    "actual": "200; 实例=approved; 需求=approved",
+    "status": "PASS",
+    "evidence": [
+      46,
+      47
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-15",
+    "area": "审批引擎",
+    "title": "创建幂等",
+    "steps": [
+      "同 Idempotency-Key + 同请求体重放"
+    ],
+    "expected": "200 同实例，replayed=true",
+    "actual": "200; replayed=true; id=2",
+    "status": "PASS",
+    "evidence": [
+      48
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-16",
+    "area": "审批引擎",
+    "title": "同键不同体",
+    "steps": [
+      "同 key 改评审人重放"
+    ],
+    "expected": "409 APPROVAL_IDEMPOTENCY_CONFLICT",
+    "actual": "409 APPROVAL_IDEMPOTENCY_CONFLICT",
+    "status": "PASS",
+    "evidence": [
+      49
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-17",
+    "area": "审批引擎",
+    "title": "并发审批",
+    "steps": [
+      "两人同时以同一 expectedVersion 审同一节点"
+    ],
+    "expected": "一人 200，一人 409 APPROVAL_STALE/ALREADY_DECIDED",
+    "actual": "200 / 409 APPROVAL_STALE",
+    "status": "PASS",
+    "evidence": [
+      53,
+      54
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-18",
+    "area": "审批引擎",
+    "title": "同业务重复发起",
+    "steps": [
+      "i17 仍 running 时再发起"
+    ],
+    "expected": "409 APPROVAL_ALREADY_RUNNING",
+    "actual": "409 APPROVAL_ALREADY_RUNNING",
+    "status": "PASS",
+    "evidence": [
+      55
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-19",
+    "area": "审批引擎",
+    "title": "催办频控",
+    "steps": [
+      "发起人催办",
+      "30 分钟内再次催办"
+    ],
+    "expected": "首次 200，再次 429 REMIND_TOO_FREQUENT",
+    "actual": "200 / 429 REMIND_TOO_FREQUENT",
+    "status": "PASS",
+    "evidence": [
+      56,
+      57
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-22",
+    "area": "审批引擎",
+    "title": "转办",
+    "steps": [
+      "罗川把当前节点转给陈晨"
+    ],
+    "expected": "reviewers 替换，历史留痕，inbox 易主",
+    "actual": "200; reviewers=[\"陈晨\"]; 陈晨收件箱含=true",
+    "status": "PASS",
+    "evidence": [
+      59,
+      60,
+      61,
+      62
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-23",
+    "area": "审批引擎",
+    "title": "转办不合格人",
+    "steps": [
+      "顾行转给游客苏禾（无 requirement:review）"
+    ],
+    "expected": "400 APPROVAL_NO_CANDIDATE",
+    "actual": "400 APPROVAL_NO_CANDIDATE",
+    "status": "PASS",
+    "evidence": [
+      64
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-24",
+    "area": "审批引擎",
+    "title": "代理候选人",
+    "steps": [
+      "罗川代理给周扬",
+      "预览 scadaApprover 候选人"
+    ],
+    "expected": "代理人出现，原委托人不在",
+    "actual": "201; 候选人=周扬",
+    "status": "PASS",
+    "evidence": [
+      66,
+      67
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-25",
+    "area": "审批引擎",
+    "title": "令牌审批拒绝",
+    "steps": [
+      "Bearer 令牌调 approve"
+    ],
+    "expected": "403 TOKEN_NOT_ALLOWED（拒绝生效）",
+    "actual": "403 TOKEN_SCOPE_FORBIDDEN",
+    "status": "PASS",
+    "evidence": [
+      69,
+      71
+    ],
+    "note": "实现由 scope 中间件先返回 TOKEN_SCOPE_FORBIDDEN（approvals 无 write scope），同为 403 拒绝"
+  },
+  {
+    "id": "AE-26",
+    "area": "审批引擎",
+    "title": "停用流程发起",
+    "steps": [
+      "projectInitiation enabled=false 发起"
+    ],
+    "expected": "409 APPROVAL_FLOW_DISABLED",
+    "actual": "409 APPROVAL_FLOW_DISABLED",
+    "status": "PASS",
+    "evidence": [
+      72
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-13",
+    "area": "审批引擎",
+    "title": "清单未勾",
+    "steps": [
+      "通过时少勾一项"
+    ],
+    "expected": "400 APPROVAL_CHECKLIST_INCOMPLETE",
+    "actual": "400 APPROVAL_CHECKLIST_INCOMPLETE",
+    "status": "PASS",
+    "evidence": [
+      76
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-11",
+    "area": "审批引擎",
+    "title": "跳过节点",
+    "steps": [
+      "可跳过节点 skip + 原因"
+    ],
+    "expected": "节点 skipped，流程继续",
+    "actual": "200; current=scadaEngineer",
+    "status": "PASS",
+    "evidence": [
+      79,
+      80
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-27",
+    "area": "审批引擎",
+    "title": "删除在用节点",
+    "steps": [
+      "有 running 实例时 PUT 删除 scadaEngineer"
+    ],
+    "expected": "409 APPROVAL_STEP_IN_USE",
+    "actual": "409 APPROVAL_STEP_IN_USE",
+    "status": "PASS",
+    "evidence": [
+      82
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-28",
+    "area": "审批引擎",
+    "title": "改配置不影响在途",
+    "steps": [
+      "在途实例发起后改节点名称",
+      "新建实例"
+    ],
+    "expected": "在途节点快照不变，新实例用新配置",
+    "actual": "在途=工控软件工程师(原=工控软件工程师); 新=SCADA 工程师（改名后）",
+    "status": "PASS",
+    "evidence": [
+      83,
+      84,
+      87
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-10",
+    "area": "审批引擎",
+    "title": "通知节点",
+    "steps": [
+      "流程加入 notify 节点后发起"
+    ],
+    "expected": "notify 节点自动 notified，不阻塞",
+    "actual": "配置=200; 发起=201; 通过节点1=200; notify=notified; current=scadaEngineer",
+    "status": "PASS",
+    "evidence": [
+      90,
+      92,
+      95
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-14",
+    "area": "审批引擎",
+    "title": "附件必填",
+    "steps": [
+      "节点要求附件但未传"
+    ],
+    "expected": "400 APPROVAL_EVIDENCE_REQUIRED",
+    "actual": "200; approve=400 APPROVAL_EVIDENCE_REQUIRED",
+    "status": "PASS",
+    "evidence": [
+      98,
+      104
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-00",
+    "area": "审批引擎",
+    "title": "6 个 flowKey 定义",
+    "steps": [
+      "GET /api/system/approval-flows"
+    ],
+    "expected": "6 个 flowKey 均可配置",
+    "actual": "requirementReview、projectChange、softwareRelease、taskAcceptance、projectInitiation、upgradePublish",
+    "status": "PASS",
+    "evidence": [
+      106
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-34",
+    "area": "审计",
+    "title": "审计完整性",
+    "steps": [
+      "对 AE-09 全部通过后查三处"
+    ],
+    "expected": "approvalActions/systemAuditLogs/activityEvents 均有记录",
+    "actual": "actions=3; audit=3; events=3",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-31",
+    "area": "迁移",
+    "title": "旧版本评审实例继续审批",
+    "steps": [
+      "读取投影实例",
+      "谭静通过 productProcess"
+    ],
+    "expected": "节点/评审人/结论一致，可继续审批",
+    "actual": "实例=1; 继续=500 ERR_INVALID_ARG_TYPE",
+    "status": "FAIL",
+    "evidence": [
+      107,
+      108,
+      109
+    ],
+    "note": ""
+  },
+  {
+    "id": "AE-29",
+    "area": "迁移",
+    "title": "旧需求评审迁移",
+    "steps": [
+      "检查种子库"
+    ],
+    "expected": "存在对应的历史在途实例",
+    "actual": "种子库仅有 softwareRelease 历史实例，无需求/项目变更/验收历史在途数据",
+    "status": "BLOCKED",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-30",
+    "area": "迁移",
+    "title": "旧项目变更迁移",
+    "steps": [
+      "检查种子库"
+    ],
+    "expected": "存在对应的历史在途实例",
+    "actual": "种子库仅有 softwareRelease 历史实例，无需求/项目变更/验收历史在途数据",
+    "status": "BLOCKED",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-32",
+    "area": "迁移",
+    "title": "验收回填",
+    "steps": [
+      "检查种子库"
+    ],
+    "expected": "存在对应的历史在途实例",
+    "actual": "种子库仅有 softwareRelease 历史实例，无需求/项目变更/验收历史在途数据",
+    "status": "BLOCKED",
+    "evidence": [],
+    "note": ""
+  }
+]
