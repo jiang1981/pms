@@ -97,35 +97,63 @@ if (Object.keys(dump).length) {
   report.push(`已导出有数据的新表：${file}`);
 }
 
-// 2. 只删除空的新表
+// 2. 回滚前备份（M10）：checkpoint 后复制并校验可打开
+const backupDir = path.join(dataDir, 'backups');
+fs.mkdirSync(backupDir, { recursive: true });
+const backupFile = path.join(backupDir, `pms-pre-rollback-${stamp}.db`);
+try {
+  exec('PRAGMA wal_checkpoint(TRUNCATE)');
+} catch {
+  /* 非 WAL 或驱动不支持时忽略 */
+}
+fs.copyFileSync(dbFile, backupFile);
+report.push(`回滚前备份：${backupFile}（${fs.statSync(backupFile).size} 字节）`);
+
+// 3. 删除空新表 + dataScope/标记回滚：整体一个事务，异常回滚
 const dropped = [];
 const kept = [];
-for (const table of [...NEW_TABLES].reverse()) {
-  let count = null;
+exec('BEGIN IMMEDIATE');
+try {
+  for (const table of [...NEW_TABLES].reverse()) {
+    let count = null;
+    try {
+      count = Number(all(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count || 0);
+    } catch {
+      continue;
+    }
+    if (count === 0) {
+      exec(`DROP TABLE IF EXISTS ${table}`);
+      dropped.push(table);
+    } else {
+      kept.push(`${table}(${count})`);
+    }
+  }
+  report.push(`删除空新表：${dropped.length ? dropped.join(', ') : '无'}`);
+  report.push(`保留有数据新表（切回 legacy 读写，不反写旧表）：${kept.length ? kept.join(', ') : '无'}`);
+
+  // 恢复旧 dataScope 映射（project→involved；self 保持）
+  exec("UPDATE systemRoles SET dataScope = 'involved' WHERE dataScope = 'project'");
+  report.push('dataScope 已回滚：project → involved（self/department/all 保持）');
+
+  // 菜单恢复为只读：仅删除 P1 标记，不重建菜单
+  exec("DELETE FROM schemaMeta WHERE key IN ('p1.system','p1.approval','p1.tokens')");
+  report.push('已清除 p1.schemaMeta 标记；下次启动可按需重新迁移');
+  exec('COMMIT');
+} catch (error) {
   try {
-    count = Number(all(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count || 0);
+    exec('ROLLBACK');
   } catch {
-    continue;
+    /* 保留原始错误 */
   }
-  if (count === 0) {
-    exec(`DROP TABLE IF EXISTS ${table}`);
-    dropped.push(table);
-  } else {
-    kept.push(`${table}(${count})`);
-  }
+  report.push(`回滚失败已整体回滚：${error?.message || error}`);
+  console.error(report.join('\n'));
+  const failedReport = path.join(dataDir, `p1-rollback-${stamp}.txt`);
+  fs.writeFileSync(failedReport, `${report.join('\n')}\n`);
+  process.exit(3);
 }
-report.push(`删除空新表：${dropped.length ? dropped.join(', ') : '无'}`);
-report.push(`保留有数据新表（切回 legacy 读写，不反写旧表）：${kept.length ? kept.join(', ') : '无'}`);
-
-// 3. 恢复旧 dataScope 映射（project→involved；self 保持）
-exec("UPDATE systemRoles SET dataScope = 'involved' WHERE dataScope = 'project'");
-report.push('dataScope 已回滚：project → involved（self/department/all 保持）');
-
-// 4. 菜单恢复为只读：仅删除 P1 标记，不重建菜单
-exec("DELETE FROM schemaMeta WHERE key IN ('p1.system','p1.approval','p1.tokens')");
-report.push('已清除 p1.schemaMeta 标记；下次启动可按需重新迁移');
 
 report.push('回滚完成。请使用 PMS_APPROVAL_ENGINE=legacy 启动；旧审批 URL 继续可用。');
+report.push('回滚后必须核对：1) 旧表评审节点/结论齐全；2) 角色 dataScope 与菜单显示符合预期；3) 用 legacy 启动并抽查一条在途审批。');
 
 const reportFile = path.join(dataDir, `p1-rollback-${stamp}.txt`);
 fs.writeFileSync(reportFile, `${report.join('\n')}\n`);

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, notify } from './db.js';
+import { db } from './db.js';
 import { safeJson } from './domain.js';
 import { sha256 } from './password.js';
 import { httpError, text } from './validate.js';
@@ -20,6 +20,23 @@ import { defaultSteps as legacyDefaultSteps } from './flow-config.js';
 const DAY_MS = 24 * 3600 * 1000;
 const MAX_CANDIDATES = 20;
 const REMIND_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * flowKey ↔ bizType 白名单（B1）：创建实例只接受目录内的合法组合，
+ * 防止把“需求评审”套到版本等其它业务实体上写回通过态。
+ */
+export const FLOW_BIZ_TYPES = {
+  requirementReview: ['requirement', 'requirementChange'],
+  projectChange: ['projectChange'],
+  softwareRelease: ['softwareVersion'],
+  taskAcceptance: ['taskAcceptance'],
+  projectInitiation: ['project'],
+  upgradePublish: ['upgradeRelease']
+};
+
+export function allowedBizTypesOf(flowKey) {
+  return FLOW_BIZ_TYPES[flowKey] || [];
+}
 
 function nowIso() {
   return new Date().toISOString();
@@ -291,6 +308,7 @@ export function saveFlow(flowKey, input, ctx = {}) {
   const before = flowViewOf(row, loadFlowSteps(flowKey, { activeOnly: false }));
   const stamp = nowIso();
   const nextVersion = Number(row.version) + 1;
+  let legacyMirror = null;
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
@@ -335,8 +353,8 @@ export function saveFlow(flowKey, input, ctx = {}) {
       payload: { version: nextVersion, steps: steps.map((step) => step.stepKey) },
       createdAt: stamp
     });
-    // 旧审批流配置表同步，保证灰度期旧页面/旧链路读到同一份定义
-    mirrorToLegacyFlow(flowKey, steps, stamp);
+    // 旧审批流配置表同步：只在新旧 stepKey 集合一致时镜像，否则保留旧配置（I3）
+    legacyMirror = mirrorToLegacyFlow(flowKey, steps, stamp);
     db.exec('COMMIT');
   } catch (error) {
     try {
@@ -346,14 +364,36 @@ export function saveFlow(flowKey, input, ctx = {}) {
     }
     throw error;
   }
-  return getFlow(flowKey);
+  return { flow: getFlow(flowKey).flow, legacyMirror };
 }
 
+function legacyStepKeys(alias) {
+  return new Set(
+    db
+      .prepare('SELECT stepKey FROM systemFlowSteps WHERE flowKey = ?')
+      .all(alias)
+      .map((row) => row.stepKey)
+  );
+}
+
+/**
+ * 旧配置镜像（I3）：只在新旧 stepKey 集合完全一致时重写 systemFlowSteps；
+ * 集合不一致说明旧链路在途节点仍绑定旧节点键，此时保留旧配置并返回 skipped，
+ * 避免旧流程节点取不到定义、清单校验被静默跳过。
+ */
 function mirrorToLegacyFlow(flowKey, steps, stamp) {
-  const legacyKey = Object.entries(FLOW_CATALOG).find(([key]) => key === flowKey)?.[0];
-  if (!legacyKey) return;
+  if (!FLOW_CATALOG[flowKey]) return { status: 'no-legacy' };
   const alias = { requirementReview: 'requirement', softwareRelease: 'softwareRelease', projectChange: 'projectChange' }[flowKey];
-  if (!alias) return;
+  if (!alias) return { status: 'no-legacy' };
+  const current = legacyStepKeys(alias);
+  if (!current.size) return { status: 'no-legacy' };
+  const next = new Set(steps.map((step) => step.stepKey));
+  if (current.size !== next.size || [...current].some((key) => !next.has(key))) {
+    return {
+      status: 'skipped',
+      reason: '旧链路节点集合与当前配置不一致，已保留旧审批流配置'
+    };
+  }
   db.prepare('DELETE FROM systemFlowSteps WHERE flowKey = ?').run(alias);
   const insert = db.prepare(
     `INSERT INTO systemFlowSteps
@@ -380,6 +420,7 @@ function mirrorToLegacyFlow(flowKey, steps, stamp) {
       stamp
     );
   });
+  return { status: 'mirrored' };
 }
 
 export function resetFlow(flowKey, ctx = {}) {
@@ -511,7 +552,10 @@ export function resolveCandidates(step, ctx = {}) {
   } else if (source === 'initiator') {
     names = ctx.initiator ? [ctx.initiator] : [];
   } else {
-    names = unique([...(ctx.reviewers || []), ...(step.defaultReviewers || [])]);
+    // specified（B1）：发起时必须显式传评审人，创建路径不再回退 defaultReviewers；
+    // 仅预览候选（useDefaults !== false）时把默认人作为建议展示。
+    const explicit = unique(ctx.reviewers || []);
+    names = ctx.useDefaults === false ? explicit : unique([...explicit, ...(step.defaultReviewers || [])]);
   }
 
   const excluding = new Set(ctx.excluding || []);
@@ -911,11 +955,28 @@ function isDepartmentManagerOf(actor, departmentId) {
   return departmentManagerName(id) === actor.name;
 }
 
+function isActiveDelegateOf(actorName, delegatorName, flowKey) {
+  if (!actorName || !delegatorName) return false;
+  const stamp = nowIso();
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM approvalDelegations
+         WHERE active = 1 AND startAt <= ? AND endAt >= ? AND delegate = ? AND delegator = ?
+           AND (flowKey IS NULL OR flowKey = '' OR flowKey = ?)`
+      )
+      .get(stamp, stamp, actorName, delegatorName, String(flowKey || ''))
+  );
+}
+
 function canViewInstance(actor, row) {
   if (!actor?.name) return false;
   if ((actor.permissions || []).includes('system:flow')) return true;
   if (row.initiator === actor.name) return true;
-  if (reviewerNamesOf(row.id).includes(actor.name)) return true;
+  const reviewers = reviewerNamesOf(row.id);
+  if (reviewers.includes(actor.name)) return true;
+  // 代理期内的被委托人继承委托人的实例可见性（I10）
+  if (reviewers.some((name) => isActiveDelegateOf(actor.name, name, row.flowKey))) return true;
   if (isDepartmentManagerOf(actor, row.departmentId)) return true;
   const adapter = adapterOf(row.bizType);
   if (!adapter) return false;
@@ -948,9 +1009,17 @@ function currentNodeOf(instanceId) {
 
 function notifyApproval({ recipients, kind, title, body, link, actor = 'system' }) {
   const targets = unique(recipients).filter((name) => name && name !== actor);
-  for (const recipient of targets) {
-    notify({ kind, title, body, recipient, sender: actor, link: link || '' });
-  }
+  if (!targets.length) return 0;
+  // 审批通知同时生产站内与发件箱（I4）：未接通外发通道由发件箱重试/死信兜底
+  dispatchNotification({
+    recipients: targets,
+    channels: ['inbox', 'im'],
+    kind,
+    title,
+    body,
+    sender: actor,
+    link: link || ''
+  });
   return targets.length;
 }
 
@@ -968,6 +1037,24 @@ function snapshotOf(flowRow, steps) {
   };
 }
 
+/** 节点顺序与定义合法性：sequence 递增、stepKey 唯一、审批节点必须有名称（B1） */
+function assertStepDefinitionOrder(steps) {
+  const seen = new Set();
+  let last = 0;
+  for (const step of steps) {
+    if (seen.has(step.stepKey)) {
+      throw fail(400, 'APPROVAL_FLOW_INVALID', `流程定义中节点「${step.stepKey}」重复`);
+    }
+    seen.add(step.stepKey);
+    const sequence = Number(step.sequence);
+    if (!Number.isInteger(sequence) || sequence <= last) {
+      throw fail(400, 'APPROVAL_FLOW_INVALID', '流程节点顺序不连续，请重新保存审批流');
+    }
+    last = sequence;
+    if (!text(step.label)) throw fail(400, 'APPROVAL_FLOW_INVALID', '流程节点名称不能为空');
+  }
+}
+
 /**
  * 创建实例（A6）。业务入口可以复用同一实现，chain 来自流程定义；
  * 请求必须覆盖定义中的全部 active 节点且顺序一致。
@@ -980,10 +1067,18 @@ export function createInstance(input, ctx = {}) {
   if (Number(flowRow.enabled) !== 1) throw fail(409, 'APPROVAL_FLOW_DISABLED', '该审批流已停用');
   const steps = loadFlowSteps(flowKey);
   if (!steps.length) throw fail(400, 'APPROVAL_FLOW_INVALID', '审批流还没有配置节点');
+  assertStepDefinitionOrder(steps);
   const bizType = text(input?.bizType) || flowRow.bizType;
   const bizId = Number(input?.bizId);
   if (!bizType || !Number.isInteger(bizId) || bizId <= 0) {
     throw fail(400, 'VALIDATION_ERROR', 'bizType 与 bizId 必填');
+  }
+  const allowedBizTypes = allowedBizTypesOf(flowKey);
+  if (!allowedBizTypes.length) {
+    throw fail(400, 'APPROVAL_FLOW_INVALID', `审批流「${flowRow.label}」未登记业务类型`);
+  }
+  if (!allowedBizTypes.includes(bizType)) {
+    throw fail(400, 'APPROVAL_BIZ_MISMATCH', `审批流「${flowRow.label}」不能用于业务类型 ${bizType}`);
   }
   const adapter = adapterOf(bizType);
   if (!adapter) throw fail(400, 'NOT_FOUND', `不支持的业务类型：${bizType}`);
@@ -991,8 +1086,9 @@ export function createInstance(input, ctx = {}) {
   const projectId = input?.projectId ?? biz.projectId ?? null;
   const departmentId =
     input?.departmentId ?? biz.departmentId ?? ctx.actor?.departmentId ?? null;
-  const initiator = text(input?.initiator) || ctx.actor?.name || '';
-  if (!initiator) throw fail(400, 'VALIDATION_ERROR', '缺少发起人');
+  // 发起人只取会话身份（B1）：请求体里的 initiator 一律忽略，避免伪造他人发起
+  const initiator = text(ctx.actor?.name);
+  if (!initiator) throw fail(401, 'UNAUTHORIZED', '缺少登录身份，无法发起审批');
 
   const requested = Array.isArray(input?.nodes) ? input.nodes : [];
   if (requested.length !== steps.length) {
@@ -1019,7 +1115,8 @@ export function createInstance(input, ctx = {}) {
       departmentId,
       initiator,
       reviewers: Array.isArray(node.reviewers) ? node.reviewers : [],
-      excluding: excluded
+      excluding: excluded,
+      useDefaults: false
     });
     if (!candidates.length) {
       throw fail(400, 'APPROVAL_NO_CANDIDATE', `节点「${step.label}」没有可用评审人`);
@@ -1034,6 +1131,15 @@ export function createInstance(input, ctx = {}) {
       skipped,
       skipReason: text(node.skipReason)
     });
+  }
+
+  const approvalNodesInChain = chain.filter((item) => item.step.nodeType === 'approval');
+  if (!approvalNodesInChain.length) {
+    throw fail(400, 'APPROVAL_FLOW_INVALID', '审批流至少需要一个审批节点');
+  }
+  if (approvalNodesInChain.every((item) => item.skipped)) {
+    // 禁止“发起即通过”：全部审批节点被跳过会绕过内控
+    throw fail(400, 'APPROVAL_STATE_INVALID', '至少保留一个需要审批的节点，不能全部跳过');
   }
 
   const hash = requestHashOf({
@@ -1173,6 +1279,24 @@ export function createInstance(input, ctx = {}) {
     } catch {
       /* 保留原始错误 */
     }
+    // 并发创建撞唯一索引（M4）：回读已有实例并返回明确错误码
+    if (String(error?.message || '').includes('UNIQUE constraint')) {
+      const raced = db
+        .prepare("SELECT * FROM approvalInstances WHERE flowKey = ? AND bizType = ? AND bizId = ? AND status = 'running'")
+        .get(flowKey, bizType, bizId);
+      if (raced) {
+        throw fail(409, 'APPROVAL_ALREADY_RUNNING', '该业务单据已有进行中的审批', {
+          instanceId: raced.id,
+          instance: instanceView(raced)
+        });
+      }
+      const sameKey = db
+        .prepare('SELECT * FROM approvalInstances WHERE flowKey = ? AND bizType = ? AND bizId = ? AND idempotencyKey = ?')
+        .get(flowKey, bizType, bizId, idempotencyKey);
+      if (sameKey) {
+        throw fail(409, 'APPROVAL_IDEMPOTENCY_CONFLICT', '同一幂等键已被并发提交', { instanceId: sameKey.id });
+      }
+    }
     throw error;
   }
   return {
@@ -1306,8 +1430,17 @@ function finishInstance(instanceId, status, ctx = {}) {
     const node = db
       .prepare('SELECT * FROM approvalNodes WHERE instanceId = ? AND status IN (?, ?, ?) ORDER BY sequence DESC LIMIT 1')
       .get(instanceId, 'approved', 'rejected', 'skipped');
-    if (status === 'approved') adapter.onApproved(instance, biz, node ? nodeView(node) : null);
-    if (status === 'rejected') adapter.onRejected(instance, biz, node ? nodeView(node) : null, ctx.note || '');
+    // 用更新后的实例调用适配器，business.reviewer 必须落真实决策人（I5）
+    const finished = {
+      ...instance,
+      status,
+      currentStepKey: null,
+      finishedAt: stamp,
+      finishedBy: ctx.actor || 'system',
+      finishNote: ctx.note || ''
+    };
+    if (status === 'approved') adapter.onApproved(finished, biz, node ? nodeView(node) : null);
+    if (status === 'rejected') adapter.onRejected(finished, biz, node ? nodeView(node) : null, ctx.note || '');
   }
   const type = status === 'approved' ? 'approval.approved' : status === 'rejected' ? 'approval.rejected' : 'approval.withdrawn';
   emitActivity({
@@ -1377,6 +1510,27 @@ function actionReplay(instance, requestId) {
     .get(instance.id, requestId);
 }
 
+/**
+ * 当前账号在该节点上的有效评审身份（I10）：
+ * 直接评审人，或代理期内被委托人（返回 delegator 供审计留痕）。
+ */
+function reviewerIdentity(instance, node, actorName) {
+  const reviewers = parse(node.reviewers, []);
+  if (!actorName || !reviewers.length) return null;
+  if (reviewers.includes(actorName)) return { name: actorName, delegatedFrom: '' };
+  const stamp = nowIso();
+  const row = db
+    .prepare(
+      `SELECT delegator FROM approvalDelegations
+       WHERE active = 1 AND startAt <= ? AND endAt >= ? AND delegate = ?
+         AND (flowKey IS NULL OR flowKey = '' OR flowKey = ?)
+         AND delegator IN (${reviewers.map(() => '?').join(',')})
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(stamp, stamp, actorName, String(instance.flowKey || ''), ...reviewers);
+  return row ? { name: actorName, delegatedFrom: row.delegator } : null;
+}
+
 /** 通过 / 驳回 / 跳过（A10–A12） */
 export function decide(instanceId, action, payload = {}, ctx = {}) {
   const requestId = ensureIdempotencyKey(payload?.idempotencyKey);
@@ -1415,9 +1569,15 @@ export function decide(instanceId, action, payload = {}, ctx = {}) {
   if (!current || current.id !== node.id) throw fail(409, 'APPROVAL_NODE_NOT_ACTIVE', '不是当前审批节点');
   if (node.status !== 'pending') throw fail(409, 'APPROVAL_ALREADY_DECIDED', '该节点已决策');
   const reviewers = parse(node.reviewers, []);
-  if (!reviewers.includes(ctx.actor?.name)) throw fail(403, 'APPROVAL_NOT_CANDIDATE', '你不是该节点的评审人');
-  const flow = loadFlowRow(row.flowKey) || { allowSelfApprove: 0, allowSkip: 0 };
-  if (row.initiator === ctx.actor?.name && Number(flow.allowSelfApprove) !== 1) {
+  const identity = reviewerIdentity(row, node, ctx.actor?.name);
+  if (!identity) throw fail(403, 'APPROVAL_NOT_CANDIDATE', '你不是该节点的评审人');
+  // 自审判定读实例快照，避免改配置放宽/收紧在途实例（M3）
+  const snapshot = parse(row.snapshot, {});
+  const allowSelfApprove =
+    snapshot.allowSelfApprove === undefined ? Number(loadFlowRow(row.flowKey)?.allowSelfApprove) === 1 : Boolean(snapshot.allowSelfApprove);
+  const allowSkip =
+    snapshot.allowSkip === undefined ? Number(loadFlowRow(row.flowKey)?.allowSkip) === 1 : Boolean(snapshot.allowSkip);
+  if (row.initiator === ctx.actor?.name && !allowSelfApprove) {
     throw fail(403, 'APPROVAL_SELF_FORBIDDEN', '不能审批自己发起的单据');
   }
   const step = stepOf(row, node.stepKey) || {};
@@ -1427,7 +1587,7 @@ export function decide(instanceId, action, payload = {}, ctx = {}) {
   const note = text(payload?.note);
   if (action === 'reject' && note.length < 2) throw fail(400, 'APPROVAL_NOTE_REQUIRED', '驳回必须填写意见');
   if (action === 'skip') {
-    if (!step.skippable || Number(flow.allowSkip) !== 1) throw fail(409, 'APPROVAL_STATE_INVALID', '该节点不允许跳过');
+    if (!step.skippable || !allowSkip) throw fail(409, 'APPROVAL_STATE_INVALID', '该节点不允许跳过');
     if (text(payload?.reason).length < 2) throw fail(400, 'APPROVAL_NOTE_REQUIRED', '跳过必须填写原因');
   }
   if (action === 'approve') validateChecklistAndEvidence(step, payload);
@@ -1461,7 +1621,7 @@ export function decide(instanceId, action, payload = {}, ctx = {}) {
       actor: ctx.actor?.name || '',
       actorType: 'user',
       note: note || text(payload?.reason),
-      payload: { stepKey: node.stepKey, checklist: payload?.checklist || [] },
+      payload: { stepKey: node.stepKey, checklist: payload?.checklist || [], delegatedFrom: identity.delegatedFrom || '' },
       requestId,
       ip: ctx.ip || '',
       createdAt: stamp
@@ -1818,7 +1978,8 @@ export function transfer(instanceId, payload = {}, ctx = {}) {
   const current = currentNodeOf(row.id);
   if (!current || current.id !== node.id) throw fail(409, 'APPROVAL_NODE_NOT_ACTIVE', '不是当前审批节点');
   const reviewers = parse(node.reviewers, []);
-  if (!reviewers.includes(ctx.actor?.name)) throw fail(403, 'APPROVAL_NOT_CANDIDATE', '你不是该节点的评审人');
+  const identity = reviewerIdentity(row, node, ctx.actor?.name);
+  if (!identity) throw fail(403, 'APPROVAL_NOT_CANDIDATE', '你不是该节点的评审人');
   const already = db.prepare("SELECT id FROM approvalActions WHERE nodeId = ? AND action = 'transfer'").get(node.id);
   if (already) throw fail(409, 'APPROVAL_TRANSFER_LIMIT', '同一节点只能转办一次');
   const to = text(payload?.to);
@@ -1911,8 +2072,9 @@ export function transfer(instanceId, payload = {}, ctx = {}) {
 
 function capabilityOf(actor, row, nodes) {
   const current = currentNodeOf(row.id);
-  const reviewers = current ? parse(current.reviewers, []) : [];
-  const isReviewer = Boolean(actor?.name && reviewers.includes(actor.name));
+  // 代理期内被委托人同样具备评审能力（I10）
+  const identity = current ? reviewerIdentity(row, current, actor?.name) : null;
+  const isReviewer = Boolean(identity);
   const isInitiator = row.initiator === actor?.name;
   const isAdmin = (actor?.permissions || []).includes('system:flow');
   const step = current ? stepOf(row, current.stepKey) || {} : {};
@@ -1958,9 +2120,16 @@ function scopeClause(actor) {
     .map((row) => row.id);
   const clauses = [
     'i.initiator = ?',
-    'EXISTS (SELECT 1 FROM approvalNodeReviewers r JOIN approvalNodes n ON n.id = r.nodeId WHERE n.instanceId = i.id AND r.userName = ?)'
+    'EXISTS (SELECT 1 FROM approvalNodeReviewers r JOIN approvalNodes n ON n.id = r.nodeId WHERE n.instanceId = i.id AND r.userName = ?)',
+    // 代理期内被委托人可见委托人参与过的实例（I10）
+    `EXISTS (SELECT 1 FROM approvalNodeReviewers r2 JOIN approvalNodes n2 ON n2.id = r2.nodeId
+             JOIN approvalDelegations d ON d.delegator = r2.userName AND d.active = 1
+               AND d.startAt <= ? AND d.endAt >= ? AND d.delegate = ?
+               AND (d.flowKey IS NULL OR d.flowKey = '' OR d.flowKey = i.flowKey)
+             WHERE n2.instanceId = i.id)`
   ];
-  const args = [actor?.name || '', actor?.name || ''];
+  const nowStamp = nowIso();
+  const args = [actor?.name || '', actor?.name || '', nowStamp, nowStamp, actor?.name || ''];
   if (managed.length) {
     clauses.push(`i.departmentId IN (${managed.map(() => '?').join(',')})`);
     args.push(...managed);
@@ -2040,14 +2209,21 @@ export function listInstances(query = {}, actor = {}) {
 export function inbox(actor, query = {}) {
   const page = Math.max(1, Number(query.page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
+  const stamp = nowIso();
   const where = [
     "i.status = 'running'",
     "n.status = 'pending'",
     "n.nodeType = 'approval'",
     'n.stepKey = i.currentStepKey',
-    'r.userName = ?'
+    // 直接评审人或代理期内的被委托人（I10）；已转办的历史行不计入待办
+    `(r.userName = ? OR EXISTS (
+        SELECT 1 FROM approvalDelegations d
+        WHERE d.active = 1 AND d.startAt <= ? AND d.endAt >= ? AND d.delegate = ?
+          AND d.delegator = r.userName AND (d.flowKey IS NULL OR d.flowKey = '' OR d.flowKey = i.flowKey)
+      ))`,
+    "COALESCE(r.source, 'resolved') <> 'transferred'"
   ];
-  const args = [actor?.name || ''];
+  const args = [actor?.name || '', stamp, stamp, actor?.name || ''];
   if (query.flowKey) {
     where.push('i.flowKey = ?');
     args.push(text(query.flowKey));
@@ -2058,7 +2234,7 @@ export function inbox(actor, query = {}) {
     JOIN approvalInstances i ON i.id = n.instanceId`;
   const total = db.prepare(`SELECT COUNT(*) AS c ${base} ${clause}`).get(...args).c;
   const rows = db
-    .prepare(`SELECT i.*, n.id AS nodeId, n.label AS nodeLabel, n.stepKey AS nodeStep, n.sequence AS nodeSeq, n.dueAt AS nodeDueAt ${base} ${clause} ORDER BY i.createdAt DESC, i.id DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT i.*, n.id AS nodeId, n.label AS nodeLabel, n.stepKey AS nodeStep, n.sequence AS nodeSeq, n.dueAt AS nodeDueAt, r.userName AS reviewerName ${base} ${clause} ORDER BY i.createdAt DESC, i.id DESC LIMIT ? OFFSET ?`)
     .all(...args, pageSize, (page - 1) * pageSize);
   return {
     items: rows.map((row) => ({
@@ -2067,6 +2243,8 @@ export function inbox(actor, query = {}) {
       currentNode: { stepKey: row.nodeStep, label: row.nodeLabel, sequence: row.nodeSeq },
       dueAt: row.nodeDueAt || null,
       overdue: Boolean(row.nodeDueAt && Date.parse(row.nodeDueAt) < Date.now()),
+      delegated: row.reviewerName !== actor?.name,
+      delegatedFrom: row.reviewerName !== actor?.name ? row.reviewerName : '',
       waitingHours: Math.max(
         0,
         Math.round(((Date.now() - Date.parse(row.startedAt || row.createdAt)) / 3600000) * 10) / 10

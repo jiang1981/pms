@@ -387,7 +387,7 @@ function writeAction({ instanceId, nodeId = null, action, actor = 'system', acto
          AND createdAt = ? LIMIT 1`
     )
     .get(instanceId, action, nodeId ?? 0, createdAt || '');
-  if (exists) return;
+  if (exists) return false;
   db.prepare(
     `INSERT INTO approvalActions (instanceId, nodeId, action, actor, actorType, note, payload, requestId, ip, createdAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
@@ -402,6 +402,7 @@ function writeAction({ instanceId, nodeId = null, action, actor = 'system', acto
     String(requestId || ''),
     createdAt || nowIso()
   );
+  return true;
 }
 
 function replaceNodes(instanceId, nodes) {
@@ -474,7 +475,25 @@ function replaceNodes(instanceId, nodes) {
  * 把一份旧业务单据投影成统一实例；已存在则更新状态与节点。
  * 返回实例 id。terminal 实例遇到重新发起（旧链重建）时新建一条 attempt。
  */
-export function projectLegacyBundle(bundle) {
+export function projectLegacyBundle(bundle, options = {}) {
+  if (!bundle || !bundle.nodes.length) return null;
+  if (options.transaction === false) return projectLegacyBundleInner(bundle);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const instanceId = projectLegacyBundleInner(bundle);
+    db.exec('COMMIT');
+    return instanceId;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* 保留原始错误 */
+    }
+    throw error;
+  }
+}
+
+function projectLegacyBundleInner(bundle) {
   if (!bundle || !bundle.nodes.length) return null;
   const latest = db
     .prepare(
@@ -595,24 +614,81 @@ export function projectLegacyBundle(bundle) {
   return instanceId;
 }
 
-/** 迁移入口：投影全部历史实例，返回统计 */
-export function projectAllLegacyInstances() {
+/**
+ * 迁移入口：投影全部历史实例，返回统计。
+ * 处于迁移事务中时传 transaction:false；strict=true 时不再吞异常，
+ * 聚合失败清单抛出，让调用方回滚并拒绝启动（I2）。
+ */
+export function projectAllLegacyInstances({ transaction = false, strict = false } = {}) {
   const stats = {};
+  const failures = [];
   for (const bizType of Object.keys(BUNDLES)) {
     let count = 0;
     for (const id of legacyBusinessIds(bizType)) {
       const bundle = legacyBundle(bizType, id);
       if (!bundle) continue;
       try {
-        projectLegacyBundle(bundle);
+        projectLegacyBundle(bundle, { transaction });
         count += 1;
       } catch (error) {
+        failures.push({ bizType, bizId: id, message: error?.message || String(error) });
+        if (strict) continue;
         console.warn(`[p1] 旧链路投影失败 ${bizType}#${id}：${error?.message || error}`);
       }
     }
     stats[bizType] = count;
   }
+  if (strict && failures.length) {
+    const summary = failures.map((item) => `${item.bizType}#${item.bizId}：${item.message}`).join('；');
+    throw new Error(`旧链路投影失败 ${failures.length} 条：${summary}`);
+  }
   return stats;
+}
+
+/**
+ * 启动对账（I2）：逐条比较旧表与统一实例的状态/节点数/节点结论，
+ * 发现漂移（灰度期切回 unified、投影失败等）立即重投影修复。
+ */
+export function reconcileLegacyInstances({ transaction = false, strict = false } = {}) {
+  let checked = 0;
+  let repaired = 0;
+  const failures = [];
+  for (const bizType of Object.keys(BUNDLES)) {
+    for (const id of legacyBusinessIds(bizType)) {
+      const bundle = legacyBundle(bizType, id);
+      if (!bundle) continue;
+      checked += 1;
+      const latest = db
+        .prepare('SELECT * FROM approvalInstances WHERE legacyTable = ? AND legacyId = ? ORDER BY id DESC LIMIT 1')
+        .get(bundle.legacyTable, bundle.legacyId);
+      const currentStepKey = bundle.status === 'running' ? currentStepOf(bundle.nodes) : null;
+      const nodes = latest
+        ? db.prepare('SELECT stepKey, sequence, status, decision FROM approvalNodes WHERE instanceId = ? ORDER BY sequence').all(latest.id)
+        : [];
+      const expected = bundle.nodes.map((node) => `${node.stepKey}:${node.status}`);
+      const actual = nodes.map((node) => `${node.stepKey}:${node.status}`);
+      const drifted =
+        !latest ||
+        latest.status !== bundle.status ||
+        (latest.currentStepKey || null) !== currentStepKey ||
+        expected.length !== actual.length ||
+        expected.some((value, index) => value !== actual[index]);
+      if (!drifted) continue;
+      try {
+        projectLegacyBundle(bundle, { transaction });
+        repaired += 1;
+      } catch (error) {
+        failures.push({ bizType, bizId: id, message: error?.message || String(error) });
+        if (strict) continue;
+        console.warn(`[p1] 旧链路对账失败 ${bizType}#${id}：${error?.message || error}`);
+      }
+    }
+  }
+  if (strict && failures.length) {
+    const summary = failures.map((item) => `${item.bizType}#${item.bizId}：${item.message}`).join('；');
+    throw new Error(`旧链路对账失败 ${failures.length} 条：${summary}`);
+  }
+  return { checked, repaired, failures };
 }
 
 /** 旧接口写完业务后调用：按业务实体同步统一实例 */

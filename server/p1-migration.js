@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, dataDir } from './db.js';
-import { catalogDefinitions, projectAllLegacyInstances } from './approval-legacy.js';
+import { catalogDefinitions, projectAllLegacyInstances, reconcileLegacyInstances } from './approval-legacy.js';
 
 /**
  * P1 迁移（契约 pms-p1-system-contract §3.11 / approval-engine §10）：
@@ -582,7 +582,12 @@ export function runP1Migrations() {
   let members = 0;
   let scopeChanges = 0;
   if (firstRun) {
-    projected = projectAllLegacyInstances();
+    // 迁移事务内投影：异常不再吞掉，失败整体回滚并拒绝启动（I2）
+    projected = projectAllLegacyInstances({ transaction: false, strict: true });
+  }
+  // 每次启动对账旧表与统一实例，修复灰度期漂移（切回 unified 前的一致性校验）
+  const reconcile = reconcileLegacyInstances({ transaction: false, strict: true });
+  if (firstRun) {
     members = backfillProjectMembers();
     scopeChanges = normalizeDataScopes();
   }
@@ -599,11 +604,14 @@ export function runP1Migrations() {
       '',
       `新增流程定义：${createdFlows}`,
       `旧实例投影：${JSON.stringify(projected)}`,
+      `启动对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条`,
       `项目 owner 成员行：${members}`,
       `dataScope 归一角色数：${scopeChanges}`,
       '',
       '说明：旧表与旧列全部保留；PMS_APPROVAL_ENGINE=legacy 可回滚读写。'
     ]);
+  } else if (reconcile.repaired > 0) {
+    console.log(`[p1] 旧链路对账：检查 ${reconcile.checked} 条，修复 ${reconcile.repaired} 条漂移实例`);
   }
-  return { createdFlows, projected, members, scopeChanges, firstRun };
+  return { createdFlows, projected, members, scopeChanges, firstRun, reconcile };
 }

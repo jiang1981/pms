@@ -146,15 +146,23 @@ const TOKEN_SCOPES = [
 
 const TOKEN_SCOPE_KEYS = TOKEN_SCOPES.map((scope) => scope.key);
 
-/** scope 域 → 允许的权限前缀；系统域与通配一律禁止 */
-const TOKEN_SCOPE_PERMISSION_PREFIXES = {
-  project: ['project:'],
-  issue: ['issue:'],
-  requirement: ['requirement:'],
-  software: ['software:'],
-  daily: ['daily:'],
-  workspace: ['project:', 'daily:'],
-  approvals: ['requirement:review', 'project:change:decide', 'software:review', 'approval:']
+/**
+ * scope → 必需权限（I8）：逐项显式映射，只读 scope 不能签出写权限。
+ * `approvals:read` 只需登录（审批只读不要求审批权限），空数组表示不做权限校验。
+ */
+const TOKEN_SCOPE_REQUIRED_PERMISSIONS = {
+  'project:read': ['project:viewAll', 'project:create', 'project:settings', 'project:task', 'project:checkin', 'project:change', 'project:change:decide', 'team:view'],
+  'project:write': ['project:create', 'project:settings', 'project:task', 'project:change'],
+  'requirement:read': ['requirement:create', 'requirement:review'],
+  'requirement:write': ['requirement:create'],
+  'issue:read': ['issue:create', 'issue:update'],
+  'issue:write': ['issue:create', 'issue:update'],
+  'software:read': ['software:manage', 'software:version', 'software:review', 'software:release'],
+  'software:write': ['software:manage', 'software:version'],
+  'daily:read': ['daily:write', 'daily:viewAll', 'project:checkin'],
+  'daily:write': ['daily:write'],
+  'workspace:create': ['project:task', 'project:checkin', 'daily:write'],
+  'approvals:read': []
 };
 
 const NOTIFICATION_KINDS = [
@@ -237,6 +245,30 @@ function assertAnyPermission(req, permissions) {
   const owned = effectivePermissionSet(req);
   if (permissions.some((permission) => owned.has(permission))) return;
   throw httpError(403, `角色「${req.actor?.roleLabel || '未知'}」无法访问系统设置`, { code: 'FORBIDDEN' });
+}
+
+/**
+ * 授予型接口的统一约束（B2）：可授予集合 = 操作者自身有效权限；
+ * `system:*` 权限额外要求操作者具备 `system:role`。
+ */
+function assertCanGrantPermissions(req, permissions) {
+  const wanted = Array.from(new Set((permissions || []).filter(Boolean)));
+  if (!wanted.length) return;
+  const owned = effectivePermissionSet(req);
+  const outside = wanted.filter((permission) => !owned.has(permission));
+  if (outside.length) {
+    throw httpError(403, `不能授予自己不具备的权限：${outside.join('、')}`, {
+      code: 'PERMISSION_GRANT_FORBIDDEN',
+      details: { outside }
+    });
+  }
+  const systemScoped = wanted.filter((permission) => permission.startsWith('system:'));
+  if (systemScoped.length && !owned.has('system:role')) {
+    throw httpError(403, '只有具备「角色与权限设置」权限的管理员可以授予系统权限', {
+      code: 'PERMISSION_GRANT_FORBIDDEN',
+      details: { systemScoped }
+    });
+  }
 }
 
 function isAdminPermissionSet(permissions) {
@@ -432,7 +464,17 @@ function rbacPayload() {
   };
 }
 
+function menuRolesOf(menuId) {
+  return db
+    .prepare(
+      `SELECT r.id, r.key, r.label FROM roleMenus rm JOIN systemRoles r ON r.id = rm.roleId
+       WHERE rm.menuId = ? ORDER BY r.id`
+    )
+    .all(Number(menuId));
+}
+
 function menuItem(row) {
+  const roles = menuRolesOf(row.id);
   return {
     id: row.id,
     key: row.key,
@@ -447,6 +489,11 @@ function menuItem(row) {
     sortOrder: Number(row.sortOrder) || 0,
     visible: row.visible === undefined ? true : boolOf(row.visible, true),
     status: row.status || 'active',
+    roleIds: roles.map((role) => role.id),
+    roleKeys: roles.map((role) => role.key),
+    roleLabels: roles.map((role) => role.label),
+    // 未绑定角色时只有管理员可见（menuTreeFor 对非 admin 要求 roleMenus 授权行）
+    bindingHint: roles.length ? '' : '未绑定角色，仅管理员可见',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   };
@@ -652,6 +699,22 @@ function transferOwnedWork(fromRow, toRow, scope) {
   }
 
   if (scope.includes('approvals')) {
+    // I1：决策与收件箱读取不同事实源，交接必须同时改写 approvalNodes.reviewers JSON，
+    // 否则新负责人能在收件箱看到待办但点通过会被判定为非候选人。
+    let changedNodes = 0;
+    const pendingNodes = db
+      .prepare("SELECT id, reviewers, delegatedFrom FROM approvalNodes WHERE status = 'pending'")
+      .all();
+    const updateNode = db.prepare('UPDATE approvalNodes SET reviewers = ?, delegatedFrom = ?, updatedAt = ? WHERE id = ?');
+    for (const node of pendingNodes) {
+      const reviewers = safeJson(node.reviewers, []);
+      if (!reviewers.includes(from)) continue;
+      const next = Array.from(new Set(reviewers.map((name) => (name === from ? to : name))));
+      const delegatedFrom = safeJson(node.delegatedFrom, {});
+      if (delegatedFrom[from] !== undefined && delegatedFrom[to] === undefined) delegatedFrom[to] = delegatedFrom[from];
+      updateNode.run(JSON.stringify(next), JSON.stringify(delegatedFrom), stamp, node.id);
+      changedNodes += 1;
+    }
     db.prepare(
       `INSERT OR IGNORE INTO approvalNodeReviewers (nodeId, userName, source)
        SELECT rv.nodeId, ?, rv.source FROM approvalNodeReviewers rv
@@ -664,7 +727,7 @@ function transferOwnedWork(fromRow, toRow, scope) {
          WHERE userName = ? AND nodeId IN (SELECT id FROM approvalNodes WHERE status = 'pending')`
       )
       .run(from);
-    result.approvals = Number(removed.changes || 0);
+    result.approvals = Math.max(changedNodes, Number(removed.changes || 0));
   }
 
   if (scope.includes('members')) {
@@ -812,6 +875,16 @@ router.post('/api/system/users', (req, res) => {
   const role = roleRowById(body.roleId);
   const departmentId = resolveDepartmentId(body.departmentId);
   const extraPermissions = normalizeExtraPermissions(body.extraPermissions);
+  // B2：新建账号时授予额外权限同样受“不得超出自身权限”约束
+  if (extraPermissions.length) {
+    assertPermission(req, 'system:role');
+    assertCanGrantPermissions(req, extraPermissions);
+  }
+  if (isAdminPermissionSet(knownPermissions(role.permissions)) && !effectivePermissionSet(req).has('system:role')) {
+    throw httpError(403, '只有具备「角色与权限设置」权限的管理员可以分配管理员角色', {
+      code: 'PERMISSION_GRANT_FORBIDDEN'
+    });
+  }
   const employeeId = text(body.employeeId);
   const email = text(body.email);
 
@@ -930,6 +1003,19 @@ router.patch('/api/system/users/:id', (req, res) => {
     body.extraPermissions === undefined
       ? normalizeExtraPermissions(existing.extraPermissions)
       : normalizeExtraPermissions(body.extraPermissions);
+  const beforeExtra = normalizeExtraPermissions(existing.extraPermissions);
+  const extraChanged = beforeExtra.join(',') !== extraPermissions.join(',');
+
+  // B2：角色与附加权限属于权限授予，只有 system:role 可改；自改一律禁止（含附加权限）
+  if (roleChanged || extraChanged) {
+    assertPermission(req, 'system:role');
+    if (isSelf) {
+      throw httpError(409, '不能调整当前登录账号的角色或权限，请让另一位管理员代为操作', {
+        code: 'USER_SELF_OPERATION'
+      });
+    }
+    if (extraChanged) assertCanGrantPermissions(req, extraPermissions.filter((key) => !beforeExtra.includes(key)));
+  }
 
   const staysAdmin =
     status === 'active' && isAdminPermissionSet(mergePermissionList(role.permissions, extraPermissions));
@@ -1370,6 +1456,7 @@ router.post('/api/system/roles', (req, res) => {
   if (!permissions.length) {
     throw httpError(400, '至少需要勾选一项权限', { code: 'VALIDATION_ERROR', field: 'permissions' });
   }
+  assertCanGrantPermissions(req, permissions);
 
   const inputKey = text(body.key);
   let key = inputKey;
@@ -1440,6 +1527,7 @@ router.patch('/api/system/roles/:id', (req, res) => {
 
   const added = permissions.filter((key) => !before.includes(key));
   const removed = before.filter((key) => !permissions.includes(key));
+  assertCanGrantPermissions(req, added);
   const stamp = nowIso();
   withTransaction(() => {
     db.prepare(
@@ -1499,6 +1587,7 @@ router.put('/api/system/roles/:id/permissions', (req, res) => {
 
   const added = permissions.filter((key) => !before.includes(key));
   const removed = before.filter((key) => !permissions.includes(key));
+  assertCanGrantPermissions(req, added);
   const stamp = nowIso();
   withTransaction(() => {
     db.prepare('UPDATE systemRoles SET permissions = ?, dataScope = ?, updatedAt = ? WHERE id = ?').run(
@@ -1629,6 +1718,40 @@ function menuParentExists(parentKey) {
   if (!row) throw httpError(400, `父级菜单「${parentKey}」不存在`, { code: 'VALIDATION_ERROR', field: 'parentKey' });
 }
 
+/**
+ * 菜单角色绑定（B3）：接受 roleIds / roleKeys；
+ * 未提交（undefined）返回 null 表示“保持原绑定”，空数组表示“清空绑定”。
+ */
+function resolveMenuRoleIds(body) {
+  const hasIds = body.roleIds !== undefined;
+  const hasKeys = body.roleKeys !== undefined;
+  if (!hasIds && !hasKeys) return null;
+  const raw = hasIds ? listOf(body.roleIds) : [];
+  const keys = hasKeys ? listOf(body.roleKeys) : [];
+  const ids = new Set();
+  for (const value of raw) {
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw httpError(400, `角色 #${value} 不合法`, { code: 'VALIDATION_ERROR', field: 'roleIds' });
+    }
+    const row = db.prepare('SELECT id FROM systemRoles WHERE id = ?').get(id);
+    if (!row) throw httpError(400, `角色 #${id} 不存在`, { code: 'VALIDATION_ERROR', field: 'roleIds' });
+    ids.add(id);
+  }
+  for (const key of keys) {
+    const row = db.prepare('SELECT id FROM systemRoles WHERE key = ?').get(key);
+    if (!row) throw httpError(400, `角色「${key}」不存在`, { code: 'VALIDATION_ERROR', field: 'roleKeys' });
+    ids.add(Number(row.id));
+  }
+  return [...ids];
+}
+
+function bindMenuRoles(menuId, roleIds) {
+  db.prepare('DELETE FROM roleMenus WHERE menuId = ?').run(Number(menuId));
+  const insert = db.prepare('INSERT OR IGNORE INTO roleMenus (roleId, menuId) VALUES (?, ?)');
+  for (const roleId of roleIds || []) insert.run(Number(roleId), Number(menuId));
+}
+
 /** 用 overrides（key → parentKey）重算父链，检测成环 */
 function menusWouldCycle(overrides) {
   const all = db.prepare('SELECT key, parentKey FROM menus').all();
@@ -1731,6 +1854,8 @@ router.post('/api/system/menus', (req, res) => {
   const sortOrder = Number(body.sortOrder);
   const visible = boolOf(body.visible, true) ? 1 : 0;
   const status = text(body.status) === 'disabled' ? 'disabled' : 'active';
+  // B3：新建菜单可直接绑定角色；未绑定则只有管理员可见（bindingHint 提示）
+  const roleIds = resolveMenuRoleIds(body);
   const stamp = nowIso();
 
   const created = withTransaction(() => {
@@ -1757,14 +1882,17 @@ router.post('/api/system/menus', (req, res) => {
         stamp
       );
     const id = Number(result.lastInsertRowid);
+    if (roleIds && roleIds.length) bindMenuRoles(id, roleIds);
     writeAudit(req, {
       action: 'create_menu',
       entityType: 'menu',
       entityId: id,
       target: label,
-      detail: `新建菜单 ${key}（${shape.type}${shape.path ? ` · ${shape.path}` : ''}）`,
+      detail: `新建菜单 ${key}（${shape.type}${shape.path ? ` · ${shape.path}` : ''}${
+        roleIds && roleIds.length ? ` · 绑定 ${roleIds.length} 个角色` : ' · 未绑定角色'
+      }）`,
       before: null,
-      after: { key, parentKey, label, type: shape.type, path: shape.path, permissionKeys, visible }
+      after: { key, parentKey, label, type: shape.type, path: shape.path, permissionKeys, visible, roleIds: roleIds || [] }
     });
     writeEvent(req, { type: 'system.menu.created', scopeId: `menu:${id}`, payload: { key, label } });
     return menuItem(db.prepare('SELECT * FROM menus WHERE id = ?').get(id));
@@ -1813,6 +1941,7 @@ router.patch('/api/system/menus/:id', (req, res) => {
   if (parentKey && menusWouldCycle(new Map([[existing.key, parentKey]]))) {
     throw httpError(400, '菜单父子关系不能成环', { code: 'MENU_CYCLE', field: 'parentKey' });
   }
+  const roleIds = resolveMenuRoleIds(body);
 
   const stamp = nowIso();
   const updated = withTransaction(() => {
@@ -1835,6 +1964,7 @@ router.patch('/api/system/menus/:id', (req, res) => {
       stamp,
       existing.id
     );
+    if (roleIds) bindMenuRoles(existing.id, roleIds);
     writeAudit(req, {
       action: 'update_menu',
       entityType: 'menu',
@@ -2404,11 +2534,8 @@ function validateTokenScopes(input, req) {
     if (!TOKEN_SCOPE_KEYS.includes(scope)) {
       throw httpError(400, `未知令牌作用域：${scope}`, { code: 'TOKEN_SCOPE_FORBIDDEN', field: 'scopes' });
     }
-    const domain = scope.split(':')[0];
-    const prefixes = TOKEN_SCOPE_PERMISSION_PREFIXES[domain] || [`${domain}:`];
-    const allowed = owned.some((permission) =>
-      prefixes.some((prefix) => permission === prefix || permission.startsWith(prefix))
-    );
+    const required = TOKEN_SCOPE_REQUIRED_PERMISSIONS[scope] || [];
+    const allowed = !required.length || required.some((permission) => owned.includes(permission));
     if (!allowed) {
       throw httpError(403, `令牌作用域超出本人权限：${scope}`, { code: 'SCOPE_FORBIDDEN', field: 'scopes' });
     }

@@ -52,7 +52,13 @@ import {
   syncBacFromEstimate,
   updateConfig
 } from './work-progress.js';
-import { NOTIFY_CHANNELS, channelStatus, channelSummary, dispatchNotification } from './notification-service.js';
+import {
+  NOTIFY_CHANNELS,
+  channelStatus,
+  channelSummary,
+  dispatchNotification,
+  startNotificationOutboxScheduler
+} from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENT_BYTES,
@@ -178,6 +184,7 @@ import {
 import { isActiveMember, listActiveMembers } from './members.js';
 import { auditContext } from './audit-write.js';
 import {
+  allowedBizTypesOf,
   approve,
   byBusiness,
   cancel,
@@ -8605,6 +8612,61 @@ function assertApprovalWrite(req) {
   }
 }
 
+/** 各流程发起所需业务权限（B1，与旧 URL 的入口口径对齐） */
+const APPROVAL_CREATE_PERMISSIONS = {
+  requirementReview: ['requirement:create'],
+  projectChange: ['project:change'],
+  softwareRelease: ['software:review'],
+  taskAcceptance: ['project:task'],
+  projectInitiation: ['project:create'],
+  upgradePublish: ['software:release']
+};
+
+/**
+ * 创建审批的业务鉴权（B1）：flowKey↔bizType 白名单 + 发起权限 + 业务实体可见性。
+ * 越权与实体不可见分别返回 403 / 404，避免通过统一审批入口绕过旧业务入口。
+ */
+function assertApprovalCreateAllowed(req, body = {}) {
+  const flowKey = text(body.flowKey);
+  const flowEntry = FLOW_CATALOG[flowKey];
+  if (!flowEntry) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
+  const bizType = text(body.bizType) || flowEntry.bizType;
+  if (!allowedBizTypesOf(flowKey).includes(bizType)) {
+    throw httpError(400, `审批流「${flowEntry.label}」不能用于业务类型 ${bizType}`, {
+      code: 'APPROVAL_BIZ_MISMATCH'
+    });
+  }
+  const required = APPROVAL_CREATE_PERMISSIONS[flowKey] || [];
+  if (required.length && !required.some((permission) => can(req.actor, permission))) {
+    throw httpError(403, `角色「${req.actor.roleLabel}」没有发起该审批的权限`, { code: 'FORBIDDEN' });
+  }
+  const bizId = Number(body.bizId);
+  if (!Number.isInteger(bizId) || bizId <= 0) return;
+  if (bizType === 'requirement') {
+    assertRequirementVisible(req, bizId);
+  } else if (bizType === 'requirementChange') {
+    const row = db.prepare('SELECT requirementId FROM requirementChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '需求变更不存在', { code: 'NOT_FOUND' });
+    assertRequirementVisible(req, row.requirementId);
+  } else if (bizType === 'project') {
+    requireProjectVisible(req, bizId);
+  } else if (bizType === 'projectChange') {
+    const row = db.prepare('SELECT projectId FROM projectChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '项目变更不存在', { code: 'NOT_FOUND' });
+    requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'taskAcceptance') {
+    const row = db
+      .prepare('SELECT t.projectId FROM taskAcceptances a LEFT JOIN tasks t ON t.id = a.taskId WHERE a.id = ?')
+      .get(bizId);
+    if (!row) throw httpError(404, '验收单不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'softwareVersion') {
+    const row = db.prepare('SELECT projectId FROM softwareVersions WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '版本不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  }
+}
+
 function idempotencyKeyOf(req) {
   return text(req.get('Idempotency-Key') || req.get('idempotency-key'));
 }
@@ -8663,6 +8725,7 @@ app.post(
   route((req, res) => {
     assertApprovalWrite(req);
     const body = req.body || {};
+    assertApprovalCreateAllowed(req, body);
     const result = createInstance(
       { ...body, idempotencyKey: idempotencyKeyOf(req) || text(body.idempotencyKey) },
       approvalCtx(req)
@@ -8901,7 +8964,21 @@ function legacyApprovalBridge(req, res, next) {
     try {
       job();
     } catch (error) {
-      console.warn('[approval] 旧链路投影失败：', error?.message || error);
+      // 投影失败不能静默：落审计留痕，供启动对账与人工排查（I2）
+      console.error('[approval] 旧链路投影失败：', error);
+      try {
+        db.prepare(
+          'INSERT INTO systemAuditLogs (actor, action, target, detail, createdAt) VALUES (?, ?, ?, ?, ?)'
+        ).run(
+          'system',
+          'approval.projection_failed',
+          pathname,
+          String(error?.message || error).slice(0, 500),
+          new Date().toISOString()
+        );
+      } catch {
+        /* 审计也失败时只保留控制台日志 */
+      }
     }
   });
   next();
@@ -8991,6 +9068,7 @@ startSnapshotScheduler();
 startAlertScheduler();
 startSessionCleanup();
 startApprovalScheduler();
+startNotificationOutboxScheduler();
 ensureServiceToken();
 
 app.listen(PORT, () => {

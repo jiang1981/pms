@@ -56,34 +56,31 @@ export function seedMenus(db) {
     `INSERT INTO menus (key, parentKey, label, path, icon, groupKey, sortOrder, permissionKeys, permissionMode, visible, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'any', 1, ?, ?)`
   );
-  const update = db.prepare(
-    `UPDATE menus SET parentKey = ?, label = ?, path = ?, icon = ?, groupKey = ?, sortOrder = ?, permissionKeys = ?, updatedAt = ?
-     WHERE key = ?`
-  );
   const menuIds = new Map();
   for (const menu of MENUS) {
-    const permissions = JSON.stringify(menu.permissionKeys);
     const existing = findByKey.get(menu.key);
     if (existing) {
-      update.run(menu.parentKey, menu.label, menu.path, menu.icon, menu.groupKey, menu.sortOrder, permissions, stamp, menu.key);
+      // B3：种子只在缺失时插入；已存在的行保留管理员改过的名称、路径、父级与排序
       menuIds.set(menu.key, existing.id);
-    } else {
-      const result = insert.run(
-        menu.key,
-        menu.parentKey,
-        menu.label,
-        menu.path,
-        menu.icon,
-        menu.groupKey,
-        menu.sortOrder,
-        permissions,
-        stamp,
-        stamp
-      );
-      menuIds.set(menu.key, Number(result.lastInsertRowid));
+      continue;
     }
+    const permissions = JSON.stringify(menu.permissionKeys);
+    const result = insert.run(
+      menu.key,
+      menu.parentKey,
+      menu.label,
+      menu.path,
+      menu.icon,
+      menu.groupKey,
+      menu.sortOrder,
+      permissions,
+      stamp,
+      stamp
+    );
+    menuIds.set(menu.key, Number(result.lastInsertRowid));
   }
 
+  // 授权行只追加不删除（INSERT OR IGNORE），让每次启动新建的自定义角色也能看到种子菜单
   const roles = db
     .prepare('SELECT id, key, permissions FROM systemRoles')
     .all()
@@ -119,7 +116,7 @@ export function menuTreeFor(db, { roleId, roleKey, permissions = [] } = {}) {
     db.prepare('SELECT menuId FROM roleMenus WHERE roleId = ?').all(roleId).map((row) => row.menuId)
   );
   const rows = db
-    .prepare('SELECT * FROM menus WHERE visible = 1 ORDER BY sortOrder, id')
+    .prepare("SELECT * FROM menus WHERE visible = 1 AND (status IS NULL OR status = '' OR status = 'active') ORDER BY sortOrder, id")
     .all()
     .filter((menu) => roleKey === 'admin' || granted.has(menu.id))
     .filter((menu) => matches(menu, permissions, roleKey));
