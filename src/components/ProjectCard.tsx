@@ -58,7 +58,7 @@ export default function ProjectCard({
           </Badge>
         </span>
       </div>
-      <h4 className="m-0 line-clamp-2 text-[12.5px] font-semibold leading-[1.45] text-[var(--ink-900)] group-hover:text-[var(--accent-700)]">
+      <h4 className="m-0 line-clamp-2 text-[13px] font-semibold leading-[1.45] text-[var(--ink-900)] group-hover:text-[var(--accent-700)]">
         {summary.name}
       </h4>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[var(--ink-500)]">
@@ -103,7 +103,7 @@ export default function ProjectCard({
       ) : null}
     </>
   );
-  const shell = `group block w-full rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface)] p-2.5 text-left no-underline shadow-[var(--shadow-sm)] transition-[border-color,box-shadow] hover:border-[var(--accent-300)] hover:shadow-[var(--shadow-sm)] ${className}`;
+  const shell = `group block w-full min-w-[248px] max-w-[320px] rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface)] p-2.5 text-left no-underline shadow-[var(--shadow-sm)] transition-[border-color,box-shadow] hover:border-[var(--accent-300)] hover:shadow-[var(--shadow-sm)] ${className}`;
   if (onOpen) {
     return (
       <button type="button" className={shell} onClick={onOpen}>

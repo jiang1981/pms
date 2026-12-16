@@ -256,6 +256,7 @@ function assembleSummary(req, item, project, aggregates) {
     running,
     startup: aggregates.startup.get(projectId) || null,
     tasks,
+    blockingIssues: issues.blocking,
     close: { errors: closeErrors, warnings: closeWarnings, acceptancePending: acceptance.pending },
     manager: item.owner === req.actorName || permissions.includes('project:settings'),
     departmentManager: aggregates.managerDepartments.has(Number(project.departmentId)),

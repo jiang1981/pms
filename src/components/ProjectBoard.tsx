@@ -29,11 +29,11 @@ export function ProjectBoard({
   }
   return (
     <div className="overflow-x-auto pb-1">
-      <div className="grid min-w-[720px] grid-cols-5 items-start gap-2">
+      <div className="grid min-w-[1480px] grid-cols-5 items-start gap-2">
         {data.groups.map((group) => (
           <section
             key={group.key}
-            className="flex min-h-[220px] flex-col gap-2 rounded-[12px] border border-solid border-[var(--line)] bg-[var(--surface-soft)] p-1.5"
+            className="flex min-h-[220px] flex-col gap-2 rounded-[10px] border border-solid border-[var(--line)] bg-[var(--surface-muted)] p-2"
             aria-label={`${group.label}（${group.count} 个）`}
           >
             <header className="flex items-center justify-between px-1 py-0.5">

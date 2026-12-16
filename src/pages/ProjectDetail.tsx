@@ -1339,22 +1339,44 @@ export default function ProjectDetail() {
       setReturnTarget(ids);
       return;
     }
-    setAcceptBusy(true);
-    try {
-      for (const acceptanceId of ids) {
-        await api.decideAcceptance(acceptanceId, { result, reason: reason.trim() || undefined });
-      }
-      toast(result === 'approved' ? `已通过 ${ids.length} 项验收` : `已退回 ${ids.length} 项验收`);
-      setAcceptSelection([]);
-      setReturnTarget(null);
-      setReturnReason('');
-      delivery.reload();
-      reload();
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '处理验收失败', 'error');
-    } finally {
-      setAcceptBusy(false);
+    if (result === 'approved' && ids.length > 1) {
+      setConfirmDialog({
+        title: `通过 ${ids.length} 项验收？`,
+        description: '通过后对应任务确认进度将变为 100%，该动作不可撤销。',
+        confirmLabel: `通过 ${ids.length} 项`,
+        onConfirm: () => decideAcceptances(ids, result, reason)
+      });
+      return;
     }
+    const titleById = new Map(
+      [...(delivery.data?.acceptance.pending ?? []), ...(delivery.data?.acceptance.returned ?? [])].map((item) => [
+        item.id,
+        item.taskTitle
+      ])
+    );
+    setAcceptBusy(true);
+    const failed: string[] = [];
+    let succeeded = 0;
+    for (const acceptanceId of ids) {
+      try {
+        await api.decideAcceptance(acceptanceId, { result, reason: reason.trim() || undefined });
+        succeeded += 1;
+      } catch (error) {
+        failed.push(`${titleById.get(acceptanceId) || `#${acceptanceId}`}：${error instanceof Error ? error.message : '失败'}`);
+      }
+    }
+    setAcceptSelection([]);
+    setReturnTarget(null);
+    setReturnReason('');
+    // 部分失败也要刷新，避免界面继续显示已处理项
+    delivery.reload();
+    reload();
+    if (failed.length) {
+      toast(`${succeeded} 项成功，${failed.length} 项失败：${failed.slice(0, 2).join('；')}`, 'error');
+    } else {
+      toast(result === 'approved' ? `已通过 ${succeeded} 项验收` : `已退回 ${succeeded} 项验收`);
+    }
+    setAcceptBusy(false);
   };
 
   const saveWeeklyStatus = async () => {
@@ -1371,12 +1393,40 @@ export default function ProjectDetail() {
     }
   };
 
+  const closeTaskDrawer = () => {
+    setReportEmbedOpen(false);
+    setDrawerPrefill(null);
+    setDrawerTask(null);
+  };
+  const requestCloseTaskDrawer = () => {
+    if (!drawerPrefill && !reportEmbedOpen) {
+      closeTaskDrawer();
+      return;
+    }
+    setConfirmClose(() => closeTaskDrawer);
+  };
+  const closeMilestoneDrawer = () => {
+    setMilestoneDrawer(null);
+    setCheckpointForm({ result: 'on_track', confidence: 'medium', note: '', actions: '' });
+  };
+  const requestCloseMilestoneDrawer = () => {
+    if (!checkpointForm.note.trim() && !checkpointForm.actions.trim()) {
+      closeMilestoneDrawer();
+      return;
+    }
+    setConfirmClose(() => closeMilestoneDrawer);
+  };
+
   const saveMilestoneCheckpoint = async () => {
     if (!milestoneDrawer) return;
     setCheckpointBusy(true);
     try {
       await api.addMilestoneCheckpoint(id!, milestoneDrawer.id, checkpointForm);
       toast(checkpointForm.result === 'achieved' ? '里程碑已达成' : '点检已记录');
+      // 保存后同步刷新抽屉详情，避免历史已更新而上方仍是旧信心/进度
+      const latest = await api.getMilestones(id!);
+      const refreshed = latest.items.find((item) => item.id === milestoneDrawer.id);
+      if (refreshed) setMilestoneDrawer(refreshed);
       milestoneCheckpoints.reload();
       milestones.reload();
       reload();
@@ -2944,6 +2994,25 @@ export default function ProjectDetail() {
                   {brief.statusUpdate.periodStart} ~ {brief.statusUpdate.periodEnd}
                 </span>
               ) : null}
+              {!brief.statusUpdate?.latestState && brief.statusUpdate?.latest ? (
+                <button
+                  type="button"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 truncate rounded-[6px] bg-[var(--warning-50)] px-2 py-1 text-[11px] text-[var(--warning-700)]"
+                  title={`补交上一期：${brief.statusUpdate.latest.summary}`}
+                  onClick={() => {
+                    setStatusForm({
+                      state: brief.statusUpdate?.latest?.state || 'on_track',
+                      summary: brief.statusUpdate?.latest?.summary || '',
+                      risks: '',
+                      nextSteps: '',
+                      periodStart: brief.statusUpdate?.latest?.periodStart || ''
+                    });
+                    setStatusOpen(true);
+                  }}
+                >
+                  <History size={12} /> 补交上一期 {brief.statusUpdate.latest.periodStart}：{brief.statusUpdate.latest.summary}
+                </button>
+              ) : null}
             </div>
             {brief.capabilities?.recordStatus !== false ? (
               <button
@@ -4324,6 +4393,10 @@ export default function ProjectDetail() {
               action={
                 delivery.data?.acceptance.capabilities.bulk && acceptSelection.length ? (
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[var(--ink-500)]">已选 {acceptSelection.length}</span>
+                    <button className="btn btn-ghost btn-sm" disabled={acceptBusy} onClick={() => setAcceptSelection([])}>
+                      清空
+                    </button>
                     <button
                       className="btn btn-primary btn-sm"
                       disabled={acceptBusy}
@@ -4356,22 +4429,26 @@ export default function ProjectDetail() {
                         key={item.id}
                         className="flex flex-wrap items-center gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-2.5"
                       >
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 accent-[var(--accent-600)]"
-                          checked={checked}
-                          aria-label={`选择验收 ${item.taskTitle}`}
-                          onChange={() =>
-                            setAcceptSelection((current) =>
-                              current.includes(item.id)
-                                ? current.filter((value) => value !== item.id)
-                                : [...current, item.id]
-                            )
-                          }
-                        />
+                        {item.result === 'pending' ? (
+                          <input
+                            type="checkbox"
+                            className="h-3.5 w-3.5 accent-[var(--accent-600)]"
+                            checked={checked}
+                            aria-label={`选择验收 ${item.taskTitle}`}
+                            onChange={() =>
+                              setAcceptSelection((current) =>
+                                current.includes(item.id)
+                                  ? current.filter((value) => value !== item.id)
+                                  : [...current, item.id]
+                              )
+                            }
+                          />
+                        ) : (
+                          <span className="w-3.5 shrink-0" aria-hidden="true" />
+                        )}
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5">
-                            <strong className="truncate text-[12.5px] font-[650] text-[var(--ink-900)]">{item.taskTitle}</strong>
+                            <strong className="truncate text-[13px] font-[650] text-[var(--ink-900)]">{item.taskTitle}</strong>
                             <Badge tone={item.result === 'pending' ? 'warning' : 'danger'}>
                               {item.result === 'pending' ? '待验收' : '退回待改'}
                             </Badge>
@@ -4382,7 +4459,7 @@ export default function ProjectDetail() {
                             {item.result === 'returned' && item.reason ? ` · 退回原因：${item.reason}` : ''}
                           </span>
                         </span>
-                        {delivery.data?.acceptance.capabilities.decide ? (
+                        {delivery.data?.acceptance.capabilities.decide && item.result === 'pending' ? (
                           <span className="flex shrink-0 items-center gap-1.5">
                             <button
                               className="btn btn-secondary btn-sm"
@@ -4712,18 +4789,10 @@ export default function ProjectDetail() {
       {drawerTask ? (
         <Drawer
           open
-          onClose={() => {
-            setReportEmbedOpen(false);
-            setDrawerPrefill(null);
-            setDrawerTask(null);
-          }}
+          onClose={closeTaskDrawer}
           onBeforeClose={() => {
             if (!drawerPrefill && !reportEmbedOpen) return true;
-            setConfirmClose(() => () => {
-              setReportEmbedOpen(false);
-              setDrawerPrefill(null);
-              setDrawerTask(null);
-            });
+            requestCloseTaskDrawer();
             return false;
           }}
           title={`任务详情：${drawerTask.title}`}
@@ -4732,9 +4801,9 @@ export default function ProjectDetail() {
           <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
             <div className="min-w-0">
               <span className="eyebrow">TASK</span>
-              <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{drawerTask.title}</h2>
+              <h2 className="m-0 mt-1 text-[16px] font-[650] leading-[1.4] text-[var(--ink-900)]">{drawerTask.title}</h2>
             </div>
-            <button className="icon-button" aria-label="关闭任务抽屉" onClick={() => setDrawerTask(null)}>
+            <button className="icon-button" aria-label="关闭任务抽屉" onClick={requestCloseTaskDrawer}>
               <X size={15} />
             </button>
           </header>
@@ -4802,7 +4871,7 @@ export default function ProjectDetail() {
                 </div>
               </section>
               <div className="flex flex-wrap gap-2">
-                <button className="btn btn-secondary btn-sm" onClick={() => setDrawerTask(null)}>关闭</button>
+                <button className="btn btn-secondary btn-sm" onClick={requestCloseTaskDrawer}>关闭</button>
               </div>
             </div>
           </Drawer>
@@ -4810,16 +4879,10 @@ export default function ProjectDetail() {
       {milestoneDrawer ? (
         <Drawer
           open
-          onClose={() => {
-            setMilestoneDrawer(null);
-            setCheckpointForm({ result: 'on_track', confidence: 'medium', note: '', actions: '' });
-          }}
+          onClose={closeMilestoneDrawer}
           onBeforeClose={() => {
             if (!checkpointForm.note.trim() && !checkpointForm.actions.trim()) return true;
-            setConfirmClose(() => () => {
-              setMilestoneDrawer(null);
-              setCheckpointForm({ result: 'on_track', confidence: 'medium', note: '', actions: '' });
-            });
+            requestCloseMilestoneDrawer();
             return false;
           }}
           title={`里程碑详情：${milestoneDrawer.name}`}
@@ -4828,7 +4891,7 @@ export default function ProjectDetail() {
           <header className="flex items-start justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface)] px-5 py-4">
             <div className="min-w-0">
               <span className="eyebrow">MILESTONE</span>
-              <h2 className="m-0 mt-1 text-[15px] font-[650] leading-[1.4] text-[var(--ink-900)]">{milestoneDrawer.name}</h2>
+              <h2 className="m-0 mt-1 text-[16px] font-[650] leading-[1.4] text-[var(--ink-900)]">{milestoneDrawer.name}</h2>
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Badge tone={milestoneDrawer.source === 'derived' ? 'neutral' : 'info'}>{milestoneDrawer.source === 'derived' ? '派生' : '手工'}</Badge>
                 <Badge tone={milestoneDrawer.status === 'achieved' ? 'success' : milestoneDrawer.status === 'missed' ? 'danger' : 'neutral'}>
@@ -4836,7 +4899,7 @@ export default function ProjectDetail() {
                 </Badge>
               </span>
             </div>
-            <button className="icon-button" aria-label="关闭里程碑抽屉" onClick={() => setMilestoneDrawer(null)}>
+            <button className="icon-button" aria-label="关闭里程碑抽屉" onClick={requestCloseMilestoneDrawer}>
               <X size={15} />
             </button>
           </header>

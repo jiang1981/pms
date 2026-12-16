@@ -265,7 +265,8 @@ export function closeCheck(projectId) {
       message: '项目还有在途的项目变更或结项审批'
     });
   }
-  const blocking = blockingIssueCount(project.id);
+  const blocking =
+    context.blockingIssues !== undefined ? context.blockingIssues : blockingIssueCount(project.id);
   if (blocking) {
     warnings.push({ code: 'ISSUE_BLOCKING', label: '阻塞 Issue', count: blocking, message: `${blocking} 个阻塞 Issue 未闭环` });
   }
@@ -809,7 +810,13 @@ export function projectTransitions(req, project, hints = {}) {
     actions,
     blockers,
     warnings,
-    nextActions: nextActionsOf(req, project, { startup, running, close, tasks }),
+    nextActions: nextActionsOf(req, project, {
+      startup,
+      running,
+      close,
+      tasks,
+      blockingIssues: hints.blockingIssues
+    }),
     capabilities: projectCapabilities(req, project, {
       actions,
       running,
@@ -872,7 +879,8 @@ export function nextActionsOf(req, project, context = {}) {
   if (Number(mine)) {
     finish({ key: 'my-tasks', label: `更新我的 ${Number(mine)} 个任务`, href: '?tab=tasks', tone: 'info' });
   }
-  const blocking = blockingIssueCount(project.id);
+  const blocking =
+    context.blockingIssues !== undefined ? context.blockingIssues : blockingIssueCount(project.id);
   if (blocking) {
     finish({ key: 'issue', label: `处理 ${blocking} 个阻塞 Issue`, href: '/issues', tone: 'danger' });
   }

@@ -73,7 +73,7 @@ function MetricCard({
   return (
     <div className="panel min-w-0 px-4 py-3">
       <div className="text-[11px] font-[600] tracking-[0.04em] text-[var(--ink-400)]">{label}</div>
-      <div className={`mt-1 text-[24px] font-[680] leading-none [font-family:var(--font-display)] ${color}`}>{value}</div>
+      <div className={`mt-1 text-[22px] font-[680] leading-none [font-family:var(--font-display)] ${color}`}>{value}</div>
       {hint ? <div className="mt-1.5 text-[11px] text-[var(--ink-400)]">{hint}</div> : null}
     </div>
   );
@@ -94,7 +94,7 @@ function FilterSelect({
     <label className="flex items-center gap-1.5 text-[11px] font-[600] text-[var(--ink-500)]">
       {label}
       <select
-        className="h-[30px] rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px] font-[500] text-[var(--ink-800)]"
+        className="h-8 rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px] font-[500] text-[var(--ink-800)]"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -248,7 +248,7 @@ function DrillDrawer({
                   ['剩余天数', data.project.daysLeft === null ? '—' : `${data.project.daysLeft} 天`]
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-[8px] border border-[var(--line)] px-2.5 py-2">
-                    <div className="text-[10px] text-[var(--ink-400)]">{label}</div>
+                    <div className="text-[11px] text-[var(--ink-400)]">{label}</div>
                     <div className="mt-0.5 text-[13px] font-[650] text-[var(--ink-800)]">{value}</div>
                   </div>
                 ))}
@@ -422,6 +422,8 @@ export default function Board() {
     setParams(next, { replace: true });
   };
 
+  const clearFilters = () => update({ q: '', status: '', health: '', owner: '', mineCheckin: '0' });
+
   const departmentOptions = useMemo(() => {
     const list = departments.data?.departments || [];
     if (!data) return list;
@@ -460,6 +462,7 @@ export default function Board() {
 
   const metrics = data?.metrics;
   const empty = data && (metrics?.projects.total ?? 0) === 0;
+  const hasFilters = Boolean(status || health || owner || q);
   const filteredEmpty = data && data.lanes.every((lane) => lane.count === 0);
 
   return (
@@ -536,7 +539,7 @@ export default function Board() {
           只看待点检
         </label>
         <input
-          className="h-[28px] w-[110px] rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px] outline-none"
+          className="h-[26px] w-[110px] rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-2 text-[12px] outline-none"
           placeholder="负责人"
           value={owner}
           onChange={(event) => update({ owner: event.target.value })}
@@ -544,7 +547,7 @@ export default function Board() {
         <div className="ml-auto flex items-center gap-1 rounded-[7px] border border-[var(--line)] px-2">
           <Search size={12} className="text-[var(--ink-400)]" />
           <input
-            className="h-[28px] w-[150px] border-0 bg-transparent text-[12px] outline-none"
+            className="h-[26px] w-[150px] border-0 bg-transparent text-[12px] outline-none"
             placeholder="项目名 / 编号"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -608,14 +611,23 @@ export default function Board() {
             </span>
           </div>
 
-          {empty ? (
+          {filteredEmpty && hasFilters ? (
+            <EmptyState
+              icon={Filter}
+              title="没有符合条件的项目"
+              description="调整筛选或清空搜索后再试。"
+              action={
+                <button className="btn btn-secondary btn-sm" type="button" onClick={clearFilters}>
+                  清空筛选
+                </button>
+              }
+            />
+          ) : empty ? (
             <EmptyState icon={CalendarClock} title="本部门还没有项目" description="部门下暂无项目，或项目尚未归属部门。" />
-          ) : filteredEmpty ? (
-            <EmptyState icon={Filter} title="没有符合条件的项目" description="调整筛选或清空搜索后再试。" />
           ) : (
             <div className="flex gap-2 overflow-x-auto pb-2">
               {data.lanes.map((lane) => (
-                <section key={lane.key} className="min-w-[270px] flex-1 rounded-[10px] border border-[var(--line)] bg-[var(--surface-muted)] p-2">
+                <section key={lane.key} className="w-[288px] shrink-0 rounded-[10px] border border-[var(--line)] bg-[var(--surface-muted)] p-2">
                   <div className="mb-2 flex items-center justify-between px-1">
                     <h2 className="m-0 text-[12px] font-[650] text-[var(--ink-800)]">{lane.label}</h2>
                     <span className="text-[11px] text-[var(--ink-400)]">{lane.count}</span>
