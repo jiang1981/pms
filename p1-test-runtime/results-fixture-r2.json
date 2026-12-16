@@ -1,0 +1,62 @@
+[
+  {
+    "id": "SY-39",
+    "area": "迁移",
+    "title": "迁移后旧需求评审继续审批",
+    "steps": [
+      "fixture requirementReviewNodes",
+      "启动迁移投影",
+      "周扬通过"
+    ],
+    "expected": "200，实例 approved，需求状态推进",
+    "actual": "detail=200; approve=200; 实例=approved; 需求=approved",
+    "status": "PASS",
+    "evidence": [],
+    "note": "使用 v7 新增历史在途 fixture"
+  },
+  {
+    "id": "AE-29",
+    "area": "迁移",
+    "title": "旧需求变更实例继续审批",
+    "steps": [
+      "fixture requirementChangeNodes",
+      "投影",
+      "周扬通过"
+    ],
+    "expected": "200，实例 approved，变更状态推进",
+    "actual": "approve=200; 实例=approved; 变更=approved",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-30",
+    "area": "迁移",
+    "title": "旧项目变更实例继续审批",
+    "steps": [
+      "fixture projectChangeNodes",
+      "投影",
+      "林一通过"
+    ],
+    "expected": "200，实例 approved，变更状态推进",
+    "actual": "approve=200; 实例=approved; 变更=approved",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-32",
+    "area": "迁移",
+    "title": "旧任务验收回填实例继续审批",
+    "steps": [
+      "fixture taskAcceptances",
+      "投影",
+      "林一通过"
+    ],
+    "expected": "200，实例 approved，验收结果回填",
+    "actual": "approve=200; 实例=approved; 验收=approved",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  }
+]

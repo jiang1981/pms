@@ -56,8 +56,8 @@
       "旧/新密码登录"
     ],
     "expected": "200 + mustChangePassword=true；弱口令 400 PASSWORD_POLICY_VIOLATION；改密后 false；旧密码 401；新密码 200",
-    "actual": "登录=200(mustChange=true); 会话=403; 弱口令=400 PASSWORD_POLICY_VIOLATION; 改密=200; 旧密码=401; 新密码=200",
-    "status": "FAIL",
+    "actual": "登录=200(mustChange=true); 会话=200; 弱口令=400 PASSWORD_POLICY_VIOLATION; 改密=200; 旧密码=401; 新密码=200",
+    "status": "PASS",
     "evidence": [
       18,
       19,
@@ -67,7 +67,7 @@
       23,
       24
     ],
-    "note": ""
+    "note": "弱口令 code=PASSWORD_POLICY_VIOLATION"
   },
   {
     "id": "AU-05",
@@ -141,8 +141,8 @@
       "再访问会话/令牌/登录"
     ],
     "expected": "停用 200；会话/令牌 401；登录 403 ACCOUNT_DISABLED",
-    "actual": "停用=200; 会话=401 SESSION_REVOKED; 令牌=401 UNAUTHENTICATED; 登录=401 INVALID_CREDENTIALS",
-    "status": "FAIL",
+    "actual": "停用=200; 会话=401 SESSION_REVOKED; 令牌=401 TOKEN_REVOKED; 登录=403 ACCOUNT_DISABLED",
+    "status": "PASS",
     "evidence": [
       30,
       33,
@@ -279,12 +279,13 @@
     "title": "离职交接",
     "steps": [
       "创建离职测试用户并把一项任务指派给他",
+      "GET 影响面",
       "POST offboard transferTo=吴畏 scope=全部",
       "核对任务责任人"
     ],
     "expected": "项目/任务/审批/部门负责人全部转移，账号停用",
-    "actual": "指派=400；交接=200 transferred={\"projects\":0,\"tasks\":0,\"approvals\":0,\"departments\":0,\"issues\":0,\"members\":0}；任务新责任人=陈晨；status=disabled",
-    "status": "FAIL",
+    "actual": "指派=200；交接=200 transferred={\"projects\":0,\"tasks\":1,\"approvals\":0,\"departments\":0,\"issues\":0,\"members\":0}；任务新责任人=吴畏；交接后 openTasks=0；status=disabled",
+    "status": "PASS",
     "evidence": [
       58,
       59,
@@ -349,7 +350,7 @@
       "旧会话/旧令牌/新密码验证"
     ],
     "expected": "旧会话/令牌失效，新密码可登录且需改密",
-    "actual": "重置=200; 旧会话=401 SESSION_REVOKED; 旧令牌=401 UNAUTHENTICATED; 新密码登录=200 mustChange=true",
+    "actual": "重置=200; 旧会话=401 SESSION_REVOKED; 旧令牌=401 TOKEN_REVOKED; 新密码登录=200 mustChange=true",
     "status": "PASS",
     "evidence": [
       69,
@@ -451,7 +452,7 @@
       "再次读取会话"
     ],
     "expected": "permissionsVersion 变化，权限生效",
-    "actual": "版本 2026-12-16T04:04:34.138Z → 2026-12-16T04:04:34.151Z; 新权限包含 requirement:review=true",
+    "actual": "版本 2026-12-16T04:50:17.719Z → 2026-12-16T04:50:17.730Z; 新权限包含 requirement:review=true",
     "status": "PASS",
     "evidence": [
       88,
@@ -587,7 +588,7 @@
       "与库内共同项目成员/任务责任人比对"
     ],
     "expected": "仅共同项目成员 + 自己",
-    "actual": "5 人，越界=无，遗漏=无",
+    "actual": "6 人，越界=无，遗漏=无",
     "status": "PASS",
     "evidence": [
       112
@@ -650,7 +651,7 @@
       "GET 我的令牌"
     ],
     "expected": "201，明文只返回一次；列表不含明文/hash",
-    "actual": "签发=201 前缀=pms_pat_5Y-6Zg7E; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "actual": "签发=201 前缀=pms_pat_DfljlHxf; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
     "status": "PASS",
     "evidence": [
       118,
@@ -698,11 +699,12 @@
     "area": "令牌",
     "title": "令牌过期/吊销",
     "steps": [
-      "过期与吊销验证"
+      "把令牌 expiresAt 改为过去后调用",
+      "签发后吊销再调用"
     ],
     "expected": "401 TOKEN_EXPIRED / TOKEN_REVOKED",
-    "actual": "过期=401 UNAUTHENTICATED; 吊销=200→401 UNAUTHENTICATED",
-    "status": "FAIL",
+    "actual": "过期=401 TOKEN_EXPIRED; 吊销=200→401 TOKEN_REVOKED",
+    "status": "PASS",
     "evidence": [
       129,
       130,
@@ -721,7 +723,7 @@
       "旧/新令牌分别调用 /api/auth/me"
     ],
     "expected": "旧令牌失效，新令牌可用",
-    "actual": "轮换=200; 旧=401 UNAUTHENTICATED; 新=200",
+    "actual": "轮换=200; 旧=401 TOKEN_REVOKED; 新=200",
     "status": "PASS",
     "evidence": [
       134,
@@ -740,7 +742,7 @@
       "原令牌调用"
     ],
     "expected": "200，revokedBy=管理员，令牌失效",
-    "actual": "200；revokedBy=林一 reason=安全审计测试；原令牌=401 UNAUTHENTICATED",
+    "actual": "200；revokedBy=林一 reason=安全审计测试；原令牌=401 TOKEN_REVOKED",
     "status": "PASS",
     "evidence": [
       138,

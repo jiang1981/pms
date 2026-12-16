@@ -21,7 +21,7 @@
       "GET /api/members"
     ],
     "expected": "本部门及下级 + 自己",
-    "actual": "200; 15人，含林一=false",
+    "actual": "200; 23人，含林一=false",
     "status": "PASS",
     "evidence": []
   }

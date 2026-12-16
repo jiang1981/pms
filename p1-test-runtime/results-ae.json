@@ -9,11 +9,11 @@
       "查看详情与通知"
     ],
     "expected": "201，实例 running，首节点 pending，通知首节点",
-    "actual": "创建=201 id=2; 首节点=pending; 周扬通知数=10",
+    "actual": "创建=201 id=11; 首节点=pending; 周扬通知数=21",
     "status": "PASS",
     "evidence": [
-      15,
-      16
+      11,
+      12
     ],
     "note": ""
   },
@@ -28,8 +28,8 @@
     "actual": "200; current=scadaEngineer; n1=approved; n3=pending",
     "status": "PASS",
     "evidence": [
-      18,
-      19
+      14,
+      15
     ],
     "note": ""
   },
@@ -44,7 +44,7 @@
     "actual": "409 APPROVAL_NODE_NOT_ACTIVE",
     "status": "PASS",
     "evidence": [
-      21
+      17
     ],
     "note": ""
   },
@@ -59,7 +59,7 @@
     "actual": "403 APPROVAL_NOT_CANDIDATE",
     "status": "PASS",
     "evidence": [
-      23
+      19
     ],
     "note": ""
   },
@@ -74,7 +74,7 @@
     "actual": "创建=400 APPROVAL_NO_CANDIDATE（发起人被候选解析剔除）",
     "status": "PASS",
     "evidence": [
-      25
+      21
     ],
     "note": "实现策略：候选人解析阶段即剔除发起人，自审无法到达 approve；与契约 403 语义等价"
   },
@@ -89,8 +89,8 @@
     "actual": "200; 实例=rejected; 需求=rejected; 节点3=cancelled",
     "status": "PASS",
     "evidence": [
-      27,
-      28
+      23,
+      24
     ],
     "note": ""
   },
@@ -105,7 +105,7 @@
     "actual": "400 APPROVAL_NOTE_REQUIRED",
     "status": "PASS",
     "evidence": [
-      34
+      30
     ],
     "note": ""
   },
@@ -120,8 +120,8 @@
     "actual": "200; 实例=withdrawn; 需求=withdrawn",
     "status": "PASS",
     "evidence": [
-      37,
-      38
+      33,
+      34
     ],
     "note": ""
   },
@@ -136,8 +136,8 @@
     "actual": "200; 实例=approved; 需求=approved",
     "status": "PASS",
     "evidence": [
-      46,
-      47
+      42,
+      43
     ],
     "note": ""
   },
@@ -149,10 +149,10 @@
       "同 Idempotency-Key + 同请求体重放"
     ],
     "expected": "200 同实例，replayed=true",
-    "actual": "200; replayed=true; id=2",
+    "actual": "200; replayed=true; id=11",
     "status": "PASS",
     "evidence": [
-      48
+      44
     ],
     "note": ""
   },
@@ -167,7 +167,7 @@
     "actual": "409 APPROVAL_IDEMPOTENCY_CONFLICT",
     "status": "PASS",
     "evidence": [
-      49
+      45
     ],
     "note": ""
   },
@@ -182,8 +182,8 @@
     "actual": "200 / 409 APPROVAL_STALE",
     "status": "PASS",
     "evidence": [
-      53,
-      54
+      49,
+      50
     ],
     "note": ""
   },
@@ -198,7 +198,7 @@
     "actual": "409 APPROVAL_ALREADY_RUNNING",
     "status": "PASS",
     "evidence": [
-      55
+      51
     ],
     "note": ""
   },
@@ -214,8 +214,8 @@
     "actual": "200 / 429 REMIND_TOO_FREQUENT",
     "status": "PASS",
     "evidence": [
-      56,
-      57
+      52,
+      53
     ],
     "note": ""
   },
@@ -230,10 +230,10 @@
     "actual": "200; reviewers=[\"陈晨\"]; 陈晨收件箱含=true",
     "status": "PASS",
     "evidence": [
-      59,
-      60,
-      61,
-      62
+      55,
+      56,
+      57,
+      58
     ],
     "note": ""
   },
@@ -248,7 +248,7 @@
     "actual": "400 APPROVAL_NO_CANDIDATE",
     "status": "PASS",
     "evidence": [
-      64
+      60
     ],
     "note": ""
   },
@@ -264,8 +264,8 @@
     "actual": "201; 候选人=周扬",
     "status": "PASS",
     "evidence": [
-      66,
-      67
+      62,
+      63
     ],
     "note": ""
   },
@@ -276,14 +276,14 @@
     "steps": [
       "Bearer 令牌调 approve"
     ],
-    "expected": "403 TOKEN_NOT_ALLOWED（拒绝生效）",
-    "actual": "403 TOKEN_SCOPE_FORBIDDEN",
-    "status": "PASS",
+    "expected": "403 TOKEN_NOT_ALLOWED",
+    "actual": "401 UNAUTHENTICATED",
+    "status": "FAIL",
     "evidence": [
-      69,
-      71
+      65,
+      67
     ],
-    "note": "实现由 scope 中间件先返回 TOKEN_SCOPE_FORBIDDEN（approvals 无 write scope），同为 403 拒绝"
+    "note": ""
   },
   {
     "id": "AE-26",
@@ -296,7 +296,7 @@
     "actual": "409 APPROVAL_FLOW_DISABLED",
     "status": "PASS",
     "evidence": [
-      72
+      68
     ],
     "note": ""
   },
@@ -311,7 +311,7 @@
     "actual": "400 APPROVAL_CHECKLIST_INCOMPLETE",
     "status": "PASS",
     "evidence": [
-      76
+      72
     ],
     "note": ""
   },
@@ -326,8 +326,8 @@
     "actual": "200; current=scadaEngineer",
     "status": "PASS",
     "evidence": [
-      79,
-      80
+      75,
+      76
     ],
     "note": ""
   },
@@ -342,7 +342,7 @@
     "actual": "409 APPROVAL_STEP_IN_USE",
     "status": "PASS",
     "evidence": [
-      82
+      78
     ],
     "note": ""
   },
@@ -358,9 +358,9 @@
     "actual": "在途=工控软件工程师(原=工控软件工程师); 新=SCADA 工程师（改名后）",
     "status": "PASS",
     "evidence": [
-      83,
-      84,
-      87
+      79,
+      80,
+      83
     ],
     "note": ""
   },
@@ -375,9 +375,9 @@
     "actual": "配置=200; 发起=201; 通过节点1=200; notify=notified; current=scadaEngineer",
     "status": "PASS",
     "evidence": [
-      90,
-      92,
-      95
+      86,
+      88,
+      91
     ],
     "note": ""
   },
@@ -392,8 +392,8 @@
     "actual": "200; approve=400 APPROVAL_EVIDENCE_REQUIRED",
     "status": "PASS",
     "evidence": [
-      98,
-      104
+      94,
+      100
     ],
     "note": ""
   },
@@ -408,7 +408,7 @@
     "actual": "requirementReview、projectChange、softwareRelease、taskAcceptance、projectInitiation、upgradePublish",
     "status": "PASS",
     "evidence": [
-      106
+      102
     ],
     "note": ""
   },
@@ -434,12 +434,12 @@
       "谭静通过 productProcess"
     ],
     "expected": "节点/评审人/结论一致，可继续审批",
-    "actual": "实例=1; 继续=500 ERR_INVALID_ARG_TYPE",
-    "status": "FAIL",
+    "actual": "实例=1; 节点数=5; 继续=200; current=gm",
+    "status": "PASS",
     "evidence": [
-      107,
-      108,
-      109
+      103,
+      104,
+      105
     ],
     "note": ""
   },

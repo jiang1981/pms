@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const BASE = 'http://127.0.0.1:3311';
-const DATA_DB = '/workspace/pms-28ibeemc/p1-test-runtime/data4/pms.db';
+const DATA_DB = process.env.PMS_TEST_DB || '/workspace/pms-28ibeemc/p1-test-runtime/data5/pms.db';
 const OUT = '/workspace/pms-28ibeemc/p1-test-runtime';
 class C {
   constructor(l) { this.l = l; this.c = new Map(); this.s = null; }

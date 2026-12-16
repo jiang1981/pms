@@ -390,7 +390,7 @@ if (legacy) {
   const nodesOk = (ld.json?.nodes || []).length === 5 && (ld.json?.nodes || []).find((n) => n.stepKey === 'productProcess')?.status === 'pending';
   const tanjing = S.tanjing;
   const pnode = nodeOf(ld, 'productProcess');
-  const cont = await tanjing.post(`/api/approvals/${legacy.id}/approve`, { nodeId: pnode.id, expectedVersion: ld.json.instance.version, note: '迁移后继续审批', checklist: fullChecklist('productProcess'), idempotencyKey: `legacy-${Date.now()}` });
+  const cont = await tanjing.post(`/api/approvals/${legacy.id}/approve`, { nodeId: pnode.id, expectedVersion: ld.json.instance.version, note: '迁移后继续审批', checklist: fullChecklist('productProcess'), evidence: { attachments: [{ name: '迁移复测附件.txt', url: '/files/legacy-test.txt' }], trial: { result: 'pass', note: '迁移复测' } }, idempotencyKey: `legacy-${Date.now()}` });
   const ld2 = await detail(legacy.id);
   const okL = ld.status === 200 && nodesOk && cont.status === 200 && nodeOf(ld2, 'productProcess')?.status === 'approved' && ld2.json.instance.currentStepKey === 'gm';
   okL ? pass('AE-31', '迁移', '旧版本评审实例继续审批', ['读取投影实例', '谭静通过 productProcess'], '节点/评审人/结论一致，可继续审批', `实例=${legacy.id}; 节点数=${ld.json?.nodes?.length}; 继续=${say(cont)}; current=${ld2.json.instance.currentStepKey}`, [ld.seq, cont.seq, ld2.seq])

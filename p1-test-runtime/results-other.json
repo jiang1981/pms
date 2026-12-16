@@ -39,7 +39,7 @@
       "IM 未配置时检查发件箱"
     ],
     "expected": "无 im 待发/死信，站内通知正常",
-    "actual": "im 行=0；dead=0；站内通知=70；outbox 总数=0",
+    "actual": "im 行=0；dead=0；站内通知=71；outbox 总数=0",
     "status": "PASS",
     "evidence": [
       15
@@ -127,7 +127,7 @@
       "抽查 create_user 审计行"
     ],
     "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
-    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=688189de-200e-4814-b347-60da45825113 ip=::ffff:127.0.0.1",
+    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=d0eeb89a-6ad2-4052-9c4e-2bee087bfca5 ip=::ffff:127.0.0.1",
     "status": "PASS",
     "evidence": [],
     "note": ""

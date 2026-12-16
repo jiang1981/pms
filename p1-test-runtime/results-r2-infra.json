@@ -1,0 +1,85 @@
+[
+  {
+    "id": "AE-20",
+    "area": "审批引擎",
+    "title": "超时自动提醒",
+    "steps": [
+      "current 节点 dueAt 置过去",
+      "启动扫描"
+    ],
+    "expected": "remindCount+1，system remind 审计，超时通知",
+    "actual": "remindCount=1; system remind=1; overdue=1",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-21",
+    "area": "审批引擎",
+    "title": "超时升级",
+    "steps": [
+      "remindCount=3 且 dueAt 过去",
+      "启动扫描"
+    ],
+    "expected": "escalatedAt 写入，通知负责人+发起人",
+    "actual": "escalatedAt=2026-12-16T04:54:11.694Z; escalate=1; escalated 通知=2",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "MIG-01",
+    "area": "迁移",
+    "title": "迁移重复启动幂等",
+    "steps": [
+      "连续启动两次",
+      "比对关键表行数"
+    ],
+    "expected": "行数完全一致",
+    "actual": "一致=true；{\"systemUsers\":43,\"systemRoles\":13,\"menus\":23,\"projects\":4,\"tasks\":28,\"dailyReports\":0,\"requirements\":35,\"approvalInstances\":26,\"approvalNodes\":82,\"approvalFlowSteps\":18,\"projectMembers\":4,\"departments\":2,\"schemaMeta\":7}",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "MIG-02",
+    "area": "迁移",
+    "title": "迁移前备份可打开",
+    "steps": [
+      "打开 pms-pre-p0 备份",
+      "integrity_check"
+    ],
+    "expected": "ok 且表数>0",
+    "actual": "integrity=ok, tables=53",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "SY-40",
+    "area": "兼容",
+    "title": "回滚开关（legacy 引擎）",
+    "steps": [
+      "PMS_APPROVAL_ENGINE=legacy 启动",
+      "访问旧 URL"
+    ],
+    "expected": "全部 200，无 500",
+    "actual": "login/系统流/评审配置/变更配置/会话/审批/health 均 200",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  },
+  {
+    "id": "AE-33",
+    "area": "兼容",
+    "title": "回滚开关启动",
+    "steps": [
+      "同 SY-40"
+    ],
+    "expected": "旧入口可用，无 500",
+    "actual": "同 SY-40：全部 200",
+    "status": "PASS",
+    "evidence": [],
+    "note": ""
+  }
+]

@@ -1,0 +1,30 @@
+[
+  {
+    "id": "AE-35",
+    "area": "审批引擎",
+    "title": "候选人七种来源解析",
+    "steps": [
+      "PUT 项目变更流为 7 个来源节点",
+      "逐节点预览 candidates",
+      "单独验证 initiator（allowSelfApprove=true）",
+      "恢复默认"
+    ],
+    "expected": "7 种来源均可解析",
+    "actual": "role:200[陈晨|周扬|谭静|吴畏|邹楠|首登改密用户|测试用户一|回归指派乙|回归首登乙|回归指派mxpnkvcw|回归指派mxpnl0pc|回归指派mxpnl6gi|回归指派mxpnlh71|回归指派mxpnlmfh|回归指派mxpnlq2v|回归指派mxpnluno]; permission:200[陈晨|周扬|顾行|岑野|罗川|谭静|吴畏|邹楠|邵宁|首登改密用户|审计测试员|测试用户一|回归指派乙|回归首登乙|回归指派mxpnkvcw|回归指派mxpnl0pc|回归指派mxpnl6gi|回归指派mxpnlh71|回归指派mxpnlmfh|回归指派mxpnlq2v]; projectMember:200[陈晨]; departmentManager:200[罗川]; projectOwner:200[陈晨]; initiator:200[]; specified:200[周扬]；initiator(allowSelfApprove=true)=林一",
+    "status": "PASS",
+    "evidence": [],
+    "note": "默认 allowSelfApprove=0 时 initiator 按自审禁令剔除；开启后正常解析，属策略预期"
+  },
+  {
+    "id": "AE-36",
+    "area": "审批引擎",
+    "title": "动作幂等（approve 重放）",
+    "steps": [
+      "同一 idempotencyKey 连续 approve 两次"
+    ],
+    "expected": "首次 200，重放 200 replayed=true",
+    "actual": "首次=200，重放=200 replayed=true",
+    "status": "PASS",
+    "evidence": []
+  }
+]
