@@ -983,9 +983,11 @@ test('Issue 字段级权限：负责人仅改描述/严重度，改 owner/verifi
   await withUser('周扬', async () => {
     const verifier = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { verifier: '顾行' } });
     assert.equal(verifier.status, 200, JSON.stringify(verifier.json));
-    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'closed' } });
-    assert.equal(status.status, 400, JSON.stringify(status.json));
-    assert.equal(status.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
+    // 旧 PATCH status 保留兼容映射：open → resolved 非法迁移 409 并提示 transition
+    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'resolved' } });
+    assert.equal(status.status, 409, JSON.stringify(status.json));
+    assert.equal(status.json.code, 'ISSUE_STATUS_CONFLICT');
+    assert.match(status.json.message, /transition/);
     const removed = await api(`/api/issues/${issueId}`, { method: 'DELETE' });
     assert.equal(removed.status, 405, JSON.stringify(removed.json));
     assert.equal(removed.json.code, 'ISSUE_DELETE_DISABLED');

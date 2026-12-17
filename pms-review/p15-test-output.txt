@@ -1,0 +1,107 @@
+TAP version 13
+# (node:23479) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 迁移：schemaMeta、六态列、证据表与通知模板
+ok 1 - 迁移：schemaMeta、六态列、证据表与通知模板
+  ---
+  duration_ms: 1948.935079
+  type: 'test'
+  ...
+# Subtest: 创建 Issue：默认验证人取项目 test_lead，并计算 SLA 截止
+ok 2 - 创建 Issue：默认验证人取项目 test_lead，并计算 SLA 截止
+  ---
+  duration_ms: 165.587016
+  type: 'test'
+  ...
+# Subtest: 状态机：非法迁移 409、自证拦截、证据强制、验证/关闭/重开
+ok 3 - 状态机：非法迁移 409、自证拦截、证据强制、验证/关闭/重开
+  ---
+  duration_ms: 431.806413
+  type: 'test'
+  ...
+# [db] 迁移前备份：/tmp/pms-p15-sla-nvHEuZ/backups/pms-pre-p0-2026-12-17T10-25-19-052Z.db（待升级 p0a, p0a.mcp, p0b, p1.system, p1.approval, p1.tokens, p3.daily, p3.weekly, p3.scheduler, p4.workbench, p5.artifacts, p5.release, p5.device, p5.rollout, p1.5.issue, p1.5.sla, p1.5.notify, mcp.tools, p2.5.workspace, p2.5.repositories, p2.5.artifacts）
+# [auth] 种子管理员初始凭据（仅本次打印，请立即保存）：admin / ZFktKKZSc9zJevBFBTUK
+# [auth] 已为 11 位成员生成初始密码：data/initial-credentials.csv（0600）
+# [p0b] 部门迁移完成：用户无部门 0，多部门冲突 0，项目无部门 0；报告 data/p0b-migration-report.txt
+# [p1] 迁移完成：新增流程定义 7 个，投影旧实例 1 条，项目成员 4 条，数据范围归一 3 个角色
+# Subtest: 证据：类型/大小/删除权限
+ok 4 - 证据：类型/大小/删除权限
+  ---
+  duration_ms: 16.151763
+  type: 'test'
+  ...
+# Subtest: SLA：工作日计时（跨周末）
+ok 5 - SLA：工作日计时（跨周末）
+  ---
+  duration_ms: 1141.685831
+  type: 'test'
+  ...
+# Subtest: SLA 逾期扫描：落库 breached、提醒与升级
+ok 6 - SLA 逾期扫描：落库 breached、提醒与升级
+  ---
+  duration_ms: 2779.920615
+  type: 'test'
+  ...
+# Subtest: IM 投递：真实 webhook 收到 Issue 事件；失败进入死信
+ok 7 - IM 投递：真实 webhook 收到 Issue 事件；失败进入死信
+  ---
+  duration_ms: 363.34228
+  type: 'test'
+  ...
+# Subtest: 默认验证人无可用人：创建返回 400 ISSUE_NO_VERIFIER
+ok 8 - 默认验证人无可用人：创建返回 400 ISSUE_NO_VERIFIER
+  ---
+  duration_ms: 7.16317
+  type: 'test'
+  ...
+# Subtest: 证据大小：20MB 可达，超过 20MB 返回 413 业务码
+ok 9 - 证据大小：20MB 可达，超过 20MB 返回 413 业务码
+  ---
+  duration_ms: 552.200814
+  type: 'test'
+  ...
+# Subtest: 负责人评论计入首次响应
+ok 10 - 负责人评论计入首次响应
+  ---
+  duration_ms: 29.02126
+  type: 'test'
+  ...
+# Subtest: 配置键可改且 teamManager 默认只读
+ok 11 - 配置键可改且 teamManager 默认只读
+  ---
+  duration_ms: 53.683756
+  type: 'test'
+  ...
+# Subtest: 计数口径：活跃含重开，resolved 不计入已关闭
+ok 12 - 计数口径：活跃含重开，resolved 不计入已关闭
+  ---
+  duration_ms: 26.801017
+  type: 'test'
+  ...
+# Subtest: 旧 PATCH status 兼容映射：内部走 transition 动作与校验
+ok 13 - 旧 PATCH status 兼容映射：内部走 transition 动作与校验
+  ---
+  duration_ms: 60.828418
+  type: 'test'
+  ...
+# Subtest: 迁移幂等：重复启动不重复建表/模板
+ok 14 - 迁移幂等：重复启动不重复建表/模板
+  ---
+  duration_ms: 524.216081
+  type: 'test'
+  ...
+# Subtest: 开关 PMS_P15_ISSUE=0：transition 404，列表仍可用
+ok 15 - 开关 PMS_P15_ISSUE=0：transition 404，列表仍可用
+  ---
+  duration_ms: 1199.418438
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9502.886247

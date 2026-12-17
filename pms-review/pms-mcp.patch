@@ -3016,14 +3016,13 @@ index 8543d45..d182b97 100644
  
  /** 变更可见性：self 只看我发起的；owned / involved 沿用「我发起 + 我审批」 */
 diff --git a/server/db.js b/server/db.js
-index 32c1283..cba2527 100644
+index 37097d0..cba2527 100644
 --- a/server/db.js
 +++ b/server/db.js
-@@ -35,6 +35,12 @@ import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
- import { runP2bMigrations } from './p2b-migration.js';
+@@ -36,6 +36,11 @@ import { runP2bMigrations } from './p2b-migration.js';
  import { runP2cMigrations } from './p2c-migration.js';
  import { runP2dMigrations } from './p2d-migration.js';
-+import { P3_SCHEMA_VERSIONS, runP3Migrations } from './p3-migration.js';
+ import { P3_SCHEMA_VERSIONS, runP3Migrations } from './p3-migration.js';
 +import { P4_SCHEMA_VERSIONS, runP4Migrations } from './p4-migration.js';
 +import { P5_SCHEMA_VERSIONS, runP5Migrations } from './p5-migration.js';
 +import { P15_SCHEMA_VERSIONS, runP15Migrations } from './p15-migration.js';
@@ -3032,20 +3031,7 @@ index 32c1283..cba2527 100644
  
  const __dirname = path.dirname(fileURLToPath(import.meta.url));
  const require = createRequire(import.meta.url);
-@@ -2229,7 +2235,11 @@ function migrateDailyReports() {
-   const hasWeekly = db
-     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weeklyReports'")
-     .get();
--  if (hasWeekly) {
-+  // P3 已重建周报五表：新表带 periodKey 列，不能再按旧兼容层删除
-+  const weeklyColumns = hasWeekly
-+    ? db.prepare('PRAGMA table_info(weeklyReports)').all().map((column) => column.name)
-+    : [];
-+  if (hasWeekly && !weeklyColumns.includes('periodKey')) {
-     const rowCount = db.prepare('SELECT COUNT(*) AS count FROM weeklyReports').get().count;
-     const indexRows = db
-       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'weeklyReports'")
-@@ -3011,6 +3021,9 @@ function migrateMcpAuth() {
+@@ -3016,6 +3021,9 @@ function migrateMcpAuth() {
    ensureColumn('mcpToolCalls', 'ip', "TEXT NOT NULL DEFAULT ''");
    ensureColumn('mcpToolCalls', 'result', "TEXT NOT NULL DEFAULT ''");
    ensureColumn('mcpToolCalls', 'errorCode', "TEXT NOT NULL DEFAULT ''");
@@ -3055,12 +3041,11 @@ index 32c1283..cba2527 100644
    db.exec(`
      CREATE INDEX IF NOT EXISTS idx_apiTokens_expiry ON apiTokens(expiresAt);
      CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_actor ON mcpToolCalls(actorUserId, createdAt DESC);
-@@ -3185,7 +3198,13 @@ const P0_SCHEMA_VERSIONS = {
-   p0a: '2026.12.p0a.2',
+@@ -3191,7 +3199,12 @@ const P0_SCHEMA_VERSIONS = {
    'p0a.mcp': '2026.12.p0a.mcp.2',
    p0b: '2026.12.p0b',
--  ...P1_SCHEMA_VERSIONS
-+  ...P1_SCHEMA_VERSIONS,
+   ...P1_SCHEMA_VERSIONS,
+-  ...P3_SCHEMA_VERSIONS
 +  ...P3_SCHEMA_VERSIONS,
 +  ...P4_SCHEMA_VERSIONS,
 +  ...P5_SCHEMA_VERSIONS,
@@ -3070,12 +3055,10 @@ index 32c1283..cba2527 100644
  };
  
  /** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
-@@ -3291,6 +3310,18 @@ function runP0Migrations() {
-     runP2cMigrations();
-     // P2d：可追溯链路关系表、Issue 关联列与历史回填（只增表/列，幂等）
+@@ -3299,6 +3312,16 @@ function runP0Migrations() {
      runP2dMigrations();
-+    // P3：周报五表、日报部门快照、项目周期与周报模板（只增表/列，幂等）
-+    runP3Migrations();
+     // P3：周报五表、日报部门快照、项目周期与周报模板（只增表/列，幂等）
+     runP3Migrations();
 +    // P4a：工作台个人状态表、配置与权限码（只增表/配置，幂等）
 +    runP4Migrations();
 +    // P5a：制品、发布单、通道指针与升级事件（只增表/配置，幂等）
@@ -3090,22 +3073,14 @@ index 32c1283..cba2527 100644
    } catch (error) {
      try {
 diff --git a/server/index.js b/server/index.js
-index 28bf983..4d5be83 100644
+index beaa1e2..236d0c2 100644
 --- a/server/index.js
 +++ b/server/index.js
-@@ -14,6 +14,124 @@ import {
-   projectDailyCoverage,
-   projectDailyReports
- } from './daily-report.js';
-+import {
-+  canViewDepartmentDaily,
-+  departmentDailyCsv,
-+  departmentDailySummary,
-+  makeupHint,
-+  resolveAuthorDepartment,
-+  buildSubmittedSnapshot,
-+  visibleDepartmentIds
-+} from './daily-department.js';
+@@ -23,7 +23,69 @@ import {
+   buildSubmittedSnapshot,
+   visibleDepartmentIds
+ } from './daily-department.js';
+-import { p3Flag, p3Switches } from './p3-flags.js';import {
 +import { p3Flag, p3Switches } from './p3-flags.js';
 +import { p4Flag } from './p4-flags.js';
 +import { p5Flag, p5GateMode } from './p5-flags.js';
@@ -3169,26 +3144,13 @@ index 28bf983..4d5be83 100644
 +  workbenchPayload
 +} from './workbench-service.js';
 +import {
-+  confirmWeeklyReport,
-+  exportWeeklyReport,
-+  generateWeeklyReport,
-+  listWeeklyReports,
-+  listWeeklyRuns,
-+  lockWeeklyReport,
-+  objectWeeklyReport,
-+  pendingConfirmations,
-+  projectReportPeriods,
-+  publishWeeklyReport,
-+  regenerateWeeklyReport,
-+  reopenWeeklyReport,
-+  remindWeeklyReport,
-+  resolveWeeklyObjection,
-+  updateProjectReportCycle,
-+  updateWeeklyNarrative,
-+  weeklyReportDetail,
-+  projectCycleOf
-+} from './weekly-report.js';
-+import { startWeeklyScheduler } from './weekly-scheduler.js';
+   confirmWeeklyReport,
+   exportWeeklyReport,
+   generateWeeklyReport,
+@@ -44,6 +106,31 @@ import { p3Flag, p3Switches } from './p3-flags.js';import {
+   projectCycleOf
+ } from './weekly-report.js';
+ import { startWeeklyScheduler } from './weekly-scheduler.js';
 +import { startP5RetentionScheduler } from './p5-retention.js';
 +import {
 +  CLOSE_REASONS,
@@ -3214,11 +3176,10 @@ index 28bf983..4d5be83 100644
 +import { mcpContractGuard } from './mcp-tools.js';
 +import { createWorkspaceRouter } from './workspace-routes.js';
 +import { startWorkspaceScheduler } from './workspace-service.js';
-+import { periodKeyOfDate } from './weekly-period.js';
+ import { periodKeyOfDate } from './weekly-period.js';
  import {
    evaluateAlerts,
-   handleAlert,
-@@ -155,7 +273,9 @@ import {
+@@ -186,7 +273,9 @@ import {
  } from './data-scope.js';
  import { approvalBlock, managementOverview } from './management.js';
  import {
@@ -3228,7 +3189,7 @@ index 28bf983..4d5be83 100644
    enforceTokenScopes,
    ensureServiceToken,
    issueToken,
-@@ -191,7 +311,7 @@ import {
+@@ -222,7 +311,7 @@ import {
    queryError
  } from './projects-query.js';
  import { isActiveMember, listActiveMembers } from './members.js';
@@ -3237,7 +3198,7 @@ index 28bf983..4d5be83 100644
  import { loadProjectSummary, loadProjectSummaries } from './project-summary.js';
  import {
    appendCheckpoint,
-@@ -349,6 +469,14 @@ const trustProxyValue =
+@@ -380,6 +469,14 @@ const trustProxyValue =
            ? Number(trustProxyRaw)
            : trustProxyRaw;
  app.set('trust proxy', trustProxyValue);
@@ -3252,7 +3213,7 @@ index 28bf983..4d5be83 100644
  app.use(express.json({ limit: '16mb' }));
  
  const route = (handler) => (req, res, next) => {
-@@ -365,13 +493,19 @@ const route = (handler) => (req, res, next) => {
+@@ -396,13 +493,19 @@ const route = (handler) => (req, res, next) => {
   */
  app.use('/api', mcpCallAudit);
  app.use('/api', authContext);
@@ -3272,7 +3233,7 @@ index 28bf983..4d5be83 100644
  
  /**
   * P0b：所有 `/api/projects/:id/**` 子资源统一走项目可见性。
-@@ -538,12 +672,8 @@ const ISSUE_TYPES = {
+@@ -569,12 +672,8 @@ const ISSUE_TYPES = {
    dependency: { label: '外部依赖' }
  };
  
@@ -3287,7 +3248,7 @@ index 28bf983..4d5be83 100644
  
  const SOFTWARE_STATUS = {
    pending: { label: '待发布', tone: 'warning' },
-@@ -567,6 +697,7 @@ function issueRows() {
+@@ -598,6 +697,7 @@ function issueRows() {
    return db
      .prepare(
        `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
@@ -3295,7 +3256,7 @@ index 28bf983..4d5be83 100644
                r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
                t.title AS taskTitle, t.status AS taskStatus,
                v.version AS versionLabel, v.status AS versionStatus
-@@ -582,15 +713,20 @@ function issueRows() {
+@@ -613,15 +713,20 @@ function issueRows() {
  
  function issueView(issue) {
    const today = toDateStr();
@@ -3318,7 +3279,7 @@ index 28bf983..4d5be83 100644
      // 关联摘要供列表/详情直接渲染，避免首屏再发 links 请求
      links: {
        requirement: issue.requirementId
-@@ -621,7 +757,7 @@ function issueView(issue) {
+@@ -652,7 +757,7 @@ function issueView(issue) {
  }
  
  function projectIssues(req, projectId) {
@@ -3327,7 +3288,7 @@ index 28bf983..4d5be83 100644
    return scopeIssues(req, issueRows().map(issueView))
      .filter((issue) => issue.projectId === projectId)
      .sort(
-@@ -732,7 +868,10 @@ function versionView(version, reviews = []) {
+@@ -763,7 +868,10 @@ function versionView(version, reviews = []) {
      reviewerMember: version.reviewer ? memberOf(version.reviewer) : null,
      reviews,
      review: latest,
@@ -3339,7 +3300,7 @@ index 28bf983..4d5be83 100644
    };
  }
  
-@@ -759,7 +898,15 @@ function softwareDetail(id) {
+@@ -790,7 +898,15 @@ function softwareDetail(id) {
    const software = softwareRows().find((item) => item.id === Number(id));
    if (!software) return null;
    const reviewMap = reviewsByVersion(software.id);
@@ -3356,7 +3317,7 @@ index 28bf983..4d5be83 100644
  }
  
  function projectRows() {
-@@ -1170,6 +1317,9 @@ app.get('/api/meta', (req, res) => {
+@@ -1201,6 +1317,9 @@ app.get('/api/meta', (req, res) => {
  app.get(
    '/api/overview',
    route((req, res) => {
@@ -3366,7 +3327,7 @@ index 28bf983..4d5be83 100644
      const weekStart = startOfWeek();
      const weekEnd = endOfWeek();
      const weekStartMs = new Date(`${weekStart}T00:00:00`).getTime();
-@@ -1250,7 +1400,7 @@ app.get(
+@@ -1281,7 +1400,7 @@ app.get(
  
      const activeIssues = scopeIssues(
        req,
@@ -3375,7 +3336,7 @@ index 28bf983..4d5be83 100644
      );
      const issueRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
      const highlightedIssues = [...activeIssues]
-@@ -1617,6 +1767,8 @@ app.get(
+@@ -1648,6 +1767,8 @@ app.get(
          ? ''
          : '工作台只统计与你相关的需求、项目、任务、Issue 与日报，待你评审或审批的条目会始终可见。',
        approvals: approvalBlock(actorName, today),
@@ -3384,7 +3345,7 @@ index 28bf983..4d5be83 100644
        generatedAt: new Date().toISOString()
      });
    })
-@@ -2108,6 +2260,14 @@ app.post(
+@@ -2139,6 +2260,14 @@ app.post(
        assertSoftwareVisible(req, sw.softwareId);
      }
  
@@ -3399,7 +3360,7 @@ index 28bf983..4d5be83 100644
      // 需求与评审链路要一起落库，选人校验不过时不能留下没有节点的「评审中」需求
      let requirement;
      db.exec('BEGIN');
-@@ -2116,8 +2276,8 @@ app.post(
+@@ -2147,8 +2276,8 @@ app.post(
          .prepare(
            `INSERT INTO requirements
           (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
@@ -3410,7 +3371,7 @@ index 28bf983..4d5be83 100644
          )
          .run(
            code,
-@@ -2135,6 +2295,7 @@ app.post(
+@@ -2166,6 +2295,7 @@ app.post(
            doc?.size ?? null,
            doc ? '' : docUrl,
            softwareVersionId,
@@ -3418,7 +3379,7 @@ index 28bf983..4d5be83 100644
            status,
            now,
            now
-@@ -3238,12 +3399,26 @@ app.patch(
+@@ -3269,12 +3399,26 @@ app.patch(
        }
      }
  
@@ -3446,7 +3407,7 @@ index 28bf983..4d5be83 100644
         WHERE id = ?`
      ).run(
        title,
-@@ -3259,6 +3434,7 @@ app.patch(
+@@ -3290,6 +3434,7 @@ app.patch(
        nextDoc.size,
        nextDoc.url,
        nextSoftwareVersionId,
@@ -3454,7 +3415,7 @@ index 28bf983..4d5be83 100644
        now,
        requirement.id
      );
-@@ -4733,6 +4909,171 @@ app.post(
+@@ -4764,6 +4909,171 @@ app.post(
    })
  );
  
@@ -3626,7 +3587,7 @@ index 28bf983..4d5be83 100644
  app.post(
    '/api/projects/changes/:changeId/withdraw',
    route((req, res) => {
-@@ -7019,6 +7360,164 @@ app.delete(
+@@ -7050,6 +7360,164 @@ app.delete(
    })
  );
  
@@ -3791,7 +3752,7 @@ index 28bf983..4d5be83 100644
  // ---------------- Issues ----------------
  app.get(
    '/api/issues',
-@@ -7026,18 +7525,28 @@ app.get(
+@@ -7057,18 +7525,28 @@ app.get(
      const status = text(req.query.status) || 'all';
      const q = text(req.query.q).toLowerCase();
      const projectId = req.query.projectId ? Number(req.query.projectId) : null;
@@ -3825,7 +3786,7 @@ index 28bf983..4d5be83 100644
            .filter(Boolean)
            .join(' ')
            .toLowerCase()
-@@ -7045,12 +7554,12 @@ app.get(
+@@ -7076,12 +7554,12 @@ app.get(
        );
      }
  
@@ -3840,7 +3801,7 @@ index 28bf983..4d5be83 100644
          const severityDiff = (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9);
          if (severityDiff) return severityDiff;
          const dueDiff = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
-@@ -7059,24 +7568,30 @@ app.get(
+@@ -7090,24 +7568,30 @@ app.get(
        return b.updatedAt.localeCompare(a.updatedAt);
      });
  
@@ -3888,7 +3849,7 @@ index 28bf983..4d5be83 100644
    })
  );
  
-@@ -7087,11 +7602,84 @@ app.get(
+@@ -7118,11 +7602,84 @@ app.get(
      if (!issue) throw httpError(404, 'Issue 不存在');
      assertIssueVisible(req, issue.id);
      // 备注与处理记录随详情一起返回，避免详情页再发请求；可见性已在上方校验。
@@ -3975,7 +3936,7 @@ index 28bf983..4d5be83 100644
    })
  );
  
-@@ -7127,12 +7715,21 @@ app.post(
+@@ -7158,12 +7715,21 @@ app.post(
      const owner = text(body.owner) || req.actorName;
      // 提出人固定取当前会话用户，作为后续「只有提出人能编辑」的判定依据。
      const reporter = req.actorName;
@@ -4000,7 +3961,7 @@ index 28bf983..4d5be83 100644
        )
        .run(
          code,
-@@ -7143,10 +7740,15 @@ app.post(
+@@ -7174,10 +7740,15 @@ app.post(
          title,
          description,
          Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : 'risk',
@@ -4017,7 +3978,7 @@ index 28bf983..4d5be83 100644
          now,
          now
        );
-@@ -7183,13 +7785,26 @@ app.post(
+@@ -7214,13 +7785,26 @@ app.post(
        toValue: 'open',
        detail: title
      });
@@ -4047,7 +4008,7 @@ index 28bf983..4d5be83 100644
      });
      emitActivity({
        scopeType: 'project',
-@@ -7216,13 +7831,21 @@ app.post(
+@@ -7247,13 +7831,85 @@ app.post(
  app.patch(
    '/api/issues/:id',
    route((req, res) => {
@@ -4058,11 +4019,75 @@ index 28bf983..4d5be83 100644
      const body = req.body || {};
 +    const p15On = p15Flag('issue');
 +
-+    // 契约 §6.2：状态变更只能走 /transition，旧 PATCH 不再接受 status（也不做兼容映射）
++    // P1.5 契约 D1/I4：旧 PATCH 的 status 保留一版兼容映射，内部走与 transition 相同的动作与校验。
++    // 开关关闭时退回旧四态直接更新；非法迁移统一 409 ISSUE_STATUS_CONFLICT。
++    const LEGACY_STATUS_ACTIONS = {
++      open: { in_progress: 'start', closed: 'close' },
++      reopened: { in_progress: 'start', closed: 'close' },
++      in_progress: { resolved: 'resolve', closed: 'close' },
++      resolved: { verified: 'verify', open: 'reopen', reopened: 'reopen' },
++      verified: { closed: 'close', open: 'reopen', reopened: 'reopen' },
++      closed: { open: 'reopen', reopened: 'reopen' }
++    };
++    const EDIT_FIELDS_FOR_STATUS = [
++      'title',
++      'description',
++      'type',
++      'severity',
++      'projectId',
++      'dueDate',
++      'owner',
++      'requirementId',
++      'taskId',
++      'softwareVersionId',
++      'verifier'
++    ];
++    let legacyStatus = null;
 +    if (body.status !== undefined) {
-+      throw httpError(400, 'Issue 状态请通过 /api/issues/:id/transition 变更，PATCH 不再接受 status', {
-+        code: 'ISSUE_STATUS_VIA_TRANSITION'
-+      });
++      const target = text(body.status);
++      if (!p15On) {
++        // 开关关闭：保留旧四态，不经过 transition
++        if (!['open', 'in_progress', 'resolved', 'closed'].includes(target)) {
++          throw httpError(409, `不支持的目标状态「${target}」，可用 open/in_progress/resolved/closed`, {
++            code: 'ISSUE_STATUS_CONFLICT'
++          });
++        }
++        legacyStatus = target;
++        delete body.status;
++      } else if (target === existing.status) {
++        delete body.status;
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
++          return res.json({ issue: issueView(issueRows().find((item) => item.id === existing.id)), applied: false, actions: [] });
++        }
++      } else {
++        const action = LEGACY_STATUS_ACTIONS[existing.status]?.[target];
++        if (!action) {
++          throw httpError(
++            409,
++            `不支持从「${existing.status}」直接改为「${target}」，请使用 /api/issues/:id/transition 与状态动作`,
++            { code: 'ISSUE_STATUS_CONFLICT' }
++          );
++        }
++        const result = transitionIssue({
++          issue: existing,
++          action,
++          body: {
++            ...body,
++            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
++          },
++          req,
++          actorName: req.actorName
++        });
++        existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
++          const fresh = issueRows().find((item) => item.id === existing.id);
++          return res.json({ issue: issueView(fresh), applied: result.applied, actions: result.actions });
++        }
++        // 状态已由 transition 落库，后续只处理随附的信息字段，避免重复写状态/解决说明
++        delete body.status;
++        delete body.resolution;
++        delete body.reason;
++      }
 +    }
  
 -    // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
@@ -4072,7 +4097,7 @@ index 28bf983..4d5be83 100644
      const INFO_FIELDS = [
        'title',
        'description',
-@@ -7230,19 +7853,37 @@ app.patch(
+@@ -7261,19 +7917,37 @@ app.patch(
        'severity',
        'projectId',
        'dueDate',
@@ -4114,13 +4139,14 @@ index 28bf983..4d5be83 100644
        );
      }
      if (touchesCollaboration) assertPermission(req, 'issue:update');
-@@ -7263,27 +7904,72 @@ app.patch(
+@@ -7294,27 +7968,73 @@ app.patch(
  
      const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
      const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
 -    const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
-+    // 状态只能经 transition 变更，这里始终保持原值
-+    const status = existing.status;
++    // 状态：P1.5 开启时只能由 transition 落库；开关关闭时沿用旧四态直接更新。
++    let status = existing.status;
++    if (legacyStatus) status = legacyStatus;
      // 链路字段：与创建同一套校验；只改关联项时项目保持不变
      const links = validateIssueLinks(req, body, existing);
      projectId = links.projectId;
@@ -4191,7 +4217,7 @@ index 28bf983..4d5be83 100644
      ).run(
        projectId,
        links.requirementId,
-@@ -7295,9 +7981,14 @@ app.patch(
+@@ -7326,9 +8046,14 @@ app.patch(
        severity,
        status,
        owner,
@@ -4206,7 +4232,7 @@ index 28bf983..4d5be83 100644
        now,
        existing.id
      );
-@@ -7377,6 +8068,13 @@ app.patch(
+@@ -7408,6 +8133,13 @@ app.patch(
          toValue: owner
        });
      }
@@ -4220,7 +4246,7 @@ index 28bf983..4d5be83 100644
      if (body.resolution !== undefined && resolution !== existing.resolution) {
        logIssueEvent(existing.id, req.actorName, 'resolution', {
          field: 'resolution',
-@@ -7394,12 +8092,26 @@ app.patch(
+@@ -7425,12 +8157,26 @@ app.patch(
  
      const issueLink = `/issues/${existing.id}`;
      if (owner !== existing.owner) {
@@ -4249,7 +4275,7 @@ index 28bf983..4d5be83 100644
        });
      }
      if (isSettled && existing.status !== status) {
-@@ -8202,11 +8914,15 @@ app.get(
+@@ -8233,11 +8979,15 @@ app.get(
        )
        .all(...args);
      const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
@@ -4267,7 +4293,7 @@ index 28bf983..4d5be83 100644
      });
    })
  );
-@@ -8268,7 +8984,13 @@ app.post(
+@@ -8299,7 +9049,13 @@ app.post(
        'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
      ).run(version.version, nextStatus, now, software.id);
  
@@ -4282,7 +4308,7 @@ index 28bf983..4d5be83 100644
    })
  );
  
-@@ -8284,6 +9006,21 @@ app.delete(
+@@ -8315,6 +9071,21 @@ app.delete(
      if (version.status === 'reviewing') {
        throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
      }
@@ -4304,19 +4330,10 @@ index 28bf983..4d5be83 100644
      db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
      db
        .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
-@@ -8292,18 +9029,425 @@ app.delete(
+@@ -8323,18 +9094,425 @@ app.delete(
    })
  );
  
--app.delete(
--  '/api/issues/:id',
--  route((req, res) => {
--    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
--    if (!issue) throw httpError(404, 'Issue 不存在');
--    assertIssueVisible(req, issue.id);
--    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
--    if (req.actorName !== issue.reporter) {
--      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
 +/* ---------------- P5a 制品（契约 §3.6 / A1–A5） ---------------- */
 +function p5Context(req) {
 +  return {
@@ -4327,9 +4344,7 @@ index 28bf983..4d5be83 100644
 +      permissions: req.actor?.permissions || [],
 +      departmentId: req.actor?.departmentId ?? null,
 +      dataScope: req.actor?.dataScope
-     }
--    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
--    res.json({ ok: true });
++    }
 +  };
 +}
 +
@@ -4728,12 +4743,19 @@ index 28bf983..4d5be83 100644
 +  })
 +);
 +
-+app.delete(
-+  '/api/issues/:id',
-+  route((req, res) => {
+ app.delete(
+   '/api/issues/:id',
+   route((req, res) => {
+-    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
 +    const issue = db.prepare('SELECT id FROM issues WHERE id = ?').get(req.params.id);
-+    if (!issue) throw httpError(404, 'Issue 不存在');
-+    assertIssueVisible(req, issue.id);
+     if (!issue) throw httpError(404, 'Issue 不存在');
+     assertIssueVisible(req, issue.id);
+-    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
+-    if (req.actorName !== issue.reporter) {
+-      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
+-    }
+-    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
+-    res.json({ ok: true });
 +    // 契约 §5：Issue 不开放删除；历史问题保留可追溯性，关闭请走 /transition 的 close 动作。
 +    throw httpError(405, 'Issue 不支持删除，请使用状态流转关闭该 Issue', {
 +      code: 'ISSUE_DELETE_DISABLED'
@@ -4741,7 +4763,7 @@ index 28bf983..4d5be83 100644
    })
  );
  
-@@ -8389,6 +9533,18 @@ app.post(
+@@ -8420,6 +9598,18 @@ app.post(
        });
      }
  
@@ -4760,467 +4782,55 @@ index 28bf983..4d5be83 100644
      audit(req.actor, 'add_issue_note', `Issue#${issue.id}`, content.slice(0, 60));
      const note = db.prepare('SELECT * FROM issueNotes WHERE id = ?').get(noteId);
      res.status(201).json({ note: issueNoteView(note) });
-@@ -8857,7 +10013,18 @@ function canViewProjectDaily(req, projectId) {
- app.get(
-   '/api/daily-reports',
-   route((req, res) => {
-+    const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
-+      ? String(req.query.scope)
-+      : 'mine';
+@@ -8891,6 +10081,9 @@ app.get(
+     const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
+       ? String(req.query.scope)
+       : 'mine';
 +    if (scope === 'department' && !p3Flag('dept_daily')) {
 +      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
 +    }
      const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
-+    const canViewDept =
-+      p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
-+    if (scope === 'department' && !canViewDept) {
-+      throw httpError(403, '你的角色没有本部门日报视图权限', { code: 'DAILY_DEPT_FORBIDDEN' });
-+    }
-     const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
-     // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
-     const authors = managed.length
-@@ -8870,12 +10037,32 @@ app.get(
-             .map((row) => row.name)
-         )
-       : null;
--    const reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
-+    let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
-+    if (scope === 'department' && canViewDept) {
-+      const departmentId =
-+        assertDepartmentAllowed(req, req.query.departmentId) ??
-+        (req.user?.departmentId ?? null);
-+      const departmentIds = departmentId ? visibleDepartmentIds(req.actor, req, departmentId) : [];
-+      reports = reports.filter(
-+        (report) =>
-+          report.author === req.actorName ||
-+          (report.departmentId && departmentIds.includes(Number(report.departmentId)))
-+      );
-+      // 部门视图不展示他人草稿（契约 D11）
-+      reports = reports.filter((report) => report.author === req.actorName || report.status !== 'draft');
-+    }
-     const today = toDateStr();
-     const currentDayReport =
-       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
-     const projects = scopeProjects(req, projectRows());
-+    const departmentId = req.user?.departmentId ?? null;
-+    const department = departmentId
-+      ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
-+      : null;
-     res.json({
-+      scope,
-+      department,
-+      canViewDept,
-       reports,
-       currentDayReport,
-       canViewAll: canViewAll || Boolean(authors),
-@@ -8905,6 +10092,57 @@ app.get(
-   })
- );
- 
-+/** P3-D3：部门日报汇总（应报/已交/迟报/缺报），按 dataScope 只读本部门 */
-+app.get(
-+  '/api/daily-reports/department-summary',
-+  route((req, res) => {
-+    if (!p3Flag('dept_daily')) {
-+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
-+    }
-+    assertPermission(req, 'daily:viewDept');
-+    if (!canViewDepartmentDaily(req.actor, req)) {
-+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
-+    }
-+    const departmentId =
-+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
-+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
-+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
-+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
-+    requireDateRange(from, to);
-+    res.json(departmentDailySummary({ departmentId, from, to, departmentIds: visibleDepartmentIds(req.actor, req, departmentId) }));
-+  })
-+);
-+
-+/** P3-D4：部门日报导出 CSV */
-+app.get(
-+  '/api/daily-reports/export',
-+  route((req, res) => {
-+    if (!p3Flag('dept_daily')) {
-+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
-+    }
-+    assertPermission(req, 'daily:viewDept');
-+    assertPermission(req, 'daily:export');
-+    if (!canViewDepartmentDaily(req.actor, req)) {
-+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
-+    }
-+    const departmentId =
-+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
-+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
-+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
-+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
-+    requireDateRange(from, to);
-+    const csv = departmentDailyCsv({
-+      departmentId,
-+      from,
-+      to,
-+      departmentIds: visibleDepartmentIds(req.actor, req, departmentId)
-+    });
-+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-+    res.setHeader('Content-Disposition', `attachment; filename="daily-reports-${from}-${to}.csv"`);
-+    res.send(csv);
-+  })
-+);
-+
- /** 项目维度单日日报：项目内成员当天提交的日报及项目级小结/计划。 */
+     const canViewDept =
+       p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
+@@ -8968,7 +10161,9 @@ app.get(
  app.get(
-   '/api/projects/:id/daily-reports',
-@@ -9010,8 +10248,17 @@ app.get(
-       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
-       .all(report.id)
-       .map((row) => row.projectId);
-+    // P3-D2：部门视图可只读查看本部门已提交日报，草稿仍只限本人
-+    const deptReadable = (() => {
-+      if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
-+      if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
+   '/api/daily-reports/department-summary',
+   route((req, res) => {
+-    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
++    if (!p3Flag('dept_daily')) {
++      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
++    }
+     assertPermission(req, 'daily:viewDept');
+     if (!canViewDepartmentDaily(req.actor, req)) {
+       throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+@@ -8987,7 +10182,9 @@ app.get(
+ app.get(
+   '/api/daily-reports/export',
+   route((req, res) => {
+-    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
++    if (!p3Flag('dept_daily')) {
++      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
++    }
+     assertPermission(req, 'daily:viewDept');
+     assertPermission(req, 'daily:export');
+     if (!canViewDepartmentDaily(req.actor, req)) {
+@@ -9120,8 +10317,9 @@ app.get(
+     const deptReadable = (() => {
+       if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
+       if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
+-      const departmentIds = visibleDepartmentIds(req.actor, req, report.departmentId);
+-      return departmentIds.includes(Number(report.departmentId));
 +      // B2：必须校验访问者归属，department 档不能凭被访问报表的部门Id越权
 +      assertDepartmentAllowed(req, report.departmentId);
 +      return true;
-+    })();
+     })();
      if (
        report.author !== req.actorName &&
-+      !deptReadable &&
-       !hasGlobalScope(req) &&
-       !canViewAllDaily(req) &&
-       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
-@@ -9277,9 +10524,37 @@ app.post(
-         db
-           .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
-           .get(report.id).hours;
-+      // P3：提交时冻结部门、条目与进度变化快照；补交上一期写 late/makeupForPeriod
-+      const submitDate = toDateStr();
-+      const late = report.reportDate < submitDate;
-+      const department = resolveAuthorDepartment(report.author);
-+      const makeupProject = projectIds.length
-+        ? db.prepare('SELECT * FROM projects WHERE id = ?').get(projectIds[0])
-+        : null;
-+      const makeupForPeriod = late && makeupProject
-+        ? periodKeyOfDate(report.reportDate, projectCycleOf(makeupProject))
-+        : '';
-+      const snapshot = buildSubmittedSnapshot(
-+        { ...report, status: 'submitted', submittedAt: now },
-+        { department, makeupForPeriod, backfilled: false }
-+      );
-       db.prepare(
--        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0 WHERE id = ?"
--      ).run(now, now, totalHours, report.id);
-+        `UPDATE dailyReports
-+         SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0,
-+             departmentId = ?, departmentNameSnapshot = ?, submittedSnapshot = ?, lateFlag = ?,
-+             makeupForPeriod = ?, revision = revision + 1
-+         WHERE id = ?`
-+      ).run(
-+        now,
-+        now,
-+        totalHours,
-+        department?.id ?? report.departmentId ?? null,
-+        department?.name ?? report.departmentNameSnapshot ?? '',
-+        JSON.stringify(snapshot),
-+        late ? 1 : 0,
-+        makeupForPeriod,
-+        report.id
-+      );
-       db.exec('COMMIT');
-     } catch (error) {
-       db.exec('ROLLBACK');
-@@ -9338,8 +10613,13 @@ app.post(
-         link: `/daily-reports/${report.id}`
-       }
-     );
-+    const submittedRow = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id);
-     res.json({
--      report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
-+      report: dailyReportView(submittedRow),
-+      makeup: makeupHint(submittedRow),
-+      department: submittedRow.departmentId
-+        ? { id: Number(submittedRow.departmentId), name: submittedRow.departmentNameSnapshot || '' }
-+        : null,
-       effects,
-       baselineChanges,
-       autoCompleted: autoCompleted.map((item) => ({
-@@ -9364,6 +10644,272 @@ app.delete(
-   })
- );
- 
-+// ---------------- P3 周报（契约 §7） ----------------
-+function assertWeeklyEnabled() {
-+  if (!p3Flag('weekly')) throw httpError(404, '周报功能未启用', { code: 'WEEKLY_DISABLED' });
-+}
-+
-+app.get(
-+  '/api/weekly-reports/pending-confirmations',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(pendingConfirmations({ id: req.user?.id ?? null, name: req.actorName }));
-+  })
-+);
-+
-+app.get(
-+  '/api/weekly-reports/runs',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:admin');
-+    res.json(
-+      listWeeklyRuns({
-+        status: req.query.status,
-+        periodKey: req.query.periodKey,
-+        page: req.query.page,
-+        size: req.query.size
-+      })
-+    );
-+  })
-+);
-+
-+app.get(
-+  '/api/weekly-reports',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    const scope = String(req.query.scope || 'mine');
-+    if (scope === 'department') assertPermission(req, 'weekly:viewDept');
-+    const actor = {
-+      ...(req.actor || {}),
-+      id: req.user?.id ?? req.actor?.id ?? null,
-+      name: req.actorName,
-+      departmentId: req.user?.departmentId ?? req.actor?.departmentId ?? null
-+    };
-+    res.json(
-+      listWeeklyReports(actor, {
-+        scope,
-+        projectId: req.query.projectId,
-+        departmentId: req.query.departmentId,
-+        periodKey: req.query.periodKey,
-+        status: req.query.status,
-+        page: req.query.page,
-+        size: req.query.size
-+      })
-+    );
-+  })
-+);
-+
-+app.get(
-+  '/api/weekly-reports/:id/export',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    const format = String(req.query.format || 'md').toLowerCase() === 'csv' ? 'csv' : 'md';
-+    const result = exportWeeklyReport(req.params.id, format, { req });
-+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'text/markdown; charset=utf-8');
-+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
-+    res.send(result.content);
-+  })
-+);
-+
-+app.get(
-+  '/api/weekly-reports/:id',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(weeklyReportDetail(req.params.id, { revision: req.query.revision, req }));
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/generate',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    const body = req.body || {};
-+    if (body.projectId) {
-+      try {
-+        return res.json(
-+          generateWeeklyReport({
-+            projectId: body.projectId,
-+            periodKey: body.periodKey,
-+            periodStart: body.periodStart,
-+            trigger: 'manual',
-+            generatedBy: 'manual',
-+            req
-+          })
-+        );
-+      } catch (error) {
-+        if (error.status) throw error;
-+        throw httpError(500, `周报生成失败：${error.message}`, { code: 'WEEKLY_GENERATION_FAILED' });
-+      }
-+    }
-+    assertPermission(req, 'weekly:admin');
-+    const today = toDateStr();
-+    const projects = db
-+      .prepare("SELECT * FROM projects WHERE status IN ('in_progress', 'on_hold') ORDER BY id LIMIT 200")
-+      .all();
-+    const results = projects.map((project) => {
-+      try {
-+        const outcome = generateWeeklyReport({
-+          projectId: project.id,
-+          periodKey: body.periodKey,
-+          periodStart: body.periodStart,
-+          trigger: 'manual',
-+          generatedBy: 'manual',
-+          req
-+        });
-+        return { projectId: project.id, result: outcome.result, reportId: outcome.report?.id };
-+      } catch (error) {
-+        return { projectId: project.id, result: 'failed', error: error.message, code: error.code };
-+      }
-+    });
-+    return res.json({ date: today, results });
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/regenerate',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      regenerateWeeklyReport(req.params.id, {
-+        reason: req.body?.reason,
-+        expectedRevision: req.body?.expectedRevision,
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.patch(
-+  '/api/weekly-reports/:id',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      updateWeeklyNarrative(req.params.id, {
-+        summary: req.body?.summary,
-+        nextPlan: req.body?.nextPlan,
-+        risksNarrative: req.body?.risksNarrative,
-+        expectedRevision: req.body?.expectedRevision,
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/publish',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(publishWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/confirm',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(confirmWeeklyReport(req.params.id, { revision: req.body?.revision, note: req.body?.note, req }));
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/object',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      objectWeeklyReport(req.params.id, {
-+        revision: req.body?.revision,
-+        itemId: req.body?.itemId,
-+        reason: req.body?.reason,
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/objections/:objectionId/resolve',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      resolveWeeklyObjection(req.params.id, req.params.objectionId, {
-+        status: req.body?.status,
-+        resolution: req.body?.resolution,
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/lock',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(lockWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/reopen',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      reopenWeeklyReport(req.params.id, {
-+        reason: req.body?.reason,
-+        regenerate: Boolean(req.body?.regenerate),
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.post(
-+  '/api/weekly-reports/:id/remind',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(remindWeeklyReport(req.params.id, { req }));
-+  })
-+);
-+
-+app.put(
-+  '/api/projects/:id/report-cycle',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    res.json(
-+      updateProjectReportCycle(req.params.id, {
-+        cycle: req.body?.cycle,
-+        anchorDate: req.body?.anchorDate,
-+        expectedVersion: req.body?.expectedVersion,
-+        req
-+      })
-+    );
-+  })
-+);
-+
-+app.get(
-+  '/api/projects/:id/report-periods',
-+  route((req, res) => {
-+    assertWeeklyEnabled();
-+    assertPermission(req, 'weekly:view');
-+    const count = Number(req.query.count) || 6;
-+    res.json({ periods: projectReportPeriods(req.params.id, count), switches: p3Switches() });
-+  })
-+);
-+
- app.get('/api/dashboard/range', (req, res) => {
-   res.json({
-     weekStart: startOfWeek(),
-@@ -9372,6 +10918,135 @@ app.get('/api/dashboard/range', (req, res) => {
+@@ -9784,6 +10982,136 @@ app.get('/api/dashboard/range', (req, res) => {
+     rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
    });
  });
- 
++
 +// ---------------- P4a 我的工作（契约 §8） ----------------
 +// 开关关闭时整组接口 404，前端回旧工作台；数据保留，重新开启继续生效。
 +app.use(['/api/workbench', '/api/work-items'], (req, res, next) => {
@@ -5353,7 +4963,7 @@ index 28bf983..4d5be83 100644
  // ---------------- Team (团队管理) ----------------
  function teamMemberNames() {
    return db
-@@ -9840,12 +11515,30 @@ function sessionPayload(req) {
+@@ -10252,12 +11580,30 @@ function sessionPayload(req) {
      permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
      permissionsVersion,
      menus: menusFor(req.user),
@@ -5386,11 +4996,10 @@ index 28bf983..4d5be83 100644
      },
      auth: {
        mode: req.authMode,
-@@ -10445,7 +12138,25 @@ startAlertScheduler();
- startSessionCleanup();
+@@ -10858,7 +12204,24 @@ startSessionCleanup();
  startApprovalScheduler();
  startNotificationOutboxScheduler();
-+startWeeklyScheduler();
+ startWeeklyScheduler();
 +startP5RetentionScheduler();
 +startIssueSlaScheduler();
  ensureServiceToken();
@@ -8460,10 +8069,10 @@ index d79b3d5..bdd136b 100644
          onClose={() => setDeleteOpen(false)}
 diff --git a/test/mcp.test.mjs b/test/mcp.test.mjs
 new file mode 100644
-index 0000000..3de7e55
+index 0000000..48739c4
 --- /dev/null
 +++ b/test/mcp.test.mjs
-@@ -0,0 +1,1139 @@
+@@ -0,0 +1,1141 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { spawn, spawnSync } from 'node:child_process';
@@ -9449,9 +9058,11 @@ index 0000000..3de7e55
 +  await withUser('周扬', async () => {
 +    const verifier = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { verifier: '顾行' } });
 +    assert.equal(verifier.status, 200, JSON.stringify(verifier.json));
-+    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'closed' } });
-+    assert.equal(status.status, 400, JSON.stringify(status.json));
-+    assert.equal(status.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
++    // 旧 PATCH status 保留兼容映射：open → resolved 非法迁移 409 并提示 transition
++    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'resolved' } });
++    assert.equal(status.status, 409, JSON.stringify(status.json));
++    assert.equal(status.json.code, 'ISSUE_STATUS_CONFLICT');
++    assert.match(status.json.message, /transition/);
 +    const removed = await api(`/api/issues/${issueId}`, { method: 'DELETE' });
 +    assert.equal(removed.status, 405, JSON.stringify(removed.json));
 +    assert.equal(removed.json.code, 'ISSUE_DELETE_DISABLED');
@@ -9605,10 +9216,10 @@ index 0000000..3de7e55
 +
 diff --git a/test/p15.test.mjs b/test/p15.test.mjs
 new file mode 100644
-index 0000000..b49140c
+index 0000000..206e191
 --- /dev/null
 +++ b/test/p15.test.mjs
-@@ -0,0 +1,806 @@
+@@ -0,0 +1,839 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { spawn } from 'node:child_process';
@@ -10081,7 +9692,8 @@ index 0000000..b49140c
 +    assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
 +    assert.equal(reopened.json.issue.status, 'reopened');
 +    assert.equal(Number(reopened.json.issue.reopenCount), 1);
-+    assert.ok(reopened.json.issue.resolveDueAt > previousResolveDueAt, '重开应重置解决 SLA');
++    // 下班后重开会落在下一个工作日 09:00，重算结果可能与原截止相同，故用 >=
++    assert.ok(reopened.json.issue.resolveDueAt >= previousResolveDueAt, '重开应按当前时间重新计算解决 SLA');
 +    assert.ok(reopened.json.actions.includes('start'));
 +  });
 +
@@ -10358,14 +9970,14 @@ index 0000000..b49140c
 +  assert.ok(summary.json.topOverdue.length >= 1);
 +});
 +
-+test('旧 PATCH 不再接受 status，统一走 transition', async () => {
++test('旧 PATCH status 兼容映射：内部走 transition 动作与校验', async () => {
 +  let issueId = null;
 +  await withUser('陈晨', async () => {
 +    const created = await api('/api/issues', {
 +      method: 'POST',
 +      body: {
 +        projectId: ids.project,
-+        title: 'PATCH 状态拒绝样例',
++        title: 'PATCH 兼容映射样例',
 +        description: '旧前端只传 status',
 +        severity: 'P3',
 +        owner: '周扬',
@@ -10374,20 +9986,45 @@ index 0000000..b49140c
 +    });
 +    assert.equal(created.status, 201);
 +    issueId = created.json.issue.id;
-+    const patched = await api(`/api/issues/${issueId}`, {
++    // open → resolved 不是合法状态机迁移：409 并提示 transition
++    const illegal = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'resolved' }
++    });
++    assert.equal(illegal.status, 409, JSON.stringify(illegal.json));
++    assert.equal(illegal.json.code, 'ISSUE_STATUS_CONFLICT');
++    assert.match(illegal.json.message, /transition/);
++  });
++  await withUser('周扬', async () => {
++    // open → in_progress 映射 start，副作用与 transition 一致
++    const started = await api(`/api/issues/${issueId}`, {
 +      method: 'PATCH',
 +      body: { status: 'in_progress' }
 +    });
-+    assert.equal(patched.status, 400, JSON.stringify(patched.json));
-+    assert.equal(patched.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
-+  });
-+  await withUser('周扬', async () => {
-+    const transitioned = await api(`/api/issues/${issueId}/transition`, {
-+      method: 'POST',
-+      body: { action: 'start' }
++    assert.equal(started.status, 200, JSON.stringify(started.json));
++    assert.equal(started.json.issue.status, 'in_progress');
++    assert.equal(started.json.applied, true);
++    const detail = await api(`/api/issues/${issueId}`);
++    assert.ok(
++      detail.json.events.some((event) => event.action === 'status' && event.toValue === 'in_progress'),
++      '必须写状态事件'
++    );
++    // in_progress → resolved 映射 resolve
++    const resolved = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'resolved', resolution: '已修复' }
 +    });
-+    assert.equal(transitioned.status, 200, JSON.stringify(transitioned.json));
-+    assert.equal(transitioned.json.issue.status, 'in_progress');
++    assert.equal(resolved.status, 200, JSON.stringify(resolved.json));
++    assert.equal(resolved.json.issue.status, 'resolved');
++  });
++  await withUser('陈晨', async () => {
++    // resolved → open 映射 reopen（提出人可重开）
++    const reopened = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'open', reason: '复测未通过' }
++    });
++    assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
++    assert.equal(reopened.json.issue.status, 'reopened');
 +  });
 +});
 +
@@ -10412,22 +10049,20 @@ index 0000000..b49140c
 +    const list = await api('/api/issues');
 +    assert.equal(list.status, 200);
 +    assert.ok(typeof list.json.counts.active === 'number');
++    // 开关关闭时仍保留旧四态 PATCH
++    const legacy = await api(`/api/issues/${ids.issue}`, {
++      method: 'PATCH',
++      body: { status: 'in_progress' }
++    });
++    assert.equal(legacy.status, 200, JSON.stringify(legacy.json));
++    assert.equal(legacy.json.issue.status, 'in_progress');
 +  });
 +  await restartServer();
 +});
 diff --git a/test/smoke.test.mjs b/test/smoke.test.mjs
-index 5bd5d45..ff1b1d8 100644
+index ad3f1af..ff1b1d8 100644
 --- a/test/smoke.test.mjs
 +++ b/test/smoke.test.mjs
-@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
- 
- /**
-  * P0 冒烟测试：启动真实 Node 服务（临时数据目录 + 独立端口），覆盖
-- * 登录/首登改密、权限与令牌作用域、列表、详情；验收与周报为下一阶段占位。
-+ * 登录/首登改密、权限与令牌作用域、列表、详情；验收为下一阶段占位。
-  */
- 
- const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 @@ -306,6 +306,16 @@ test('7. N2/N3：通配作用域拒绝、服务令牌未映射路径默认拒绝
    const issues = await api('/api/issues', { bearer: token, csrf: false });
    assert.equal(issues.status, 200, '白名单内的 issue:read 仍可用');
@@ -10460,19 +10095,3 @@ index 5bd5d45..ff1b1d8 100644
    const before = await api('/api/issues');
    assert.equal(before.status, 200);
    const beforeCount = before.json.counts.all;
-@@ -473,4 +489,14 @@ test('12. B6：审计不可用时写请求 500 且业务不落库', async () =>
- 
- test('5. 验收流程', { skip: 'P2 里程碑与验收契约落地后补齐' }, async () => {});
- 
--test('6. 周报生成与确认', { skip: 'P3 周报契约落地后补齐' }, async () => {});
-+test('6. 周报生成与确认：接口与权限骨架', async () => {
-+  const list = await api('/api/weekly-reports');
-+  assert.equal(list.status, 200);
-+  assert.ok(Array.isArray(list.json.items));
-+  const inbox = await api('/api/weekly-reports/pending-confirmations');
-+  assert.equal(inbox.status, 200);
-+  assert.equal(typeof inbox.json.summary.pending, 'number');
-+  const missing = await api('/api/weekly-reports/99999999');
-+  assert.equal(missing.status, 404);
-+  assert.equal(missing.json.code, 'WEEKLY_NOT_FOUND');
-+});

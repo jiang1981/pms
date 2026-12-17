@@ -470,7 +470,8 @@ test('状态机：非法迁移 409、自证拦截、证据强制、验证/关闭
     assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
     assert.equal(reopened.json.issue.status, 'reopened');
     assert.equal(Number(reopened.json.issue.reopenCount), 1);
-    assert.ok(reopened.json.issue.resolveDueAt > previousResolveDueAt, '重开应重置解决 SLA');
+    // 下班后重开会落在下一个工作日 09:00，重算结果可能与原截止相同，故用 >=
+    assert.ok(reopened.json.issue.resolveDueAt >= previousResolveDueAt, '重开应按当前时间重新计算解决 SLA');
     assert.ok(reopened.json.actions.includes('start'));
   });
 
@@ -747,14 +748,14 @@ test('计数口径：活跃含重开，resolved 不计入已关闭', async () =>
   assert.ok(summary.json.topOverdue.length >= 1);
 });
 
-test('旧 PATCH 不再接受 status，统一走 transition', async () => {
+test('旧 PATCH status 兼容映射：内部走 transition 动作与校验', async () => {
   let issueId = null;
   await withUser('陈晨', async () => {
     const created = await api('/api/issues', {
       method: 'POST',
       body: {
         projectId: ids.project,
-        title: 'PATCH 状态拒绝样例',
+        title: 'PATCH 兼容映射样例',
         description: '旧前端只传 status',
         severity: 'P3',
         owner: '周扬',
@@ -763,20 +764,45 @@ test('旧 PATCH 不再接受 status，统一走 transition', async () => {
     });
     assert.equal(created.status, 201);
     issueId = created.json.issue.id;
-    const patched = await api(`/api/issues/${issueId}`, {
+    // open → resolved 不是合法状态机迁移：409 并提示 transition
+    const illegal = await api(`/api/issues/${issueId}`, {
+      method: 'PATCH',
+      body: { status: 'resolved' }
+    });
+    assert.equal(illegal.status, 409, JSON.stringify(illegal.json));
+    assert.equal(illegal.json.code, 'ISSUE_STATUS_CONFLICT');
+    assert.match(illegal.json.message, /transition/);
+  });
+  await withUser('周扬', async () => {
+    // open → in_progress 映射 start，副作用与 transition 一致
+    const started = await api(`/api/issues/${issueId}`, {
       method: 'PATCH',
       body: { status: 'in_progress' }
     });
-    assert.equal(patched.status, 400, JSON.stringify(patched.json));
-    assert.equal(patched.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
-  });
-  await withUser('周扬', async () => {
-    const transitioned = await api(`/api/issues/${issueId}/transition`, {
-      method: 'POST',
-      body: { action: 'start' }
+    assert.equal(started.status, 200, JSON.stringify(started.json));
+    assert.equal(started.json.issue.status, 'in_progress');
+    assert.equal(started.json.applied, true);
+    const detail = await api(`/api/issues/${issueId}`);
+    assert.ok(
+      detail.json.events.some((event) => event.action === 'status' && event.toValue === 'in_progress'),
+      '必须写状态事件'
+    );
+    // in_progress → resolved 映射 resolve
+    const resolved = await api(`/api/issues/${issueId}`, {
+      method: 'PATCH',
+      body: { status: 'resolved', resolution: '已修复' }
     });
-    assert.equal(transitioned.status, 200, JSON.stringify(transitioned.json));
-    assert.equal(transitioned.json.issue.status, 'in_progress');
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.json));
+    assert.equal(resolved.json.issue.status, 'resolved');
+  });
+  await withUser('陈晨', async () => {
+    // resolved → open 映射 reopen（提出人可重开）
+    const reopened = await api(`/api/issues/${issueId}`, {
+      method: 'PATCH',
+      body: { status: 'open', reason: '复测未通过' }
+    });
+    assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
+    assert.equal(reopened.json.issue.status, 'reopened');
   });
 });
 
@@ -801,6 +827,13 @@ test('开关 PMS_P15_ISSUE=0：transition 404，列表仍可用', async () => {
     const list = await api('/api/issues');
     assert.equal(list.status, 200);
     assert.ok(typeof list.json.counts.active === 'number');
+    // 开关关闭时仍保留旧四态 PATCH
+    const legacy = await api(`/api/issues/${ids.issue}`, {
+      method: 'PATCH',
+      body: { status: 'in_progress' }
+    });
+    assert.equal(legacy.status, 200, JSON.stringify(legacy.json));
+    assert.equal(legacy.json.issue.status, 'in_progress');
   });
   await restartServer();
 });

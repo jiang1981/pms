@@ -82,7 +82,7 @@ scope 映射（客户端换算为既有令牌域）：
 1. **服务令牌服务端只读**：`server/auth.js` 记录 `req.tokenKind`；`server/mcp-auth.js` 新增 `enforceServiceTokenReadonly`，在鉴权后、路由/契约守卫前拦截 `kind=service` 的所有非 GET/HEAD/OPTIONS 请求，返回 403 `TOKEN_READONLY`。已用服务令牌直接 HTTP 建 Issue 验证 403，不再依赖 MCP 客户端。（同时覆盖 P2.5 工作区写接口。）
 2. **update_issue 字段级权限**：Issue 提出人可编辑信息但不能改 `owner`；负责人仅可改 `description/severity`；改 `owner/verifier` 仅 `test_lead` 或项目负责人。`server/index.js` 的 `PATCH /api/issues/:id` 按字段判定，不再使用「仅提出人」的一刀切规则。
 3. **pending 验收锁进度**：`PATCH /api/tasks/:id/progress` 在 `acceptanceStatus='pending'` 或存在 pending `taskAcceptances` 时返回 409 `TASK_ACCEPTANCE_PENDING`。
-4. **旧 Issue 写接口收口**：`PATCH /api/issues/:id` 出现 `status` 即 400 `ISSUE_STATUS_VIA_TRANSITION`；`DELETE /api/issues/:id` 返回 405 `ISSUE_DELETE_DISABLED`，关闭统一走 transition；前端 Issue 详情移除删除按钮。
+4. **旧 Issue 写接口收口**：`PATCH /api/issues/:id` 出现 `status` 时先按兼容映射处理（后续 §10 已按 P1.5 契约恢复，非法迁移 409 `ISSUE_STATUS_CONFLICT`）；`DELETE /api/issues/:id` 返回 405 `ISSUE_DELETE_DISABLED`，关闭统一走 transition；前端 Issue 详情移除删除按钮。
 5. **审计字段不可伪造**：服务端以 `PMS_MCP_AUDIT_SECRET` 或 `data/mcp-audit-secret`（0600，启动生成）对 `toolName\nmethod\npath\nargsDigest\nrequestId` 做 HMAC-SHA256，校验头 `x-pms-mcp-audit-signature`；验签失败仍放行但 `toolName` 降级为 `http:METHOD path` 并告警，裸头不再被当作工具调用。MCP 客户端 `pmsClient.ts` 自动读取同一密钥并签名，测试环境通过 `PMS_DATA_DIR` 共享密钥文件。
 6. **契约参数/返回修正（17 处）**：
    - `list_requirements`：`keyword`；
@@ -137,3 +137,33 @@ scope 映射（客户端换算为既有令牌域）：
 
 - 新增：负责人自证 403 `MCP_ACTION_FORBIDDEN`、待验收 409 `MCP_CONFLICT` + `TASK_ACCEPTANCE_PENDING`、`list_my_tasks` 工作项口径、工作区 `PATH_ESCAPE`/415 `businessCode` 透传。
 - `test/mcp.test.mjs` 24 项、`test/p25.test.mjs` 10 项；全量 `npm test` **201 项，200 通过，0 失败，1 跳过**（较上轮新增 3 项复验断言），详见 `p25-full-test-output.txt`。
+
+## 10. 兼容性回归修复（2026-12-17 第三轮）
+
+上轮将 `PATCH /api/issues/:id {status}` 直接拒绝为 400，违反 P1.5 契约 D1/I4 与 §380「旧 PATCH 映射正确」。现恢复一版兼容映射：
+
+- `PATCH {status}` 不再直接写库，内部调用与 `POST /api/issues/:id/transition` 相同的 `transitionIssue`，复用动作表、角色准入、证据要求、事件、SLA、通知与审计副作用。
+- 非法迁移返回 409 `ISSUE_STATUS_CONFLICT`，message 提示改用 `/transition`。
+- `PMS_P15_ISSUE=0` 时 transition 保持 404，旧四态 `open/in_progress/resolved/closed` 通过 PATCH 直接更新，旧客户端可用。
+- `DELETE /api/issues/:id` 仍为 405 `ISSUE_DELETE_DISABLED`，不随本次调整。
+- MCP 写工具 `update_issue` 的 schema 仍不接受 `status`，只能走 `resolve/verify/close/reopen` 等工具，不受影响。
+
+### 旧 PATCH status 映射表
+
+| 当前状态 | PATCH 目标 status | 内部 action | 结果状态 | 说明 |
+| --- | --- | --- | --- | --- |
+| open | in_progress | start | in_progress | 负责人/test_lead/issue:update |
+| open | closed | close | closed | 需 closeReason |
+| reopened | in_progress | start | in_progress | 重新开始处理 |
+| reopened | closed | close | closed | 需 closeReason |
+| in_progress | resolved | resolve | resolved | 需 resolution；P0/P1 需证据 |
+| in_progress | closed | close | closed | 需 closeReason |
+| resolved | verified | verify | verified | 验证人/提出人/test_lead，且不能是负责人 |
+| resolved | open / reopened | reopen | reopened | 需 reason |
+| verified | closed | close | closed | 验证人/提出人/test_lead/项目负责人 |
+| verified | open / reopened | reopen | reopened | 30 天内，需 reason |
+| closed | open / reopened | reopen | reopened | 30 天内；管理员不限 |
+| 任意 | 与当前相同 | 无 | 不变 | 返回 applied=false |
+| 任意 | 其他组合 | 无 | 不变 | 409 ISSUE_STATUS_CONFLICT，提示 transition |
+
+测试：`test/p15.test.mjs` 15/15 通过（含旧 PATCH 映射、非法迁移 409、PMS_P15_ISSUE=0 旧四态）；`test/mcp.test.mjs` 仍 24/24。

@@ -1769,7 +1769,7 @@ index d9ad40c..cba2527 100644
    } catch (error) {
      try {
 diff --git a/server/index.js b/server/index.js
-index 02fe71a..4d5be83 100644
+index 02fe71a..236d0c2 100644
 --- a/server/index.js
 +++ b/server/index.js
 @@ -129,6 +129,8 @@ import {
@@ -1928,13 +1928,38 @@ index 02fe71a..4d5be83 100644
      const body = req.body || {};
      const remainingRaw = body.remainingHours;
      let remaining = null;
-@@ -7772,62 +7837,15 @@ app.patch(
+@@ -7772,23 +7837,55 @@ app.patch(
      const body = req.body || {};
      const p15On = p15Flag('issue');
  
 -    // P1.5：状态字段只做兼容映射，统一走 transition（契约 §3.2/§8.2）
 -    if (p15On && body.status !== undefined) {
--      const target = text(body.status);
++    // P1.5 契约 D1/I4：旧 PATCH 的 status 保留一版兼容映射，内部走与 transition 相同的动作与校验。
++    // 开关关闭时退回旧四态直接更新；非法迁移统一 409 ISSUE_STATUS_CONFLICT。
++    const LEGACY_STATUS_ACTIONS = {
++      open: { in_progress: 'start', closed: 'close' },
++      reopened: { in_progress: 'start', closed: 'close' },
++      in_progress: { resolved: 'resolve', closed: 'close' },
++      resolved: { verified: 'verify', open: 'reopen', reopened: 'reopen' },
++      verified: { closed: 'close', open: 'reopen', reopened: 'reopen' },
++      closed: { open: 'reopen', reopened: 'reopen' }
++    };
++    const EDIT_FIELDS_FOR_STATUS = [
++      'title',
++      'description',
++      'type',
++      'severity',
++      'projectId',
++      'dueDate',
++      'owner',
++      'requirementId',
++      'taskId',
++      'softwareVersionId',
++      'verifier'
++    ];
++    let legacyStatus = null;
++    if (body.status !== undefined) {
+       const target = text(body.status);
 -      if (target && target !== existing.status) {
 -        const action =
 -          target === 'in_progress'
@@ -1946,19 +1971,36 @@ index 02fe71a..4d5be83 100644
 -              ];
 -        if (!action) {
 -          throw httpError(409, `不支持从「${existing.status}」直接改为「${target}」，请使用状态动作`, {
--            code: 'ISSUE_STATUS_CONFLICT'
--          });
--        }
--        const result = transitionIssue({
--          issue: existing,
--          action,
--          body: {
--            ...body,
--            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
--          },
--          req,
--          actorName: req.actorName
--        });
++      if (!p15On) {
++        // 开关关闭：保留旧四态，不经过 transition
++        if (!['open', 'in_progress', 'resolved', 'closed'].includes(target)) {
++          throw httpError(409, `不支持的目标状态「${target}」，可用 open/in_progress/resolved/closed`, {
+             code: 'ISSUE_STATUS_CONFLICT'
+           });
+         }
++        legacyStatus = target;
++        delete body.status;
++      } else if (target === existing.status) {
++        delete body.status;
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
++          return res.json({ issue: issueView(issueRows().find((item) => item.id === existing.id)), applied: false, actions: [] });
++        }
++      } else {
++        const action = LEGACY_STATUS_ACTIONS[existing.status]?.[target];
++        if (!action) {
++          throw httpError(
++            409,
++            `不支持从「${existing.status}」直接改为「${target}」，请使用 /api/issues/:id/transition 与状态动作`,
++            { code: 'ISSUE_STATUS_CONFLICT' }
++          );
++        }
+         const result = transitionIssue({
+           issue: existing,
+           action,
+@@ -7799,35 +7896,20 @@ app.patch(
+           req,
+           actorName: req.actorName
+         });
 -        existing = issueById(existing.id);
 -        const infoFields = [
 -          'title',
@@ -1974,21 +2016,21 @@ index 02fe71a..4d5be83 100644
 -          'verifier'
 -        ];
 -        if (!infoFields.some((field) => body[field] !== undefined)) {
--          const fresh = issueRows().find((item) => item.id === existing.id);
++        existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
+           const fresh = issueRows().find((item) => item.id === existing.id);
 -          return res.json({
 -            issue: issueView(fresh),
 -            applied: result.applied,
 -            actions: result.actions
 -          });
--        }
--        delete body.status;
--        delete body.resolution;
--      }
-+    // 契约 §6.2：状态变更只能走 /transition，旧 PATCH 不再接受 status（也不做兼容映射）
-+    if (body.status !== undefined) {
-+      throw httpError(400, 'Issue 状态请通过 /api/issues/:id/transition 变更，PATCH 不再接受 status', {
-+        code: 'ISSUE_STATUS_VIA_TRANSITION'
-+      });
++          return res.json({ issue: issueView(fresh), applied: result.applied, actions: result.actions });
+         }
++        // 状态已由 transition 落库，后续只处理随附的信息字段，避免重复写状态/解决说明
+         delete body.status;
+         delete body.resolution;
++        delete body.reason;
+       }
      }
  
 -    // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
@@ -1998,7 +2040,7 @@ index 02fe71a..4d5be83 100644
      const INFO_FIELDS = [
        'title',
        'description',
-@@ -7835,19 +7853,37 @@ app.patch(
+@@ -7835,19 +7917,37 @@ app.patch(
        'severity',
        'projectId',
        'dueDate',
@@ -2040,7 +2082,7 @@ index 02fe71a..4d5be83 100644
        );
      }
      if (touchesCollaboration) assertPermission(req, 'issue:update');
-@@ -7868,12 +7904,8 @@ app.patch(
+@@ -7868,12 +7968,9 @@ app.patch(
  
      const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
      const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
@@ -2050,12 +2092,13 @@ index 02fe71a..4d5be83 100644
 -      : Object.keys(ISSUE_STATUS).includes(body.status)
 -        ? body.status
 -        : existing.status;
-+    // 状态只能经 transition 变更，这里始终保持原值
-+    const status = existing.status;
++    // 状态：P1.5 开启时只能由 transition 落库；开关关闭时沿用旧四态直接更新。
++    let status = existing.status;
++    if (legacyStatus) status = legacyStatus;
      // 链路字段：与创建同一套校验；只改关联项时项目保持不变
      const links = validateIssueLinks(req, body, existing);
      projectId = links.projectId;
-@@ -7883,22 +7915,13 @@ app.patch(
+@@ -7883,22 +7980,13 @@ app.patch(
        owner !== existing.owner
          ? db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null
          : existing.ownerId ?? null;
@@ -2079,7 +2122,7 @@ index 02fe71a..4d5be83 100644
        const next = text(body.verifier);
        if (next && next !== verifier) {
          const user = db
-@@ -9418,15 +9441,13 @@ app.post(
+@@ -9418,15 +9506,13 @@ app.post(
  app.delete(
    '/api/issues/:id',
    route((req, res) => {
@@ -2100,7 +2143,7 @@ index 02fe71a..4d5be83 100644
    })
  );
  
-@@ -12121,6 +12142,10 @@ startWeeklyScheduler();
+@@ -12121,6 +12207,10 @@ startWeeklyScheduler();
  startP5RetentionScheduler();
  startIssueSlaScheduler();
  ensureServiceToken();
@@ -4266,7 +4309,7 @@ index 0000000..a38ce15
 +  };
 +}
 diff --git a/test/mcp.test.mjs b/test/mcp.test.mjs
-index e1b7037..3de7e55 100644
+index e1b7037..48739c4 100644
 --- a/test/mcp.test.mjs
 +++ b/test/mcp.test.mjs
 @@ -46,7 +46,18 @@ const EXPECTED_TOOLS = [
@@ -4466,7 +4509,7 @@ index e1b7037..3de7e55 100644
  test('审计 fail-closed：mcpToolCalls 不可写时写操作被拒绝', async () => {
    await execSql('ALTER TABLE mcpToolCalls RENAME TO mcpToolCallsBak');
    try {
-@@ -861,6 +936,145 @@ test('服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN', async (
+@@ -861,6 +936,147 @@ test('服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN', async (
    }
  });
  
@@ -4517,9 +4560,11 @@ index e1b7037..3de7e55 100644
 +  await withUser('周扬', async () => {
 +    const verifier = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { verifier: '顾行' } });
 +    assert.equal(verifier.status, 200, JSON.stringify(verifier.json));
-+    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'closed' } });
-+    assert.equal(status.status, 400, JSON.stringify(status.json));
-+    assert.equal(status.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
++    // 旧 PATCH status 保留兼容映射：open → resolved 非法迁移 409 并提示 transition
++    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'resolved' } });
++    assert.equal(status.status, 409, JSON.stringify(status.json));
++    assert.equal(status.json.code, 'ISSUE_STATUS_CONFLICT');
++    assert.match(status.json.message, /transition/);
 +    const removed = await api(`/api/issues/${issueId}`, { method: 'DELETE' });
 +    assert.equal(removed.status, 405, JSON.stringify(removed.json));
 +    assert.equal(removed.json.code, 'ISSUE_DELETE_DISABLED');

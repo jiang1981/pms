@@ -7837,11 +7837,75 @@ app.patch(
     const body = req.body || {};
     const p15On = p15Flag('issue');
 
-    // 契约 §6.2：状态变更只能走 /transition，旧 PATCH 不再接受 status（也不做兼容映射）
+    // P1.5 契约 D1/I4：旧 PATCH 的 status 保留一版兼容映射，内部走与 transition 相同的动作与校验。
+    // 开关关闭时退回旧四态直接更新；非法迁移统一 409 ISSUE_STATUS_CONFLICT。
+    const LEGACY_STATUS_ACTIONS = {
+      open: { in_progress: 'start', closed: 'close' },
+      reopened: { in_progress: 'start', closed: 'close' },
+      in_progress: { resolved: 'resolve', closed: 'close' },
+      resolved: { verified: 'verify', open: 'reopen', reopened: 'reopen' },
+      verified: { closed: 'close', open: 'reopen', reopened: 'reopen' },
+      closed: { open: 'reopen', reopened: 'reopen' }
+    };
+    const EDIT_FIELDS_FOR_STATUS = [
+      'title',
+      'description',
+      'type',
+      'severity',
+      'projectId',
+      'dueDate',
+      'owner',
+      'requirementId',
+      'taskId',
+      'softwareVersionId',
+      'verifier'
+    ];
+    let legacyStatus = null;
     if (body.status !== undefined) {
-      throw httpError(400, 'Issue 状态请通过 /api/issues/:id/transition 变更，PATCH 不再接受 status', {
-        code: 'ISSUE_STATUS_VIA_TRANSITION'
-      });
+      const target = text(body.status);
+      if (!p15On) {
+        // 开关关闭：保留旧四态，不经过 transition
+        if (!['open', 'in_progress', 'resolved', 'closed'].includes(target)) {
+          throw httpError(409, `不支持的目标状态「${target}」，可用 open/in_progress/resolved/closed`, {
+            code: 'ISSUE_STATUS_CONFLICT'
+          });
+        }
+        legacyStatus = target;
+        delete body.status;
+      } else if (target === existing.status) {
+        delete body.status;
+        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
+          return res.json({ issue: issueView(issueRows().find((item) => item.id === existing.id)), applied: false, actions: [] });
+        }
+      } else {
+        const action = LEGACY_STATUS_ACTIONS[existing.status]?.[target];
+        if (!action) {
+          throw httpError(
+            409,
+            `不支持从「${existing.status}」直接改为「${target}」，请使用 /api/issues/:id/transition 与状态动作`,
+            { code: 'ISSUE_STATUS_CONFLICT' }
+          );
+        }
+        const result = transitionIssue({
+          issue: existing,
+          action,
+          body: {
+            ...body,
+            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
+          },
+          req,
+          actorName: req.actorName
+        });
+        existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
+        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
+          const fresh = issueRows().find((item) => item.id === existing.id);
+          return res.json({ issue: issueView(fresh), applied: result.applied, actions: result.actions });
+        }
+        // 状态已由 transition 落库，后续只处理随附的信息字段，避免重复写状态/解决说明
+        delete body.status;
+        delete body.resolution;
+        delete body.reason;
+      }
     }
 
     // 字段级权限：提出人可编辑信息但不能改负责人；负责人只能改描述/严重度；
@@ -7904,8 +7968,9 @@ app.patch(
 
     const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
-    // 状态只能经 transition 变更，这里始终保持原值
-    const status = existing.status;
+    // 状态：P1.5 开启时只能由 transition 落库；开关关闭时沿用旧四态直接更新。
+    let status = existing.status;
+    if (legacyStatus) status = legacyStatus;
     // 链路字段：与创建同一套校验；只改关联项时项目保持不变
     const links = validateIssueLinks(req, body, existing);
     projectId = links.projectId;

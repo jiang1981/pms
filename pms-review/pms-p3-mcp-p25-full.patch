@@ -499186,7 +499186,7 @@ index ea31f70..65c2b8f 100644
    const tasks = leafTasksOf(tasksInput || []);
    const blocked = tasks.filter((task) => Number(task.blocked) === 1);
 diff --git a/server/index.js b/server/index.js
-index 28bf983..4d5be83 100644
+index 28bf983..236d0c2 100644
 --- a/server/index.js
 +++ b/server/index.js
 @@ -14,6 +14,124 @@ import {
@@ -500143,7 +500143,7 @@ index 28bf983..4d5be83 100644
      });
      emitActivity({
        scopeType: 'project',
-@@ -7216,13 +7831,21 @@ app.post(
+@@ -7216,13 +7831,85 @@ app.post(
  app.patch(
    '/api/issues/:id',
    route((req, res) => {
@@ -500154,11 +500154,75 @@ index 28bf983..4d5be83 100644
      const body = req.body || {};
 +    const p15On = p15Flag('issue');
 +
-+    // 契约 §6.2：状态变更只能走 /transition，旧 PATCH 不再接受 status（也不做兼容映射）
++    // P1.5 契约 D1/I4：旧 PATCH 的 status 保留一版兼容映射，内部走与 transition 相同的动作与校验。
++    // 开关关闭时退回旧四态直接更新；非法迁移统一 409 ISSUE_STATUS_CONFLICT。
++    const LEGACY_STATUS_ACTIONS = {
++      open: { in_progress: 'start', closed: 'close' },
++      reopened: { in_progress: 'start', closed: 'close' },
++      in_progress: { resolved: 'resolve', closed: 'close' },
++      resolved: { verified: 'verify', open: 'reopen', reopened: 'reopen' },
++      verified: { closed: 'close', open: 'reopen', reopened: 'reopen' },
++      closed: { open: 'reopen', reopened: 'reopen' }
++    };
++    const EDIT_FIELDS_FOR_STATUS = [
++      'title',
++      'description',
++      'type',
++      'severity',
++      'projectId',
++      'dueDate',
++      'owner',
++      'requirementId',
++      'taskId',
++      'softwareVersionId',
++      'verifier'
++    ];
++    let legacyStatus = null;
 +    if (body.status !== undefined) {
-+      throw httpError(400, 'Issue 状态请通过 /api/issues/:id/transition 变更，PATCH 不再接受 status', {
-+        code: 'ISSUE_STATUS_VIA_TRANSITION'
-+      });
++      const target = text(body.status);
++      if (!p15On) {
++        // 开关关闭：保留旧四态，不经过 transition
++        if (!['open', 'in_progress', 'resolved', 'closed'].includes(target)) {
++          throw httpError(409, `不支持的目标状态「${target}」，可用 open/in_progress/resolved/closed`, {
++            code: 'ISSUE_STATUS_CONFLICT'
++          });
++        }
++        legacyStatus = target;
++        delete body.status;
++      } else if (target === existing.status) {
++        delete body.status;
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
++          return res.json({ issue: issueView(issueRows().find((item) => item.id === existing.id)), applied: false, actions: [] });
++        }
++      } else {
++        const action = LEGACY_STATUS_ACTIONS[existing.status]?.[target];
++        if (!action) {
++          throw httpError(
++            409,
++            `不支持从「${existing.status}」直接改为「${target}」，请使用 /api/issues/:id/transition 与状态动作`,
++            { code: 'ISSUE_STATUS_CONFLICT' }
++          );
++        }
++        const result = transitionIssue({
++          issue: existing,
++          action,
++          body: {
++            ...body,
++            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
++          },
++          req,
++          actorName: req.actorName
++        });
++        existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
++        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
++          const fresh = issueRows().find((item) => item.id === existing.id);
++          return res.json({ issue: issueView(fresh), applied: result.applied, actions: result.actions });
++        }
++        // 状态已由 transition 落库，后续只处理随附的信息字段，避免重复写状态/解决说明
++        delete body.status;
++        delete body.resolution;
++        delete body.reason;
++      }
 +    }
  
 -    // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
@@ -500168,7 +500232,7 @@ index 28bf983..4d5be83 100644
      const INFO_FIELDS = [
        'title',
        'description',
-@@ -7230,19 +7853,37 @@ app.patch(
+@@ -7230,19 +7917,37 @@ app.patch(
        'severity',
        'projectId',
        'dueDate',
@@ -500210,13 +500274,14 @@ index 28bf983..4d5be83 100644
        );
      }
      if (touchesCollaboration) assertPermission(req, 'issue:update');
-@@ -7263,27 +7904,72 @@ app.patch(
+@@ -7263,27 +7968,73 @@ app.patch(
  
      const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
      const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
 -    const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
-+    // 状态只能经 transition 变更，这里始终保持原值
-+    const status = existing.status;
++    // 状态：P1.5 开启时只能由 transition 落库；开关关闭时沿用旧四态直接更新。
++    let status = existing.status;
++    if (legacyStatus) status = legacyStatus;
      // 链路字段：与创建同一套校验；只改关联项时项目保持不变
      const links = validateIssueLinks(req, body, existing);
      projectId = links.projectId;
@@ -500287,7 +500352,7 @@ index 28bf983..4d5be83 100644
      ).run(
        projectId,
        links.requirementId,
-@@ -7295,9 +7981,14 @@ app.patch(
+@@ -7295,9 +8046,14 @@ app.patch(
        severity,
        status,
        owner,
@@ -500302,7 +500367,7 @@ index 28bf983..4d5be83 100644
        now,
        existing.id
      );
-@@ -7377,6 +8068,13 @@ app.patch(
+@@ -7377,6 +8133,13 @@ app.patch(
          toValue: owner
        });
      }
@@ -500316,7 +500381,7 @@ index 28bf983..4d5be83 100644
      if (body.resolution !== undefined && resolution !== existing.resolution) {
        logIssueEvent(existing.id, req.actorName, 'resolution', {
          field: 'resolution',
-@@ -7394,12 +8092,26 @@ app.patch(
+@@ -7394,12 +8157,26 @@ app.patch(
  
      const issueLink = `/issues/${existing.id}`;
      if (owner !== existing.owner) {
@@ -500345,7 +500410,7 @@ index 28bf983..4d5be83 100644
        });
      }
      if (isSettled && existing.status !== status) {
-@@ -8202,11 +8914,15 @@ app.get(
+@@ -8202,11 +8979,15 @@ app.get(
        )
        .all(...args);
      const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
@@ -500363,11 +500428,12 @@ index 28bf983..4d5be83 100644
      });
    })
  );
-@@ -8268,7 +8984,13 @@ app.post(
+@@ -8268,8 +9049,14 @@ app.post(
        'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
      ).run(version.version, nextStatus, now, software.id);
  
 -    res.json({ software: softwareDetail(software.id) });
+-  })
 +    res.json({
 +      software: softwareDetail(software.id),
 +      // 台账发布只更新版本状态；正式部署必须创建升级发布并走 upgradePublish 审批
@@ -500375,10 +500441,11 @@ index 28bf983..4d5be83 100644
 +        ? '台账发布已完成；正式部署请创建升级发布并提交审批'
 +        : '台账发布已完成'
 +    });
-   })
++  })
  );
  
-@@ -8284,6 +9006,21 @@ app.delete(
+ app.delete(
+@@ -8284,6 +9071,21 @@ app.delete(
      if (version.status === 'reviewing') {
        throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
      }
@@ -500400,19 +500467,10 @@ index 28bf983..4d5be83 100644
      db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
      db
        .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
-@@ -8292,18 +9029,425 @@ app.delete(
+@@ -8292,18 +9094,425 @@ app.delete(
    })
  );
  
--app.delete(
--  '/api/issues/:id',
--  route((req, res) => {
--    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
--    if (!issue) throw httpError(404, 'Issue 不存在');
--    assertIssueVisible(req, issue.id);
--    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
--    if (req.actorName !== issue.reporter) {
--      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
 +/* ---------------- P5a 制品（契约 §3.6 / A1–A5） ---------------- */
 +function p5Context(req) {
 +  return {
@@ -500423,9 +500481,7 @@ index 28bf983..4d5be83 100644
 +      permissions: req.actor?.permissions || [],
 +      departmentId: req.actor?.departmentId ?? null,
 +      dataScope: req.actor?.dataScope
-     }
--    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
--    res.json({ ok: true });
++    }
 +  };
 +}
 +
@@ -500824,12 +500880,19 @@ index 28bf983..4d5be83 100644
 +  })
 +);
 +
-+app.delete(
-+  '/api/issues/:id',
-+  route((req, res) => {
+ app.delete(
+   '/api/issues/:id',
+   route((req, res) => {
+-    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
 +    const issue = db.prepare('SELECT id FROM issues WHERE id = ?').get(req.params.id);
-+    if (!issue) throw httpError(404, 'Issue 不存在');
-+    assertIssueVisible(req, issue.id);
+     if (!issue) throw httpError(404, 'Issue 不存在');
+     assertIssueVisible(req, issue.id);
+-    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
+-    if (req.actorName !== issue.reporter) {
+-      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
+-    }
+-    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
+-    res.json({ ok: true });
 +    // 契约 §5：Issue 不开放删除；历史问题保留可追溯性，关闭请走 /transition 的 close 动作。
 +    throw httpError(405, 'Issue 不支持删除，请使用状态流转关闭该 Issue', {
 +      code: 'ISSUE_DELETE_DISABLED'
@@ -500837,7 +500900,7 @@ index 28bf983..4d5be83 100644
    })
  );
  
-@@ -8389,6 +9533,18 @@ app.post(
+@@ -8389,6 +9598,18 @@ app.post(
        });
      }
  
@@ -500856,7 +500919,7 @@ index 28bf983..4d5be83 100644
      audit(req.actor, 'add_issue_note', `Issue#${issue.id}`, content.slice(0, 60));
      const note = db.prepare('SELECT * FROM issueNotes WHERE id = ?').get(noteId);
      res.status(201).json({ note: issueNoteView(note) });
-@@ -8857,7 +10013,18 @@ function canViewProjectDaily(req, projectId) {
+@@ -8857,7 +10078,18 @@ function canViewProjectDaily(req, projectId) {
  app.get(
    '/api/daily-reports',
    route((req, res) => {
@@ -500875,7 +500938,7 @@ index 28bf983..4d5be83 100644
      const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
      // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
      const authors = managed.length
-@@ -8870,12 +10037,32 @@ app.get(
+@@ -8870,12 +10102,32 @@ app.get(
              .map((row) => row.name)
          )
        : null;
@@ -500909,7 +500972,7 @@ index 28bf983..4d5be83 100644
        reports,
        currentDayReport,
        canViewAll: canViewAll || Boolean(authors),
-@@ -8905,6 +10092,57 @@ app.get(
+@@ -8905,6 +10157,57 @@ app.get(
    })
  );
  
@@ -500967,7 +501030,7 @@ index 28bf983..4d5be83 100644
  /** 项目维度单日日报：项目内成员当天提交的日报及项目级小结/计划。 */
  app.get(
    '/api/projects/:id/daily-reports',
-@@ -9010,8 +10248,17 @@ app.get(
+@@ -9010,8 +10313,17 @@ app.get(
        .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
        .all(report.id)
        .map((row) => row.projectId);
@@ -500985,7 +501048,7 @@ index 28bf983..4d5be83 100644
        !hasGlobalScope(req) &&
        !canViewAllDaily(req) &&
        !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
-@@ -9277,9 +10524,37 @@ app.post(
+@@ -9277,9 +10589,37 @@ app.post(
          db
            .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
            .get(report.id).hours;
@@ -501025,7 +501088,7 @@ index 28bf983..4d5be83 100644
        db.exec('COMMIT');
      } catch (error) {
        db.exec('ROLLBACK');
-@@ -9338,8 +10613,13 @@ app.post(
+@@ -9338,8 +10678,13 @@ app.post(
          link: `/daily-reports/${report.id}`
        }
      );
@@ -501040,7 +501103,7 @@ index 28bf983..4d5be83 100644
        effects,
        baselineChanges,
        autoCompleted: autoCompleted.map((item) => ({
-@@ -9364,6 +10644,272 @@ app.delete(
+@@ -9364,6 +10709,272 @@ app.delete(
    })
  );
  
@@ -501313,7 +501376,7 @@ index 28bf983..4d5be83 100644
  app.get('/api/dashboard/range', (req, res) => {
    res.json({
      weekStart: startOfWeek(),
-@@ -9372,6 +10918,135 @@ app.get('/api/dashboard/range', (req, res) => {
+@@ -9372,6 +10983,135 @@ app.get('/api/dashboard/range', (req, res) => {
    });
  });
  
@@ -501449,7 +501512,7 @@ index 28bf983..4d5be83 100644
  // ---------------- Team (团队管理) ----------------
  function teamMemberNames() {
    return db
-@@ -9840,12 +11515,30 @@ function sessionPayload(req) {
+@@ -9840,12 +11580,30 @@ function sessionPayload(req) {
      permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
      permissionsVersion,
      menus: menusFor(req.user),
@@ -501482,7 +501545,7 @@ index 28bf983..4d5be83 100644
      },
      auth: {
        mode: req.authMode,
-@@ -10445,7 +12138,25 @@ startAlertScheduler();
+@@ -10445,7 +12203,25 @@ startAlertScheduler();
  startSessionCleanup();
  startApprovalScheduler();
  startNotificationOutboxScheduler();
@@ -527492,10 +527555,10 @@ index 0000000..6740728
 +}
 diff --git a/test/mcp.test.mjs b/test/mcp.test.mjs
 new file mode 100644
-index 0000000..3de7e55
+index 0000000..48739c4
 --- /dev/null
 +++ b/test/mcp.test.mjs
-@@ -0,0 +1,1139 @@
+@@ -0,0 +1,1141 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { spawn, spawnSync } from 'node:child_process';
@@ -528481,9 +528544,11 @@ index 0000000..3de7e55
 +  await withUser('周扬', async () => {
 +    const verifier = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { verifier: '顾行' } });
 +    assert.equal(verifier.status, 200, JSON.stringify(verifier.json));
-+    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'closed' } });
-+    assert.equal(status.status, 400, JSON.stringify(status.json));
-+    assert.equal(status.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
++    // 旧 PATCH status 保留兼容映射：open → resolved 非法迁移 409 并提示 transition
++    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'resolved' } });
++    assert.equal(status.status, 409, JSON.stringify(status.json));
++    assert.equal(status.json.code, 'ISSUE_STATUS_CONFLICT');
++    assert.match(status.json.message, /transition/);
 +    const removed = await api(`/api/issues/${issueId}`, { method: 'DELETE' });
 +    assert.equal(removed.status, 405, JSON.stringify(removed.json));
 +    assert.equal(removed.json.code, 'ISSUE_DELETE_DISABLED');
@@ -528664,10 +528729,10 @@ index 439f89b..1d14a99 100644
      ['p1.approval', 'p1.system', 'p1.tokens']
 diff --git a/test/p15.test.mjs b/test/p15.test.mjs
 new file mode 100644
-index 0000000..b49140c
+index 0000000..206e191
 --- /dev/null
 +++ b/test/p15.test.mjs
-@@ -0,0 +1,806 @@
+@@ -0,0 +1,839 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { spawn } from 'node:child_process';
@@ -529140,7 +529205,8 @@ index 0000000..b49140c
 +    assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
 +    assert.equal(reopened.json.issue.status, 'reopened');
 +    assert.equal(Number(reopened.json.issue.reopenCount), 1);
-+    assert.ok(reopened.json.issue.resolveDueAt > previousResolveDueAt, '重开应重置解决 SLA');
++    // 下班后重开会落在下一个工作日 09:00，重算结果可能与原截止相同，故用 >=
++    assert.ok(reopened.json.issue.resolveDueAt >= previousResolveDueAt, '重开应按当前时间重新计算解决 SLA');
 +    assert.ok(reopened.json.actions.includes('start'));
 +  });
 +
@@ -529417,14 +529483,14 @@ index 0000000..b49140c
 +  assert.ok(summary.json.topOverdue.length >= 1);
 +});
 +
-+test('旧 PATCH 不再接受 status，统一走 transition', async () => {
++test('旧 PATCH status 兼容映射：内部走 transition 动作与校验', async () => {
 +  let issueId = null;
 +  await withUser('陈晨', async () => {
 +    const created = await api('/api/issues', {
 +      method: 'POST',
 +      body: {
 +        projectId: ids.project,
-+        title: 'PATCH 状态拒绝样例',
++        title: 'PATCH 兼容映射样例',
 +        description: '旧前端只传 status',
 +        severity: 'P3',
 +        owner: '周扬',
@@ -529433,20 +529499,45 @@ index 0000000..b49140c
 +    });
 +    assert.equal(created.status, 201);
 +    issueId = created.json.issue.id;
-+    const patched = await api(`/api/issues/${issueId}`, {
++    // open → resolved 不是合法状态机迁移：409 并提示 transition
++    const illegal = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'resolved' }
++    });
++    assert.equal(illegal.status, 409, JSON.stringify(illegal.json));
++    assert.equal(illegal.json.code, 'ISSUE_STATUS_CONFLICT');
++    assert.match(illegal.json.message, /transition/);
++  });
++  await withUser('周扬', async () => {
++    // open → in_progress 映射 start，副作用与 transition 一致
++    const started = await api(`/api/issues/${issueId}`, {
 +      method: 'PATCH',
 +      body: { status: 'in_progress' }
 +    });
-+    assert.equal(patched.status, 400, JSON.stringify(patched.json));
-+    assert.equal(patched.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
-+  });
-+  await withUser('周扬', async () => {
-+    const transitioned = await api(`/api/issues/${issueId}/transition`, {
-+      method: 'POST',
-+      body: { action: 'start' }
++    assert.equal(started.status, 200, JSON.stringify(started.json));
++    assert.equal(started.json.issue.status, 'in_progress');
++    assert.equal(started.json.applied, true);
++    const detail = await api(`/api/issues/${issueId}`);
++    assert.ok(
++      detail.json.events.some((event) => event.action === 'status' && event.toValue === 'in_progress'),
++      '必须写状态事件'
++    );
++    // in_progress → resolved 映射 resolve
++    const resolved = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'resolved', resolution: '已修复' }
 +    });
-+    assert.equal(transitioned.status, 200, JSON.stringify(transitioned.json));
-+    assert.equal(transitioned.json.issue.status, 'in_progress');
++    assert.equal(resolved.status, 200, JSON.stringify(resolved.json));
++    assert.equal(resolved.json.issue.status, 'resolved');
++  });
++  await withUser('陈晨', async () => {
++    // resolved → open 映射 reopen（提出人可重开）
++    const reopened = await api(`/api/issues/${issueId}`, {
++      method: 'PATCH',
++      body: { status: 'open', reason: '复测未通过' }
++    });
++    assert.equal(reopened.status, 200, JSON.stringify(reopened.json));
++    assert.equal(reopened.json.issue.status, 'reopened');
 +  });
 +});
 +
@@ -529471,6 +529562,13 @@ index 0000000..b49140c
 +    const list = await api('/api/issues');
 +    assert.equal(list.status, 200);
 +    assert.ok(typeof list.json.counts.active === 'number');
++    // 开关关闭时仍保留旧四态 PATCH
++    const legacy = await api(`/api/issues/${ids.issue}`, {
++      method: 'PATCH',
++      body: { status: 'in_progress' }
++    });
++    assert.equal(legacy.status, 200, JSON.stringify(legacy.json));
++    assert.equal(legacy.json.issue.status, 'in_progress');
 +  });
 +  await restartServer();
 +});

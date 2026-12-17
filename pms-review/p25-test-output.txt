@@ -1,64 +1,64 @@
 TAP version 13
-# (node:65849) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (node:21095) ExperimentalWarning: SQLite is an experimental feature and might change at any time
 # (Use `node --trace-warnings ...` to show where the warning was created)
 # Subtest: 工具目录包含 10 个临时工作区工具
 ok 1 - 工具目录包含 10 个临时工作区工具
   ---
-  duration_ms: 3676.024268
+  duration_ms: 3379.248444
   type: 'test'
   ...
 # Subtest: 创建 → 克隆 → 列文件 → 检索 → 读文件
 ok 2 - 创建 → 克隆 → 列文件 → 检索 → 读文件
   ---
-  duration_ms: 291.580449
+  duration_ms: 263.285219
   type: 'test'
   ...
 # Subtest: 写设计稿 → submit_design → 需求草稿可见
 ok 3 - 写设计稿 → submit_design → 需求草稿可见
   ---
-  duration_ms: 54.679692
+  duration_ms: 51.834196
   type: 'test'
   ...
 # Subtest: B1/B3：项目成员为他人 draft 需求提交设计稿，不产生孤儿草稿且审计可串联
 ok 4 - B1/B3：项目成员为他人 draft 需求提交设计稿，不产生孤儿草稿且审计可串联
   ---
-  duration_ms: 410.577933
+  duration_ms: 424.975791
   type: 'test'
   ...
 # Subtest: 越权、路径穿越、密钥/二进制/符号链接与任务归属
 ok 5 - 越权、路径穿越、密钥/二进制/符号链接与任务归属
   ---
-  duration_ms: 28.086844
+  duration_ms: 35.025761
   type: 'test'
   ...
 # Subtest: 分支不在允许列表被拒绝；销毁后目录删除
 ok 6 - 分支不在允许列表被拒绝；销毁后目录删除
   ---
-  duration_ms: 103.345325
+  duration_ms: 137.153664
   type: 'test'
   ...
 # Subtest: TTL 到期强杀、服务重启恢复与孤儿目录对账
 ok 7 - TTL 到期强杀、服务重启恢复与孤儿目录对账
   ---
-  duration_ms: 1579.273322
+  duration_ms: 1593.417838
   type: 'test'
   ...
 # Subtest: 超配额：克隆后立即终止并清理目录
 ok 8 - 超配额：克隆后立即终止并清理目录
   ---
-  duration_ms: 1533.307542
+  duration_ms: 1238.028075
   type: 'test'
   ...
 # Subtest: 开关关闭：接口 404 FEATURE_DISABLED 且不创建目录
 ok 9 - 开关关闭：接口 404 FEATURE_DISABLED 且不创建目录
   ---
-  duration_ms: 1144.532391
+  duration_ms: 1145.124909
   type: 'test'
   ...
 # Subtest: 迁移幂等、schemaMeta p2.5.*、服务账号与回滚脚本
 ok 10 - 迁移幂等、schemaMeta p2.5.*、服务账号与回滚脚本
   ---
-  duration_ms: 282.945996
+  duration_ms: 298.219874
   type: 'test'
   ...
 1..10
@@ -69,4 +69,4 @@ ok 10 - 迁移幂等、schemaMeta p2.5.*、服务账号与回滚脚本
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 9821.561019
+# duration_ms 9191.177679
