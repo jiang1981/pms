@@ -36,7 +36,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default function DepartmentReports() {
-  const { features, can } = useSession();
+  const { features, can, actor } = useSession();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [from, setFrom] = useState(searchParams.get('from') || dateStr(-13));
@@ -84,7 +84,8 @@ export default function DepartmentReports() {
       : summary.data?.department.name ||
         daily.data?.department?.name ||
         weeklyItems[0]?.department?.name ||
-        '本部门';
+        // 没有数据时按数据范围兜底，避免管理员跨部门被写成「本部门」
+        (actor?.dataScope === 'all' ? '全部部门' : '本部门');
 
   const setView = (next: View) => {
     const params = new URLSearchParams(searchParams);
@@ -173,7 +174,7 @@ export default function DepartmentReports() {
           </>
         }
         title="部门视图"
-        description={`${departmentName}全员日报与周报只读视图；用于部门负责人核对覆盖与确认进度，不替代项目负责人处理。`}
+        description={`${departmentName}全员日报与周报只读视图；用于部门负责人核对日报覆盖与周报确认情况，不替代项目负责人处理。`}
         actions={
           view === 'daily' ? (
             <Button variant="secondary" onClick={() => void exportDaily()} disabled={exporting}>
@@ -185,7 +186,7 @@ export default function DepartmentReports() {
 
       <div className="mb-[16px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[14px] py-[10px] text-[11.5px] text-[color:var(--accent-800)]">
         <ShieldOff size={14} />
-        部门视图只读：可查看本部门全员已提交日报与非草稿周报，不能编辑、确认或审批。
+        部门视图只读：可查看{departmentName}全员已提交日报与非草稿周报，不能编辑、确认或审批。
         <span className="ml-auto text-[color:var(--ink-500)]">数据范围由角色 dataScope 决定</span>
       </div>
 
@@ -241,7 +242,10 @@ export default function DepartmentReports() {
           <LoadingBlock label={view === 'daily' ? '正在加载部门日报…' : '正在加载部门周报…'} />
         </div>
       ) : error ? (
-        <ErrorBlock message={error} onRetry={view === 'daily' ? summary.reload : weekly.reload} />
+        <ErrorBlock
+          message={errorCode || error.includes('失败') ? error : '无法连接服务，请检查网络后重试。'}
+          onRetry={view === 'daily' ? summary.reload : weekly.reload}
+        />
       ) : view === 'daily' ? (
         <div className="flex flex-col gap-[16px]">
           <div className="grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
@@ -256,7 +260,7 @@ export default function DepartmentReports() {
                 <strong className="mt-[2px] block text-[22px] font-[650] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)]">
                   {value}
                 </strong>
-                <span className="mt-[2px] block text-[10.5px] text-[color:var(--ink-400)]">{hint}</span>
+                <span className="mt-[2px] block text-[11px] text-[color:var(--ink-400)]">{hint}</span>
               </div>
             ))}
           </div>
@@ -302,7 +306,7 @@ export default function DepartmentReports() {
                 </table>
               </div>
             ) : (
-              <EmptyState compact icon={Users} title="本部门暂无应报人员" description="应报人需为启用账号且至少参与一个进行中的项目。" />
+              <EmptyState compact icon={Users} title={`${departmentName}暂无应报人员`} description="应报人需为启用账号且至少参与一个进行中的项目。" />
             )}
           </section>
 
@@ -348,13 +352,13 @@ export default function DepartmentReports() {
                 >
                   <div className="grid content-start gap-[2px]">
                     <strong className="text-[11.5px] text-[color:var(--ink-900)]">{item.periodKey}</strong>
-                    <span className="text-[10.5px] text-[color:var(--ink-400)]">{item.periodStart} ~ {item.periodEnd}</span>
+                    <span className="text-[11px] text-[color:var(--ink-400)]">{item.periodStart} ~ {item.periodEnd}</span>
                   </div>
                   <div className="min-w-0">
                     <Link to={`/reports/weekly/${item.id}`} className="truncate text-[12.5px] font-semibold text-[color:var(--ink-800)] no-underline hover:text-[color:var(--accent-700)]">
                       {item.projectName}
                     </Link>
-                    <p className="m-0 mt-[2px] text-[10.5px] text-[color:var(--ink-400)]">
+                    <p className="m-0 mt-[2px] text-[11px] text-[color:var(--ink-400)]">
                       {item.projectCode || '—'} · {item.department?.name || '未归属部门'}
                     </p>
                   </div>
@@ -389,7 +393,7 @@ export default function DepartmentReports() {
             <EmptyState
               compact
               icon={CalendarRange}
-              title="本部门暂无已发布周报"
+              title={`${departmentName}暂无已发布周报`}
               description="周报生成后需由项目负责人发布；草稿不会出现在部门视图。"
             />
           )}
@@ -404,13 +408,13 @@ function DepartmentDailyRow({ report }: { report: DailyReport }) {
     <div className="grid grid-cols-[96px_minmax(0,1fr)_88px_84px_110px] items-center gap-3 border-b border-[var(--line)] px-[20px] py-[11px] last:border-b-0 hover:bg-[var(--surface-hover)] max-[901px]:grid-cols-1 max-[901px]:gap-[5px]">
       <div className="grid content-start gap-[2px]">
         <strong className="text-[11.5px] text-[color:var(--ink-900)]">{formatDate(report.reportDate)}</strong>
-        <span className="text-[10.5px] text-[color:var(--ink-400)]">{report.author}</span>
+        <span className="text-[11px] text-[color:var(--ink-400)]">{report.author}</span>
       </div>
       <div className="min-w-0">
         <Link to={`/daily-reports/${report.id}`} className="line-clamp-1 text-[12px] font-semibold text-[color:var(--ink-800)] no-underline hover:text-[color:var(--accent-700)]">
           {report.summary || '未填写当日进展'}
         </Link>
-        <p className="m-0 mt-[2px] line-clamp-1 text-[10.5px] text-[color:var(--ink-500)]">
+        <p className="m-0 mt-[2px] line-clamp-1 text-[11px] text-[color:var(--ink-500)]">
           {report.department?.name || '未归属部门'} · {report.itemCount} 项进展 · {report.completedCount} 项完成
         </p>
       </div>

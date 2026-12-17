@@ -1282,8 +1282,13 @@ export const api = {
       `/api/weekly-reports/${id}/publish`,
       json('POST', { expectedRevision })
     ),
+  // 确认接口返回 { result, report, confirmProgress }；页面据 report.status 区分「等待锁定」与「等待其他责任人」
   confirmWeeklyReport: (id: number | string, input: { revision: number; note?: string }) =>
-    request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/confirm`, json('POST', input)),
+    request<{
+      result: 'confirmed' | 'already';
+      report: WeeklyReportDetailPayload['report'];
+      confirmProgress: WeeklyReportDetailPayload['report']['confirmProgress'];
+    }>(`/api/weekly-reports/${id}/confirm`, json('POST', input)),
   objectWeeklyReport: (
     id: number | string,
     input: { revision: number; itemId?: number | null; reason: string }

@@ -337,10 +337,6 @@ export function listWeeklyReports(actor, params = {}) {
     where.push('r.periodKey = ?');
     args.push(String(params.periodKey));
   }
-  if (params.status) {
-    where.push('r.status = ?');
-    args.push(String(params.status));
-  }
   if (params.departmentId) {
     where.push('r.departmentId = ?');
     args.push(Number(params.departmentId));
@@ -350,7 +346,15 @@ export function listWeeklyReports(actor, params = {}) {
     const scopeName = normalizeDataScope(actor?.dataScope, DEFAULT_DATA_SCOPE);
     if (scopeName !== 'all') {
       const ids = [...relatedProjectMap(actor.name, scopeName, actor.departmentId ?? null).keys()];
-      if (!ids.length) return { items: [], page, size, total: 0 };
+      if (!ids.length) {
+        return {
+          items: [],
+          page,
+          size,
+          total: 0,
+          summary: { total: 0, pending: 0, overdue: 0, objected: 0 }
+        };
+      }
       where.push(`r.projectId IN (${ids.map(() => '?').join(',')})`);
       args.push(...ids);
     }
@@ -362,6 +366,30 @@ export function listWeeklyReports(actor, params = {}) {
                    WHERE c.reportId = r.id AND c.userId = ?))`
     );
     args.push(actor.name, actor.name, Number(actor.id ?? -1));
+  }
+  // I4：指标卡使用范围内全量计数，不受当前页/状态筛选影响
+  const scopeClause = `WHERE ${where.join(' AND ')}`;
+  const summaryCounts = { total: 0, pending: 0, overdue: 0, objected: 0 };
+  const summaryRows = db
+    .prepare(
+      `SELECT r.status, r.confirmDeadlineAt,
+              EXISTS (SELECT 1 FROM weeklyReportObjections o
+                      WHERE o.reportId = r.id AND o.revision = r.revision AND o.status = 'open') AS objected
+       FROM weeklyReports r ${scopeClause}`
+    )
+    .all(...args);
+  const nowMs = Date.now();
+  for (const row of summaryRows) {
+    summaryCounts.total += 1;
+    if (row.status === 'pending_confirm') summaryCounts.pending += 1;
+    if (row.status === 'pending_confirm' && row.confirmDeadlineAt && Date.parse(row.confirmDeadlineAt) < nowMs) {
+      summaryCounts.overdue += 1;
+    }
+    if (row.objected) summaryCounts.objected += 1;
+  }
+  if (params.status) {
+    where.push('r.status = ?');
+    args.push(String(params.status));
   }
   const clause = `WHERE ${where.join(' AND ')}`;
   const total = Number(db.prepare(`SELECT COUNT(*) AS count FROM weeklyReports r ${clause}`).get(...args)?.count || 0);
@@ -389,7 +417,8 @@ export function listWeeklyReports(actor, params = {}) {
     }),
     page,
     size,
-    total
+    total,
+    summary: summaryCounts
   };
 }
 

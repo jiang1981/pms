@@ -4396,7 +4396,13 @@ export default function ProjectDetail() {
                             <span className="block truncate text-[var(--ink-400)]">{item.lastCheckpoint.actor}</span>
                           </>
                         ) : (
-                          <span className="text-[var(--warning-600)]">待首次点检</span>
+                          // 未点检也外显里程碑信心，避免「待首次点检」把风险等级藏起来
+                          <>
+                            <span className="block truncate text-[var(--warning-600)]">待首次点检</span>
+                            <span className="block truncate">
+                              信心{item.confidence === 'high' ? '高' : item.confidence === 'low' ? '低' : '中'}
+                            </span>
+                          </>
                         )}
                       </span>
                     </button>

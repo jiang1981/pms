@@ -40,7 +40,18 @@ import { Button } from '../components/ui/button';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock, PageHeader, ProgressBar } from '../components/ui';
 import { useToast } from '../components/Toast';
 
-type ActionKind = 'regenerate' | 'reopen' | 'lock' | 'confirm' | 'object' | 'resolve' | null;
+type ActionKind = 'regenerate' | 'reopen' | 'lock' | 'confirm' | 'object' | 'resolve' | 'publish' | null;
+
+/** 版本历史里的生成方式枚举，统一显示中文，不直接暴露后端值 */
+const GENERATED_BY_LABEL: Record<string, string> = {
+  system: '系统定时生成',
+  manual: '人工生成',
+  manual_backfill: '人工补生成'
+};
+
+function generatedByLabel(value: string): string {
+  return GENERATED_BY_LABEL[value] || value || '—';
+}
 
 const backLinkClass =
   'inline-flex items-center gap-[5px] text-[11px] font-medium text-[color:var(--ink-500)] no-underline transition-colors duration-150 hover:text-[color:var(--accent-700)]';
@@ -165,6 +176,29 @@ export default function WeeklyReportDetail() {
     }
   };
 
+  /** 末位确认后周报转入 confirmed：提示改为「等待锁定」，避免误以为还要等别人 */
+  const confirmNow = async () => {
+    if (!report) return;
+    setBusy(true);
+    try {
+      const result = await api.confirmWeeklyReport(report.id, {
+        revision: report.revision,
+        note: confirmNote.trim() || undefined
+      });
+      toast(
+        result.report.status === 'confirmed'
+          ? '已确认，等待锁定'
+          : '已确认，等待其他责任人完成确认'
+      );
+      closeAction();
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveNarrative = () => {
     if (!report) return;
     // 只提交改动字段：未改字段保持 auto_prefill，重生成时仍可自动刷新
@@ -246,7 +280,11 @@ export default function WeeklyReportDetail() {
           <EmptyState
             icon={ShieldOff}
             title={errorCode === 'WEEKLY_NOT_FOUND' ? '周报不存在或不可见' : '周报加载失败'}
-            description={error || '请稍后重试，或联系项目负责人确认数据范围。'}
+            description={
+              errorCode
+                ? error || '请稍后重试，或联系项目负责人确认数据范围。'
+                : '无法连接服务，请检查网络后重试。'
+            }
             action={<Button size="sm" variant="secondary" onClick={reload}>重新加载</Button>}
           />
         </div>
@@ -286,11 +324,7 @@ export default function WeeklyReportDetail() {
             <Download size={13} /> {exporting === 'csv' ? '导出中…' : '导出 CSV'}
           </Button>
           {capabilities?.canPublish ? (
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => run(() => api.publishWeeklyReport(report.id, report.revision), '周报已发布，等待责任人确认')}
-            >
+            <Button size="sm" disabled={busy} onClick={() => setAction('publish')}>
               <Send size={13} /> 发布并收集确认
             </Button>
           ) : null}
@@ -377,7 +411,7 @@ export default function WeeklyReportDetail() {
             </div>
             <div className="min-w-[220px] rounded-[12px] border border-[var(--line)] bg-[var(--surface)] p-[12px_14px]">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] font-semibold text-[color:var(--ink-500)]">确认进度</span>
+                <span className="text-[11px] font-semibold text-[color:var(--ink-500)]">责任人确认</span>
                 <strong className="text-[16px] font-[650] text-[color:var(--ink-900)] [font-family:var(--font-display)]">
                   {confirmText(confirmProgress)}
                 </strong>
@@ -394,7 +428,7 @@ export default function WeeklyReportDetail() {
 
         <div className="grid grid-cols-6 border-b border-[var(--line)] [&>div]:border-r [&>div]:border-[var(--line)] [&>div]:px-[15px] [&>div]:py-[13px] [&>div:last-child]:border-r-0 max-[901px]:grid-cols-3 max-[481px]:grid-cols-2">
           {[
-            ['确认进度', stats.progress?.confirmed != null ? `${stats.progress.confirmed}%` : '—', '实际确认'],
+            ['项目进度', stats.progress?.confirmed != null ? `${stats.progress.confirmed}%` : '—', '已确认进度'],
             ['自报进度', stats.progress?.self != null ? `${stats.progress.self}%` : '—', '任务自报'],
             ['任务完成', stats.tasks ? `${stats.tasks.done ?? 0}/${stats.tasks.total ?? 0}` : '—', '本期'],
             ['待验收', stats.acceptance?.pending ?? 0, '条'],
@@ -404,7 +438,7 @@ export default function WeeklyReportDetail() {
             <div className="flex flex-col gap-[3px]" key={String(label)}>
               <span className="text-[11px] font-semibold tracking-[0.03em] text-[color:var(--ink-400)]">{label}</span>
               <strong className="text-[17px] font-[650] tracking-[-0.03em] text-[color:var(--ink-950)] [font-family:var(--font-display)]">{value}</strong>
-              <span className="text-[10.5px] text-[color:var(--ink-400)]">{hint}</span>
+              <span className="text-[11px] text-[color:var(--ink-400)]">{hint}</span>
             </div>
           ))}
         </div>
@@ -443,7 +477,7 @@ export default function WeeklyReportDetail() {
               <div key={field}>
                 <div className="mb-[5px] flex items-center justify-between gap-2">
                   <span className="text-[11.5px] font-semibold text-[color:var(--ink-700)]">{label}</span>
-                  <span className="text-[10.5px] text-[color:var(--ink-400)]">
+                  <span className="text-[11px] text-[color:var(--ink-400)]">
                     {report.narrativeMeta?.[field as 'summary']?.source === 'human' ? '人工' : '预填'}
                   </span>
                 </div>
@@ -477,7 +511,7 @@ export default function WeeklyReportDetail() {
                     <SectionIcon section={section.key} />
                     <h3 className="m-0 text-[13px] font-[650] text-[color:var(--ink-900)]">{section.label}</h3>
                     <Badge tone={section.tone}>{rows.length}</Badge>
-                    <span className="ml-auto text-[10.5px] text-[color:var(--ink-400)]">{section.hint}</span>
+                    <span className="ml-auto text-[11px] text-[color:var(--ink-400)]">{section.hint}</span>
                   </div>
                   <div className="flex flex-col gap-[7px]">
                     {rows.map((item) => (
@@ -487,13 +521,13 @@ export default function WeeklyReportDetail() {
                       >
                         <div className="flex flex-wrap items-baseline gap-x-[8px] gap-y-[3px]">
                           <strong className="text-[12px] font-semibold text-[color:var(--ink-800)]">{item.title}</strong>
-                          <span className="text-[10.5px] text-[color:var(--ink-400)]">{weeklySourceLabel(item.link?.type)}</span>
-                          {item.owner ? <span className="text-[10.5px] text-[color:var(--ink-500)]">· {item.owner}</span> : null}
-                          {item.occurredAt ? <span className="text-[10.5px] text-[color:var(--ink-400)]">· {formatDate(item.occurredAt)}</span> : null}
+                          <span className="text-[11px] text-[color:var(--ink-400)]">{weeklySourceLabel(item.link?.type)}</span>
+                          {item.owner ? <span className="text-[11px] text-[color:var(--ink-500)]">· {item.owner}</span> : null}
+                          {item.occurredAt ? <span className="text-[11px] text-[color:var(--ink-400)]">· {formatDate(item.occurredAt)}</span> : null}
                           {item.link ? (
                             <Link
                               to={weeklyItemHref(item.link.type, item.link.id, report.projectId)}
-                              className="ml-auto text-[10.5px] font-semibold text-[color:var(--accent-700)] no-underline hover:underline"
+                              className="ml-auto text-[11px] font-semibold text-[color:var(--accent-700)] no-underline hover:underline"
                             >
                               查看来源 <ArrowRight size={11} className="inline" />
                             </Link>
@@ -526,7 +560,7 @@ export default function WeeklyReportDetail() {
             <section className="border-b border-[var(--line)] px-[20px] py-[16px]">
               <div className="mb-[10px] flex items-center justify-between gap-2">
                 <h3 className="m-0 text-[13px] font-[650] text-[color:var(--ink-900)]">确认与异议</h3>
-                <span className="text-[10.5px] text-[color:var(--ink-400)]">{confirmText(confirmProgress)}</span>
+                <span className="text-[11px] text-[color:var(--ink-400)]">{confirmText(confirmProgress)}</span>
               </div>
               {canConfirmNow || canObjectNow ? (
                 <div className="mb-[10px] flex flex-wrap gap-2">
@@ -568,43 +602,55 @@ export default function WeeklyReportDetail() {
                 {openObjections.length ? <Badge tone="warning">{openObjections.length} 未解决</Badge> : null}
               </div>
               {data.objections.length ? (
-                <div className="flex flex-col gap-[8px]">
-                  {data.objections.map((objection) => {
-                    const item = data.items.find((row) => row.id === objection.itemId);
-                    return (
-                      <div className="rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[8px]" key={objection.id}>
-                        <div className="flex flex-wrap items-center gap-[6px]">
-                          <strong className="text-[11px] text-[color:var(--ink-800)]">{objection.raisedBy}</strong>
-                          <Badge tone={objection.status === 'open' ? 'warning' : objection.status === 'rejected' ? 'danger' : 'success'}>
-                            {objection.status === 'open' ? '待处理' : objection.status === 'rejected' ? '已驳回' : '已解决'}
-                          </Badge>
-                          <span className="ml-auto text-[10px] text-[color:var(--ink-400)]">{formatDateTime(objection.createdAt)}</span>
-                        </div>
-                        {item ? <p className="m-0 mt-[3px] text-[10.5px] text-[color:var(--ink-500)]">条目：{item.title}</p> : null}
-                        <p className="m-0 mt-[4px] whitespace-pre-line text-[11px] leading-[1.65] text-[color:var(--ink-700)]">{objection.reason}</p>
-                        {objection.resolution ? (
-                          <p className="m-0 mt-[4px] text-[10.5px] leading-[1.6] text-[color:var(--ink-500)]">
-                            处理：{objection.resolution}
-                          </p>
-                        ) : null}
-                        {objection.status === 'open' && capabilities?.canEditNarrative ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="mt-[6px]"
-                            onClick={() => {
-                              setResolveTarget(objection);
-                              setResolveStatus('accepted');
-                              setResolution('');
-                              setAction('resolve');
-                            }}
-                          >
-                            处理异议
-                          </Button>
-                        ) : null}
+                <div className="flex flex-col gap-[12px]">
+                  {[
+                    { key: 'report', label: '整份异议', rows: data.objections.filter((row) => !row.itemId) },
+                    { key: 'item', label: '条目异议', rows: data.objections.filter((row) => row.itemId) }
+                  ].map((group) =>
+                    group.rows.length ? (
+                      <div className="flex flex-col gap-[8px]" key={group.key}>
+                        <span className="text-[11px] font-semibold tracking-[0.03em] text-[color:var(--ink-500)]">
+                          {group.label} · {group.rows.length}
+                        </span>
+                        {group.rows.map((objection) => {
+                          const item = data.items.find((row) => row.id === objection.itemId);
+                          return (
+                            <div className="rounded-[9px] border border-[var(--line)] bg-[var(--surface-soft)] px-[10px] py-[8px]" key={objection.id}>
+                              <div className="flex flex-wrap items-center gap-[6px]">
+                                <strong className="text-[11px] text-[color:var(--ink-800)]">{objection.raisedBy}</strong>
+                                <Badge tone={objection.status === 'open' ? 'warning' : objection.status === 'rejected' ? 'danger' : 'success'}>
+                                  {objection.status === 'open' ? '待处理' : objection.status === 'rejected' ? '已驳回' : '已解决'}
+                                </Badge>
+                                <span className="ml-auto text-[11px] text-[color:var(--ink-400)]">{formatDateTime(objection.createdAt)}</span>
+                              </div>
+                              {item ? <p className="m-0 mt-[3px] text-[11px] text-[color:var(--ink-500)]">条目：{item.title}</p> : null}
+                              <p className="m-0 mt-[4px] whitespace-pre-line text-[11px] leading-[1.65] text-[color:var(--ink-700)]">{objection.reason}</p>
+                              {objection.resolution ? (
+                                <p className="m-0 mt-[4px] text-[11px] leading-[1.6] text-[color:var(--ink-500)]">
+                                  处理：{objection.resolution}
+                                </p>
+                              ) : null}
+                              {objection.status === 'open' && capabilities?.canEditNarrative ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="mt-[6px]"
+                                  onClick={() => {
+                                    setResolveTarget(objection);
+                                    setResolveStatus('accepted');
+                                    setResolution('');
+                                    setAction('resolve');
+                                  }}
+                                >
+                                  处理异议
+                                </Button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    ) : null
+                  )}
                 </div>
               ) : (
                 <p className="m-0 text-[11px] text-[color:var(--ink-400)]">暂无异议。</p>
@@ -626,12 +672,12 @@ export default function WeeklyReportDetail() {
                   >
                     <span className="font-semibold">v{version.revision}</span>
                     <span>{WEEKLY_STATUS_META[version.status]?.label || version.status}</span>
-                    <span className="ml-auto text-[10px] text-[color:var(--ink-400)]">{version.isCurrent ? '当前' : formatDateTime(version.createdAt)}</span>
+                    <span className="ml-auto text-[11px] text-[color:var(--ink-400)]">{version.isCurrent ? '当前' : formatDateTime(version.createdAt)}</span>
                   </button>
                 ))}
               </div>
-              <div className="mt-[10px] flex flex-col gap-[4px] text-[10.5px] text-[color:var(--ink-400)]">
-                <span>生成：{report.generatedBy} · {report.generatedAt ? formatDateTime(report.generatedAt) : '—'}</span>
+              <div className="mt-[10px] flex flex-col gap-[4px] text-[11px] text-[color:var(--ink-400)]">
+                <span>生成：{generatedByLabel(report.generatedBy)} · {report.generatedAt ? formatDateTime(report.generatedAt) : '—'}</span>
                 {report.lockedAt ? <span>锁定：{formatDateTime(report.lockedAt)}</span> : null}
                 {report.reopenedAt ? <span>重开：{formatDateTime(report.reopenedAt)} · {report.reopenReason}</span> : null}
               </div>
@@ -639,6 +685,18 @@ export default function WeeklyReportDetail() {
           </aside>
         </div>
       </article>
+
+      <ConfirmDialog
+        open={action === 'publish'}
+        onClose={closeAction}
+        onConfirm={() =>
+          run(() => api.publishWeeklyReport(report.id, report.revision), '周报已发布，等待责任人确认')
+        }
+        title={`发布「${report.projectName} ${report.periodKey}」周报并收集确认？`}
+        description="发布后进入待确认状态，按项目任务责任人逐一收集确认；发布动作会通知全部确认人，请先核对条目与叙事。"
+        confirmText="发布并收集确认"
+        loading={busy}
+      />
 
       <ConfirmDialog
         open={action === 'lock'}
@@ -671,15 +729,7 @@ export default function WeeklyReportDetail() {
         footer={
           <>
             <Button variant="ghost" onClick={closeAction} disabled={busy}>取消</Button>
-            <Button
-              disabled={busy}
-              onClick={() =>
-                run(
-                  () => api.confirmWeeklyReport(report.id, { revision: report.revision, note: confirmNote.trim() || undefined }),
-                  '已确认，等待其他责任人完成确认'
-                )
-              }
-            >
+            <Button disabled={busy} onClick={() => void confirmNow()}>
               确认周报
             </Button>
           </>
@@ -762,7 +812,7 @@ export default function WeeklyReportDetail() {
         open={action === 'regenerate'}
         onClose={closeAction}
         title="重新生成周报？"
-        subtitle="将按最新源数据生成新版本，人工叙事保留；确认进度重置。"
+        subtitle="将按最新源数据生成新版本，人工叙事保留；责任人确认全部重置。"
         width={520}
         footer={
           <>
@@ -772,7 +822,7 @@ export default function WeeklyReportDetail() {
               onClick={() =>
                 run(
                   () => api.regenerateWeeklyReport(report.id, { reason: reason.trim(), expectedRevision: report.revision }),
-                  '已生成新版本，确认进度已重置'
+                  '已生成新版本，责任人确认已重置'
                 )
               }
             >

@@ -10260,12 +10260,15 @@ function sessionPayload(req) {
     permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
     permissionsVersion,
     menus: menusFor(req.user),
-    // P2 分阶段开关：关闭时前端同步隐藏入口（P2d 评审）
+    // P2/P3 分阶段开关：关闭时前端同步隐藏入口（P2d/P3 UI 评审）
+    // weekly 与 deptDaily 相互独立：只关一个时另一个入口与页签仍可用
     features: {
       state: p2Flag('state'),
       board: p2Flag('board'),
       trace: p2Flag('trace'),
-      milestone: p2Flag('milestone')
+      milestone: p2Flag('milestone'),
+      weekly: p3Flag('weekly'),
+      deptDaily: p3Flag('dept_daily')
     },
     auth: {
       mode: req.authMode,

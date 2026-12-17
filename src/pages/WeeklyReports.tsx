@@ -40,6 +40,13 @@ import { useToast } from '../components/Toast';
 
 type Scope = 'mine' | 'project' | 'pending' | 'department';
 
+/** 列表加载失败文案：区分 404 与网络异常，避免直接暴露 Failed to fetch */
+function listErrorText(code: string | null, message: string | null): string {
+  if (code === 'WEEKLY_NOT_FOUND') return '周报不存在或不可见，可能已被重开或删除。';
+  if (code) return message || '请求失败，请稍后重试。';
+  return '无法连接服务，请检查网络后重试。';
+}
+
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
   { value: 'draft', label: '草稿' },
@@ -63,7 +70,7 @@ function WeeklyStatusBadge({ status, overdue }: { status: WeeklyReportStatus; ov
 export default function WeeklyReports() {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { identity, can, features } = useSession();
+  const { identity, can, features, actor } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const scope = (['mine', 'project', 'pending', 'department'].includes(String(searchParams.get('scope')))
     ? String(searchParams.get('scope'))
@@ -81,7 +88,10 @@ export default function WeeklyReports() {
   const [exportingId, setExportingId] = useState<number | null>(null);
 
   const weeklyDisabled = features?.weekly === false;
-  const canViewDept = can('weekly:viewDept');
+  const canViewDept = can('weekly:viewDept') && !weeklyDisabled;
+  // 数据范围为 all 的管理员会跨部门，页签与提示不能写成「本部门」
+  const crossDepartment = actor?.dataScope === 'all' || can('weekly:admin');
+  const deptLabel = crossDepartment ? '全部部门' : '本部门';
 
   const { data: projectData } = useApi(() => api.getProjects(), []);
   const projects = useMemo(() => projectData?.projects ?? [], [projectData]);
@@ -143,13 +153,15 @@ export default function WeeklyReports() {
         objections: pendingData.summary.objected
       };
     }
+    // 指标口径：以服务端按当前 scope 过滤后的全局计数为准，不能用当前页 20 条推算
+    const summary = listState.data?.summary;
     return {
-      all: total,
-      pending: items.filter((item) => item.status === 'pending_confirm').length,
-      overdue: items.filter((item) => item.overdue).length,
-      objections: items.reduce((sum, item) => sum + (item.objections || 0), 0)
+      all: summary?.total ?? total,
+      pending: summary?.pending ?? 0,
+      overdue: summary?.overdue ?? 0,
+      objections: summary?.objected ?? 0
     };
-  }, [scope, pendingData, items, total]);
+  }, [scope, pendingData, listState.data, total]);
 
   const openGenerate = () => {
     const preset = manageableProjects[0]?.id;
@@ -251,7 +263,7 @@ export default function WeeklyReports() {
       {scope === 'department' ? (
         <div className="mb-[18px] flex flex-wrap items-center gap-[8px] rounded-[12px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[14px] py-[10px] text-[11.5px] text-[color:var(--accent-800)]">
           <ShieldOff size={14} />
-          当前仅显示本部门非草稿周报，视图只读；可查看详情并导出。
+          当前仅显示{deptLabel}非草稿周报，视图只读；可查看详情并导出。
         </div>
       ) : null}
 
@@ -299,7 +311,7 @@ export default function WeeklyReports() {
               ['mine', '我的周报'],
               ['project', '项目周报'],
               ['pending', '待我确认'],
-              ...(canViewDept ? [['department', '本部门'] as [Scope, string]] : [])
+              ...(canViewDept ? [['department', deptLabel] as [Scope, string]] : [])
             ] as [Scope, string][]
           ).map(([value, label]) => (
             <button
@@ -369,18 +381,24 @@ export default function WeeklyReports() {
           <LoadingBlock label={scope === 'pending' ? '正在加载待确认收件箱…' : '正在加载周报…'} />
         </div>
       ) : scope === 'pending' ? pendingState.error ? (
-        <ErrorBlock message={pendingState.error} onRetry={pendingState.reload} />
+        <ErrorBlock
+          message={listErrorText(pendingState.errorCode, pendingState.error)}
+          onRetry={pendingState.reload}
+        />
       ) : (
         <PendingPanel data={pendingData} navigate={navigate} />
       ) : listState.error ? (
-        <ErrorBlock message={listState.error} onRetry={listState.reload} />
+        <ErrorBlock
+          message={listErrorText(listState.errorCode, listState.error)}
+          onRetry={listState.reload}
+        />
       ) : items.length === 0 ? (
         <div className="panel">
           <EmptyState
             icon={CalendarRange}
             title={
               scope === 'department'
-                ? '本部门暂无已发布周报'
+                ? `${deptLabel}暂无已发布周报`
                 : projectId || status || periodKey
                   ? '没有匹配的周报'
                   : '本期还没有周报'
@@ -403,11 +421,11 @@ export default function WeeklyReports() {
         </div>
       ) : (
         <div className="panel !p-0">
-          <div className="grid grid-cols-[116px_minmax(0,1fr)_104px_78px_60px_142px_92px] items-center gap-[12px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[18px] py-[10px] text-[11px] font-semibold tracking-[0.04em] text-[color:var(--ink-400)] max-[1181px]:grid-cols-[106px_minmax(0,1fr)_96px_70px_56px_130px] max-[1181px]:[&>*:nth-child(7)]:hidden max-[901px]:hidden">
+          <div className="grid grid-cols-[116px_minmax(0,1fr)_104px_92px_60px_142px_76px] items-center gap-[12px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[18px] py-[10px] text-[11px] font-semibold tracking-[0.04em] text-[color:var(--ink-400)] max-[1181px]:grid-cols-[104px_minmax(0,1fr)_92px_84px_52px_120px_72px] max-[901px]:hidden">
             <span>周期</span>
             <span>项目</span>
             <span>状态</span>
-            <span>确认</span>
+            <span>责任人确认</span>
             <span>异议</span>
             <span>截止 / 更新</span>
             <span className="text-right">操作</span>
@@ -416,7 +434,7 @@ export default function WeeklyReports() {
             const manageable = isWeeklyManageable(item, identity, can) && scope !== 'department';
             return (
               <div
-                className="grid cursor-pointer grid-cols-[116px_minmax(0,1fr)_104px_78px_60px_142px_92px] items-center gap-[12px] border-b border-[var(--line)] px-[18px] py-[13px] transition last:border-b-0 hover:bg-[var(--surface-hover)] max-[1181px]:grid-cols-[106px_minmax(0,1fr)_96px_70px_56px_130px] max-[1181px]:[&>*:nth-child(7)]:hidden max-[901px]:grid-cols-1 max-[901px]:gap-[6px]"
+                className="grid cursor-pointer grid-cols-[116px_minmax(0,1fr)_104px_92px_60px_142px_76px] items-center gap-[12px] border-b border-[var(--line)] px-[18px] py-[13px] transition last:border-b-0 hover:bg-[var(--surface-hover)] max-[1181px]:grid-cols-[104px_minmax(0,1fr)_92px_84px_52px_120px_72px] max-[901px]:grid-cols-1 max-[901px]:gap-[6px]"
                 key={item.id}
                 role="button"
                 tabIndex={0}
@@ -444,7 +462,7 @@ export default function WeeklyReports() {
                 </div>
                 <WeeklyStatusBadge status={item.status} overdue={item.overdue} />
                 <span className="text-[11.5px] font-semibold text-[color:var(--ink-800)]">
-                  <span className="hidden max-[901px]:inline">确认 </span>
+                  <span className="hidden max-[901px]:inline">责任人确认 </span>
                   {confirmText(item.confirmProgress)}
                 </span>
                 <span className={item.objections ? 'text-[11.5px] text-[color:var(--danger-600)]' : 'text-[11.5px] text-[color:var(--ink-400)]'}>
@@ -458,28 +476,34 @@ export default function WeeklyReports() {
                   </span>
                   <span className="text-[color:var(--ink-400)]">更新 {formatDateTime(item.updatedAt)}</span>
                 </span>
-                <div className="flex justify-end gap-[6px] max-[901px]:justify-start">
+                {/* 操作列收成图标按钮：≤1181 也不隐藏，靠 aria-label/title 与全局 focus-visible 环保证可达 */}
+                <div className="flex items-center justify-end gap-[4px] max-[901px]:justify-start">
                   <Button
                     size="sm"
                     variant="ghost"
+                    className="h-[28px] w-[28px] px-0"
+                    aria-label={`导出 ${item.projectName || `项目 #${item.projectId}`} ${item.periodKey} 周报`}
+                    title="导出 Markdown"
                     disabled={exportingId === item.id}
                     onClick={(event) => {
                       event.stopPropagation();
                       void exportMd(item);
                     }}
                   >
-                    <Download size={13} /> 导出
+                    <Download size={14} />
                   </Button>
                   <Button
                     size="sm"
                     variant={manageable && item.status === 'draft' ? 'primary' : 'secondary'}
+                    className="h-[28px] w-[28px] px-0"
+                    aria-label={`${manageable && item.status === 'draft' ? '继续编辑' : '查看'} ${item.projectName || `项目 #${item.projectId}`} ${item.periodKey} 周报`}
+                    title={manageable && item.status === 'draft' ? '继续编辑' : '查看详情'}
                     onClick={(event) => {
                       event.stopPropagation();
                       navigate(`/reports/weekly/${item.id}`);
                     }}
                   >
-                    {manageable && item.status === 'draft' ? '继续' : '查看'}
-                    <ArrowRight size={13} />
+                    <ArrowRight size={14} />
                   </Button>
                 </div>
               </div>

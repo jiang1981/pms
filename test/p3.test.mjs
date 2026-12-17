@@ -566,6 +566,15 @@ test('P3-W1：生成幂等、发布后部门视图可见、草稿不可见', asy
   for (const field of ['summary', 'nextPlan', 'risksNarrative', 'statsSnapshot']) {
     assert.equal(field in deptItem, false, `列表不应下发 ${field}`);
   }
+  // UI 评审重要 4：指标卡用服务端全局计数，不受分页与 status 筛选影响
+  assert.ok(deptList.json.summary, '列表应返回全局 summary');
+  assert.ok(deptList.json.summary.pending >= 1, '待确认计数按全局而非当前页');
+  const draftOnly = await withUser('罗川', async () =>
+    api('/api/weekly-reports?scope=department&status=draft')
+  );
+  assert.equal(draftOnly.json.items.length, 0, '草稿不应出现在部门视图');
+  assert.equal(draftOnly.json.summary.total, deptList.json.summary.total, 'status 过滤不改变全局总数');
+  assert.equal(draftOnly.json.summary.pending, deptList.json.summary.pending, 'status 过滤不改变待确认计数');
 
   // 补交提示随周报状态变化
   const detail = await withUser('陈晨', async () => api(`/api/daily-reports/${dailyReportId}`));
@@ -747,6 +756,24 @@ test('P3-F1：PMS_P3_WEEKLY/DEPT_DAILY=0 时入口 404', async () => {
   const deptExport = await api(`/api/daily-reports/export?departmentId=${departmentId}`);
   assert.equal(deptExport.status, 404);
   assert.equal(deptExport.json.code, 'DAILY_DEPT_DISABLED');
+
+  // UI 评审重要 1：P3 开关随 /api/session 下发，前端据此控制页签、入口与禁用页
+  const sessionOff = await api('/api/session');
+  assert.equal(sessionOff.status, 200, JSON.stringify(sessionOff.json));
+  assert.equal(sessionOff.json.features?.weekly, false);
+  assert.equal(sessionOff.json.features?.deptDaily, false);
+
+  // 只关一个时另一个仍可用：weekly=1 / dept_daily=0
+  await restartServer({ PMS_P3_WEEKLY: '1', PMS_P3_DEPT_DAILY: '0' });
+  await loginAs('admin', adminCredentials.password);
+  const sessionPartial = await api('/api/session');
+  assert.equal(sessionPartial.json.features?.weekly, true);
+  assert.equal(sessionPartial.json.features?.deptDaily, false);
+  assert.equal((await api('/api/weekly-reports')).status, 200);
+  assert.equal(
+    (await api(`/api/daily-reports/department-summary?departmentId=${departmentId}`)).status,
+    404
+  );
 
   await restartServer();
   await loginAs('admin', adminCredentials.password);

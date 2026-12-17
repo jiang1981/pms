@@ -3658,6 +3658,12 @@ export interface WeeklyReportsPayload {
   page: number;
   size: number;
   total: number;
+  summary?: {
+    total: number;
+    pending: number;
+    overdue: number;
+    objected: number;
+  };
 }
 
 export interface WeeklyPendingConfirmation {
