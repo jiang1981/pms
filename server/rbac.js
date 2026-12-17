@@ -67,6 +67,16 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'workbench',
+    label: '我的工作',
+    hint: '统一待办、四象限与个人处理状态',
+    permissions: [
+      { key: 'workbench:view', label: '进入我的工作', hint: '查看四象限并稍后、完成、移动自己的待办' },
+      { key: 'workbench:viewTeam', label: '查看团队工作台', hint: '按部门范围只读查看成员待办与逾期分布' },
+      { key: 'workbench:admin', label: '工作台运维', hint: '查看全员完成历史与工作台审计' }
+    ]
+  },
+  {
     key: 'team',
     label: '团队管理',
     hint: '部门驾驶舱与团队成员维护',
@@ -200,6 +210,8 @@ export const BUILTIN_ROLES = [
       'daily:export',
       'weekly:view',
       'weekly:viewDept',
+      'workbench:view',
+      'workbench:viewTeam',
       'team:view',
       'board:view',
       'team:members'
@@ -222,7 +234,8 @@ export const BUILTIN_ROLES = [
       'software:version',
       'software:review',
       'daily:write',
-      'weekly:view'
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -239,7 +252,8 @@ export const BUILTIN_ROLES = [
       'issue:update',
       'software:review',
       'daily:write',
-      'weekly:view'
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -247,7 +261,7 @@ export const BUILTIN_ROLES = [
     label: '游客',
     dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
-    permissions: ['requirement:create', 'issue:create', 'weekly:view']
+    permissions: ['requirement:create', 'issue:create', 'weekly:view', 'workbench:view']
   },
   {
     key: 'admin',

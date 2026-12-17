@@ -23,7 +23,22 @@ import {
   buildSubmittedSnapshot,
   visibleDepartmentIds
 } from './daily-department.js';
-import { p3Flag, p3Switches } from './p3-flags.js';import {
+import { p3Flag, p3Switches } from './p3-flags.js';
+import { p4Flag } from './p4-flags.js';
+import {
+  batchItems,
+  buildScopedWorkItems,
+  countsPayload,
+  doneItem,
+  listWorkItems,
+  patchItemState,
+  restoreItem,
+  snoozeItem,
+  sourcesPayload,
+  workItemHistory,
+  workbenchPayload
+} from './workbench-service.js';
+import {
   confirmWeeklyReport,
   exportWeeklyReport,
   generateWeeklyReport,
@@ -1201,6 +1216,9 @@ app.get('/api/meta', (req, res) => {
 app.get(
   '/api/overview',
   route((req, res) => {
+    // P4a：保留一版供回滚；新前端改读 /api/workbench（契约 §8.2）
+    res.setHeader('Deprecation', 'true');
+    res.setHeader('Link', '</api/workbench>; rel="successor-version"');
     const weekStart = startOfWeek();
     const weekEnd = endOfWeek();
     const weekStartMs = new Date(`${weekStart}T00:00:00`).getTime();
@@ -8233,11 +8251,15 @@ app.get(
       )
       .all(...args);
     const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
+    const summaryMode = text(req.query.summary) === '1';
     res.json({
-      notifications: rows.slice(0, limit).map(notificationView),
+      notifications: rows.slice(0, summaryMode ? Math.min(limit, 5) : limit).map(notificationView),
       unread: unreadCount(req),
       recipient,
-      total: rows.length
+      total: rows.length,
+      ...(summaryMode
+        ? { summary: { unread: unreadCount(req), total: rows.length, latest: Math.min(rows.length, 5) } }
+        : {})
     });
   })
 );
@@ -9792,6 +9814,131 @@ app.get('/api/dashboard/range', (req, res) => {
     rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
   });
 });
+
+// ---------------- P4a 我的工作（契约 §8） ----------------
+// 开关关闭时整组接口 404，前端回旧工作台；数据保留，重新开启继续生效。
+app.use(['/api/workbench', '/api/work-items'], (req, res, next) => {
+  if (p4Flag('workbench')) return next();
+  next(httpError(404, '工作台未启用', { code: 'WORKBENCH_DISABLED' }));
+});
+
+function workbenchActor(req) {
+  // req.actor 是展示视图，不含 userId；个人状态按 systemUsers.id 归属
+  return { ...(req.actor || {}), id: req.user?.id ?? null };
+}
+
+function workbenchScopeOf(req) {
+  const scope = ['self', 'team', 'department'].includes(String(req.query.scope))
+    ? String(req.query.scope)
+    : 'self';
+  if (scope === 'self') return scope;
+  if (!p4Flag('manager_view')) {
+    throw httpError(403, '团队工作台未启用', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  assertPermission(req, 'workbench:viewTeam');
+  const dataScope = req.actor?.dataScope;
+  if (!['department', 'departmentAndSub', 'all'].includes(dataScope)) {
+    throw httpError(403, '当前数据范围不能查看团队工作台', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  return scope;
+}
+
+app.get(
+  '/api/workbench',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    const view = String(req.query.view) === 'list' ? 'list' : 'quadrants';
+    res.json(workbenchPayload(workbenchActor(req), { scope, view, manager: workbenchActor(req) }));
+  })
+);
+
+app.get(
+  '/api/workbench/sources',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(sourcesPayload(workbenchActor(req)));
+  })
+);
+
+app.get(
+  '/api/work-items/counts',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    res.json(countsPayload(workbenchActor(req), { scope, manager: workbenchActor(req) }));
+  })
+);
+
+app.get(
+  '/api/work-items/history',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const requested = Number(req.query.userId);
+    if (Number.isInteger(requested) && requested > 0 && requested !== Number(req.user?.id)) {
+      assertPermission(req, 'workbench:admin');
+    }
+    res.json(
+      workItemHistory(workbenchActor(req), {
+        state: req.query.state,
+        from: req.query.from,
+        to: req.query.to,
+        page: req.query.page,
+        size: req.query.size,
+        userId: Number.isInteger(requested) && requested > 0 ? requested : null
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/work-items',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(listWorkItems(workbenchActor(req), req.query));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/snooze',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(snoozeItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/done',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(doneItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/restore',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(restoreItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.patch(
+  '/api/work-items/:key/state',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(patchItemState(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/batch',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(batchItems(workbenchActor(req), req.body || {}, req));
+  })
+);
+
 // ---------------- Team (团队管理) ----------------
 function teamMemberNames() {
   return db
@@ -10268,7 +10415,12 @@ function sessionPayload(req) {
       trace: p2Flag('trace'),
       milestone: p2Flag('milestone'),
       weekly: p3Flag('weekly'),
-      deptDaily: p3Flag('dept_daily')
+      deptDaily: p3Flag('dept_daily'),
+      // P4a：工作台开关随会话下发，前端 P4b 据此决定入口与只读态
+      workbench: p4Flag('workbench'),
+      workbenchState: p4Flag('state'),
+      managerView: p4Flag('manager_view'),
+      mergeInbox: p4Flag('merge_inbox')
     },
     auth: {
       mode: req.authMode,
