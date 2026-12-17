@@ -6,7 +6,7 @@ import {
   quadrantOf,
   compareWorkItems,
   DEFAULT_SCORING
-} from '../p5-test/server/workbench-scoring.js';
+} from '../p5-r2/server/workbench-scoring.js';
 
 const OUT = '/workspace/pms-28ibeemc/p1-test-runtime';
 const results = [];

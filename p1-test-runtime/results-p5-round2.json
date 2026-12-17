@@ -1,0 +1,192 @@
+[
+  {
+    "id": "P5-R2-01",
+    "area": "D1 详情",
+    "title": "非数字发布 ID 返回 404 而非 500",
+    "steps": [
+      "GET releases/not-a-number"
+    ],
+    "expected": "404 RELEASE_NOT_FOUND",
+    "actual": "detail=404 RELEASE_NOT_FOUND",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-02",
+    "area": "放量",
+    "title": "percent 成功、越界 400、降量 409",
+    "steps": [
+      "percent 45",
+      "percent 150",
+      "percent 5"
+    ],
+    "expected": "45→200/45%；150→400；5→409",
+    "actual": "45=200/45; 150=400 ROLLOUT_PERCENT_INVALID; 5=409 ROLLOUT_EXCEEDS_APPROVED",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-03",
+    "area": "原因校验",
+    "title": "暂停/撤回必须填写≥2字原因",
+    "steps": [
+      "pause 空/1字/正常",
+      "withdraw 空/1字/正常"
+    ],
+    "expected": "空与1字 400；正常 200",
+    "actual": "pause=400 VALIDATION_ERROR/400 VALIDATION_ERROR/200; withdraw=400 VALIDATION_ERROR/400 VALIDATION_ERROR/200",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-04",
+    "area": "capabilities",
+    "title": "详情返回能力矩阵与禁用原因",
+    "steps": [
+      "deploying 详情",
+      "paused 详情"
+    ],
+    "expected": "deploying pause/rollout=true、resume=false 有原因；paused pause=false、resume=true、rollout 原因含暂停",
+    "actual": "deploying={\"p\":true,\"r\":true,\"rs\":false,\"reason\":\"当前状态「灰度中」不能恢复\"}; paused={\"p\":false,\"rs\":true,\"ro\":false,\"rr\":\"暂停中不能放量，请先恢复灰度\"}",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-05",
+    "area": "preflight",
+    "title": "预检只读返回 gate/version/artifact",
+    "steps": [
+      "preflight 合法",
+      "平台不符",
+      "发布总数前后"
+    ],
+    "expected": "200 gate.ok=true；400 PLATFORM_INVALID；发布数不变",
+    "actual": "ok=200/gate=true/signed=true; plat=400 PLATFORM_INVALID; releases=24->24",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-06",
+    "area": "preflight",
+    "title": "版本未评审/制品不匹配预检报错",
+    "steps": [
+      "pending 版本 preflight",
+      "跨版本制品 preflight"
+    ],
+    "expected": "409 VERSION_NOT_APPROVED；409 ARTIFACT_MISMATCH",
+    "actual": "pending=409 VERSION_NOT_APPROVED; mismatch=409 ARTIFACT_MISMATCH",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-07",
+    "area": "preflight",
+    "title": "无 upgrade:release 权限预检 403",
+    "steps": [
+      "chenchen preflight"
+    ],
+    "expected": "403",
+    "actual": "preflight=403",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-08",
+    "area": "result",
+    "title": "成功必须带 currentVersion 且必须与目标一致",
+    "steps": [
+      "success 无版本",
+      "success 错误版本",
+      "success 正确版本"
+    ],
+    "expected": "400 VALIDATION_ERROR；409 VERSION_MISMATCH；200 succeeded",
+    "actual": "none=400 VALIDATION_ERROR; wrong=409 VERSION_MISMATCH expected=11.0.0/actual=10.9.9; good=200/succeeded",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-09",
+    "area": "降级",
+    "title": "设备上报 rolled_back 记终态并按目标版本回写",
+    "steps": [
+      "result=rolled_back"
+    ],
+    "expected": "200 deployment=rolled_back；设备版本=目标版本",
+    "actual": "enroll=201; check=200; result=200/rolled_back; device=11.0.0",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-10",
+    "area": "backfill",
+    "title": "completed 指针为离线设备补发并标记 backfill",
+    "steps": [
+      "completed 发布 + 9.0.0 设备 check",
+      "已最新设备 check"
+    ],
+    "expected": "updateAvailable=true、backfill=true、事件 payload.backfill=true；最新设备 ALREADY_CURRENT",
+    "actual": "check=200/true/bf=true/10.0.0; event=true; current=false/ALREADY_CURRENT",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-11",
+    "area": "保留期",
+    "title": "默认 dry-run 只列候选不删文件/不写审计",
+    "steps": [
+      "插入到期与未到期软删制品",
+      "p5-retention --json"
+    ],
+    "expected": "dryRun=true；候选含到期不含未到期；文件/行/审计数不变",
+    "actual": "dry=true; scanned=1; cand=true; future=false; exists=true; row=true; audits=3->3",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-12",
+    "area": "保留期",
+    "title": "--apply 删除文件/行并逐条写审计，未到期保留",
+    "steps": [
+      "p5-retention --apply"
+    ],
+    "expected": "purged 含到期；文件与行删除；审计=1；未到期行仍在",
+    "actual": "dryRun=false; purged=true; file=false; row=false; audit=1; future=true",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-13",
+    "area": "NAS",
+    "title": "本地缺失回退 NAS、镜像与重试",
+    "steps": [
+      "本地缺失 + NAS 副本",
+      "mirrorToNas"
+    ],
+    "expected": "resolve 返回 NAS；mirror=done 且 NAS 有镜像文件",
+    "actual": "resolved=/tmp/p5r-nas/p5r-nas/c8b0d5bac1fb1c748f786f38b58fe258267a3f5880cad638af402de4544374c2.bin; mirror=done; targetExists=true",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-14",
+    "area": "巡检",
+    "title": "p5-verify 本地缺失时从 NAS 校验通过",
+    "steps": [
+      "artifact 仅 NAS 有副本",
+      "p5-verify --json"
+    ],
+    "expected": "退出 0；该制品 exists=true/source=nas/hashOk=true",
+    "actual": "exit=0; missing=0; item={\"exists\":true,\"source\":\"nas\",\"hashOk\":true}",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-15",
+    "area": "巡检",
+    "title": "本地与 NAS 均缺失时巡检退出 1 并报告 missing",
+    "steps": [
+      "删除 NAS 副本",
+      "p5-verify --retries=0"
+    ],
+    "expected": "退出码 1；missing>=1；该制品 missing",
+    "actual": "exit=1; missing=1; itemExists=false",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R2-16",
+    "area": "capabilities",
+    "title": "completed 发布禁用回滚并给出原因",
+    "steps": [
+      "GET completed 发布详情"
+    ],
+    "expected": "rollback=false 且 reasons.rollback 含“已完成”",
+    "actual": "status=completed; rollback=false; reason=已完成的发布不能回滚；如需降级请在部署中的发布上操作",
+    "status": "PASS"
+  }
+]

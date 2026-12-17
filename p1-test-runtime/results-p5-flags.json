@@ -9,7 +9,7 @@
       "backups + integrity_check"
     ],
     "expected": "两次计数完全一致；存在 pre-p0 备份；integrity=ok",
-    "actual": "same=true; meta=4; tables=9/22/154; backups=3; integrity=ok",
+    "actual": "same=true; meta=4; tables=10/24/158; backups=3; integrity=ok",
     "status": "PASS"
   },
   {
@@ -37,13 +37,14 @@
   {
     "id": "P5-F02b",
     "area": "开关",
-    "title": "PMS_P5_RELEASE=0 发布详情应 404（实测 200）",
+    "title": "PMS_P5_RELEASE=0 详情 404 且非数字 ID 404",
     "steps": [
-      "GET releases/:id"
+      "GET releases/:id",
+      "GET releases/not-a-number"
     ],
-    "expected": "404 RELEASE_DISABLED",
-    "actual": "detail=200/OK",
-    "status": "FAIL"
+    "expected": "详情 404 RELEASE_DISABLED；非数字 404 RELEASE_DISABLED",
+    "actual": "detail=404/RELEASE_DISABLED; bad=404/RELEASE_DISABLED",
+    "status": "PASS"
   },
   {
     "id": "P5-F03",
@@ -66,8 +67,8 @@
       "旧 token check",
       "enroll"
     ],
-    "expected": "签发/enroll 403；旧 token 仍可用",
-    "actual": "issue=403/UPGRADE_FORBIDDEN; check=200; enroll=403",
+    "expected": "签发/enroll 404 DEVICE_TOKENS_DISABLED；旧 token 仍可用",
+    "actual": "issue=404/DEVICE_TOKENS_DISABLED; check=200; enroll=404/DEVICE_TOKENS_DISABLED",
     "status": "PASS"
   },
   {
@@ -107,12 +108,12 @@
   {
     "id": "P5-F08",
     "area": "开关",
-    "title": "PMS_P5_ROLLBACK=0 回滚 403",
+    "title": "PMS_P5_ROLLBACK=0 回滚 404",
     "steps": [
       "POST rollback"
     ],
-    "expected": "403 UPGRADE_FORBIDDEN",
-    "actual": "rollback=403/UPGRADE_FORBIDDEN",
+    "expected": "404 ROLLBACK_DISABLED",
+    "actual": "rollback=404/ROLLBACK_DISABLED",
     "status": "PASS"
   },
   {

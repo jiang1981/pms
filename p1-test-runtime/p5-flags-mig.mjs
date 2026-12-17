@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
-const CWD = '/workspace/pms-28ibeemc/p5-test';
+const CWD = '/workspace/pms-28ibeemc/p5-r2';
 const RT = '/workspace/pms-28ibeemc/p1-test-runtime';
 const SRC = `${RT}/data-p5`;
 const DATA = `${RT}/data-p5-flags`;
@@ -114,7 +114,8 @@ c = await start(3433, { PMS_P5_RELEASE: '0' });
 const relList = await c.req('GET', '/api/upgrade/releases');
 const relDetail = await c.req('GET', `/api/upgrade/releases/${dbGet('SELECT id FROM upgradeReleases LIMIT 1')?.id}`);
 rec('P5-F02', '开关', 'PMS_P5_RELEASE=0 发布列表 404', ['GET releases'], '404 RELEASE_DISABLED', `list=${relList.status}/${relList.json?.code}`, relList.status === 404 && relList.json?.code === 'RELEASE_DISABLED' ? 'PASS' : 'FAIL');
-rec('P5-F02b', '开关', 'PMS_P5_RELEASE=0 发布详情应 404（实测 200）', ['GET releases/:id'], '404 RELEASE_DISABLED', `detail=${relDetail.status}/${relDetail.json?.code || 'OK'}`, relDetail.status === 404 ? 'PASS' : 'FAIL');
+const relBadId = await c.req('GET', '/api/upgrade/releases/not-a-number');
+rec('P5-F02b', '开关', 'PMS_P5_RELEASE=0 详情 404 且非数字 ID 404', ['GET releases/:id', 'GET releases/not-a-number'], '详情 404 RELEASE_DISABLED；非数字 404 RELEASE_DISABLED', `detail=${relDetail.status}/${relDetail.json?.code || 'OK'}; bad=${relBadId.status}/${relBadId.json?.code || 'OK'}`, relDetail.status === 404 && relDetail.json?.code === 'RELEASE_DISABLED' && relBadId.status === 404 ? 'PASS' : 'FAIL');
 await stop();
 
 c = await start(3434, { PMS_P5_UPGRADE: '0' });
@@ -133,7 +134,7 @@ c = await start(3435, { PMS_P5_DEVICE_TOKENS: '0' });
 const ent = await c.req('POST', `/api/upgrade/devices/${upgDev}/enrollment-token`, {});
 const existingCheck = await dreq(3435, '/api/upgrade/check', { token: upgToken });
 const enrollOff = await dreq(3435, '/api/upgrade/enroll', { method: 'POST', body: { enrollmentToken: 'pmse_x', deviceKey: 'P5F-UPG-DEV', platform: 'windows-x64' } });
-rec('P5-F04', '开关', 'PMS_P5_DEVICE_TOKENS=0 停止签发但旧令牌有效', ['签发 enrollment', '旧 token check', 'enroll'], '签发/enroll 403；旧 token 仍可用', `issue=${ent.status}/${ent.json?.code}; check=${existingCheck.status}; enroll=${enrollOff.status}`, ent.status === 403 && existingCheck.status === 200 && enrollOff.status === 403 ? 'PASS' : 'FAIL');
+rec('P5-F04', '开关', 'PMS_P5_DEVICE_TOKENS=0 停止签发但旧令牌有效', ['签发 enrollment', '旧 token check', 'enroll'], '签发/enroll 404 DEVICE_TOKENS_DISABLED；旧 token 仍可用', `issue=${ent.status}/${ent.json?.code}; check=${existingCheck.status}; enroll=${enrollOff.status}/${enrollOff.json?.code}`, ent.status === 404 && ent.json?.code === 'DEVICE_TOKENS_DISABLED' && existingCheck.status === 200 && enrollOff.status === 404 && enrollOff.json?.code === 'DEVICE_TOKENS_DISABLED' ? 'PASS' : 'FAIL');
 await stop();
 
 c = await start(3436, { PMS_P5_APPROVAL: '0' });
@@ -198,7 +199,7 @@ const rbRel = dbRun(`INSERT INTO upgradeReleases
   p5s.id, p5sVersion.id, p5sArtifact.id, iso, iso, iso);
 const rbId = Number(rbRel.lastInsertRowid);
 const rb = await c.req('POST', `/api/upgrade/releases/${rbId}/rollback`, {});
-rec('P5-F08', '开关', 'PMS_P5_ROLLBACK=0 回滚 403', ['POST rollback'], '403 UPGRADE_FORBIDDEN', `rollback=${rb.status}/${rb.json?.code}`, rb.status === 403 && rb.json?.code === 'UPGRADE_FORBIDDEN' ? 'PASS' : 'FAIL');
+rec('P5-F08', '开关', 'PMS_P5_ROLLBACK=0 回滚 404', ['POST rollback'], '404 ROLLBACK_DISABLED', `rollback=${rb.status}/${rb.json?.code}`, rb.status === 404 && rb.json?.code === 'ROLLBACK_DISABLED' ? 'PASS' : 'FAIL');
 await stop();
 
 c = await start(3440, { PMS_P5_GATE: 'off' });

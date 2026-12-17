@@ -141,7 +141,7 @@ for (let i = 0; i < online.length; i += 1) {
   const d = online[i];
   const deploy = checks[devices.indexOf(d)].json.deploymentId;
   const ok = i < 57;
-  resultsArr.push(await dreq(`/api/upgrade/deployments/${deploy}/result`, { method: 'POST', token: d.token, body: ok ? { result: 'success' } : { result: 'failed', errorCode: `E_SIM_${i % 3}`, errorMessage: 'P5S 仿真失败' } }));
+  resultsArr.push(await dreq(`/api/upgrade/deployments/${deploy}/result`, { method: 'POST', token: d.token, body: ok ? { result: 'success', currentVersion: '10.0.0' } : { result: 'failed', errorCode: `E_SIM_${i % 3}`, errorMessage: 'P5S 仿真失败' } }));
 }
 const resOk = resultsArr.filter((x) => x.status === 200).length;
 const depStatus = dbAll(`SELECT status, COUNT(*) c FROM upgradeDeployments WHERE releaseId=? GROUP BY status`, releaseId);

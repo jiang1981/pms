@@ -366,7 +366,7 @@ const otherDownload = await deviceFetch(`/api/upgrade/download/${artifactForDevi
 rec('P5-D06', '下载越权', '无 deployment 的设备不能下载', ['新设备未 check 直接下载'], '403 UPGRADE_FORBIDDEN', `download=${say(otherDownload)}`, otherDownload.status === 403 ? 'PASS' : 'FAIL');
 
 const hb = await deviceFetch('/api/upgrade/heartbeat', { method: 'POST', token: token1, body: { currentVersion: '8.0.0', osVersion: 'Windows 11', arch: 'x64', deploymentId, stage: 'installing' } });
-const result = await deviceFetch(`/api/upgrade/deployments/${deploymentId}/result`, { method: 'POST', token: token1, body: { result: 'success', logHash: `sha256:${'a'.repeat(64)}` } });
+const result = await deviceFetch(`/api/upgrade/deployments/${deploymentId}/result`, { method: 'POST', token: token1, body: { result: 'success', currentVersion: '8.0.0', logHash: `sha256:${'a'.repeat(64)}` } });
 const result2 = await deviceFetch(`/api/upgrade/deployments/${deploymentId}/result`, { method: 'POST', token: token1, body: { result: 'success' } });
 const devAfter = dbGet('SELECT currentVersion,lastSeenAt FROM upgradeDevices WHERE id=?', devId);
 rec('P5-D07', '设备', 'heartbeat 进度与 result 成功推进', ['heartbeat installing', 'result success', '重复 result'], 'currentVersion 更新；deployment succeeded；重复幂等', `hb=${say(hb)}; result=${say(result)}; dep=${result.json?.deployment?.status}; again=${result2.json?.idempotent}; cur=${devAfter?.currentVersion}`, hb.status === 200 && result.status === 200 && result.json?.deployment?.status === 'succeeded' && result2.json?.idempotent === true && devAfter?.currentVersion === '8.0.0' ? 'PASS' : 'FAIL');

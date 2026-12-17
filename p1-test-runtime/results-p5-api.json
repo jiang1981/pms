@@ -21,7 +21,7 @@
       "POST /api/artifacts/:id/verify"
     ],
     "expected": "200；verifiedAt 更新；签名有效",
-    "actual": "verify=200; verifiedAt=2026-12-17T05:14:36.757Z",
+    "actual": "verify=200; verifiedAt=2026-12-17T05:56:16.704Z",
     "status": "PASS",
     "note": ""
   },
@@ -87,7 +87,7 @@
       "上传文件名 ../../evil.exe"
     ],
     "expected": "落盘名不含 ../；storedPath 在版本目录内",
-    "actual": "upload=201; name=evil.zip; path=12/37/windows-x64/664908e0fab28a8d8cacbecec452496856008a9d38058204939d780ed7932bb5.zip",
+    "actual": "upload=201; name=evil.zip; path=7/17/windows-x64/664908e0fab28a8d8cacbecec452496856008a9d38058204939d780ed7932bb5.zip",
     "status": "PASS",
     "note": ""
   },
@@ -111,7 +111,7 @@
       "查 systemAuditLogs 与 upgradeEvents"
     ],
     "expected": "artifact_upload/verify 审计；artifact.uploaded/quarantined 事件",
-    "actual": "uploadAudit=28; verifyAudit=8; uploaded=28; quarantined=4",
+    "actual": "uploadAudit=7; verifyAudit=2; uploaded=7; quarantined=1",
     "status": "PASS",
     "note": ""
   },
@@ -123,7 +123,7 @@
       "POST /api/upgrade/releases"
     ],
     "expected": "201 draft；projectGate.ok=true；上限 50",
-    "actual": "create=201; id=39; gate=true; max=100",
+    "actual": "create=201; id=1; gate=true; max=100",
     "status": "PASS",
     "note": ""
   },
@@ -162,7 +162,7 @@
       "查指针/软件版本"
     ],
     "expected": "deploying；指针 active releaseId；版本 released；currentVersion=9.0.0",
-    "actual": "deploy=200; status=deploying; pointer=active/39; ver=released; cur=9.0.0",
+    "actual": "deploy=200; status=deploying; pointer=active/1; ver=released; cur=9.0.0",
     "status": "PASS",
     "note": ""
   },
@@ -228,7 +228,7 @@
       "审批通过后回拨 approvalExpiresAt 再 deploy"
     ],
     "expected": "409 APPROVAL_EXPIRED",
-    "actual": "deploy=409 APPROVAL_EXPIRED; inst=21",
+    "actual": "deploy=409 APPROVAL_EXPIRED; inst=4",
     "status": "PASS",
     "note": ""
   },
@@ -253,7 +253,7 @@
       "POST rollback targetReleaseId"
     ],
     "expected": "R1 rolled_back；新 rollback deploy；allowDowngrade=1；指针指向旧版本",
-    "actual": "rollback=200; r1=rolled_back; new=rollback/deploying/allow=1; ptr=45/36",
+    "actual": "rollback=200; r1=rolled_back; new=rollback/deploying/allow=1; ptr=7/16",
     "status": "PASS",
     "note": ""
   },
@@ -351,7 +351,7 @@
       "重复 POST"
     ],
     "expected": "201 active；重复 409 DEVICE_KEY_DUPLICATE",
-    "actual": "create=201; id=56; dup=409 DEVICE_KEY_DUPLICATE",
+    "actual": "create=201; id=1; dup=409 DEVICE_KEY_DUPLICATE",
     "status": "PASS",
     "note": ""
   },
@@ -365,7 +365,7 @@
       "重复 enroll"
     ],
     "expected": "201 deviceToken；重复 409 ENROLLMENT_USED",
-    "actual": "token=201; enroll=201; dup=409 ENROLLMENT_USED; tokenPrefix=pmsd_56_",
+    "actual": "token=201; enroll=201; dup=409 ENROLLMENT_USED; tokenPrefix=pmsd_1_R",
     "status": "PASS",
     "note": ""
   },
@@ -377,7 +377,7 @@
       "查 upgradeDeviceTokens"
     ],
     "expected": "tokenHash=sha256；无明文；前缀 8 位",
-    "actual": "hashLen=64; prefix=pmsd_56_; plainRows=0",
+    "actual": "hashLen=64; prefix=pmsd_1_R; plainRows=0",
     "status": "PASS",
     "note": ""
   },
@@ -390,7 +390,7 @@
       "对照分桶"
     ],
     "expected": "updateAvailable=true；同一 deploymentId；bucket=sha256(deviceKey:releaseId)%100",
-    "actual": "check=200; dep=27/27; bucket=23/23; release=45",
+    "actual": "check=200; dep=1/1; bucket=15/15; release=7",
     "status": "PASS",
     "note": ""
   },
@@ -496,7 +496,7 @@
       "20 台 beta 设备 check，50%"
     ],
     "expected": "命中数=bucket<50 数；同设备重复 check bucket 不变",
-    "actual": "hit=12; expect=12; buckets=31,73,28,34,95",
+    "actual": "hit=12; expect=12; buckets=48,93,93,51,7",
     "status": "PASS",
     "note": ""
   },
@@ -604,7 +604,7 @@
       "查 upgradeEvents 与 activityEvents"
     ],
     "expected": "16 类事件齐全；事件不落 activityEvents",
-    "actual": "missing=无; activityUpgrade=6",
+    "actual": "missing=无; activityUpgrade=2",
     "status": "PASS",
     "note": ""
   },

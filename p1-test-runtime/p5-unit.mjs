@@ -4,8 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 process.env.PMS_DATA_DIR = '/workspace/pms-28ibeemc/p1-test-runtime/data-p5';
-const { deviceBucket, evaluateRollout, compareVersion, parseRangeHeader } = await import('../p5-test/server/device-service.js');
-const { sanitizeFileName, storedRelativePath, assertArtifactFileName, hashFile, verifyArtifactSignature } = await import('../p5-test/server/artifact-storage.js');
+const { deviceBucket, evaluateRollout, compareVersion, parseRangeHeader } = await import('../p5-r2/server/device-service.js');
+const { sanitizeFileName, storedRelativePath, assertArtifactFileName, hashFile, verifyArtifactSignature } = await import('../p5-r2/server/artifact-storage.js');
 
 const results = [];
 const rec = (id, area, title, steps, expected, actual, status) => {
@@ -75,7 +75,7 @@ rec('P5-U07', '签名', '哈希与 RSA 原始字节验签、篡改/未知密钥�
 
 const envBefore = process.env.PMS_P5_ARTIFACT;
 process.env.PMS_P5_ARTIFACT = '0';
-const { p5Flag } = await import('../p5-test/server/p5-flags.js');
+const { p5Flag } = await import('../p5-r2/server/p5-flags.js');
 const off = p5Flag('artifact');
 process.env.PMS_P5_ARTIFACT = '1';
 const on = p5Flag('artifact');
