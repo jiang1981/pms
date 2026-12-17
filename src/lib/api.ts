@@ -1294,13 +1294,27 @@ export const api = {
       `/api/upgrade/releases/${id}/submit`,
       json('POST', input)
     ),
+  preflightUpgradeRelease: (input: {
+    softwareId: number;
+    versionId: number;
+    artifactId: number;
+    platform?: string;
+    channel?: string;
+    projectId?: number | null;
+  }) =>
+    request<{
+      gate: import('./upgrade-types').UpgradeGate;
+      projectId: number | null;
+      version: { id: number; version: string; status: string };
+      artifact: { id: number; fileName: string; platform: string; status: string; signed: boolean };
+    }>('/api/upgrade/releases/preflight', json('POST', input)),
   deployUpgradeRelease: (
     id: number | string,
     input: { override?: boolean; overrideReason?: string } = {}
   ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/deploy`, json('POST', input)),
   rolloutUpgradeRelease: (
     id: number | string,
-    input: { rolloutPercent: number; reason?: string }
+    input: { percent: number; reason?: string }
   ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/rollout`, json('POST', input)),
   pauseUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
     request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/pause`, json('POST', input)),

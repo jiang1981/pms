@@ -19,8 +19,11 @@ import {
   PLATFORM_OPTIONS,
   deploymentStatus,
   deviceStatus,
+  deviceTokenKindLabel,
+  friendlyError,
   presenceStatus,
-  tokenStatus
+  tokenStatus,
+  upgradeEventLabel
 } from '../lib/upgrade';
 import type {
   DeviceDetailPayload,
@@ -51,6 +54,7 @@ export default function UpgradeDevices() {
   const { can, features } = useSession();
   const { toast } = useToast();
   const enabled = features?.upgradeService !== false;
+  const canTokens = features?.upgradeDeviceTokens !== false;
   const [tab, setTab] = useState<TabKey>('devices');
   const [status, setStatus] = useState('all');
   const [channel, setChannel] = useState('all');
@@ -96,7 +100,7 @@ export default function UpgradeDevices() {
     try {
       setDetail(await api.getUpgradeDevice(id));
     } catch (requestError) {
-      setDetailError((requestError as ApiError).message || '设备详情加载失败');
+      setDetailError(friendlyError(requestError) || '设备详情加载失败');
     } finally {
       setDetailLoading(false);
     }
@@ -161,7 +165,7 @@ export default function UpgradeDevices() {
               <RefreshCw size={15} />
               刷新
             </Button>
-            {can('upgrade:device') && (
+            {can('upgrade:device') && canTokens && (
               <Button variant="primary" onClick={() => setRegisterOpen(true)}>
                 <Plus size={15} />
                 预注册设备
@@ -261,14 +265,14 @@ export default function UpgradeDevices() {
             {devicesApi.loading && !devicesApi.data ? (
               <LoadingBlock label="正在加载设备…" />
             ) : devicesApi.error ? (
-              <ErrorBlock message={devicesApi.error} onRetry={devicesApi.reload} />
+              <ErrorBlock message={friendlyError(devicesApi.error)} onRetry={devicesApi.reload} />
             ) : !devices.length ? (
               <EmptyState
                 icon={Cpu}
                 title="还没有注册设备"
                 description="预注册设备后签发一次性 enrollment token，设备首次启动时换取 access token。"
                 action={
-                  can('upgrade:device') ? (
+                  can('upgrade:device') && canTokens ? (
                     <Button variant="primary" onClick={() => setRegisterOpen(true)}>
                       <Plus size={15} />
                       预注册设备
@@ -278,6 +282,7 @@ export default function UpgradeDevices() {
               />
             ) : (
               <>
+                <p className="up-scroll-hint">表格可左右滑动，操作列固定在右侧。</p>
                 <div className="up-table-wrap">
                   <table className="table">
                     <thead>
@@ -289,7 +294,7 @@ export default function UpgradeDevices() {
                         <th>当前版本</th>
                         <th>令牌</th>
                         <th>最近心跳</th>
-                        <th />
+                        <th className="up-actions-col" />
                       </tr>
                     </thead>
                     <tbody>
@@ -324,12 +329,12 @@ export default function UpgradeDevices() {
                           <td>{device.currentVersion || '—'}</td>
                           <td>{device.activeTokens} 个有效</td>
                           <td>{device.lastSeenAt ? formatDateTime(device.lastSeenAt) : '未上线'}</td>
-                          <td>
+                          <td className="up-actions-col">
                             <div className="up-row-actions">
                               <Button variant="ghost" size="sm" onClick={() => setDetailId(device.id)}>
                                 详情
                               </Button>
-                              {can('upgrade:device') && (
+                              {can('upgrade:device') && canTokens && (
                                 <Button variant="ghost" size="sm" onClick={() => issueEnrollment(device)}>
                                   <KeyRound size={13} />
                                   重签
@@ -399,6 +404,7 @@ export default function UpgradeDevices() {
         detail={detail}
         groups={groupsApi.data?.groups || []}
         canEdit={can('upgrade:device')}
+        canTokens={can('upgrade:device') && canTokens}
         onClose={() => setDetailId(null)}
         onReload={() => detailId && loadDetail(detailId)}
         onIssue={issueEnrollment}
@@ -508,7 +514,7 @@ function GroupPanel({
       {loading ? (
         <LoadingBlock label="正在加载设备组…" />
       ) : error ? (
-        <ErrorBlock message={error} onRetry={onReload} />
+        <ErrorBlock message={friendlyError(error)} onRetry={onReload} />
       ) : !groups.length ? (
         <EmptyState icon={Users} title="还没有设备组" description="手动组或按平台/位置规则组，可用于灰度策略。" />
       ) : (
@@ -556,6 +562,7 @@ function DeviceDetailDrawer({
   detail,
   groups,
   canEdit,
+  canTokens,
   onClose,
   onReload,
   onIssue,
@@ -568,6 +575,7 @@ function DeviceDetailDrawer({
   detail: DeviceDetailPayload | null;
   groups: DeviceGroup[];
   canEdit: boolean;
+  canTokens: boolean;
   onClose: () => void;
   onReload: () => void;
   onIssue: (device: UpgradeDevice) => void;
@@ -585,7 +593,7 @@ function DeviceDetailDrawer({
         device ? (
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <div className="up-actions">
-              {canEdit && (
+              {canTokens && (
                 <>
                   <Button variant="secondary" size="sm" onClick={() => onIssue(device)}>
                     <KeyRound size={14} />
@@ -668,7 +676,7 @@ function DeviceDetailDrawer({
                   <div className="up-gate-item" data-tone={token.status === 'active' ? 'success' : 'neutral'} key={token.id}>
                     <KeyRound size={13} />
                     <span>
-                      <b>{token.kind}</b> · {token.tokenPrefix}… · {tokenStatus(token.status).label}
+                      <b>{deviceTokenKindLabel(token.kind)}</b> · {token.tokenPrefix}… · {tokenStatus(token.status).label}
                       {token.expiresAt ? ` · 至 ${token.expiresAt.slice(0, 10)}` : ''}
                     </span>
                   </div>
@@ -721,7 +729,7 @@ function DeploymentList({ items }: { items: UpgradeDeployment[] }) {
               <b>{item.releaseCode || `#${item.releaseId}`}</b> · 第 {item.attempt} 次 · v{item.fromVersion || '—'} → v{item.toVersion} · {meta.label}
               {item.errorCode ? ` · ${item.errorCode}` : ''}
               <br />
-              <span className="up-code">{formatDateTime(item.createdAt)} · bucket {item.bucket}</span>
+              <span className="up-code">{formatDateTime(item.createdAt)} · 分桶 {item.bucket}</span>
             </span>
           </div>
         );
@@ -736,7 +744,9 @@ function EventList({ items }: { items: UpgradeEvent[] }) {
       {items.map((item) => (
         <div className="up-gate-item" key={item.id}>
           <span>
-            <b>{item.type}</b> · {item.actor || item.actorType} · {formatDateTime(item.createdAt)}
+            <b>{upgradeEventLabel(item.type)}</b> · {item.actor || item.actorType} · {formatDateTime(item.createdAt)}
+            <br />
+            <span className="up-code">{item.type}</span>
           </span>
         </div>
       ))}

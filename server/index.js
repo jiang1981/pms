@@ -35,11 +35,13 @@ import {
   verifyArtifact
 } from './artifact-service.js';
 import {
+  assertReleaseEnabled,
   channelPointersOfSoftware,
   createRelease,
   deployRelease,
   listReleases,
   pauseRelease,
+  preflightRelease,
   releaseDetail,
   releaseSummaryOfVersion,
   resumeRelease,
@@ -104,6 +106,7 @@ import {
   projectCycleOf
 } from './weekly-report.js';
 import { startWeeklyScheduler } from './weekly-scheduler.js';
+import { startP5RetentionScheduler } from './p5-retention.js';
 import { periodKeyOfDate } from './weekly-period.js';
 import {
   evaluateAlerts,
@@ -8439,7 +8442,8 @@ function p5Context(req) {
 }
 
 function assertArtifactVisible(req, artifactId) {
-  const row = db.prepare('SELECT softwareId FROM softwareArtifacts WHERE id = ?').get(Number(artifactId));
+  const id = assertNumericId(artifactId, '制品不存在', 'ARTIFACT_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM softwareArtifacts WHERE id = ?').get(id);
   if (!row) throw httpError(404, '制品不存在', { code: 'ARTIFACT_NOT_FOUND' });
   assertSoftwareVisible(req, row.softwareId);
   return row;
@@ -8524,8 +8528,15 @@ function visibleSoftwareIdSet(req) {
   return new Set(scopeSoftware(req, softwareRows().map((row) => ({ id: row.id }))).map((row) => row.id));
 }
 
+function assertNumericId(value, message, code) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw httpError(404, message, { code });
+  return id;
+}
+
 function assertReleaseVisible(req, id) {
-  const row = db.prepare('SELECT softwareId FROM upgradeReleases WHERE id = ?').get(Number(id));
+  const releaseId = assertNumericId(id, '发布单不存在', 'RELEASE_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM upgradeReleases WHERE id = ?').get(releaseId);
   if (!row) throw httpError(404, '发布单不存在', { code: 'RELEASE_NOT_FOUND' });
   assertSoftwareVisible(req, row.softwareId);
   return row;
@@ -8545,8 +8556,19 @@ app.get(
   '/api/upgrade/releases/:id',
   route((req, res) => {
     assertPermission(req, 'upgrade:view');
+    assertReleaseEnabled();
     assertReleaseVisible(req, req.params.id);
     res.json(releaseDetail(req.params.id));
+  })
+);
+
+/** P5c：发布表单提交前门禁预检（只读，不落库） */
+app.post(
+  '/api/upgrade/releases/preflight',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    const { permissions } = p5Context(req);
+    res.json(preflightRelease(req.body || {}, { permissions }));
   })
 );
 
@@ -8653,7 +8675,8 @@ app.post(
 
 /* ---------------- P5b 设备、设备组、设备侧与覆盖（契约 §5 / C1–D3 / E1–E6 / F1） ---------------- */
 function assertDeviceVisible(req, id) {
-  const row = db.prepare('SELECT softwareId FROM upgradeDevices WHERE id = ?').get(Number(id));
+  const deviceId = assertNumericId(id, '设备不存在', 'DEVICE_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM upgradeDevices WHERE id = ?').get(deviceId);
   if (!row) throw httpError(404, '设备不存在', { code: 'DEVICE_NOT_FOUND' });
   assertSoftwareVisible(req, row.softwareId);
   return row;
@@ -10901,6 +10924,7 @@ function sessionPayload(req) {
       // P5b：设备侧能力开关
       upgradeService: p5Flag('upgrade'),
       upgradeDeviceTokens: p5Flag('device_tokens'),
+      upgradeRollback: p5Flag('rollback'),
       upgradeRange: p5Flag('range'),
       upgradeAutoPause: p5Flag('auto_pause')
     },
@@ -11503,6 +11527,7 @@ startSessionCleanup();
 startApprovalScheduler();
 startNotificationOutboxScheduler();
 startWeeklyScheduler();
+startP5RetentionScheduler();
 ensureServiceToken();
 
 if (p5Flag('upgrade')) {

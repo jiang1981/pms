@@ -454,13 +454,21 @@ async function seedDeployment({ releaseId, deviceId, artifactId = ids.artifactSi
   );
 }
 
-async function seedRelease({ code, channel, rolloutPercent = 100, strategy = 'percentage', rolloutConfig = {} }) {
+async function seedRelease({
+  code,
+  channel,
+  rolloutPercent = 100,
+  strategy = 'percentage',
+  rolloutConfig = {},
+  platform = 'windows-x64',
+  artifactId = ids.artifactSigned
+}) {
   await execSql(
     `INSERT INTO upgradeReleases
       (code, softwareId, versionId, artifactId, platform, channel, kind, allowDowngrade, strategy, rolloutConfig,
        rolloutPercent, approvedMaxPercent, status, mandatory, minVersion, releaseNotes, approvalSnapshot,
        createdBy, createdAt, updatedAt)
-     VALUES ('${code}', ${ids.softwareId}, ${ids.versionId}, ${ids.artifactSigned}, 'windows-x64', '${channel}',
+     VALUES ('${code}', ${ids.softwareId}, ${ids.versionId}, ${artifactId}, '${platform}', '${channel}',
              'normal', 0, '${strategy}', '${JSON.stringify(rolloutConfig).replace(/'/g, "''")}',
              ${rolloutPercent}, 100, 'deploying', 0, '', '', '{}', 'admin', '${ISO}', '${ISO}')`
   );
@@ -1383,7 +1391,7 @@ test('P5b-D4：heartbeat/result 推进成功与覆盖统计', async () => {
   const result = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
     method: 'POST',
     token: ids.deviceAToken,
-    body: { result: 'success' }
+    body: { result: 'success', currentVersion: check.json.version }
   });
   assert.equal(result.status, 200, JSON.stringify(result.json));
   assert.equal(result.json.deployment.status, 'succeeded');
@@ -1393,7 +1401,7 @@ test('P5b-D4：heartbeat/result 推进成功与覆盖统计', async () => {
   const replay = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
     method: 'POST',
     token: ids.deviceAToken,
-    body: { result: 'success' }
+    body: { result: 'success', currentVersion: check.json.version }
   });
   assert.equal(replay.status, 200);
   assert.equal(replay.json.idempotent, true);
@@ -1431,7 +1439,7 @@ test('P5b-D5：失败率超阈值自动暂停（样本保护）', async () => {
   await deviceRequest(`/api/upgrade/deployments/${successDeployment[0].id}/result`, {
     method: 'POST',
     token: devices[2].token,
-    body: { result: 'success' }
+    body: { result: 'success', currentVersion: '1.0.0' }
   });
   let release = await querySql(`SELECT status FROM upgradeReleases WHERE id = ${releaseId}`);
   assert.equal(release[0].status, 'deploying', '样本 3 < 20 不应自动暂停');
@@ -1476,7 +1484,7 @@ test('P5b-D6：覆盖分母剔除 stale、通道分布与 100% 自动完成', as
   const succeeded = await deviceRequest(`/api/upgrade/deployments/${deployment[0].id}/result`, {
     method: 'POST',
     token: online.token,
-    body: { result: 'success' }
+    body: { result: 'success', currentVersion: '1.0.0' }
   });
   assert.equal(succeeded.status, 200, JSON.stringify(succeeded.json));
   assert.equal(succeeded.json.release.status, 'completed', '100% + 覆盖阈值应自动完成');
@@ -1508,7 +1516,8 @@ test('P5b-D7：UPGRADE/DEVICE_TOKENS/RANGE/AUTO_PAUSE 开关', async () => {
   await restartServer({ PMS_P5_DEVICE_TOKENS: '0' });
   await loginAs('admin', adminPassword);
   const issueOff = await api(`/api/upgrade/devices/${ids.deviceA}/enrollment-token`, { method: 'POST', body: {} });
-  assert.equal(issueOff.status, 403, JSON.stringify(issueOff.json));
+  assert.equal(issueOff.status, 404, JSON.stringify(issueOff.json));
+  assert.equal(issueOff.json.code, 'DEVICE_TOKENS_DISABLED');
   const existingToken = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
   assert.equal(existingToken.status, 200, '关闭签发不应影响已有 access token');
 
@@ -1553,6 +1562,238 @@ test('P5b-D7：UPGRADE/DEVICE_TOKENS/RANGE/AUTO_PAUSE 开关', async () => {
   assert.ok(alert.length >= 1);
 
   await execSql("UPDATE appConfig SET value = '20' WHERE key = 'upgradeMinSample'");
+  await restartServer();
+  await loginAs('admin', adminPassword);
+});
+
+/* ------------------------------ P5c 收尾 ------------------------------ */
+
+async function seedPointer({
+  releaseId,
+  versionId = ids.versionId,
+  artifactId = ids.artifactSigned,
+  channel = 'stable',
+  platform = 'windows-x64',
+  status = 'active'
+}) {
+  await execSql(
+    `INSERT INTO upgradeChannelVersions
+      (softwareId, channel, platform, releaseId, versionId, artifactId, status, activatedAt, createdAt, updatedAt, createdBy)
+     VALUES (${ids.softwareId}, '${channel}', '${platform}', ${releaseId}, ${versionId}, ${artifactId}, '${status}',
+             '${ISO}', '${ISO}', '${ISO}', 'admin')`
+  );
+}
+
+test('P5c-E1：保留期清理默认 dry-run，--apply 删除文件并写审计', async () => {
+  const versionId = ids.versionId;
+  const uploadA = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${versionId}/artifacts`, {
+    fields: { platform: 'linux-x64', artifactType: 'zip' },
+    fileName: 'retention-a.zip',
+    content: Buffer.from('retention-a')
+  });
+  assert.equal(uploadA.status, 201, JSON.stringify(uploadA.json));
+  const uploadB = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${versionId}/artifacts`, {
+    fields: { platform: 'linux-arm64', artifactType: 'zip' },
+    fileName: 'retention-b.zip',
+    content: Buffer.from('retention-b')
+  });
+  assert.equal(uploadB.status, 201, JSON.stringify(uploadB.json));
+  const aId = uploadA.json.artifact.id;
+  const bId = uploadB.json.artifact.id;
+  const removed = await api(`/api/artifacts/${aId}`, { method: 'DELETE' });
+  assert.equal(removed.status, 200, JSON.stringify(removed.json));
+  const removedB = await api(`/api/artifacts/${bId}`, { method: 'DELETE' });
+  assert.equal(removedB.status, 200, JSON.stringify(removedB.json));
+  const past = new Date(Date.now() - 86400000).toISOString();
+  const future = new Date(Date.now() + 30 * 86400000).toISOString();
+  await execSql(`UPDATE softwareArtifacts SET retentionUntil = '${past}' WHERE id = ${aId}`);
+  await execSql(`UPDATE softwareArtifacts SET retentionUntil = '${future}' WHERE id = ${bId}`);
+  const storedPath = (await querySql(`SELECT storedPath FROM softwareArtifacts WHERE id = ${aId}`))[0].storedPath;
+  const absolute = path.join(DATA_DIR, 'artifacts', storedPath);
+  assert.ok(fs.existsSync(absolute), '软删不立即删文件');
+
+  const dry = JSON.parse(
+    execFileSync(process.execPath, ['scripts/p5-retention.mjs', '--json'], {
+      cwd: ROOT,
+      env: { ...process.env, PMS_DATA_DIR: DATA_DIR },
+      encoding: 'utf8'
+    })
+  );
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.scanned, 1, '只包含保留期已过的制品');
+  assert.equal(dry.candidates[0].id, aId);
+  assert.ok(fs.existsSync(absolute), 'dry-run 不得删文件');
+  assert.equal(
+    (await querySql(`SELECT COUNT(*) AS count FROM systemAuditLogs WHERE action = 'artifact_retention_purge'`))[0].count,
+    0,
+    'dry-run 不写审计'
+  );
+
+  execFileSync(process.execPath, ['scripts/p5-retention.mjs', '--apply', '--json'], {
+    cwd: ROOT,
+    env: { ...process.env, PMS_DATA_DIR: DATA_DIR },
+    encoding: 'utf8'
+  });
+  assert.equal(fs.existsSync(absolute), false, '执行后本地文件被清理');
+  const after = await querySql(`SELECT COUNT(*) AS count FROM softwareArtifacts WHERE id IN (${aId}, ${bId})`);
+  assert.equal(after[0].count, 1, '只清理到期制品');
+  const audits = await querySql(
+    `SELECT entityId FROM systemAuditLogs WHERE action = 'artifact_retention_purge' AND entityId = '${aId}'`
+  );
+  assert.equal(audits.length, 1, '执行清理必须写审计');
+});
+
+test('P5c-D8：completed 指针继续为离线设备补发，已完成发布禁止回滚', async () => {
+  const releaseId = await seedRelease({
+    code: 'P5C-BACKFILL',
+    channel: 'beta',
+    rolloutPercent: 100,
+    platform: 'linux-x64',
+    artifactId: ids.artifactLinux
+  });
+  await execSql(
+    `UPDATE upgradeReleases SET status = 'completed', completedAt = '${ISO}', approvedMaxPercent = 100 WHERE id = ${releaseId}`
+  );
+  await seedPointer({
+    releaseId,
+    channel: 'beta',
+    platform: 'linux-x64',
+    artifactId: ids.artifactLinux
+  });
+  const offlineAt = new Date(Date.now() - 30 * 60000).toISOString();
+  const device = await seedDevice({
+    deviceKey: 'P5C-BACKFILL-1',
+    channel: 'beta',
+    platform: 'linux-x64',
+    lastSeenAt: offlineAt
+  });
+
+  const check = await deviceRequest('/api/upgrade/check', { token: device.token });
+  assert.equal(check.status, 200, JSON.stringify(check.json));
+  assert.equal(check.json.updateAvailable, true, 'completed 指针应继续下发');
+  assert.equal(check.json.backfill, true, '标记补发');
+  assert.equal(check.json.version, '1.0.0');
+
+  const detail = await api(`/api/upgrade/releases/${releaseId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  assert.equal(detail.json.capabilities.rollback, false);
+  assert.match(detail.json.capabilities.reasons.rollback, /已完成/);
+  assert.equal(detail.json.capabilities.rollout, false);
+});
+
+test('P5c-D9：result=success 校验 currentVersion 与 toVersion 一致', async () => {
+  const releaseId = await seedRelease({
+    code: 'P5C-RESULT',
+    channel: 'canary',
+    rolloutPercent: 100,
+    platform: 'linux-x64',
+    artifactId: ids.artifactLinux
+  });
+  const device = await seedDevice({
+    deviceKey: 'P5C-RESULT-1',
+    channel: 'canary',
+    platform: 'linux-x64',
+    lastSeenAt: ISO
+  });
+  const deploymentId = await seedDeployment({ releaseId, deviceId: device.id, artifactId: ids.artifactLinux });
+
+  const missing = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
+    method: 'POST',
+    token: device.token,
+    body: { result: 'success' }
+  });
+  assert.equal(missing.status, 400, JSON.stringify(missing.json));
+  assert.equal(missing.json.code, 'VALIDATION_ERROR');
+
+  const mismatch = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
+    method: 'POST',
+    token: device.token,
+    body: { result: 'success', currentVersion: '0.8.0' }
+  });
+  assert.equal(mismatch.status, 409, JSON.stringify(mismatch.json));
+  assert.equal(mismatch.json.code, 'VERSION_MISMATCH');
+
+  const ok = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
+    method: 'POST',
+    token: device.token,
+    body: { result: 'success', currentVersion: '1.0.0' }
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.deployment.status, 'succeeded');
+});
+
+test('P5c-D10：回滚发布支持降级包下发与 result=rolled_back', async () => {
+  await execSql(
+    `INSERT INTO upgradeReleases
+      (code, softwareId, versionId, artifactId, platform, channel, kind, allowDowngrade, strategy, rolloutConfig,
+       rolloutPercent, approvedMaxPercent, status, mandatory, minVersion, releaseNotes, approvalSnapshot,
+       startedAt, createdBy, createdAt, updatedAt)
+     VALUES ('P5C-ROLLBACK', ${ids.softwareId}, ${ids.versionOld}, ${ids.artifactLinux}, 'linux-x64', 'stable',
+             'rollback', 1, 'percentage', '{"maxPercent":100}', 100, 100, 'deploying', 0, '', '回滚降级', '{}',
+             '${ISO}', 'admin', '${ISO}', '${ISO}')`
+  );
+  const releaseId = Number((await querySql("SELECT id FROM upgradeReleases WHERE code = 'P5C-ROLLBACK'"))[0].id);
+  await seedPointer({ releaseId, versionId: ids.versionOld, channel: 'stable', platform: 'linux-x64', artifactId: ids.artifactLinux });
+  const device = await seedDevice({
+    deviceKey: 'P5C-ROLLBACK-1',
+    channel: 'stable',
+    platform: 'linux-x64',
+    currentVersion: '1.0.0',
+    lastSeenAt: ISO
+  });
+
+  const check = await deviceRequest('/api/upgrade/check', { token: device.token });
+  assert.equal(check.status, 200, JSON.stringify(check.json));
+  assert.equal(check.json.updateAvailable, true, '通道指针回退后应下发降级包');
+  assert.equal(check.json.version, '0.9.0');
+  assert.equal(check.json.allowDowngrade, true);
+
+  const rolled = await deviceRequest(`/api/upgrade/deployments/${check.json.deploymentId}/result`, {
+    method: 'POST',
+    token: device.token,
+    body: { result: 'rolled_back', currentVersion: '0.9.0' }
+  });
+  assert.equal(rolled.status, 200, JSON.stringify(rolled.json));
+  assert.equal(rolled.json.deployment.status, 'rolled_back');
+  const current = await querySql(`SELECT currentVersion FROM upgradeDevices WHERE id = ${device.id}`);
+  assert.equal(current[0].currentVersion, '0.9.0', '回滚结果应更新设备当前版本');
+});
+
+test('P5c-E2：门禁预检只读、非数字 ID 404、回滚开关 404 专用码', async () => {
+  const preflight = await api('/api/upgrade/releases/preflight', {
+    method: 'POST',
+    body: { softwareId: ids.softwareId, versionId: ids.versionId, artifactId: ids.artifactSigned, channel: 'stable' }
+  });
+  assert.equal(preflight.status, 200, JSON.stringify(preflight.json));
+  assert.ok(preflight.json.gate && Array.isArray(preflight.json.gate.errors));
+  assert.equal(typeof preflight.json.gate.ok, 'boolean');
+  assert.ok(preflight.json.artifact && preflight.json.version, '预检返回版本与制品摘要');
+
+  const before = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+  const badId = await api('/api/upgrade/releases/not-a-number');
+  assert.equal(badId.status, 404, JSON.stringify(badId.json));
+  assert.equal(badId.json.code, 'RELEASE_NOT_FOUND');
+  const badDevice = await api('/api/upgrade/devices/not-a-number');
+  assert.equal(badDevice.status, 404, JSON.stringify(badDevice.json));
+  assert.equal(badDevice.json.code, 'DEVICE_NOT_FOUND');
+  const after = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+  assert.equal(before[0].count, after[0].count, '预检不得落库');
+
+  await restartServer({ PMS_P5_ROLLBACK: '0' });
+  await loginAs('admin', adminPassword);
+  const rollbackOff = await api(`/api/upgrade/releases/${ids.release3}/rollback`, {
+    method: 'POST',
+    body: { targetReleaseId: ids.release2 }
+  });
+  assert.equal(rollbackOff.status, 404, JSON.stringify(rollbackOff.json));
+  assert.equal(rollbackOff.json.code, 'ROLLBACK_DISABLED');
+
+  await restartServer({ PMS_P5_RELEASE: '0' });
+  await loginAs('admin', adminPassword);
+  const detailOff = await api(`/api/upgrade/releases/${ids.release3}`);
+  assert.equal(detailOff.status, 404, JSON.stringify(detailOff.json));
+  assert.equal(detailOff.json.code, 'RELEASE_DISABLED');
+
   await restartServer();
   await loginAs('admin', adminPassword);
 });

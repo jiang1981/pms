@@ -3,7 +3,12 @@ import { db } from './db.js';
 import { httpError } from './validate.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { p5Flag } from './p5-flags.js';
-import { absoluteArtifactPath, artifactsRoot } from './p5-paths.js';
+import {
+  absoluteArtifactPath,
+  absoluteNasPath,
+  artifactsRoot,
+  resolveArtifactSource
+} from './p5-paths.js';
 import {
   ARTIFACT_PLATFORMS,
   ARTIFACT_TYPES,
@@ -561,7 +566,7 @@ export function artifactForDownload(id) {
   }
   let absolutePath = '';
   try {
-    absolutePath = absoluteArtifactPath(row.storedPath);
+    absolutePath = resolveArtifactSource(row.storedPath);
   } catch {
     absolutePath = '';
   }
@@ -589,3 +594,93 @@ export function artifactSummaryOfVersion(versionId) {
     artifactMissing: Number(row.total || 0) === 0
   };
 }
+
+/* ------------------------------ P5c 保留期清理 ------------------------------ */
+
+/** 到期可清理的软删制品（保留期已过），只读 */
+export function artifactRetentionCandidates({ now = new Date(), limit = 200 } = {}) {
+  const stamp = now.toISOString();
+  return db
+    .prepare(
+      `SELECT * FROM softwareArtifacts
+       WHERE status = 'deleted' AND deletedAt IS NOT NULL
+         AND (retentionUntil IS NULL OR retentionUntil <= ?)
+       ORDER BY id LIMIT ?`
+    )
+    .all(stamp, Number(limit) || 200);
+}
+
+/**
+ * 保留期清理：默认 dry-run 只返回候选；执行时删除本地与 NAS 文件、删行，并逐个写审计。
+ * 周期由 artifactRetentionSweepHours 配置，自动执行需 artifactRetentionAutoPurge=true。
+ */
+export function runArtifactRetention({
+  dryRun = true,
+  actor = 'system',
+  ctx = {},
+  now = new Date(),
+  limit = 200
+} = {}) {
+  const rows = artifactRetentionCandidates({ now, limit });
+  const candidates = rows.map((row) => ({
+    id: row.id,
+    softwareId: row.softwareId,
+    versionId: row.versionId,
+    fileName: row.fileName,
+    sizeBytes: Number(row.sizeBytes || 0),
+    deletedAt: row.deletedAt,
+    retentionUntil: row.retentionUntil
+  }));
+  if (dryRun) {
+    return {
+      dryRun: true,
+      scanned: rows.length,
+      purged: [],
+      bytes: candidates.reduce((sum, item) => sum + item.sizeBytes, 0),
+      candidates
+    };
+  }
+  const purged = [];
+  for (const row of rows) {
+    const paths = [];
+    try {
+      paths.push(absoluteArtifactPath(row.storedPath));
+    } catch {
+      /* 路径非法时只删行 */
+    }
+    try {
+      const nas = absoluteNasPath(row.storedPath);
+      if (nas) paths.push(nas);
+    } catch {
+      /* NAS 路径非法时忽略 */
+    }
+    for (const target of paths) removeQuietly(target);
+    db.prepare('DELETE FROM softwareArtifacts WHERE id = ?').run(row.id);
+    auditWrite({
+      actor,
+      actorId: ctx?.actorId ?? null,
+      actorType: ctx?.actorType || 'system',
+      action: 'artifact_retention_purge',
+      entityType: 'artifact',
+      entityId: String(row.id),
+      target: row.fileName,
+      detail: `保留期到期清理（保留至 ${row.retentionUntil || '—'}）`,
+      before: artifactView(row),
+      requestId: ctx?.requestId || '',
+      ip: ctx?.ip || ''
+    });
+    purged.push({
+      id: row.id,
+      fileName: row.fileName,
+      sizeBytes: Number(row.sizeBytes || 0),
+      filesRemoved: paths
+    });
+  }
+  return {
+    dryRun: false,
+    scanned: rows.length,
+    purged,
+    bytes: purged.reduce((sum, item) => sum + item.sizeBytes, 0)
+  };
+}
+

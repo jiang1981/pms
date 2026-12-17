@@ -40,7 +40,7 @@ export const DEVICE_STATUS: Record<string, { label: string; tone: BadgeTone }> =
 export const PRESENCE_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   online: { label: '在线', tone: 'success' },
   offline: { label: '离线', tone: 'warning' },
-  stale: { label: 'stale', tone: 'neutral' }
+  stale: { label: '超期未上报', tone: 'neutral' }
 };
 
 export const DEPLOYMENT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
@@ -121,3 +121,134 @@ export function gateIssueText(issue: { code: string; message?: string; label?: s
 
 /** 允许 override 的典型原因提示，避免提交少于 5 字被后端拒绝。 */
 export const OVERRIDE_HINT = '请说明为什么在项目未完成时仍要发布（至少 5 个字），审批人将看到该原因。';
+
+/* ------------------------------ 内部枚举本地化 ------------------------------ */
+
+export const APPROVAL_STATUS: Record<string, string> = {
+  draft: '未发起',
+  running: '审批中',
+  approved: '已通过',
+  rejected: '已驳回',
+  withdrawn: '已撤回',
+  cancelled: '已取消',
+  expired: '已过期',
+  pending: '待处理'
+};
+
+export const ARTIFACT_STATUS: Record<string, string> = {
+  uploading: '上传中',
+  ready: '就绪',
+  quarantined: '已隔离',
+  deleted: '已删除',
+  scanning: '校验中'
+};
+
+export const ARTIFACT_TYPE: Record<string, string> = {
+  installer: '安装包',
+  patch: '补丁',
+  package: '整包',
+  manifest: '清单'
+};
+
+export const DEVICE_TOKEN_KIND: Record<string, string> = {
+  access: '访问令牌',
+  enrollment: '注册令牌'
+};
+
+export const CHANNEL_LABEL: Record<string, string> = {
+  stable: 'stable · 稳定',
+  beta: 'beta · 灰度',
+  canary: 'canary · 金丝雀'
+};
+
+export const POINTER_STATUS: Record<string, string> = {
+  active: '生效中',
+  paused: '已暂停',
+  superseded: '已替换'
+};
+
+export const SIGNATURE_MODE: Record<string, string> = {
+  required: '强制签名',
+  optional: '签名可选',
+  none: '不校验签名'
+};
+
+export const PROJECT_STATUS_LABEL: Record<string, string> = {
+  planning: '规划中',
+  in_progress: '进行中',
+  on_hold: '已挂起',
+  completed: '已完成',
+  aborted: '已中止'
+};
+
+export function signatureModeLabel(mode: string): string {
+  return SIGNATURE_MODE[mode] || mode || '未知';
+}
+
+export function projectStatusLabel(status: string): string {
+  return PROJECT_STATUS_LABEL[status] || status || '未知';
+}
+
+export const UPGRADE_EVENT_LABEL: Record<string, string> = {
+  'release.submitted': '发布已提交审批',
+  'release.deployed': '发布开始灰度',
+  'release.rolled_out': '灰度比例已调整',
+  'release.paused': '发布已暂停',
+  'release.resumed': '发布已恢复',
+  'release.withdrawn': '发布已撤回',
+  'release.rolled_back': '发布已回滚',
+  'release.completed': '发布已完成',
+  'release.failure_spike': '失败率超阈值',
+  'artifact.verified': '制品校验通过',
+  'artifact.quarantined': '制品被隔离',
+  'artifact.deleted': '制品已删除',
+  'deployment.offered': '已下发部署',
+  'deployment.succeeded': '部署成功',
+  'deployment.failed': '部署失败',
+  'deployment.rolled_back': '设备已回滚',
+  'device.enrolled': '设备已注册',
+  'device.rotated': '设备令牌已轮换',
+  'device.revoked': '设备令牌已吊销',
+  'device.offline': '设备离线'
+};
+
+export function approvalStatusLabel(status: string): string {
+  if (!status) return '未发起';
+  return APPROVAL_STATUS[status] || status;
+}
+
+export function artifactStatusLabel(status: string): string {
+  return ARTIFACT_STATUS[status] || status || '未知';
+}
+
+export function artifactTypeLabel(type: string): string {
+  return ARTIFACT_TYPE[type] || type || '未知';
+}
+
+export function channelLabel(channel: string): string {
+  return CHANNEL_LABEL[channel] || channel || '未知';
+}
+
+export function pointerStatusLabel(status: string): string {
+  return POINTER_STATUS[status] || status || '未知';
+}
+
+export function deviceTokenKindLabel(kind: string): string {
+  return DEVICE_TOKEN_KIND[kind] || kind || '令牌';
+}
+
+export function upgradeEventLabel(type: string): string {
+  return UPGRADE_EVENT_LABEL[type] || type;
+}
+
+/** 网络/网关类错误统一显示中文，避免列表错误态出现 Failed to fetch */
+export function friendlyError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const text = raw.trim();
+  if (!text) return '请求失败，请稍后重试';
+  if (/failed to fetch|network error|load failed/i.test(text)) return '网络异常，请检查连接后重试';
+  if (/timeout|timed out/i.test(text)) return '请求超时，请稍后重试';
+  if (/abort/i.test(text)) return '请求已取消';
+  if (/^HTTP 5\d\d$/.test(text)) return '服务暂时不可用，请稍后重试';
+  return text;
+}

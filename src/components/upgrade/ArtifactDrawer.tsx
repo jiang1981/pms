@@ -10,7 +10,14 @@ import {
   UploadCloud
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { formatBytes, shortSha } from '../../lib/upgrade';
+import {
+  artifactStatusLabel,
+  artifactTypeLabel,
+  formatBytes,
+  friendlyError,
+  shortSha,
+  signatureModeLabel
+} from '../../lib/upgrade';
 import type { ArtifactsPayload } from '../../lib/upgrade-types';
 import type { SoftwareVersion } from '../../lib/types';
 import Drawer from '../Drawer';
@@ -60,6 +67,7 @@ export default function ArtifactDrawer({
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!version) return;
@@ -87,6 +95,27 @@ export default function ArtifactDrawer({
     ? Math.min(100, Math.round((data.quota.softwareBytes / Math.max(1, data.quota.perSoftwareLimit)) * 100))
     : 0;
 
+  const dirty = Boolean(
+    file ||
+      signature.trim() ||
+      signerKeyId.trim() ||
+      platform !== 'windows-x64' ||
+      artifactType !== 'installer'
+  );
+
+  const resetUpload = () => {
+    setFile(null);
+    setSignature('');
+    setSignerKeyId('');
+    setPlatform('windows-x64');
+    setArtifactType('installer');
+  };
+
+  const close = () => {
+    resetUpload();
+    onClose();
+  };
+
   const upload = async () => {
     if (!version || !file) return;
     setUploading(true);
@@ -99,8 +128,7 @@ export default function ArtifactDrawer({
         signerKeyId: signerKeyId.trim() || undefined
       });
       toast(`制品 ${file.name} 已上传`);
-      setFile(null);
-      setSignature('');
+      resetUpload();
       await load();
       onChanged?.();
     } catch (requestError) {
@@ -143,15 +171,22 @@ export default function ArtifactDrawer({
     <>
       <Drawer
         open={open}
-        onClose={onClose}
+        onClose={close}
+        onBeforeClose={() => {
+          if (dirty) {
+            setDiscardOpen(true);
+            return false;
+          }
+          return true;
+        }}
         title={version ? `版本 v${version.version} · 制品` : '版本制品'}
         width={560}
         footer={
           <div className="flex w-full items-center justify-between gap-3">
             <span className="up-muted">
-              {data ? `签名模式：${data.signatureMode}` : '—'}
+              {data ? `签名模式：${signatureModeLabel(data.signatureMode)}` : '—'}
             </span>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={close}>
               关闭
             </Button>
           </div>
@@ -169,7 +204,7 @@ export default function ArtifactDrawer({
         {loading && !data ? (
           <LoadingBlock label="正在加载制品…" />
         ) : error && !data ? (
-          <ErrorBlock message={error} onRetry={load} />
+          <ErrorBlock message={friendlyError(error)} onRetry={load} />
         ) : data && version ? (
           <div className="grid gap-4">
             <section>
@@ -186,6 +221,7 @@ export default function ArtifactDrawer({
               </p>
             </section>
 
+            {canManage && (
             <section className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-[12px]">
               <div className="up-section-title">
                 <span>上传新制品</span>
@@ -193,8 +229,7 @@ export default function ArtifactDrawer({
                   {data.signatureMode === 'required' ? '必须签名' : data.signatureMode === 'none' ? '不校验签名' : '签名可选'}
                 </Badge>
               </div>
-              {canManage ? (
-                <div className="grid gap-[8px]">
+              <div className="grid gap-[8px]">
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-dashed border-[var(--line-strong)] bg-[var(--surface)] px-[12px] py-[10px] text-[12px] text-[var(--ink-600)]">
                   <span className="inline-flex min-w-0 items-center gap-2">
                     <UploadCloud size={16} />
@@ -244,11 +279,9 @@ export default function ArtifactDrawer({
                     {uploading ? '上传中…' : '上传制品'}
                   </Button>
                 </div>
-                </div>
-              ) : (
-                <p className="up-muted">当前账号只有查看权限，可下载制品；上传、校验与删除需要 upgrade:artifact。</p>
-              )}
+              </div>
             </section>
+            )}
 
             <section>
               <div className="up-section-title">
@@ -266,10 +299,12 @@ export default function ArtifactDrawer({
                           <Badge tone={artifact.signed ? 'success' : 'neutral'}>
                             {artifact.signed ? '已签名' : '未签名'}
                           </Badge>
-                          {artifact.status !== 'ready' && <Badge tone="warning">{artifact.status}</Badge>}
+                          {artifact.status !== 'ready' && (
+                            <Badge tone="warning">{artifactStatusLabel(artifact.status)}</Badge>
+                          )}
                         </strong>
                         <span>
-                          {artifact.platform} · {artifact.artifactType} · {formatBytes(artifact.sizeBytes)} · SHA-256{' '}
+                          {artifact.platform} · {artifactTypeLabel(artifact.artifactType)} · {formatBytes(artifact.sizeBytes)} · SHA-256{' '}
                           {shortSha(artifact.sha256)}
                         </span>
                         <span>
@@ -338,6 +373,19 @@ export default function ArtifactDrawer({
         description={`「${deleteTarget?.name || ''}」将被软删除，已创建的发布单与设备下载记录不受影响；保留期内仍可由管理员追溯。`}
         confirmText="删除制品"
         loading={busyId === deleteTarget?.id}
+      />
+
+      <ConfirmDialog
+        open={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        onConfirm={() => {
+          setDiscardOpen(false);
+          resetUpload();
+          onClose();
+        }}
+        title="放弃未上传的制品？"
+        description="当前选择的文件、平台/类型与签名信息尚未上传，关闭后会丢失。"
+        confirmText="放弃并关闭"
       />
     </>
   );

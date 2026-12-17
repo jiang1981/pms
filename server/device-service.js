@@ -6,7 +6,7 @@ import { httpError } from './validate.js';
 import { auditWrite, emitActivity } from './audit-write.js';
 import { p5Flag } from './p5-flags.js';
 import { p5Config, writeUpgradeEvent } from './artifact-service.js';
-import { absoluteArtifactPath } from './p5-paths.js';
+import { resolveArtifactSource } from './p5-paths.js';
 
 /**
  * P5b 升级服务与灰度（契约 §4.6–§4.9、§5、§6）：
@@ -184,7 +184,7 @@ export function assertUpgradeServiceEnabled() {
 
 function assertDeviceTokensEnabled() {
   if (!p5Flag('device_tokens')) {
-    throw fail(403, 'UPGRADE_FORBIDDEN', '设备令牌签发已关闭（PMS_P5_DEVICE_TOKENS=0）');
+    throw fail(404, 'DEVICE_TOKENS_DISABLED', '设备令牌签发已关闭（PMS_P5_DEVICE_TOKENS=0）');
   }
 }
 
@@ -1148,8 +1148,10 @@ export function checkForDevice(device, { softwareId } = {}) {
   };
   if (!pointer) return noUpdate('NO_ACTIVE_RELEASE');
   const release = releaseRow(pointer.releaseId);
-  if (!release || release.status !== 'deploying') return noUpdate('RELEASE_NOT_DEPLOYING');
+  // P5c：completed 指针继续服务离线设备补发；paused/rolled_back 不再下发
+  if (!release || !['deploying', 'completed'].includes(release.status)) return noUpdate('RELEASE_NOT_DEPLOYING');
   if (!p5Flag('release')) return noUpdate('RELEASE_DISABLED');
+  const backfill = release.status === 'completed';
   const artifact = artifactRow(release.artifactId);
   if (!artifact || artifact.status !== 'ready' || artifact.deletedAt) return noUpdate('ARTIFACT_NOT_READY');
   const eligibility = evaluateRollout(device, release);
@@ -1213,7 +1215,7 @@ export function checkForDevice(device, { softwareId } = {}) {
       type: 'deployment.offered',
       actor: device.deviceKey,
       actorType: 'device',
-      payload: { releaseId: release.id, deviceId: device.id, bucket: eligibility.bucket }
+      payload: { releaseId: release.id, deviceId: device.id, bucket: eligibility.bucket, backfill }
     });
   }
   touchDevice(device.id);
@@ -1235,7 +1237,9 @@ export function checkForDevice(device, { softwareId } = {}) {
     releaseNotes: release.releaseNotes || '',
     downloadUrl: `/api/upgrade/download/${artifact.id}`,
     expiresAt,
-    bucket: eligibility.bucket
+    bucket: eligibility.bucket,
+    backfill,
+    allowDowngrade: Number(release.allowDowngrade) === 1
   };
 }
 
@@ -1310,7 +1314,7 @@ export function sendDeviceDownload(req, res, device, artifactId) {
   if (release.status === 'paused' && Number(p5Config('upgradePauseBlocksDownload', '0')) === 1) {
     throw fail(409, 'RELEASE_PAUSED', '发布已暂停，下载被阻断');
   }
-  const absolutePath = absoluteArtifactPath(artifact.storedPath);
+  const absolutePath = resolveArtifactSource(artifact.storedPath);
   if (!fs.existsSync(absolutePath)) {
     throw fail(409, 'ARTIFACT_INTEGRITY_FAILED', '制品文件缺失，请从 NAS 恢复');
   }
@@ -1467,6 +1471,17 @@ export function reportDeploymentResult(device, deploymentId, body = {}) {
   }
   const stamp = nowIso();
   if (result === 'success') {
+    // P5c：成功必须上报与 toVersion 一致的 currentVersion，避免设备实际未升级却计入覆盖
+    const reported = String(body.currentVersion || '').trim();
+    if (!reported) {
+      throw fail(400, 'VALIDATION_ERROR', 'result=success 必须上报 currentVersion');
+    }
+    if (compareVersion(reported, deployment.toVersion) !== 0) {
+      throw fail(409, 'VERSION_MISMATCH', `上报版本 ${reported} 与目标版本 ${deployment.toVersion} 不一致`, {
+        expected: deployment.toVersion,
+        actual: reported
+      });
+    }
     const completed = completeDeploymentSuccess(deployment, 'result');
     return {
       ok: true,
@@ -1488,6 +1503,11 @@ export function reportDeploymentResult(device, deploymentId, body = {}) {
     deployment.id
   );
   touchDevice(device.id);
+  if (status === 'rolled_back') {
+    db.prepare(
+      'UPDATE upgradeDevices SET currentVersion = ?, currentArtifactId = ?, updatedAt = ? WHERE id = ?'
+    ).run(deployment.toVersion, deployment.artifactId, stamp, device.id);
+  }
   writeUpgradeEvent({
     entityType: 'deployment',
     entityId: deployment.id,
