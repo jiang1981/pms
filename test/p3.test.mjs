@@ -770,6 +770,13 @@ test('P3-N1：周报列表 scope 白名单，跨部门 department 不泄露', as
     }
   }
 
+  // B1 残留：project 档不带 projectId 不能退化成全量
+  const missingProject = await withUser('邵宁', async () =>
+    api('/api/weekly-reports?scope=project')
+  );
+  assert.equal(missingProject.status, 400);
+  assert.equal(missingProject.json.code, 'WEEKLY_PROJECT_REQUIRED');
+
   // 邵宁（综合管理室）看 department，不应出现工控软件室的项目周报
   const other = await withUser('邵宁', async () => api('/api/weekly-reports?scope=department'));
   assert.equal(other.status, 200, JSON.stringify(other.json));

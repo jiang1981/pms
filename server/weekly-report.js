@@ -311,6 +311,18 @@ export function listWeeklyReports(actor, params = {}) {
   if (!['mine', 'project', 'department'].includes(scope)) {
     throw httpError(400, 'scope 仅支持 mine/project/department', { code: 'WEEKLY_SCOPE_INVALID', field: 'scope' });
   }
+  // B1 残留：project 档必须带 projectId，否则会落到全量
+  if (
+    scope === 'project' &&
+    (params.projectId === undefined ||
+      params.projectId === null ||
+      String(params.projectId).trim() === '')
+  ) {
+    throw httpError(400, 'scope=project 需指定 projectId', {
+      code: 'WEEKLY_PROJECT_REQUIRED',
+      field: 'projectId'
+    });
+  }
   const page = Math.max(1, Number(params.page) || 1);
   const size = Math.min(Math.max(Number(params.size) || 20, 1), 100);
   const where = ['r.isCurrent = 1'];

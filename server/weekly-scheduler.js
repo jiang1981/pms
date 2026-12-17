@@ -97,10 +97,13 @@ export function startWeeklyScheduler() {
   if (timer || !p3Flag('scheduler') || !p3Flag('weekly')) return null;
   timer = setInterval(tick, TICK_MS);
   if (typeof timer.unref === 'function') timer.unref();
-  // 启动即做一次补跑检查（02:00–12:00 且当天缺失才实际生成）
+  // 启动即做一次补跑检查（02:00–12:00 且当天缺失才实际生成）；
+  // 与首个心跳共用 dueOnce，避免同一生成窗口被启动补跑和 tick 各执行一次
   setTimeout(() => {
     try {
-      if (p3Flag('scheduler') && p3Flag('weekly')) startupCatchup(new Date());
+      if (!p3Flag('scheduler') || !p3Flag('weekly')) return;
+      const now = new Date();
+      if (dueOnce('generate', shanghaiClock(now), '02:00', now)) startupCatchup(now);
     } catch (error) {
       console.error('[weekly] 启动补跑失败：', error.message);
     }
