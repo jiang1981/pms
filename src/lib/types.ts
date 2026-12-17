@@ -2150,7 +2150,16 @@ export interface DepartmentBoardResponse {
     progress: { weighted: number | null; buckets: number[] };
     milestones: { achieved: number; missed: number; rate: number | null; dueSoon: number };
     checkins: { coverage: number | null; done: number; due: number; overdue: number; total: number; periodStart: string; periodEnd: string; checkinDue: string; status?: string };
-    issues: { open: number; p0p1: number; overdue: number; blocking: number };
+    issues: {
+      open: number;
+      active: number;
+      p0p1: number;
+      overdue: number;
+      breached: number;
+      pendingVerify: number;
+      verified: number;
+      blocking: number;
+    };
     acceptance: { pending: number; projects: number };
     statusUpdate: { coverage: number | null; done: number };
     tasks: { overdue: number; blocked: number };

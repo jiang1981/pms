@@ -20,6 +20,47 @@ import { ConfirmDialog } from './ui';
  * 不可见实体由接口裁剪，前端不做禁用态。
  */
 
+/** 链路里出现的跨实体状态枚举统一中文展示，未知值原样保留 */
+const STATUS_LABELS: Record<string, string> = {
+  draft: '草稿',
+  pending: '待处理',
+  todo: '待开始',
+  open: '待处理',
+  in_progress: '进行中',
+  resolved: '已解决',
+  verified: '已验证',
+  closed: '已关闭',
+  reopened: '已重开',
+  reviewing: '评审中',
+  approved: '已通过',
+  rejected: '已驳回',
+  withdrawn: '已撤回',
+  canceled: '已取消',
+  cancelled: '已取消',
+  completed: '已完成',
+  paused: '已暂停',
+  planning: '规划中',
+  archived: '已归档',
+  obsolete: '已废弃',
+  released: '已发布',
+  running: '审批中',
+  pending_review: '待评审',
+  pending_approval: '待审批',
+  pending_startup: '待启动',
+  active: '启用',
+  disabled: '停用',
+  canary: '灰度中',
+  rolled_back: '已回滚',
+  quarantined: '隔离中',
+  enrolled: '已纳管',
+  revoked: '已吊销',
+  achieved: '已达成',
+  at_risk: '有风险',
+  delayed: '已延期',
+  blocked: '已阻塞',
+  done: '已完成'
+};
+
 const TYPE_META: Record<EntityType, { label: string; icon: ReactNode }> = {
   requirement: { label: '需求', icon: <FileText size={13} /> },
   project: { label: '项目', icon: <FolderKanban size={13} /> },
@@ -121,7 +162,9 @@ export default function EntityLink({
               <strong>{title}</strong>
               <em>{codeText}</em>
             </span>
-            {status ? <span className="entity-link-status">{status}</span> : null}
+            {status ? (
+              <span className="entity-link-status">{STATUS_LABELS[status] || status}</span>
+            ) : null}
           </Link>
           {meta}
           {removeButton}

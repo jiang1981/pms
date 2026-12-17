@@ -105,6 +105,7 @@ export default function IssueDetail() {
   const [evidenceNote, setEvidenceNote] = useState('');
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [evidenceError, setEvidenceError] = useState('');
+  const [discardKind, setDiscardKind] = useState<null | 'resolve' | 'verify' | 'close' | 'reopen'>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [resolution, setResolution] = useState('');
@@ -544,6 +545,29 @@ export default function IssueDetail() {
     } finally {
       setEvidenceBusy(false);
     }
+  };
+
+  /** 弹窗脏态：Esc / 遮罩 / 取消都走确认，避免误丢已填内容 */
+  const modalDirty = (kind: 'resolve' | 'verify' | 'close' | 'reopen') => {
+    if (kind === 'resolve') return resolution.trim() !== String(issue.resolution || '').trim();
+    if (kind === 'verify') return verifyNote.trim() !== '';
+    if (kind === 'close') return closeReason !== 'fixed';
+    return reopenReason.trim() !== '';
+  };
+
+  const closeModal = (kind: 'resolve' | 'verify' | 'close' | 'reopen') => {
+    if (kind === 'resolve') setResolveOpen(false);
+    if (kind === 'verify') setVerifyOpen(false);
+    if (kind === 'close') setCloseOpen(false);
+    if (kind === 'reopen') setReopenOpen(false);
+  };
+
+  const requestClose = (kind: 'resolve' | 'verify' | 'close' | 'reopen') => {
+    if (modalDirty(kind)) {
+      setDiscardKind(kind);
+      return;
+    }
+    closeModal(kind);
   };
 
   const openResolve = () => {
@@ -1219,7 +1243,7 @@ export default function IssueDetail() {
 
       <Modal
         open={resolveOpen}
-        onClose={() => setResolveOpen(false)}
+        onClose={() => requestClose('resolve')}
         title="标记为已解决"
         subtitle="记录处理结论，让问题闭环有据可查。"
         width={560}
@@ -1227,7 +1251,7 @@ export default function IssueDetail() {
           <>
             <button
               className="btn btn-ghost"
-              onClick={() => setResolveOpen(false)}
+              onClick={() => requestClose('resolve')}
               disabled={saving}
             >
               取消
@@ -1235,7 +1259,7 @@ export default function IssueDetail() {
             <button
               className="btn btn-primary"
               onClick={() => runAction('resolve', { resolution })}
-              disabled={saving}
+              disabled={saving || !resolution.trim()}
             >
               {saving ? <Spinner /> : <CheckCircle2 size={14} />}
               确认解决
@@ -1262,13 +1286,13 @@ export default function IssueDetail() {
 
       <Modal
         open={verifyOpen}
-        onClose={() => setVerifyOpen(false)}
+        onClose={() => requestClose('verify')}
         title="验证通过"
         subtitle="确认修复结果；验证通过后进入待关闭，3 个工作日后自动关闭。"
         width={520}
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setVerifyOpen(false)} disabled={saving}>
+            <button className="btn btn-ghost" onClick={() => requestClose('verify')} disabled={saving}>
               取消
             </button>
             <button
@@ -1298,13 +1322,13 @@ export default function IssueDetail() {
 
       <Modal
         open={closeOpen}
-        onClose={() => setCloseOpen(false)}
+        onClose={() => requestClose('close')}
         title="关闭 Issue"
         subtitle="关闭后可在 30 天内重新打开。"
         width={520}
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setCloseOpen(false)} disabled={saving}>
+            <button className="btn btn-ghost" onClick={() => requestClose('close')} disabled={saving}>
               取消
             </button>
             <button
@@ -1334,19 +1358,19 @@ export default function IssueDetail() {
 
       <Modal
         open={reopenOpen}
-        onClose={() => setReopenOpen(false)}
+        onClose={() => requestClose('reopen')}
         title="重新打开 Issue"
         subtitle="重开会重置解决 SLA，并通知负责人与验证人。"
         width={520}
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setReopenOpen(false)} disabled={saving}>
+            <button className="btn btn-ghost" onClick={() => requestClose('reopen')} disabled={saving}>
               取消
             </button>
             <button
               className="btn btn-primary"
               onClick={() => runAction('reopen', { reason: reopenReason })}
-              disabled={saving}
+              disabled={saving || !reopenReason.trim()}
             >
               {saving ? <Spinner /> : <RotateCcw size={14} />}
               确认重开
@@ -1369,6 +1393,20 @@ export default function IssueDetail() {
           />
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={discardKind !== null}
+        onClose={() => setDiscardKind(null)}
+        title="放弃本次填写？"
+        description="关闭后已填写但未提交的内容不会保存。"
+        confirmText="放弃并关闭"
+        tone="primary"
+        onConfirm={() => {
+          const kind = discardKind;
+          setDiscardKind(null);
+          if (kind) closeModal(kind);
+        }}
+      />
 
       <ConfirmDialog
         open={deleteOpen}

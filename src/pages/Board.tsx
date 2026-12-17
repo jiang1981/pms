@@ -628,7 +628,7 @@ export default function Board() {
             <MetricCard label="风险项目" value={String(metrics!.risk.red + metrics!.risk.yellow)} hint={`红 ${metrics!.risk.red} · 黄 ${metrics!.risk.yellow}`} tone={metrics!.risk.red ? 'danger' : 'neutral'} />
             <MetricCard label="里程碑达成" value={pct(metrics!.milestones.rate)} hint={`${metrics!.milestones.achieved} 达成 · ${metrics!.milestones.dueSoon} 将到期`} />
             <MetricCard label="点检覆盖率" value={pct(metrics!.checkins.coverage)} hint={`${metrics!.checkins.done}/${metrics!.checkins.total} 已点检`} tone={metrics!.checkins.overdue ? 'warning' : 'neutral'} />
-            <MetricCard label="未闭环 Issue" value={String(metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 阻塞 ${metrics!.issues.blocking}`} tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
+            <MetricCard label="活跃 Issue" value={String(metrics!.issues.active ?? metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 待验证 ${metrics!.issues.pendingVerify ?? 0} · 阻塞 ${metrics!.issues.blocking}`} tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
           </div>
           <div className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2">
             <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} />

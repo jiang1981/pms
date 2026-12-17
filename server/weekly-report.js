@@ -822,6 +822,14 @@ export function collectWeeklyItems(project, period) {
   const carryActive = issues.filter((issue) => OPEN_ISSUE_STATUSES.includes(issue.status));
   const carryPendingVerify = issues.filter((issue) => issue.status === 'resolved');
   if (carryActive.length || carryPendingVerify.length) {
+    // 结转条目必须可回溯：优先指向项目，其次指向首条活跃 Issue
+    const carryAnchor = [...carryActive, ...carryPendingVerify][0];
+    const linkType = carryAnchor?.projectId ? 'project' : 'issue';
+    const linkId = carryAnchor?.projectId
+      ? String(carryAnchor.projectId)
+      : carryAnchor
+        ? String(carryAnchor.id)
+        : '';
     addItem(items, seen, {
       section: 'issues',
       sourceType: 'issue',
@@ -834,8 +842,8 @@ export function collectWeeklyItems(project, period) {
       owner: '',
       status: 'carryover',
       occurredAt: period.end,
-      linkType: 'issue',
-      linkId: '',
+      linkType,
+      linkId,
       snapshot: { active: carryActive.length, pendingVerify: carryPendingVerify.length }
     });
   }

@@ -118,15 +118,32 @@ async function loginAs(username, password) {
   passwordCache.set(username, effective);
 }
 
+// 每个用户只登录一次并复用会话，避免触发登录限流
+const sessions = new Map();
+
 async function withUser(name, run) {
-  const fresh = parseCredentials().get(name);
-  const cached = passwordCache.get(name);
-  if (!fresh && !cached) throw new Error(`缺少账号 ${name} 的凭据`);
   const snapshot = { cookies: new Map(cookies), csrf: csrfToken };
-  try {
+  const jar = sessions.get(name);
+  if (jar) {
+    cookies.clear();
+    for (const [key, value] of jar.cookies) cookies.set(key, value);
+    csrfToken = jar.csrf;
+  } else {
+    const fresh = parseCredentials().get(name);
+    const cached = passwordCache.get(name);
+    if (!fresh && !cached) throw new Error(`缺少账号 ${name} 的凭据`);
     cookies.clear();
     csrfToken = '';
-    await loginAs(fresh?.username || name, cached || fresh?.password);
+    try {
+      await loginAs(fresh?.username || name, cached || fresh?.password);
+    } catch (loginError) {
+      for (const [key, value] of snapshot.cookies) cookies.set(key, value);
+      csrfToken = snapshot.csrf;
+      throw loginError;
+    }
+    sessions.set(name, { cookies: new Map(cookies), csrf: csrfToken });
+  }
+  try {
     return await run();
   } finally {
     cookies.clear();
@@ -247,6 +264,7 @@ test.before(async () => {
   await waitForHealth();
   const admin = parseCredentials().get('林一');
   await loginAs(admin.username, admin.password);
+  passwordCache.set('林一', passwordCache.get(admin.username));
 
   // 种子项目：负责人周扬，陈晨为成员，顾行为 test_lead
   const now = new Date().toISOString();
@@ -383,7 +401,25 @@ test('状态机：非法迁移 409、自证拦截、证据强制、验证/关闭
     assert.equal(resolved.json.issue.status, 'resolved');
   });
 
-  // 负责人不能自证
+  // 负责人不是验证人时验证属越权 → 403
+  await withUser('周扬', async () => {
+    const forbidden = await api(`/api/issues/${ids.issue}/transition`, {
+      method: 'POST',
+      body: { action: 'verify', note: '越权验证' }
+    });
+    assert.equal(forbidden.status, 403, JSON.stringify(forbidden.json));
+    assert.equal(forbidden.json.error?.code || forbidden.json.code, 'ISSUE_FORBIDDEN');
+  });
+
+  // 把验证人改成负责人本人 → 才是自证 409
+  await withUser('陈晨', async () => {
+    const transferred = await api(`/api/issues/${ids.issue}`, {
+      method: 'PATCH',
+      body: { verifier: '周扬' }
+    });
+    assert.equal(transferred.status, 200, JSON.stringify(transferred.json));
+    assert.equal(transferred.json.issue.verifier, '周扬');
+  });
   await withUser('周扬', async () => {
     const self = await api(`/api/issues/${ids.issue}/transition`, {
       method: 'POST',
@@ -393,8 +429,13 @@ test('状态机：非法迁移 409、自证拦截、证据强制、验证/关闭
     assert.equal(self.json.error?.code || self.json.code, 'ISSUE_SELF_VERIFY');
   });
 
-  // 提出人验证通过
+  // 验证人改回顾行，由提出人验证通过
   await withUser('陈晨', async () => {
+    const restored = await api(`/api/issues/${ids.issue}`, {
+      method: 'PATCH',
+      body: { verifier: '顾行' }
+    });
+    assert.equal(restored.status, 200, JSON.stringify(restored.json));
     const verified = await api(`/api/issues/${ids.issue}/transition`, {
       method: 'POST',
       body: { action: 'verify', note: '已复现验证', expectedStatus: 'resolved' }
@@ -591,6 +632,91 @@ test('IM 投递：真实 webhook 收到 Issue 事件；失败进入死信', asyn
   assert.ok(event, '死信应写平台事件');
   webhookMode = 'ok';
   await execSql(`UPDATE appConfig SET value = '"${WEBHOOK_BASE}/ok"' WHERE key = 'imWebhookUrl';`);
+});
+
+test('默认验证人无可用人：创建返回 400 ISSUE_NO_VERIFIER', async () => {
+  await withUser('陈晨', async () => {
+    // 无项目 test_lead、负责人=提出人 → 没有可用验证人
+    const rejected = await api('/api/issues', {
+      method: 'POST',
+      body: {
+        title: '无验证人样例',
+        description: '负责人与提出人相同且无 test_lead',
+        severity: 'P2',
+        owner: '陈晨',
+        type: 'risk'
+      }
+    });
+    assert.equal(rejected.status, 400, JSON.stringify(rejected.json));
+    assert.equal(rejected.json.error?.code || rejected.json.code, 'ISSUE_NO_VERIFIER');
+  });
+});
+
+test('证据大小：20MB 可达，超过 20MB 返回 413 业务码', async () => {
+  const exact = Buffer.alloc(20 * 1024 * 1024, 0x41).toString('base64');
+  const accepted = await withUser('周扬', async () =>
+    api(`/api/issues/${ids.issue}/evidences`, {
+      method: 'POST',
+      body: { fileName: 'big.log', data: exact, kind: 'log' }
+    })
+  );
+  assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
+  assert.equal(accepted.json.evidence.sizeBytes, 20 * 1024 * 1024);
+
+  const oversized = Buffer.alloc(20 * 1024 * 1024 + 1, 0x41).toString('base64');
+  const rejected = await withUser('周扬', async () =>
+    api(`/api/issues/${ids.issue}/evidences`, {
+      method: 'POST',
+      body: { fileName: 'too-big.log', data: oversized, kind: 'log' }
+    })
+  );
+  assert.equal(rejected.status, 413, JSON.stringify(rejected.json));
+  assert.equal(rejected.json.error?.code || rejected.json.code, 'ISSUE_EVIDENCE_TOO_LARGE');
+});
+
+test('负责人评论计入首次响应', async () => {
+  const created = await withUser('陈晨', async () =>
+    api('/api/issues', {
+      method: 'POST',
+      body: {
+        projectId: ids.project,
+        title: '首次响应样例',
+        description: '验证负责人评论',
+        severity: 'P2',
+        owner: '周扬',
+        type: 'risk'
+      }
+    })
+  );
+  assert.equal(created.status, 201);
+  const issueId = created.json.issue.id;
+  const before = await withUser('周扬', async () => api(`/api/issues/${issueId}`));
+  assert.equal(before.json.issue.firstResponseAt, null);
+  const noted = await withUser('周扬', async () =>
+    api(`/api/issues/${issueId}/notes`, { method: 'POST', body: { content: '已收到，今天处理' } })
+  );
+  assert.equal(noted.status, 201, JSON.stringify(noted.json));
+  const after = await withUser('周扬', async () => api(`/api/issues/${issueId}`));
+  assert.ok(after.json.issue.firstResponseAt, '负责人评论后应写首次响应时间');
+});
+
+test('配置键可改且 teamManager 默认只读', async () => {
+  await withUser('林一', async () => {
+    const updated = await api('/api/config', {
+      method: 'PUT',
+      body: { issueSlaReopenWindowDays: 31 }
+    });
+    assert.equal(updated.status, 200, JSON.stringify(updated.json));
+    assert.equal(Number(updated.json.config.issueSlaReopenWindowDays), 31);
+    assert.ok('issueEvidenceMaxBytes' in updated.json.config);
+    assert.ok('imWebhookSecret' in updated.json.config);
+  });
+  const roles = await querySql("SELECT key, permissions FROM systemRoles WHERE key = 'teamManager'");
+  const perms = JSON.parse(roles[0].permissions);
+  for (const key of ['issue:update', 'issue:verify', 'issue:close', 'issue:reopen']) {
+    assert.ok(!perms.includes(key), `teamManager 不应保留 ${key}`);
+  }
+  assert.ok(perms.includes('issue:view'));
 });
 
 test('计数口径：活跃含重开，resolved 不计入已关闭', async () => {
