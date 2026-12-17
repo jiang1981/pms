@@ -22,6 +22,9 @@ const SoftwareDetail = lazy(() => import('./pages/SoftwareDetail'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Reports = lazy(() => import('./pages/Reports'));
 const ReportDetail = lazy(() => import('./pages/ReportDetail'));
+const WeeklyReports = lazy(() => import('./pages/WeeklyReports'));
+const WeeklyReportDetail = lazy(() => import('./pages/WeeklyReportDetail'));
+const DepartmentReports = lazy(() => import('./pages/DepartmentReports'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
 const Flows = lazy(() => import('./pages/Flows'));
@@ -182,7 +185,11 @@ export default function App() {
         <Route path="projects/:id/retrospective" element={<ProjectRetrospective />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />
         <Route path="daily-reports/:id/edit" element={<LegacyReportEditor />} />
-        <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
+        {/* P3：/reports 保留为日报入口并承接 ?scope=department；周报与部门视图各自独立路由 */}
+        <Route path="reports" element={<Reports />} />
+        <Route path="reports/weekly" element={<WeeklyReports />} />
+        <Route path="reports/weekly/:id" element={<WeeklyReportDetail />} />
+        <Route path="reports/department" element={<DepartmentReports />} />
         <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route
           path="team/cockpit"

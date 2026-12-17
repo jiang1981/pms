@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Building2,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -206,11 +207,13 @@ export default function ReportDetail() {
       const result = await api.submitDailyReport(data.report.id);
       const changes = result.effects.filter((effect) => effect.changed);
       toast(
-        changes.length
-          ? `日报已提交，${changes
-              .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
-              .join('，')}`
-          : '日报已提交，任务进度已同步到项目'
+        result.makeup?.hint
+          ? result.makeup.hint
+          : changes.length
+            ? `日报已提交，${changes
+                .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
+                .join('，')}`
+            : '日报已提交，任务进度已同步到项目'
       );
       reload();
     } catch (requestError) {
@@ -307,6 +310,18 @@ export default function ReportDetail() {
         </div>
       </div>
 
+      {report.makeup ? (
+        <div className="mb-[16px] flex flex-wrap items-center gap-[8px] rounded-[12px] border border-[var(--info-100)] bg-[var(--info-50)] px-[14px] py-[10px] text-[11.5px] text-[color:var(--info-700)] print:hidden">
+          <Clock3 size={14} />
+          <span className="min-w-0 flex-1">{report.makeup.hint}</span>
+          {report.makeup.href ? (
+            <Link to={report.makeup.href} className="font-semibold text-[color:var(--info-700)] underline decoration-dotted">
+              查看该期周报
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         className={`grid items-start gap-5 print:block ${
           sections.length
@@ -337,6 +352,12 @@ export default function ReportDetail() {
                 <Avatar name={report.author} size={21} />
                 {report.author}
               </span>
+              {report.department?.name ? (
+                <span>
+                  <Building2 size={13} />
+                  {report.department.name}
+                </span>
+              ) : null}
               <span>
                 <Clock3 size={13} />
                 {report.submittedAt

@@ -4388,7 +4388,11 @@ export default function ProjectDetail() {
                         <span className="hidden text-[var(--ink-400)] max-[901px]:inline">最近点检：</span>
                         {item.lastCheckpoint ? (
                           <>
-                            <span className="block truncate">{item.lastCheckpoint.checkDate} · {item.lastCheckpoint.result === 'achieved' ? '达成' : item.lastCheckpoint.result === 'at_risk' ? '有风险' : item.lastCheckpoint.result === 'missed' ? '延期' : '正常'}</span>
+                            <span className="block truncate">
+                              {item.lastCheckpoint.checkDate} · {item.lastCheckpoint.result === 'achieved' ? '达成' : item.lastCheckpoint.result === 'at_risk' ? '有风险' : item.lastCheckpoint.result === 'missed' ? '延期' : '正常'}
+                              {' · '}
+                              信心{item.lastCheckpoint.confidence === 'high' ? '高' : item.lastCheckpoint.confidence === 'low' ? '低' : '中'}
+                            </span>
                             <span className="block truncate text-[var(--ink-400)]">{item.lastCheckpoint.actor}</span>
                           </>
                         ) : (
@@ -4955,7 +4959,7 @@ export default function ProjectDetail() {
                   ['计划日期', milestoneDrawer.dueDate ? formatDate(milestoneDrawer.dueDate) : '未设置'],
                   ['实际达成', milestoneDrawer.actualDate ? formatDate(milestoneDrawer.actualDate) : '—'],
                   ['负责人', milestoneDrawer.owner || '—'],
-                  ['信心', milestoneDrawer.confidence === 'high' ? '高' : milestoneDrawer.confidence === 'low' ? '低' : '中'],
+                  ['信心', (milestoneDrawer.lastCheckpoint?.confidence || milestoneDrawer.confidence) === 'high' ? '高' : (milestoneDrawer.lastCheckpoint?.confidence || milestoneDrawer.confidence) === 'low' ? '低' : '中'],
                   ['进度', `${milestoneDrawer.progress}%`],
                   ['验收', `${milestoneDrawer.acceptedCount}/${milestoneDrawer.leafCount}`]
                 ].map(([label, value]) => (

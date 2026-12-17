@@ -1,5 +1,6 @@
 import { safeJson } from './domain.js';
 import { p2Flag } from './p2-flags.js';
+import { p3Flag } from './p3-flags.js';
 
 /**
  * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
@@ -12,6 +13,8 @@ const MENUS = [
   { key: 'project-board', parentKey: 'projects', label: '部门看板', path: '/board', icon: 'Gauge', groupKey: 'main', sortOrder: 20, permissionKeys: ['board:view'] },
   { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 30, permissionKeys: [] },
   { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
+  { key: 'weekly', parentKey: null, label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 45, permissionKeys: ['weekly:view'] },
+  { key: 'department-reports', parentKey: null, label: '部门视图', path: '/reports/department', icon: 'Users', groupKey: 'main', sortOrder: 46, permissionKeys: ['daily:viewDept', 'weekly:viewDept'] },
   { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },
   { key: 'software', parentKey: null, label: '上位机', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
@@ -108,6 +111,9 @@ function matches(menu, permissions, roleKey) {
   if (menu.visible !== 1) return false;
   // P2 开关关闭时菜单同步隐藏，避免前端出现不可用入口
   if (menu.key === 'project-board' && !p2Flag('board')) return false;
+  // P3 开关关闭时隐藏周报与部门视图入口，避免点到 404
+  if (menu.key === 'weekly' && !p3Flag('weekly')) return false;
+  if (menu.key === 'department-reports' && !p3Flag('weekly') && !p3Flag('dept_daily')) return false;
   if (roleKey === 'admin') return true;
   const keys = safeJson(menu.permissionKeys, []);
   if (!keys.length) return true;
