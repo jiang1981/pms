@@ -88,8 +88,9 @@ export default function ProjectCard({
           {summary.checkin?.lastBy ? ` · ${summary.checkin.lastBy}` : ''}
         </span>
         <span className={summary.issueStats?.p0p1 ? 'text-[var(--danger-600)]' : ''}>
-          Issue {summary.issueStats?.open ?? 0}
+          活跃 Issue {summary.issueStats?.open ?? 0}
           {summary.issueStats?.p0p1 ? ` · P0/P1 ${summary.issueStats.p0p1}` : ''}
+          {summary.issueStats?.pendingVerify ? ` · 待验证 ${summary.issueStats.pendingVerify}` : ''}
         </span>
         <span className={summary.taskStats?.overdue ? 'text-[var(--danger-600)]' : ''}>
           <ShieldAlert size={11} className="mr-1 inline" />

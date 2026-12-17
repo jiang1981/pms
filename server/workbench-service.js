@@ -9,6 +9,7 @@ import { assertProjectWritable } from './project-change.js';
 import { createAcceptance } from './work-progress.js';
 import { confirmWeeklyReport } from './weekly-report.js';
 import { handleAlert } from './alerts.js';
+import { transitionIssue } from './issue-service.js';
 import { p4Flag } from './p4-flags.js';
 import {
   DEFAULT_SCORING,
@@ -762,7 +763,7 @@ export function doneItem(actor, key, body = {}, req = null) {
     }
     throw httpError(404, '待办不存在或不在你的可见范围', { code: 'WORK_ITEM_NOT_FOUND' });
   }
-  if (!DONE_SOURCES.has(item.source)) {
+  if (!DONE_SOURCES.has(item.source) && item.source !== 'issue') {
     throw httpError(400, '该来源不支持在工作台直接完成，请打开处理', { code: 'WORK_ITEM_ACTION_UNSUPPORTED' });
   }
   if (body.expectedVersion && body.expectedVersion !== item.sourceVersion) {
@@ -772,6 +773,20 @@ export function doneItem(actor, key, body = {}, req = null) {
   let result;
   if (item.source === 'task') {
     result = assertTaskCompletion(actor, item, body.evidence);
+  } else if (item.source === 'issue') {
+    // P1.5：验证人可在工作台直接「验证通过」，其余 Issue 动作仍需进入详情
+    if (!item.meta?.canVerify) {
+      throw httpError(400, '该问题当前不可在工作台验证，请打开处理', { code: 'WORK_ITEM_ACTION_UNSUPPORTED' });
+    }
+    const issue = db.prepare('SELECT * FROM issues WHERE id = ?').get(Number(item.meta.issueId));
+    if (!issue) throw httpError(404, 'Issue 不存在', { code: 'WORK_ITEM_NOT_FOUND' });
+    result = transitionIssue({
+      issue,
+      action: 'verify',
+      body: { expectedStatus: 'resolved', note },
+      req,
+      actorName: actor.name
+    });
   } else if (item.source === 'weekly') {
     result = confirmWeeklyReport(item.meta.reportId, {
       revision: item.meta.revision,

@@ -29,8 +29,12 @@ export const PERMISSION_GROUPS = [
     label: 'Issue 管理',
     hint: '风险、缺陷、阻塞与外部依赖',
     permissions: [
+      { key: 'issue:view', label: '查看 Issue', hint: '查看数据范围内的 Issue、证据与 SLA（P1.5）' },
       { key: 'issue:create', label: '登记 Issue', hint: '上报风险 / 缺陷 / 阻塞 / 依赖' },
-      { key: 'issue:update', label: '处理 Issue', hint: '流转状态并填写处理方案' }
+      { key: 'issue:update', label: '处理 Issue', hint: '接单、流转状态并填写处理方案' },
+      { key: 'issue:verify', label: '验证 Issue', hint: '验证人确认修复结果（不能验证自己负责的 Issue）' },
+      { key: 'issue:close', label: '关闭 Issue', hint: '关闭已验证或不再处理的问题' },
+      { key: 'issue:reopen', label: '重开 Issue', hint: '重开已关闭的 Issue（默认 30 天窗口）' }
     ]
   },
   {
@@ -211,8 +215,12 @@ export const BUILTIN_ROLES = [
       'project:change',
       'project:change:decide',
       'project:viewAll',
+      'issue:view',
       'issue:create',
       'issue:update',
+      'issue:verify',
+      'issue:close',
+      'issue:reopen',
       'software:manage',
       'software:version',
       'software:review',
@@ -242,6 +250,7 @@ export const BUILTIN_ROLES = [
       'project:task',
       'project:checkin',
       'project:change',
+      'issue:view',
       'issue:create',
       'issue:update',
       'software:version',
@@ -261,8 +270,12 @@ export const BUILTIN_ROLES = [
       'requirement:review',
       'project:checkin',
       'project:change',
+      'issue:view',
       'issue:create',
       'issue:update',
+      'issue:verify',
+      'issue:close',
+      'issue:reopen',
       'software:review',
       'daily:write',
       'weekly:view',
@@ -274,7 +287,7 @@ export const BUILTIN_ROLES = [
     label: '游客',
     dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
-    permissions: ['requirement:create', 'issue:create', 'weekly:view', 'workbench:view']
+    permissions: ['requirement:create', 'issue:view', 'issue:create', 'weekly:view', 'workbench:view']
   },
   {
     key: 'admin',

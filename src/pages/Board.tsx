@@ -25,6 +25,8 @@ import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { useToast } from '../components/Toast';
 import { formatDate } from '../lib/format';
+import { ISSUE_STATUS_META } from '../lib/constants';
+import type { IssueStatus } from '../lib/types';
 
 const HEALTH_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
   green: 'success',
@@ -264,16 +266,32 @@ function DrillDrawer({
               <section>
                 <h3 className="m-0 mb-1.5 text-[11.5px] font-[650] text-[var(--ink-700)]">问题构成</h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(data.issues.counts).map(([key, value]) => (
-                    <Badge key={key} tone={key === 'p0p1' || key === 'overdue' ? 'danger' : 'neutral'}>
-                      {key} {value}
-                    </Badge>
-                  ))}
+                  {Object.entries(data.issues.counts).map(([key, value]) => {
+                    const label =
+                      {
+                        active: '活跃',
+                        open: '待处理',
+                        in_progress: '处理中',
+                        reopened: '已重开',
+                        pendingVerify: '待验证',
+                        verified: '已验证待关闭',
+                        closed: '已关闭',
+                        p0p1: 'P0/P1',
+                        overdue: '逾期',
+                        breached: 'SLA 逾期'
+                      }[key] || key;
+                    return (
+                      <Badge key={key} tone={key === 'p0p1' || key === 'overdue' || key === 'breached' ? 'danger' : 'neutral'}>
+                        {label} {value}
+                      </Badge>
+                    );
+                  })}
                 </div>
                 <div className="mt-1.5 flex flex-col gap-1">
                   {data.issues.recent.slice(0, 3).map((issue) => (
                     <div key={issue.id} className="truncate text-[11px] text-[var(--ink-600)]">
-                      {issue.code} · {issue.title} · {issue.severity} · {issue.status}
+                      {issue.code} · {issue.title} · {issue.severity} ·{' '}
+                      {ISSUE_STATUS_META[issue.status as IssueStatus]?.label ?? issue.status}
                     </div>
                   ))}
                 </div>

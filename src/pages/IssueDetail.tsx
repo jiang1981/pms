@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
   Check,
   CheckCircle2,
   CircleDot,
@@ -10,15 +11,32 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  Paperclip,
   Pencil,
   Play,
   RotateCcw,
-  Trash2
+  ShieldCheck,
+  Trash2,
+  Upload,
+  XCircle
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { ISSUE_STATUS_META, ISSUE_TYPE_META, PROJECT_STATUS_META } from '../lib/constants';
+import {
+  ISSUE_CLOSE_REASONS,
+  ISSUE_EVIDENCE_KINDS,
+  ISSUE_SLA_META,
+  ISSUE_STATUS_META,
+  ISSUE_TYPE_META,
+  PROJECT_STATUS_META
+} from '../lib/constants';
 import { formatDate, formatDateTime } from '../lib/format';
-import type { IssueStatus, Tone } from '../lib/types';
+import type {
+  IssueAction,
+  IssueCloseReason,
+  IssueEvidenceKind,
+  IssueStatus,
+  Tone
+} from '../lib/types';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import DetailKicker from '../components/DetailKicker';
@@ -46,6 +64,7 @@ import {
   PriorityBadge,
   Spinner
 } from '../components/ui';
+import { Select } from '../components/ui/select';
 import { useToast } from '../components/Toast';
 import '../components/change-timeline.css';
 
@@ -63,10 +82,10 @@ function dueCopy(dueDate: string | null, daysLeft: number | null, settled: boole
   return `剩余 ${daysLeft} 天`;
 }
 
-/** Issue 闭环四步：登记 → 处理中 → 已解决 → 关闭归档，与状态字段一一对应 */
-type IssueStepKey = 'report' | 'handle' | 'resolved' | 'closed';
+/** P1.5 闭环五步：登记 → 处理中 → 已解决 → 已验证 → 关闭归档 */
+type IssueStepKey = 'report' | 'handle' | 'resolved' | 'verified' | 'closed';
 
-const ISSUE_STEP_ORDER: IssueStepKey[] = ['report', 'handle', 'resolved', 'closed'];
+const ISSUE_STEP_ORDER: IssueStepKey[] = ['report', 'handle', 'resolved', 'verified', 'closed'];
 
 export default function IssueDetail() {
   const { id } = useParams();
@@ -76,6 +95,16 @@ export default function IssueDetail() {
   const { toast } = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [verifyNote, setVerifyNote] = useState('');
+  const [closeReason, setCloseReason] = useState<IssueCloseReason>('fixed');
+  const [reopenReason, setReopenReason] = useState('');
+  const [evidenceKind, setEvidenceKind] = useState<IssueEvidenceKind>('screenshot');
+  const [evidenceNote, setEvidenceNote] = useState('');
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceError, setEvidenceError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [resolution, setResolution] = useState('');
@@ -118,11 +147,16 @@ export default function IssueDetail() {
   // 编辑权收口到提出人；状态流转等协作能力仍按 issue:update 权限判断。
   const isReporter = Boolean(actor && actor.name === issue.reporter);
   const canCollaborate = can('issue:update');
+  const actions = data.actions ?? [];
+  const evidences = data.evidences ?? [];
   const isOpen = issue.status === 'open';
   const isInProgress = issue.status === 'in_progress';
   const isResolved = issue.status === 'resolved';
+  const isVerified = issue.status === 'verified';
   const isClosed = issue.status === 'closed';
-  const isSettled = isResolved || isClosed;
+  const isReopened = issue.status === 'reopened';
+  const isSettled = isResolved || isVerified || isClosed;
+  const slaMeta = ISSUE_SLA_META[issue.slaStatus] || ISSUE_SLA_META.ok;
   const typeMeta = ISSUE_TYPE_META[issue.type] || ISSUE_TYPE_META.risk;
   const statusTone = (value: string | null): Tone =>
     (value && (ISSUE_STATUS_META[value as IssueStatus]?.tone as Tone)) || 'neutral';
@@ -139,7 +173,9 @@ export default function IssueDetail() {
       case 'handle':
         return isSettled ? 'done' : 'current';
       case 'resolved':
-        return isClosed ? 'done' : isResolved ? 'current' : '';
+        return isVerified || isClosed ? 'done' : isResolved ? 'current' : '';
+      case 'verified':
+        return isClosed ? 'done' : isVerified ? 'current' : '';
       case 'closed':
         return isClosed ? 'done' : '';
     }
@@ -282,6 +318,74 @@ export default function IssueDetail() {
       });
       return;
     }
+    if (event.action === 'verify') {
+      journeyEvents.push({
+        key: `issue-event-${event.id}`,
+        category: '验证通过',
+        tone: 'success',
+        title: '验证通过',
+        actor: event.actor || '未留痕',
+        time: event.createdAt,
+        statusLabel: '已验证',
+        statusTone: 'success',
+        detail: event.detail || '验证人确认修复结果'
+      });
+      return;
+    }
+    if (event.action === 'close') {
+      journeyEvents.push({
+        key: `issue-event-${event.id}`,
+        category: '关闭归档',
+        tone: 'neutral',
+        title: 'Issue 已关闭',
+        actor: event.actor || '未留痕',
+        time: event.createdAt,
+        statusLabel: '已关闭',
+        statusTone: 'neutral',
+        detail: event.detail || '关闭原因未留痕'
+      });
+      return;
+    }
+    if (event.action === 'reopen') {
+      journeyEvents.push({
+        key: `issue-event-${event.id}`,
+        category: '重新打开',
+        tone: 'warning',
+        title: 'Issue 已重开',
+        actor: event.actor || '未留痕',
+        time: event.createdAt,
+        statusLabel: '已重开',
+        statusTone: 'warning',
+        detail: event.detail || '重开原因未留痕'
+      });
+      return;
+    }
+    if (event.action === 'verifier') {
+      journeyEvents.push({
+        key: `issue-event-${event.id}`,
+        category: '验证人变更',
+        tone: 'info',
+        title: '验证人变更',
+        actor: event.actor || '未留痕',
+        time: event.createdAt,
+        statusLabel: '已调整',
+        statusTone: 'info',
+        summary: `${event.fromValue || '未指派'} → ${event.toValue || '未指派'}`
+      });
+      return;
+    }
+    if (event.action === 'evidence') {
+      journeyEvents.push({
+        key: `issue-event-${event.id}`,
+        category: '证据',
+        tone: 'info',
+        title: '证据变更',
+        actor: event.actor || '未留痕',
+        time: event.createdAt,
+        detail: event.detail || '证据变更未留痕'
+      });
+      return;
+    }
     journeyEvents.push({
       key: `issue-event-${event.id}`,
       category: '信息变更',
@@ -361,26 +465,84 @@ export default function IssueDetail() {
 
   const journeySorted = [...journeyEvents].sort((a, b) => b.time.localeCompare(a.time));
 
-  const changeStatus = async (status: IssueStatus, extra?: { resolution?: string }) => {
+  const ACTION_LABELS: Record<IssueAction, string> = {
+    start: 'Issue 已开始处理',
+    resolve: 'Issue 已标记为已解决，等待验证',
+    verify: '验证通过，等待关闭',
+    close: 'Issue 已关闭归档',
+    reopen: 'Issue 已重新打开'
+  };
+
+  /** P1.5 统一动作：全部经 transition，权限与准入由服务端判定 */
+  const runAction = async (
+    action: IssueAction,
+    payload: {
+      resolution?: string;
+      closeReason?: IssueCloseReason;
+      reason?: string;
+      note?: string;
+    } = {}
+  ) => {
     setSaving(true);
     setActionError('');
     try {
-      await api.updateIssue(issue.id, { status, ...extra });
-      toast(
-        status === 'in_progress'
-          ? 'Issue 已开始处理'
-          : status === 'resolved'
-            ? 'Issue 已标记为已解决'
-            : status === 'closed'
-              ? 'Issue 已关闭归档'
-              : 'Issue 已重新打开'
-      );
-      if (status === 'resolved') setResolveOpen(false);
+      const result = await api.transitionIssue(issue.id, {
+        action,
+        expectedStatus: issue.status,
+        ...payload
+      });
+      toast(result.applied === false ? '当前已是目标状态' : ACTION_LABELS[action]);
+      setResolveOpen(false);
+      setVerifyOpen(false);
+      setCloseOpen(false);
+      setReopenOpen(false);
       reload();
     } catch (requestError) {
       setActionError((requestError as Error).message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const uploadEvidence = async (file: File | null) => {
+    if (!file) return;
+    setEvidenceBusy(true);
+    setEvidenceError('');
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取本地文件失败'));
+        reader.readAsDataURL(file);
+      });
+      await api.addIssueEvidence(issue.id, {
+        fileName: file.name,
+        data,
+        kind: evidenceKind,
+        note: evidenceNote,
+        mimeType: file.type
+      });
+      setEvidenceNote('');
+      toast('证据已上传');
+      reload();
+    } catch (requestError) {
+      setEvidenceError((requestError as Error).message);
+    } finally {
+      setEvidenceBusy(false);
+    }
+  };
+
+  const removeEvidence = async (evidenceId: number) => {
+    setEvidenceBusy(true);
+    setEvidenceError('');
+    try {
+      await api.deleteIssueEvidence(issue.id, evidenceId);
+      toast('证据已删除');
+      reload();
+    } catch (requestError) {
+      setEvidenceError((requestError as Error).message);
+    } finally {
+      setEvidenceBusy(false);
     }
   };
 
@@ -412,7 +574,7 @@ export default function IssueDetail() {
 
       <header
         className={`detail-hero detail-title-card${
-          canCollaborate || isReporter ? '' : ' is-rail-less'
+          canCollaborate || isReporter || actions.length ? '' : ' is-rail-less'
         }`}
       >
         <div className="detail-hero-main">
@@ -427,6 +589,19 @@ export default function IssueDetail() {
             {issue.isOverdue && (
               <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--danger-100)] bg-[var(--danger-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--danger-700)]">
                 已逾期
+              </span>
+            )}
+            {issue.slaStatus !== 'paused' && issue.slaStatus !== 'not_applicable' && (
+              <span
+                className={`inline-flex h-5 items-center rounded-[5px] border px-[6px] text-[length:var(--text-meta)] font-semibold ${
+                  slaMeta.tone === 'danger'
+                    ? 'border-[var(--danger-100)] bg-[var(--danger-50)] text-[color:var(--danger-700)]'
+                    : slaMeta.tone === 'warning'
+                      ? 'border-[var(--warning-100)] bg-[var(--warning-50)] text-[color:var(--warning-700)]'
+                      : 'border-[var(--success-100)] bg-[var(--success-50)] text-[color:var(--success-700)]'
+                }`}
+              >
+                {slaMeta.label}
               </span>
             )}
           </div>
@@ -450,6 +625,15 @@ export default function IssueDetail() {
                 <span className="meta-divider" />
               </>
             )}
+            {issue.verifier && (
+              <>
+                <span className="owner-chip">
+                  <Avatar name={issue.verifier} size={23} />
+                  {issue.verifier} · 验证人
+                </span>
+                <span className="meta-divider" />
+              </>
+            )}
             <span>登记于 {formatDate(issue.createdAt.slice(0, 10), true)}</span>
             <span className="meta-divider" />
             <span>更新于 {formatDateTime(issue.updatedAt)}</span>
@@ -461,58 +645,60 @@ export default function IssueDetail() {
             )}
           </div>
         </div>
-        {(canCollaborate || isReporter) && (
+        {(canCollaborate || isReporter || actions.length > 0) && (
           <aside className="detail-hero-rail">
             <div className="detail-hero-actions">
-              {canCollaborate && isOpen && (
-                <>
-                  <button
-                    className="btn btn-primary"
-                    disabled={saving}
-                    onClick={() => changeStatus('in_progress')}
-                  >
-                    {saving ? <Spinner /> : <Play size={15} />}
-                    开始处理
-                  </button>
-                  <button className="btn btn-secondary" disabled={saving} onClick={openResolve}>
-                    <CheckCircle2 size={15} />
-                    标记已解决
-                  </button>
-                </>
+              {actions.includes('start') && (
+                <button className="btn btn-primary" disabled={saving} onClick={() => runAction('start')}>
+                  {saving ? <Spinner /> : <Play size={15} />}
+                  {isReopened ? '重新开始处理' : '开始处理'}
+                </button>
               )}
-              {canCollaborate && isInProgress && (
+              {actions.includes('resolve') && (
                 <button className="btn btn-primary" disabled={saving} onClick={openResolve}>
                   <CheckCircle2 size={15} />
                   标记已解决
                 </button>
               )}
-              {canCollaborate && isResolved && (
-                <>
-                  <button
-                    className="btn btn-primary"
-                    disabled={saving}
-                    onClick={() => changeStatus('closed')}
-                  >
-                    {saving ? <Spinner /> : <Check size={15} />}
-                    关闭并归档
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    disabled={saving}
-                    onClick={() => changeStatus('in_progress')}
-                  >
-                    <RotateCcw size={15} />
-                    重新打开
-                  </button>
-                </>
-              )}
-              {canCollaborate && isClosed && (
+              {actions.includes('verify') && (
                 <button
                   className="btn btn-primary"
                   disabled={saving}
-                  onClick={() => changeStatus('in_progress')}
+                  onClick={() => {
+                    setVerifyNote('');
+                    setActionError('');
+                    setVerifyOpen(true);
+                  }}
                 >
-                  {saving ? <Spinner /> : <RotateCcw size={15} />}
+                  <ShieldCheck size={15} />
+                  验证通过
+                </button>
+              )}
+              {actions.includes('close') && (
+                <button
+                  className="btn btn-primary"
+                  disabled={saving}
+                  onClick={() => {
+                    setCloseReason('fixed');
+                    setActionError('');
+                    setCloseOpen(true);
+                  }}
+                >
+                  <Check size={15} />
+                  关闭
+                </button>
+              )}
+              {actions.includes('reopen') && (
+                <button
+                  className="btn btn-secondary"
+                  disabled={saving}
+                  onClick={() => {
+                    setReopenReason('');
+                    setActionError('');
+                    setReopenOpen(true);
+                  }}
+                >
+                  <RotateCcw size={15} />
                   重新打开
                 </button>
               )}
@@ -704,7 +890,7 @@ export default function IssueDetail() {
               />
               <button {...stepProps('resolved')}>
                 <span className="process-dot">
-                  {isClosed ? (
+                  {isVerified || isClosed ? (
                     <Check size={12} />
                   ) : isResolved ? (
                     <CircleDot size={13} />
@@ -716,8 +902,8 @@ export default function IssueDetail() {
                   <strong>已解决</strong>
                   <span>
                     {isResolved
-                      ? '等待关闭归档'
-                      : isClosed
+                      ? '等待验证'
+                      : isVerified || isClosed
                         ? `解决于 ${formatDate((issue.resolvedAt ?? issue.updatedAt).slice(0, 10), true)}`
                         : '尚未解决'}
                   </span>
@@ -726,13 +912,31 @@ export default function IssueDetail() {
               <div
                 className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${stepState('resolved') === 'done' ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
               />
+              <button {...stepProps('verified')}>
+                <span className="process-dot">
+                  {isClosed ? <Check size={12} /> : isVerified ? <CircleDot size={13} /> : '4'}
+                </span>
+                <div>
+                  <strong>已验证</strong>
+                  <span>
+                    {isVerified
+                      ? `${issue.verifiedBy || issue.verifier || '验证人'} 待关闭`
+                      : isClosed
+                        ? `验证于 ${formatDate((issue.verifiedAt ?? issue.updatedAt).slice(0, 10), true)}`
+                        : '尚未验证'}
+                  </span>
+                </div>
+              </button>
+              <div
+                className={`mx-[6px] mt-[11.5px] h-px self-start @max-[520px]:mx-0 @max-[520px]:my-[3px] @max-[520px]:ml-[9px] @max-[520px]:h-[16px] @max-[520px]:w-px ${stepState('verified') === 'done' ? 'bg-[var(--accent-200)]' : 'bg-[var(--line-strong)]'}`}
+              />
               <button {...stepProps('closed')}>
-                <span className="process-dot">{isClosed ? <Check size={12} /> : '4'}</span>
+                <span className="process-dot">{isClosed ? <Check size={12} /> : '5'}</span>
                 <div>
                   <strong>关闭归档</strong>
                   <span>
                     {isClosed
-                      ? `关闭于 ${formatDate((issue.resolvedAt ?? issue.updatedAt).slice(0, 10), true)}`
+                      ? `关闭于 ${formatDate((issue.closedAt ?? issue.updatedAt).slice(0, 10), true)}`
                       : '尚未关闭'}
                   </span>
                 </div>
@@ -825,6 +1029,31 @@ export default function IssueDetail() {
                     </div>
                   </div>
                 )}
+                {activeStep === 'verified' && (
+                  <div className={`${STAGE_GRID} mt-0`}>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>验证人</span>
+                      <strong className={STAGE_OWNER}>
+                        <Avatar name={issue.verifier || '未指定'} size={19} />
+                        {issue.verifier || '未指定'}
+                      </strong>
+                    </div>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>验证时间</span>
+                      <strong className={STAGE_FACT}>
+                        {issue.verifiedAt ? formatDateTime(issue.verifiedAt) : '尚未验证'}
+                      </strong>
+                    </div>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>证据</span>
+                      <strong className={STAGE_FACT}>{issue.evidenceCount ?? 0} 条</strong>
+                    </div>
+                    <div className={STAGE_CELL}>
+                      <span className={STAGE_LABEL}>SLA</span>
+                      <strong className={STAGE_FACT}>{issue.slaLabel || slaMeta.label}</strong>
+                    </div>
+                  </div>
+                )}
                 {activeStep === 'closed' && (
                   <div className={`${STAGE_GRID} mt-0`}>
                     <div className={STAGE_CELL}>
@@ -854,6 +1083,105 @@ export default function IssueDetail() {
                 )}
               </div>
             )}
+          </section>
+
+          {/* P1.5 验证证据：截图/日志/报告，服务端计算 SHA-256 并限类型/大小/数量 */}
+          <section className="panel">
+            <div className="panel-header detail-section-head">
+              <div>
+                <DetailKicker text="EVIDENCE" />
+                <h2 className="panel-title">验证证据</h2>
+                <p>截图 / 日志 / 报告，单条不超过 20MB；P0、P1 解决前至少 1 条</p>
+              </div>
+              <Badge tone="neutral">{evidences.length} 条</Badge>
+            </div>
+            {evidenceError && <div className="form-error">{evidenceError}</div>}
+            {evidences.length === 0 ? (
+              <p className="detail-empty">还没有上传证据。</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {evidences.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-[12px] py-[9px]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileText size={15} className="flex-none text-[color:var(--ink-400)]" />
+                      <span className="min-w-0">
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block truncate text-[12px] font-[600] text-[color:var(--accent-700)] hover:underline"
+                        >
+                          {item.fileName}
+                        </a>
+                        <em className="block text-[11px] not-italic text-[color:var(--ink-400)]">
+                          {item.kindLabel} · {(item.sizeBytes / 1024).toFixed(1)} KB · {item.uploadedBy} ·{' '}
+                          {formatDateTime(item.createdAt)}
+                          {item.note ? ` · ${item.note}` : ''}
+                        </em>
+                      </span>
+                    </span>
+                    <span className="flex flex-none items-center gap-1">
+                      <a
+                        className="btn btn-ghost btn-sm"
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="下载证据"
+                      >
+                        <Download size={13} />
+                      </a>
+                      {(actor?.name === item.uploadedBy || actor?.roleKey === 'admin') && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={evidenceBusy}
+                          onClick={() => removeEvidence(item.id)}
+                          title="删除证据"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <div className="form-field min-w-[150px]">
+                <span className="field-label">类型</span>
+                <Select
+                  value={evidenceKind}
+                  options={ISSUE_EVIDENCE_KINDS.map((item) => ({ value: item.value, label: item.label }))}
+                  onChange={(value) => setEvidenceKind(value as IssueEvidenceKind)}
+                  ariaLabel="证据类型"
+                />
+              </div>
+              <label className="form-field min-w-[180px] flex-1">
+                <span className="field-label">说明（可选）</span>
+                <input
+                  className="input"
+                  value={evidenceNote}
+                  maxLength={200}
+                  onChange={(event) => setEvidenceNote(event.target.value)}
+                  placeholder="例如：现场复现截图"
+                />
+              </label>
+              <label className={`btn btn-secondary btn-sm ${evidenceBusy ? 'pointer-events-none opacity-60' : ''}`}>
+                {evidenceBusy ? <Spinner /> : <Upload size={14} />} 上传证据
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".md,.txt,.log,.pdf,.png,.jpg,.jpeg"
+                  onChange={(event) => {
+                    void uploadEvidence(event.target.files?.[0] ?? null);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
           </section>
 
           {/* 处理记录输入区留在概览，作为协作入口；历程 tab 只读留痕 */}
@@ -906,7 +1234,7 @@ export default function IssueDetail() {
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => changeStatus('resolved', { resolution })}
+              onClick={() => runAction('resolve', { resolution })}
               disabled={saving}
             >
               {saving ? <Spinner /> : <CheckCircle2 size={14} />}
@@ -929,6 +1257,116 @@ export default function IssueDetail() {
             autoFocus
           />
           <span className="field-hint">解决说明会保留在 Issue 详情中，作为后续复盘依据。</span>
+        </div>
+      </Modal>
+
+      <Modal
+        open={verifyOpen}
+        onClose={() => setVerifyOpen(false)}
+        title="验证通过"
+        subtitle="确认修复结果；验证通过后进入待关闭，3 个工作日后自动关闭。"
+        width={520}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setVerifyOpen(false)} disabled={saving}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => runAction('verify', { note: verifyNote })}
+              disabled={saving}
+            >
+              {saving ? <Spinner /> : <ShieldCheck size={14} />}
+              确认验证通过
+            </button>
+          </>
+        }
+      >
+        {actionError && <div className="form-error">{actionError}</div>}
+        <div className="form-field">
+          <span className="field-label">验证说明（可选）</span>
+          <textarea
+            className="textarea"
+            rows={4}
+            value={verifyNote}
+            onChange={(event) => setVerifyNote(event.target.value)}
+            placeholder="例如：已在现场复现并确认修复，回归通过。"
+            autoFocus
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        open={closeOpen}
+        onClose={() => setCloseOpen(false)}
+        title="关闭 Issue"
+        subtitle="关闭后可在 30 天内重新打开。"
+        width={520}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setCloseOpen(false)} disabled={saving}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => runAction('close', { closeReason })}
+              disabled={saving}
+            >
+              {saving ? <Spinner /> : <XCircle size={14} />}
+              确认关闭
+            </button>
+          </>
+        }
+      >
+        {actionError && <div className="form-error">{actionError}</div>}
+        <div className="form-field">
+          <span className="field-label">
+            关闭原因 <em>*</em>
+          </span>
+          <Select
+            value={closeReason}
+            options={ISSUE_CLOSE_REASONS.map((item) => ({ value: item.value, label: item.label }))}
+            onChange={(value) => setCloseReason(value as IssueCloseReason)}
+            ariaLabel="关闭原因"
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        open={reopenOpen}
+        onClose={() => setReopenOpen(false)}
+        title="重新打开 Issue"
+        subtitle="重开会重置解决 SLA，并通知负责人与验证人。"
+        width={520}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setReopenOpen(false)} disabled={saving}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => runAction('reopen', { reason: reopenReason })}
+              disabled={saving}
+            >
+              {saving ? <Spinner /> : <RotateCcw size={14} />}
+              确认重开
+            </button>
+          </>
+        }
+      >
+        {actionError && <div className="form-error">{actionError}</div>}
+        <div className="form-field">
+          <span className="field-label">
+            重开原因 <em>*</em>
+          </span>
+          <textarea
+            className="textarea"
+            rows={4}
+            value={reopenReason}
+            onChange={(event) => setReopenReason(event.target.value)}
+            placeholder="说明为什么需要重新处理，例如：现场复现仍存在登录超时。"
+            autoFocus
+          />
         </div>
       </Modal>
 

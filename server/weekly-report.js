@@ -45,7 +45,7 @@ const SECTION_LABELS = {
   risks: '风险与健康',
   carryOver: '上期结转'
 };
-const OPEN_ISSUE_STATUSES = ['open', 'in_progress'];
+const OPEN_ISSUE_STATUSES = ['open', 'in_progress', 'reopened'];
 const ACTIVE_PROJECT_STATUSES = ['in_progress', 'on_hold'];
 const MAX_TEXT = 4000;
 
@@ -724,16 +724,74 @@ export function collectWeeklyItems(project, period) {
         snapshot: { severity: issue.severity, type: issue.type }
       });
     }
-    if (['resolved', 'closed'].includes(issue.status) && within(period, localDateOf(issue.resolvedAt))) {
+    if (issue.resolvedAt && within(period, localDateOf(issue.resolvedAt))) {
       addItem(items, seen, {
         section: 'issues',
         sourceType: 'issue',
         sourceId: `resolved:${issue.id}`,
-        title: `${issue.code} 已${issue.status === 'resolved' ? '解决' : '关闭'}`,
+        title: `${issue.code} 已解决`,
         detail: issue.resolution || '',
         owner: issue.owner || '',
-        status: issue.status,
+        status: 'resolved',
         occurredAt: localDateOf(issue.resolvedAt),
+        linkType: 'issue',
+        linkId: String(issue.id),
+        snapshot: { severity: issue.severity }
+      });
+    }
+    // P1.5：验证 / 关闭 / 重开分别记账，resolved 不再等同「已关闭」
+    if (
+      ['verified', 'closed'].includes(issue.status) &&
+      issue.verifiedAt &&
+      within(period, localDateOf(issue.verifiedAt))
+    ) {
+      addItem(items, seen, {
+        section: 'issues',
+        sourceType: 'issue',
+        sourceId: `verified:${issue.id}`,
+        title: `${issue.code} 已验证`,
+        detail: `验证人 ${issue.verifiedBy || issue.verifier || '—'}`,
+        owner: issue.verifier || issue.owner || '',
+        status: 'verified',
+        occurredAt: localDateOf(issue.verifiedAt),
+        linkType: 'issue',
+        linkId: String(issue.id),
+        snapshot: { severity: issue.severity }
+      });
+    }
+    if (issue.status === 'closed' && issue.closedAt && within(period, localDateOf(issue.closedAt))) {
+      const reasonLabel =
+        { fixed: '已修复', duplicate: '重复问题', wontfix: '不修复', invalid: '无效问题' }[issue.closeReason] ||
+        issue.closeReason ||
+        '';
+      addItem(items, seen, {
+        section: 'issues',
+        sourceType: 'issue',
+        sourceId: `closed:${issue.id}`,
+        title: `${issue.code} 已关闭`,
+        detail: reasonLabel,
+        owner: issue.closedBy || issue.owner || '',
+        status: 'closed',
+        occurredAt: localDateOf(issue.closedAt),
+        linkType: 'issue',
+        linkId: String(issue.id),
+        snapshot: { severity: issue.severity, closeReason: issue.closeReason || '' }
+      });
+    }
+    if (
+      Number(issue.reopenCount || 0) > 0 &&
+      issue.reopenedAt &&
+      within(period, localDateOf(issue.reopenedAt))
+    ) {
+      addItem(items, seen, {
+        section: 'issues',
+        sourceType: 'issue',
+        sourceId: `reopened:${issue.id}`,
+        title: `${issue.code} 已重开`,
+        detail: issue.reopenReason || '',
+        owner: issue.reopenedBy || issue.owner || '',
+        status: 'reopened',
+        occurredAt: localDateOf(issue.reopenedAt),
         linkType: 'issue',
         linkId: String(issue.id),
         snapshot: { severity: issue.severity }
@@ -758,6 +816,28 @@ export function collectWeeklyItems(project, period) {
         snapshot: { severity: issue.severity }
       });
     }
+  }
+
+  // P1.5：结转口径与工作台/看板一致（活跃 / 待验证），resolved 不计入已关闭
+  const carryActive = issues.filter((issue) => OPEN_ISSUE_STATUSES.includes(issue.status));
+  const carryPendingVerify = issues.filter((issue) => issue.status === 'resolved');
+  if (carryActive.length || carryPendingVerify.length) {
+    addItem(items, seen, {
+      section: 'issues',
+      sourceType: 'issue',
+      sourceId: 'carryover',
+      title: `结转：活跃 ${carryActive.length} · 待验证 ${carryPendingVerify.length}`,
+      detail: carryActive
+        .slice(0, 5)
+        .map((issue) => issue.code)
+        .join('、'),
+      owner: '',
+      status: 'carryover',
+      occurredAt: period.end,
+      linkType: 'issue',
+      linkId: '',
+      snapshot: { active: carryActive.length, pendingVerify: carryPendingVerify.length }
+    });
   }
 
   // milestones：达成 / 下次到期 / 最近点检

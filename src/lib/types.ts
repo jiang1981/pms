@@ -14,7 +14,11 @@ export type ProjectStatus = 'planning' | 'in_progress' | 'on_hold' | 'aborted' |
 export type ProjectSubState = 'startup_confirming' | 'change_reviewing' | 'running';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type IssueType = 'risk' | 'bug' | 'blocker' | 'dependency';
-export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'verified' | 'closed' | 'reopened';
+export type IssueSlaStatus = 'ok' | 'at_risk' | 'breached' | 'paused' | 'not_applicable';
+export type IssueCloseReason = 'fixed' | 'duplicate' | 'wontfix' | 'invalid';
+export type IssueEvidenceKind = 'screenshot' | 'log' | 'report' | 'other';
+export type IssueAction = 'start' | 'resolve' | 'verify' | 'close' | 'reopen';
 export type SoftwareStatus = 'pending' | 'trial' | 'published' | 'retired';
 export type SoftwareVersionStatus =
   | 'pending'
@@ -166,7 +170,18 @@ export interface IssueEvent {
   id: number;
   issueId: number;
   actor: string;
-  action: 'create' | 'status' | 'resolution' | 'owner' | 'update';
+  action:
+    | 'create'
+    | 'status'
+    | 'resolution'
+    | 'owner'
+    | 'update'
+    | 'verify'
+    | 'close'
+    | 'reopen'
+    | 'verifier'
+    | 'evidence'
+    | 'sla_remind';
   field: string | null;
   fromValue: string | null;
   toValue: string | null;
@@ -771,6 +786,34 @@ export interface Checkin {
   projectId?: number;
 }
 
+export interface IssueEvidence {
+  id: number;
+  issueId: number;
+  kind: IssueEvidenceKind;
+  kindLabel: string;
+  fileName: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  note: string;
+  uploadedBy: string;
+  createdAt: string;
+  status: 'active' | 'deleted';
+  url: string;
+}
+
+export interface IssueSlaView {
+  status: IssueSlaStatus;
+  label: string;
+  calendar: 'workday' | '24x7';
+  responseDueAt: string | null;
+  resolveDueAt: string | null;
+  firstResponseAt: string | null;
+  responseRemainingMinutes: number | null;
+  resolveRemainingMinutes: number | null;
+}
+
 export interface Issue {
   id: number;
   code: string;
@@ -800,6 +843,27 @@ export interface Issue {
   taskId?: number | null;
   softwareVersionId?: number | null;
   links?: IssueLinkSummary;
+  /** P1.5 闭环字段 */
+  verifier: string;
+  verifierId: number | null;
+  verifierMember?: Member | null;
+  verifiedAt: string | null;
+  verifiedBy: string;
+  closedAt: string | null;
+  closedBy: string;
+  closeReason: IssueCloseReason | '';
+  reopenedAt: string | null;
+  reopenedBy: string;
+  reopenReason: string;
+  reopenCount: number;
+  responseDueAt: string | null;
+  resolveDueAt: string | null;
+  firstResponseAt: string | null;
+  slaStatus: IssueSlaStatus;
+  slaLabel: string;
+  sla: IssueSlaView;
+  evidenceCount: number;
+  departmentId?: number | null;
 }
 
 export interface IssueCounts {
@@ -807,11 +871,19 @@ export interface IssueCounts {
   open: number;
   in_progress: number;
   resolved: number;
+  verified: number;
   closed: number;
+  reopened: number;
   active: number;
+  pendingVerify: number;
+  verifiedPendingClose: number;
   critical: number;
+  p0p1: number;
   overdue: number;
+  breached: number;
   resolvedThisWeek: number;
+  verifiedThisWeek: number;
+  closedThisWeek: number;
 }
 
 export interface TrialField {
@@ -1994,7 +2066,16 @@ export interface ProjectSummaryView {
     nextDueDate?: string | null;
     nextName?: string | null;
   };
-  issueStats?: { open: number; blocking: number; overdue: number; p0p1: number };
+  issueStats?: {
+    open: number;
+    active?: number;
+    blocking: number;
+    overdue: number;
+    breached?: number;
+    p0p1: number;
+    pendingVerify?: number;
+    verified?: number;
+  };
   acceptance?: { pending: number; returned: number };
   checkin?: {
     status: 'done' | 'due' | 'overdue' | 'not_required';

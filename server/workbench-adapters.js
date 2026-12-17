@@ -270,41 +270,55 @@ function loadAcceptance(ctx) {
 function loadIssue(ctx) {
   const rows = db
     .prepare(
-      `SELECT i.id, i.code, i.title, i.type, i.severity, i.status, i.owner, i.reporter,
-              i.dueDate, i.createdAt, i.updatedAt,
+      `SELECT i.id, i.code, i.title, i.type, i.severity, i.status, i.owner, i.reporter, i.verifier,
+              i.dueDate, i.resolveDueAt, i.createdAt, i.updatedAt,
               p.id AS projectId, p.code AS projectCode, p.name AS projectName, ${HEALTH_SQL}
        FROM issues i LEFT JOIN projects p ON p.id = i.projectId
-       WHERE i.owner = ? AND i.status IN ('open', 'in_progress')
+       WHERE (i.owner = ? AND i.status IN ('open', 'in_progress', 'reopened'))
+          OR (i.verifier = ? AND i.status = 'resolved')
+          OR (i.reporter = ? AND i.status = 'verified')
        ORDER BY i.dueDate IS NULL, i.dueDate, i.id`
     )
-    .all(ctx.actor.name);
+    .all(ctx.actor.name, ctx.actor.name, ctx.actor.name);
   return rows.map((row) => {
-    const dueAt = isoDate(row.dueDate);
+    const dueAt = isoDate(row.dueDate || row.resolveDueAt);
     const item = baseItem(row);
+    // P1.5：负责人看活跃、验证人看待验证、提出人看已验证待关闭
+    const actorRole =
+      row.status === 'resolved' && row.verifier === ctx.actor.name
+        ? 'verifier'
+        : row.status === 'verified' && row.reporter === ctx.actor.name
+          ? 'reporter'
+          : 'assignee';
+    const canVerify = row.status === 'resolved' && row.verifier === ctx.actor.name;
     Object.assign(item, {
       key: `issue:${row.id}`,
       source: 'issue',
       sourceId: String(row.id),
-      typeLabel: '问题',
+      typeLabel: row.status === 'resolved' ? '待验证问题' : row.status === 'verified' ? '待关闭问题' : '问题',
       title: row.title,
       subtitle: [row.projectName, row.code, ISSUE_SEVERITY_LABELS[row.severity] || row.severity]
         .filter(Boolean)
         .join(' · '),
       project: projectOf(row),
       owner: row.owner,
-      actorRole: 'assignee',
+      actorRole,
       dueAt,
       overdueDays: overdueDaysOf(dueAt, ctx.today),
       priority: String(row.severity || '').toLowerCase(),
       severity: row.severity,
       issueType: row.type,
-      actions: ['open', 'snooze'],
+      actions: canVerify ? ['open', 'done', 'snooze'] : ['open', 'snooze'],
       href: `/issues/${row.id}`,
       sourceVersion: `${row.updatedAt}|${row.status}`,
-      meta: { issueId: row.id, projectId: row.projectId }
+      meta: { issueId: row.id, projectId: row.projectId, canVerify, verifyAction: canVerify ? 'verify' : null }
     });
     item.reasons = reasonsOf(
-      [row.severity ? `严重度 ${row.severity}` : '', row.type === 'blocker' ? '阻塞类问题' : ''],
+      [
+        row.severity ? `严重度 ${row.severity}` : '',
+        row.type === 'blocker' ? '阻塞类问题' : '',
+        canVerify ? '等待你验证' : row.status === 'verified' ? '等待你关闭' : ''
+      ],
       item
     );
     return item;
