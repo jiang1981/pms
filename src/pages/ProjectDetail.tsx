@@ -4388,11 +4388,21 @@ export default function ProjectDetail() {
                         <span className="hidden text-[var(--ink-400)] max-[901px]:inline">最近点检：</span>
                         {item.lastCheckpoint ? (
                           <>
-                            <span className="block truncate">{item.lastCheckpoint.checkDate} · {item.lastCheckpoint.result === 'achieved' ? '达成' : item.lastCheckpoint.result === 'at_risk' ? '有风险' : item.lastCheckpoint.result === 'missed' ? '延期' : '正常'}</span>
+                            <span className="block truncate">
+                              {item.lastCheckpoint.checkDate} · {item.lastCheckpoint.result === 'achieved' ? '达成' : item.lastCheckpoint.result === 'at_risk' ? '有风险' : item.lastCheckpoint.result === 'missed' ? '延期' : '正常'}
+                              {' · '}
+                              信心{item.lastCheckpoint.confidence === 'high' ? '高' : item.lastCheckpoint.confidence === 'low' ? '低' : '中'}
+                            </span>
                             <span className="block truncate text-[var(--ink-400)]">{item.lastCheckpoint.actor}</span>
                           </>
                         ) : (
-                          <span className="text-[var(--warning-600)]">待首次点检</span>
+                          // 未点检也外显里程碑信心，避免「待首次点检」把风险等级藏起来
+                          <>
+                            <span className="block truncate text-[var(--warning-600)]">待首次点检</span>
+                            <span className="block truncate">
+                              信心{item.confidence === 'high' ? '高' : item.confidence === 'low' ? '低' : '中'}
+                            </span>
+                          </>
                         )}
                       </span>
                     </button>
@@ -4955,7 +4965,7 @@ export default function ProjectDetail() {
                   ['计划日期', milestoneDrawer.dueDate ? formatDate(milestoneDrawer.dueDate) : '未设置'],
                   ['实际达成', milestoneDrawer.actualDate ? formatDate(milestoneDrawer.actualDate) : '—'],
                   ['负责人', milestoneDrawer.owner || '—'],
-                  ['信心', milestoneDrawer.confidence === 'high' ? '高' : milestoneDrawer.confidence === 'low' ? '低' : '中'],
+                  ['信心', (milestoneDrawer.lastCheckpoint?.confidence || milestoneDrawer.confidence) === 'high' ? '高' : (milestoneDrawer.lastCheckpoint?.confidence || milestoneDrawer.confidence) === 'low' ? '低' : '中'],
                   ['进度', `${milestoneDrawer.progress}%`],
                   ['验收', `${milestoneDrawer.acceptedCount}/${milestoneDrawer.leafCount}`]
                 ].map(([label, value]) => (

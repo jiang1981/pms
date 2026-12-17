@@ -170,9 +170,9 @@ export default function Notifications() {
           <em>共 {data.total} 条通知</em>
         </div>
         <div className="notification-metric is-todo">
-          <span>待我处理的事项</span>
+          <span>待处理通知</span>
           <strong>{todoCount}</strong>
-          <em>评审待办、任务分配与 Issue 指派</em>
+          <em>仅统计未读通知，不含工作台待办</em>
         </div>
       </div>
 

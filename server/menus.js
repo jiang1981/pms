@@ -1,17 +1,21 @@
 import { safeJson } from './domain.js';
 import { p2Flag } from './p2-flags.js';
+import { p3Flag } from './p3-flags.js';
+import { p4Flag } from './p4-flags.js';
 
 /**
  * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
  * permissionKeys 为空表示所有登录用户可见；permissionMode=any 表示任一命中即可。
  */
 const MENUS = [
-  { key: 'workbench', parentKey: null, label: '工作台', path: '/', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
+  { key: 'workbench', parentKey: null, label: '我的工作', path: '/workbench', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: ['workbench:view'] },
   { key: 'projects', parentKey: null, label: '项目', path: null, icon: 'FolderKanban', groupKey: 'main', sortOrder: 20, permissionKeys: [] },
   { key: 'projects-list', parentKey: 'projects', label: '项目列表', path: '/projects', icon: 'List', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
   { key: 'project-board', parentKey: 'projects', label: '部门看板', path: '/board', icon: 'Gauge', groupKey: 'main', sortOrder: 20, permissionKeys: ['board:view'] },
   { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 30, permissionKeys: [] },
   { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
+  { key: 'weekly', parentKey: null, label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 45, permissionKeys: ['weekly:view'] },
+  { key: 'department-reports', parentKey: null, label: '部门视图', path: '/reports/department', icon: 'Users', groupKey: 'main', sortOrder: 46, permissionKeys: ['daily:viewDept', 'weekly:viewDept'] },
   { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },
   { key: 'software', parentKey: null, label: '上位机', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
@@ -108,6 +112,11 @@ function matches(menu, permissions, roleKey) {
   if (menu.visible !== 1) return false;
   // P2 开关关闭时菜单同步隐藏，避免前端出现不可用入口
   if (menu.key === 'project-board' && !p2Flag('board')) return false;
+  // P3 开关关闭时隐藏周报与部门视图入口，避免点到 404
+  if (menu.key === 'weekly' && !p3Flag('weekly')) return false;
+  if (menu.key === 'department-reports' && !p3Flag('weekly') && !p3Flag('dept_daily')) return false;
+  // P4b：消息降为顶栏收件箱后，不再保留一级「消息」入口（/notifications 仍可直接访问）
+  if (menu.key === 'notifications' && p4Flag('merge_inbox')) return false;
   if (roleKey === 'admin') return true;
   const keys = safeJson(menu.permissionKeys, []);
   if (!keys.length) return true;

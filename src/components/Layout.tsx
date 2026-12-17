@@ -20,6 +20,7 @@ import { refreshInbox, useInbox } from '../lib/inbox';
 import { useSession } from '../lib/session';
 import type { MenuNode, WorkspaceTeam } from '../lib/types';
 import { Avatar } from './ui';
+import TopBar from './TopBar';
 
 /** 侧栏细滚动条：6px、透明底、半透明白滑块 */
 const THIN_SCROLL =
@@ -627,12 +628,33 @@ function IdentitySwitcher() {
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
-  const { menus, identity } = useSession();
+  const { menus, identity, features, can } = useSession();
   const inbox = useInbox(identity);
   const unread = inbox?.unread ?? 0;
 
+  const mergeInbox = features?.mergeInbox !== false;
+  const workbenchEnabled = features?.workbench !== false;
+
+  // 导航合并：工作台改「我的工作」指向 /workbench；开关关闭时回旧工作台。
+  // 菜单仍由服务端下发，这里只做入口归一与开关收敛，不作为安全边界。
+  const normalizedMenus = useMemo(() => {
+    const mapNode = (menu: MenuNode): MenuNode => ({
+      ...menu,
+      label: menu.key === 'workbench' ? (workbenchEnabled ? '我的工作' : '工作台') : menu.label,
+      path: menu.key === 'workbench' ? (workbenchEnabled ? '/workbench' : '/') : menu.path,
+      children: menu.children.map(mapNode)
+    });
+    return menus
+      .filter((menu) => {
+        if (menu.key === 'notifications' && mergeInbox) return false;
+        if (menu.key === 'workbench' && workbenchEnabled && !can('workbench:view')) return false;
+        return true;
+      })
+      .map(mapNode);
+  }, [menus, workbenchEnabled, mergeInbox, can]);
+
   // 导航完全由服务端菜单下发：一级直达项按 sortOrder 排在前面，带子项的一级项渲染为可折叠分组
-  const topMenus = useMemo(() => menus.filter((menu) => !menu.parentKey), [menus]);
+  const topMenus = useMemo(() => normalizedMenus.filter((menu) => !menu.parentKey), [normalizedMenus]);
   const directMenus = useMemo(() => topMenus.filter((menu) => !isGroup(menu)), [topMenus]);
   const groupMenus = useMemo(() => topMenus.filter(isGroup), [topMenus]);
 
@@ -782,7 +804,12 @@ export default function Layout() {
             </>
           ) : (
             // 菜单接口异常时的兜底：至少保留工作台入口，避免整栏空白
-            <NavItem to="/" label="工作台" icon={LayoutDashboard} end />
+            <NavItem
+              to={workbenchEnabled ? '/workbench' : '/'}
+              label={workbenchEnabled ? '我的工作' : '工作台'}
+              icon={LayoutDashboard}
+              end={!workbenchEnabled}
+            />
           )}
         </nav>
 
@@ -790,6 +817,12 @@ export default function Layout() {
           <IdentitySwitcher />
         </div>
       </aside>
+
+      {mergeInbox && (
+        <div className="ml-[var(--sidebar-width)] max-[901px]:hidden">
+          <TopBar />
+        </div>
+      )}
 
       <div className="sticky top-0 z-50 hidden items-center justify-between border-x-0 border-b border-t-0 border-solid border-[rgba(255,255,255,0.06)] bg-[#10231d] px-5 py-[13px] max-[901px]:flex print:hidden!">
         <NavLink to="/" className="inline-flex items-center gap-[11px] text-[#f2f6f3] no-underline">
@@ -801,13 +834,25 @@ export default function Layout() {
             <span className="text-[length:var(--text-meta)]! font-semibold tracking-[0.22em] text-[#8fa79c]">项目管理平台</span>
           </div>
         </NavLink>
-        <button
-          className="inline-flex h-9 w-9 items-center justify-center rounded-[9px] border border-solid border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.04)] text-[#dce6e0]"
-          onClick={() => setMobileOpen(true)}
-          aria-label="打开导航"
-        >
-          <Menu size={22} />
-        </button>
+        <div className="flex items-center gap-2">
+          {mergeInbox && (
+            <Link
+              to="/notifications"
+              className="inbox-button border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.04)] text-[#dce6e0]"
+              aria-label={unread ? `消息中心，${unread} 条未读` : '消息中心'}
+            >
+              <Bell size={18} />
+              {unread > 0 && <span className="inbox-badge border-[color:var(--ink-950)]">{unread > 99 ? '99+' : unread}</span>}
+            </Link>
+          )}
+          <button
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[9px] border border-solid border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.04)] text-[#dce6e0]"
+            onClick={() => setMobileOpen(true)}
+            aria-label="打开导航"
+          >
+            <Menu size={22} />
+          </button>
+        </div>
       </div>
 
       <main

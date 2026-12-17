@@ -1,6 +1,7 @@
 import {
   Bell,
   BookOpenText,
+  CalendarRange,
   Circle,
   CircleAlert,
   ClipboardCheck,
@@ -30,6 +31,7 @@ export const MENU_ICON_MAP: Record<string, LucideIcon> = {
   List,
   Inbox,
   BookOpenText,
+  CalendarRange,
   CircleAlert,
   Cpu,
   Bell,

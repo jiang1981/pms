@@ -15,6 +15,77 @@ import {
   projectDailyReports
 } from './daily-report.js';
 import {
+  canViewDepartmentDaily,
+  departmentDailyCsv,
+  departmentDailySummary,
+  makeupHint,
+  resolveAuthorDepartment,
+  buildSubmittedSnapshot,
+  visibleDepartmentIds
+} from './daily-department.js';
+import { p3Flag, p3Switches } from './p3-flags.js';
+import { p4Flag } from './p4-flags.js';
+import { p5Flag, p5GateMode } from './p5-flags.js';
+import {
+  artifactForDownload,
+  artifactSummaryOfVersion,
+  deleteArtifact,
+  listArtifacts,
+  uploadArtifact,
+  verifyArtifact
+} from './artifact-service.js';
+import {
+  channelPointersOfSoftware,
+  createRelease,
+  deployRelease,
+  listReleases,
+  pauseRelease,
+  releaseDetail,
+  releaseSummaryOfVersion,
+  resumeRelease,
+  rollbackRelease,
+  rolloutRelease,
+  submitRelease,
+  updateRelease,
+  upgradeCounters,
+  withdrawRelease
+} from './upgrade-release-service.js';
+import {
+  batchItems,
+  buildScopedWorkItems,
+  countsPayload,
+  doneItem,
+  listWorkItems,
+  patchItemState,
+  restoreItem,
+  snoozeItem,
+  sourcesPayload,
+  workItemHistory,
+  workbenchPayload
+} from './workbench-service.js';
+import {
+  confirmWeeklyReport,
+  exportWeeklyReport,
+  generateWeeklyReport,
+  listWeeklyReports,
+  listWeeklyRuns,
+  lockWeeklyReport,
+  objectWeeklyReport,
+  pendingConfirmations,
+  projectReportPeriods,
+  publishWeeklyReport,
+  regenerateWeeklyReport,
+  reopenWeeklyReport,
+  remindWeeklyReport,
+  resolveWeeklyObjection,
+  updateProjectReportCycle,
+  updateWeeklyNarrative,
+  weeklyReportDetail,
+  projectCycleOf
+} from './weekly-report.js';
+import { startWeeklyScheduler } from './weekly-scheduler.js';
+import { periodKeyOfDate } from './weekly-period.js';
+import {
   evaluateAlerts,
   handleAlert,
   listAlerts,
@@ -191,7 +262,7 @@ import {
   queryError
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
-import { auditContext, auditWrite, emitActivity, listActivity } from './audit-write.js';
+import { auditContext, auditWrite, contextOf, emitActivity, listActivity } from './audit-write.js';
 import { loadProjectSummary, loadProjectSummaries } from './project-summary.js';
 import {
   appendCheckpoint,
@@ -732,7 +803,10 @@ function versionView(version, reviews = []) {
     reviewerMember: version.reviewer ? memberOf(version.reviewer) : null,
     reviews,
     review: latest,
-    activeNode: latest?.activeNode ?? null
+    activeNode: latest?.activeNode ?? null,
+    // P5a：版本详情的制品/发布摘要（契约 §8.6）
+    artifacts: artifactSummaryOfVersion(version.id),
+    releases: p5Flag('release') ? releaseSummaryOfVersion(version.id) : null
   };
 }
 
@@ -759,7 +833,15 @@ function softwareDetail(id) {
   const software = softwareRows().find((item) => item.id === Number(id));
   if (!software) return null;
   const reviewMap = reviewsByVersion(software.id);
-  return { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  const detail = { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  // P5a：软件详情补通道指针与发布摘要（关闭发布开关时不暴露）
+  if (p5Flag('release')) {
+    detail.channelPointers = channelPointersOfSoftware(software.id);
+    detail.releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE softwareId = ?').get(software.id).count || 0
+    );
+  }
+  return detail;
 }
 
 function projectRows() {
@@ -1170,6 +1252,9 @@ app.get('/api/meta', (req, res) => {
 app.get(
   '/api/overview',
   route((req, res) => {
+    // P4a：保留一版供回滚；新前端改读 /api/workbench（契约 §8.2）
+    res.setHeader('Deprecation', 'true');
+    res.setHeader('Link', '</api/workbench>; rel="successor-version"');
     const weekStart = startOfWeek();
     const weekEnd = endOfWeek();
     const weekStartMs = new Date(`${weekStart}T00:00:00`).getTime();
@@ -1617,6 +1702,8 @@ app.get(
         ? ''
         : '工作台只统计与你相关的需求、项目、任务、Issue 与日报，待你评审或审批的条目会始终可见。',
       approvals: approvalBlock(actorName, today),
+      // P5a：待我审批的升级发布 / 生效中的升级（P4 来源之外的单列计数）
+      upgrade: p5Flag('release') ? upgradeCounters(actorName) : null,
       generatedAt: new Date().toISOString()
     });
   })
@@ -8202,11 +8289,15 @@ app.get(
       )
       .all(...args);
     const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
+    const summaryMode = text(req.query.summary) === '1';
     res.json({
-      notifications: rows.slice(0, limit).map(notificationView),
+      notifications: rows.slice(0, summaryMode ? Math.min(limit, 5) : limit).map(notificationView),
       unread: unreadCount(req),
       recipient,
-      total: rows.length
+      total: rows.length,
+      ...(summaryMode
+        ? { summary: { unread: unreadCount(req), total: rows.length, latest: Math.min(rows.length, 5) } }
+        : {})
     });
   })
 );
@@ -8268,7 +8359,13 @@ app.post(
       'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
     ).run(version.version, nextStatus, now, software.id);
 
-    res.json({ software: softwareDetail(software.id) });
+    res.json({
+      software: softwareDetail(software.id),
+      // 台账发布只更新版本状态；正式部署必须创建升级发布并走 upgradePublish 审批
+      hint: p5Flag('release')
+        ? '台账发布已完成；正式部署请创建升级发布并提交审批'
+        : '台账发布已完成'
+    });
   })
 );
 
@@ -8284,11 +8381,253 @@ app.delete(
     if (version.status === 'reviewing') {
       throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
     }
+    // P5a：有制品或发布单的版本不能直接删除，避免制品文件成为孤儿
+    const artifactCount = Number(
+      db
+        .prepare("SELECT COUNT(*) AS count FROM softwareArtifacts WHERE versionId = ? AND status != 'deleted'")
+        .get(version.id).count || 0
+    );
+    if (artifactCount) {
+      throw httpError(409, '请先删除该版本的制品，再删除版本', { code: 'ARTIFACT_IN_USE' });
+    }
+    const releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE versionId = ?').get(version.id).count || 0
+    );
+    if (releaseCount) {
+      throw httpError(409, '该版本已有升级发布单，不能删除', { code: 'RELEASE_STATUS_CONFLICT' });
+    }
     db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
     db
       .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
       .run(new Date().toISOString(), software.id);
     res.json({ ok: true });
+  })
+);
+
+/* ---------------- P5a 制品（契约 §3.6 / A1–A5） ---------------- */
+function p5Context(req) {
+  return {
+    actor: req.actorName,
+    permissions: req.actor?.permissions || [],
+    ctx: {
+      ...contextOf(req),
+      permissions: req.actor?.permissions || [],
+      departmentId: req.actor?.departmentId ?? null,
+      dataScope: req.actor?.dataScope
+    }
+  };
+}
+
+function assertArtifactVisible(req, artifactId) {
+  const row = db.prepare('SELECT softwareId FROM softwareArtifacts WHERE id = ?').get(Number(artifactId));
+  if (!row) throw httpError(404, '制品不存在', { code: 'ARTIFACT_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/software/:id/versions/:versionId/artifacts',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertSoftwareVisible(req, req.params.id);
+    res.json(listArtifacts(req.params.id, req.params.versionId));
+  })
+);
+
+app.post('/api/software/:id/versions/:versionId/artifacts', (req, res, next) => {
+  try {
+    assertPermission(req, 'upgrade:artifact');
+    assertSoftwareVisible(req, req.params.id);
+  } catch (error) {
+    return next(error);
+  }
+  const { actor, ctx } = p5Context(req);
+  uploadArtifact(req, { softwareId: req.params.id, versionId: req.params.versionId, actor, ctx })
+    .then((artifact) => res.status(201).json({ artifact }))
+    .catch(next);
+});
+
+app.post(
+  '/api/artifacts/:id/verify',
+  (req, res, next) => {
+    try {
+      assertPermission(req, 'upgrade:artifact');
+      assertArtifactVisible(req, req.params.id);
+    } catch (error) {
+      return next(error);
+    }
+    const { actor, ctx } = p5Context(req);
+    verifyArtifact(req.params.id, { actor, ctx })
+      .then((artifact) => res.json({ artifact }))
+      .catch(next);
+  }
+);
+
+app.delete(
+  '/api/artifacts/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:artifact');
+    assertArtifactVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    const hard = String(req.query.hard || '') === '1';
+    res.json(deleteArtifact(req.params.id, { hard, actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/artifacts/:id/download',
+  route((req, res, next) => {
+    assertPermission(req, 'upgrade:view');
+    assertArtifactVisible(req, req.params.id);
+    const { artifact, absolutePath } = artifactForDownload(req.params.id);
+    res.sendFile(
+      absolutePath,
+      {
+        etag: false,
+        headers: {
+          ETag: `"${artifact.sha256}"`,
+          'X-Checksum-Sha256': artifact.sha256,
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(artifact.fileName)}"`,
+          'Cache-Control': 'private, max-age=0'
+        }
+      },
+      (error) => {
+        if (error && !res.headersSent) next(error);
+      }
+    );
+  })
+);
+
+/* ---------------- P5a 发布单（契约 §4 / B1–B11） ---------------- */
+function visibleSoftwareIdSet(req) {
+  if (hasGlobalScope(req)) return null;
+  return new Set(scopeSoftware(req, softwareRows().map((row) => ({ id: row.id }))).map((row) => row.id));
+}
+
+function assertReleaseVisible(req, id) {
+  const row = db.prepare('SELECT softwareId FROM upgradeReleases WHERE id = ?').get(Number(id));
+  if (!row) throw httpError(404, '发布单不存在', { code: 'RELEASE_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(
+      listReleases(req.query, { visibleSoftwareIds: visibleSoftwareIdSet(req) })
+    );
+  })
+);
+
+app.get(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertReleaseVisible(req, req.params.id);
+    res.json(releaseDetail(req.params.id));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    if (!Number(req.body?.softwareId)) {
+      throw httpError(400, '请选择软件与版本', { code: 'VALIDATION_ERROR' });
+    }
+    assertSoftwareVisible(req, req.body.softwareId);
+    const { actor, ctx, permissions } = p5Context(req);
+    const detail = createRelease(req.body || {}, { actor, ctx, permissions });
+    res.status(201).json(detail);
+  })
+);
+
+app.patch(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(updateRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/submit',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.status(202).json(
+      submitRelease(req.params.id, req.body || {}, {
+        actor,
+        ctx,
+        permissions,
+        actorType: ctx.actorType
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/deploy',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(deployRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollout',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rolloutRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/pause',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(pauseRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/resume',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(resumeRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollback',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:rollback');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rollbackRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(withdrawRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
   })
 );
 
@@ -8857,7 +9196,18 @@ function canViewProjectDaily(req, projectId) {
 app.get(
   '/api/daily-reports',
   route((req, res) => {
+    const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
+      ? String(req.query.scope)
+      : 'mine';
+    if (scope === 'department' && !p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
     const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
+    const canViewDept =
+      p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
+    if (scope === 'department' && !canViewDept) {
+      throw httpError(403, '你的角色没有本部门日报视图权限', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
     const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
     // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
     const authors = managed.length
@@ -8870,12 +9220,32 @@ app.get(
             .map((row) => row.name)
         )
       : null;
-    const reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+    let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+    if (scope === 'department' && canViewDept) {
+      const departmentId =
+        assertDepartmentAllowed(req, req.query.departmentId) ??
+        (req.user?.departmentId ?? null);
+      const departmentIds = departmentId ? visibleDepartmentIds(req.actor, req, departmentId) : [];
+      reports = reports.filter(
+        (report) =>
+          report.author === req.actorName ||
+          (report.departmentId && departmentIds.includes(Number(report.departmentId)))
+      );
+      // 部门视图不展示他人草稿（契约 D11）
+      reports = reports.filter((report) => report.author === req.actorName || report.status !== 'draft');
+    }
     const today = toDateStr();
     const currentDayReport =
       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
     const projects = scopeProjects(req, projectRows());
+    const departmentId = req.user?.departmentId ?? null;
+    const department = departmentId
+      ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
+      : null;
     res.json({
+      scope,
+      department,
+      canViewDept,
       reports,
       currentDayReport,
       canViewAll: canViewAll || Boolean(authors),
@@ -8902,6 +9272,57 @@ app.get(
     const coverage = projectDailyCoverage(projectId, from, to);
     if (!coverage) throw httpError(404, '项目不存在');
     res.json(coverage);
+  })
+);
+
+/** P3-D3：部门日报汇总（应报/已交/迟报/缺报），按 dataScope 只读本部门 */
+app.get(
+  '/api/daily-reports/department-summary',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
+    assertPermission(req, 'daily:viewDept');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    res.json(departmentDailySummary({ departmentId, from, to, departmentIds: visibleDepartmentIds(req.actor, req, departmentId) }));
+  })
+);
+
+/** P3-D4：部门日报导出 CSV */
+app.get(
+  '/api/daily-reports/export',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
+    assertPermission(req, 'daily:viewDept');
+    assertPermission(req, 'daily:export');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    const csv = departmentDailyCsv({
+      departmentId,
+      from,
+      to,
+      departmentIds: visibleDepartmentIds(req.actor, req, departmentId)
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="daily-reports-${from}-${to}.csv"`);
+    res.send(csv);
   })
 );
 
@@ -9010,8 +9431,17 @@ app.get(
       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
       .all(report.id)
       .map((row) => row.projectId);
+    // P3-D2：部门视图可只读查看本部门已提交日报，草稿仍只限本人
+    const deptReadable = (() => {
+      if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
+      if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
+      // B2：必须校验访问者归属，department 档不能凭被访问报表的部门Id越权
+      assertDepartmentAllowed(req, report.departmentId);
+      return true;
+    })();
     if (
       report.author !== req.actorName &&
+      !deptReadable &&
       !hasGlobalScope(req) &&
       !canViewAllDaily(req) &&
       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
@@ -9277,9 +9707,37 @@ app.post(
         db
           .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
           .get(report.id).hours;
+      // P3：提交时冻结部门、条目与进度变化快照；补交上一期写 late/makeupForPeriod
+      const submitDate = toDateStr();
+      const late = report.reportDate < submitDate;
+      const department = resolveAuthorDepartment(report.author);
+      const makeupProject = projectIds.length
+        ? db.prepare('SELECT * FROM projects WHERE id = ?').get(projectIds[0])
+        : null;
+      const makeupForPeriod = late && makeupProject
+        ? periodKeyOfDate(report.reportDate, projectCycleOf(makeupProject))
+        : '';
+      const snapshot = buildSubmittedSnapshot(
+        { ...report, status: 'submitted', submittedAt: now },
+        { department, makeupForPeriod, backfilled: false }
+      );
       db.prepare(
-        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0 WHERE id = ?"
-      ).run(now, now, totalHours, report.id);
+        `UPDATE dailyReports
+         SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0,
+             departmentId = ?, departmentNameSnapshot = ?, submittedSnapshot = ?, lateFlag = ?,
+             makeupForPeriod = ?, revision = revision + 1
+         WHERE id = ?`
+      ).run(
+        now,
+        now,
+        totalHours,
+        department?.id ?? report.departmentId ?? null,
+        department?.name ?? report.departmentNameSnapshot ?? '',
+        JSON.stringify(snapshot),
+        late ? 1 : 0,
+        makeupForPeriod,
+        report.id
+      );
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -9338,8 +9796,13 @@ app.post(
         link: `/daily-reports/${report.id}`
       }
     );
+    const submittedRow = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id);
     res.json({
-      report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
+      report: dailyReportView(submittedRow),
+      makeup: makeupHint(submittedRow),
+      department: submittedRow.departmentId
+        ? { id: Number(submittedRow.departmentId), name: submittedRow.departmentNameSnapshot || '' }
+        : null,
       effects,
       baselineChanges,
       autoCompleted: autoCompleted.map((item) => ({
@@ -9364,6 +9827,272 @@ app.delete(
   })
 );
 
+// ---------------- P3 周报（契约 §7） ----------------
+function assertWeeklyEnabled() {
+  if (!p3Flag('weekly')) throw httpError(404, '周报功能未启用', { code: 'WEEKLY_DISABLED' });
+}
+
+app.get(
+  '/api/weekly-reports/pending-confirmations',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(pendingConfirmations({ id: req.user?.id ?? null, name: req.actorName }));
+  })
+);
+
+app.get(
+  '/api/weekly-reports/runs',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:admin');
+    res.json(
+      listWeeklyRuns({
+        status: req.query.status,
+        periodKey: req.query.periodKey,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const scope = String(req.query.scope || 'mine');
+    if (scope === 'department') assertPermission(req, 'weekly:viewDept');
+    const actor = {
+      ...(req.actor || {}),
+      id: req.user?.id ?? req.actor?.id ?? null,
+      name: req.actorName,
+      departmentId: req.user?.departmentId ?? req.actor?.departmentId ?? null
+    };
+    res.json(
+      listWeeklyReports(actor, {
+        scope,
+        projectId: req.query.projectId,
+        departmentId: req.query.departmentId,
+        periodKey: req.query.periodKey,
+        status: req.query.status,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id/export',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const format = String(req.query.format || 'md').toLowerCase() === 'csv' ? 'csv' : 'md';
+    const result = exportWeeklyReport(req.params.id, format, { req });
+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
+    res.send(result.content);
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(weeklyReportDetail(req.params.id, { revision: req.query.revision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/generate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const body = req.body || {};
+    if (body.projectId) {
+      try {
+        return res.json(
+          generateWeeklyReport({
+            projectId: body.projectId,
+            periodKey: body.periodKey,
+            periodStart: body.periodStart,
+            trigger: 'manual',
+            generatedBy: 'manual',
+            req
+          })
+        );
+      } catch (error) {
+        if (error.status) throw error;
+        throw httpError(500, `周报生成失败：${error.message}`, { code: 'WEEKLY_GENERATION_FAILED' });
+      }
+    }
+    assertPermission(req, 'weekly:admin');
+    const today = toDateStr();
+    const projects = db
+      .prepare("SELECT * FROM projects WHERE status IN ('in_progress', 'on_hold') ORDER BY id LIMIT 200")
+      .all();
+    const results = projects.map((project) => {
+      try {
+        const outcome = generateWeeklyReport({
+          projectId: project.id,
+          periodKey: body.periodKey,
+          periodStart: body.periodStart,
+          trigger: 'manual',
+          generatedBy: 'manual',
+          req
+        });
+        return { projectId: project.id, result: outcome.result, reportId: outcome.report?.id };
+      } catch (error) {
+        return { projectId: project.id, result: 'failed', error: error.message, code: error.code };
+      }
+    });
+    return res.json({ date: today, results });
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/regenerate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      regenerateWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.patch(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateWeeklyNarrative(req.params.id, {
+        summary: req.body?.summary,
+        nextPlan: req.body?.nextPlan,
+        risksNarrative: req.body?.risksNarrative,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/publish',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(publishWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/confirm',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(confirmWeeklyReport(req.params.id, { revision: req.body?.revision, note: req.body?.note, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/object',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      objectWeeklyReport(req.params.id, {
+        revision: req.body?.revision,
+        itemId: req.body?.itemId,
+        reason: req.body?.reason,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/objections/:objectionId/resolve',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      resolveWeeklyObjection(req.params.id, req.params.objectionId, {
+        status: req.body?.status,
+        resolution: req.body?.resolution,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/lock',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(lockWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/reopen',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      reopenWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        regenerate: Boolean(req.body?.regenerate),
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/remind',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(remindWeeklyReport(req.params.id, { req }));
+  })
+);
+
+app.put(
+  '/api/projects/:id/report-cycle',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateProjectReportCycle(req.params.id, {
+        cycle: req.body?.cycle,
+        anchorDate: req.body?.anchorDate,
+        expectedVersion: req.body?.expectedVersion,
+        req
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/projects/:id/report-periods',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const count = Number(req.query.count) || 6;
+    res.json({ periods: projectReportPeriods(req.params.id, count), switches: p3Switches() });
+  })
+);
+
 app.get('/api/dashboard/range', (req, res) => {
   res.json({
     weekStart: startOfWeek(),
@@ -9371,6 +10100,135 @@ app.get('/api/dashboard/range', (req, res) => {
     rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
   });
 });
+
+// ---------------- P4a 我的工作（契约 §8） ----------------
+// 开关关闭时整组接口 404，前端回旧工作台；数据保留，重新开启继续生效。
+app.use(['/api/workbench', '/api/work-items'], (req, res, next) => {
+  if (p4Flag('workbench')) return next();
+  next(httpError(404, '工作台未启用', { code: 'WORKBENCH_DISABLED' }));
+});
+
+function workbenchActor(req) {
+  // req.actor 是展示视图，不含 userId；个人状态按 systemUsers.id 归属
+  return { ...(req.actor || {}), id: req.user?.id ?? null };
+}
+
+function workbenchScopeOf(req) {
+  const scope = ['self', 'team', 'department'].includes(String(req.query.scope))
+    ? String(req.query.scope)
+    : 'self';
+  if (scope === 'self') return scope;
+  if (!p4Flag('manager_view')) {
+    throw httpError(403, '团队工作台未启用', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  assertPermission(req, 'workbench:viewTeam');
+  const dataScope = req.actor?.dataScope;
+  if (!['department', 'departmentAndSub', 'all'].includes(dataScope)) {
+    throw httpError(403, '当前数据范围不能查看团队工作台', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  return scope;
+}
+
+app.get(
+  '/api/workbench',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    const view = String(req.query.view) === 'list' ? 'list' : 'quadrants';
+    const payload = workbenchPayload(workbenchActor(req), { scope, view, manager: workbenchActor(req) });
+    // P5a：升级计数单独挂在 counts 之外，保持 P4「total = 四象限之和 = 来源之和」不变量
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
+  })
+);
+
+app.get(
+  '/api/workbench/sources',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(sourcesPayload(workbenchActor(req)));
+  })
+);
+
+app.get(
+  '/api/work-items/counts',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    const payload = countsPayload(workbenchActor(req), { scope, manager: workbenchActor(req) });
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
+  })
+);
+
+app.get(
+  '/api/work-items/history',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const requested = Number(req.query.userId);
+    if (Number.isInteger(requested) && requested > 0 && requested !== Number(req.user?.id)) {
+      assertPermission(req, 'workbench:admin');
+    }
+    res.json(
+      workItemHistory(workbenchActor(req), {
+        state: req.query.state,
+        from: req.query.from,
+        to: req.query.to,
+        page: req.query.page,
+        size: req.query.size,
+        userId: Number.isInteger(requested) && requested > 0 ? requested : null
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/work-items',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(listWorkItems(workbenchActor(req), req.query));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/snooze',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(snoozeItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/done',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(doneItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/restore',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(restoreItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.patch(
+  '/api/work-items/:key/state',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(patchItemState(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/batch',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(batchItems(workbenchActor(req), req.body || {}, req));
+  })
+);
 
 // ---------------- Team (团队管理) ----------------
 function teamMemberNames() {
@@ -9840,12 +10698,24 @@ function sessionPayload(req) {
     permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
     permissionsVersion,
     menus: menusFor(req.user),
-    // P2 分阶段开关：关闭时前端同步隐藏入口（P2d 评审）
+    // P2/P3 分阶段开关：关闭时前端同步隐藏入口（P2d/P3 UI 评审）
+    // weekly 与 deptDaily 相互独立：只关一个时另一个入口与页签仍可用
     features: {
       state: p2Flag('state'),
       board: p2Flag('board'),
       trace: p2Flag('trace'),
-      milestone: p2Flag('milestone')
+      milestone: p2Flag('milestone'),
+      weekly: p3Flag('weekly'),
+      deptDaily: p3Flag('dept_daily'),
+      // P4a：工作台开关随会话下发，前端 P4b 据此决定入口与只读态
+      workbench: p4Flag('workbench'),
+      workbenchState: p4Flag('state'),
+      managerView: p4Flag('manager_view'),
+      mergeInbox: p4Flag('merge_inbox'),
+      // P5a：制品与发布开关随会话下发，前端据此隐藏入口
+      upgradeArtifact: p5Flag('artifact'),
+      upgradeRelease: p5Flag('release'),
+      upgradeGateMode: p5GateMode()
     },
     auth: {
       mode: req.authMode,
@@ -10445,6 +11315,7 @@ startAlertScheduler();
 startSessionCleanup();
 startApprovalScheduler();
 startNotificationOutboxScheduler();
+startWeeklyScheduler();
 ensureServiceToken();
 
 app.listen(PORT, () => {

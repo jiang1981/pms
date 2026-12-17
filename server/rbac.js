@@ -45,12 +45,48 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'upgrade',
+    label: '上位机升级',
+    hint: '升级制品、发布单与灰度',
+    permissions: [
+      { key: 'upgrade:view', label: '查看升级', hint: '查看制品、发布单与通道指针' },
+      { key: 'upgrade:artifact', label: '维护制品', hint: '上传、校验与删除升级制品' },
+      { key: 'upgrade:release', label: '发布升级', hint: '创建、提交、部署、放量与暂停发布' },
+      { key: 'upgrade:rollback', label: '回滚版本', hint: '把通道回滚到曾审批通过的制品' },
+      { key: 'upgrade:device', label: '管理升级设备', hint: '注册设备、签发与吊销设备令牌（P5b）' },
+      { key: 'upgrade:override_gate', label: '项目门禁例外', hint: '在“任务全验收、仅差结项”时允许发布例外' }
+    ]
+  },
+  {
     key: 'daily',
     label: '日报管理',
     hint: '日报草稿、提交与团队汇总',
     permissions: [
       { key: 'daily:write', label: '编写日报', hint: '生成草稿并关联项目任务进展' },
-      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' }
+      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' },
+      { key: 'daily:viewDept', label: '查看本部门日报', hint: '按数据范围只读本部门全员日报与汇总' },
+      { key: 'daily:export', label: '导出部门日报', hint: '导出本部门日报 CSV（不含绩效字段）' }
+    ]
+  },
+  {
+    key: 'weekly',
+    label: '周报管理',
+    hint: '周报生成、确认、锁定与部门视图',
+    permissions: [
+      { key: 'weekly:view', label: '查看周报', hint: '按数据范围查看参与项目的周报' },
+      { key: 'weekly:viewDept', label: '查看本部门周报', hint: '查看本部门非草稿周报并可导出' },
+      { key: 'weekly:manage', label: '管理周报', hint: '发布、重生成、锁定与催办（项目负责人默认具备）' },
+      { key: 'weekly:admin', label: '周报运维', hint: '跨项目锁定/重开与生成运行记录' }
+    ]
+  },
+  {
+    key: 'workbench',
+    label: '我的工作',
+    hint: '统一待办、四象限与个人处理状态',
+    permissions: [
+      { key: 'workbench:view', label: '进入我的工作', hint: '查看四象限并稍后、完成、移动自己的待办' },
+      { key: 'workbench:viewTeam', label: '查看团队工作台', hint: '按部门范围只读查看成员待办与逾期分布' },
+      { key: 'workbench:admin', label: '工作台运维', hint: '查看全员完成历史与工作台审计' }
     ]
   },
   {
@@ -183,6 +219,12 @@ export const BUILTIN_ROLES = [
       'software:release',
       'daily:write',
       'daily:viewAll',
+      'daily:viewDept',
+      'daily:export',
+      'weekly:view',
+      'weekly:viewDept',
+      'workbench:view',
+      'workbench:viewTeam',
       'team:view',
       'board:view',
       'team:members'
@@ -204,7 +246,9 @@ export const BUILTIN_ROLES = [
       'issue:update',
       'software:version',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -220,7 +264,9 @@ export const BUILTIN_ROLES = [
       'issue:create',
       'issue:update',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -228,7 +274,7 @@ export const BUILTIN_ROLES = [
     label: '游客',
     dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
-    permissions: ['requirement:create', 'issue:create']
+    permissions: ['requirement:create', 'issue:create', 'weekly:view', 'workbench:view']
   },
   {
     key: 'admin',

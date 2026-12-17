@@ -35,6 +35,9 @@ import { P1_SCHEMA_VERSIONS, runP1Migrations } from './p1-migration.js';
 import { runP2bMigrations } from './p2b-migration.js';
 import { runP2cMigrations } from './p2c-migration.js';
 import { runP2dMigrations } from './p2d-migration.js';
+import { P3_SCHEMA_VERSIONS, runP3Migrations } from './p3-migration.js';
+import { P4_SCHEMA_VERSIONS, runP4Migrations } from './p4-migration.js';
+import { P5_SCHEMA_VERSIONS, runP5Migrations } from './p5-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -2229,7 +2232,11 @@ function migrateDailyReports() {
   const hasWeekly = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weeklyReports'")
     .get();
-  if (hasWeekly) {
+  // P3 已重建周报五表：新表带 periodKey 列，不能再按旧兼容层删除
+  const weeklyColumns = hasWeekly
+    ? db.prepare('PRAGMA table_info(weeklyReports)').all().map((column) => column.name)
+    : [];
+  if (hasWeekly && !weeklyColumns.includes('periodKey')) {
     const rowCount = db.prepare('SELECT COUNT(*) AS count FROM weeklyReports').get().count;
     const indexRows = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'weeklyReports'")
@@ -3185,7 +3192,10 @@ const P0_SCHEMA_VERSIONS = {
   p0a: '2026.12.p0a.2',
   'p0a.mcp': '2026.12.p0a.mcp.2',
   p0b: '2026.12.p0b',
-  ...P1_SCHEMA_VERSIONS
+  ...P1_SCHEMA_VERSIONS,
+  ...P3_SCHEMA_VERSIONS,
+  ...P4_SCHEMA_VERSIONS,
+  ...P5_SCHEMA_VERSIONS
 };
 
 /** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
@@ -3291,6 +3301,12 @@ function runP0Migrations() {
     runP2cMigrations();
     // P2d：可追溯链路关系表、Issue 关联列与历史回填（只增表/列，幂等）
     runP2dMigrations();
+    // P3：周报五表、日报部门快照、项目周期与周报模板（只增表/列，幂等）
+    runP3Migrations();
+    // P4a：工作台个人状态表、配置与权限码（只增表/配置，幂等）
+    runP4Migrations();
+    // P5a：制品、发布单、通道指针与升级事件（只增表/配置，幂等）
+    runP5Migrations();
     db.exec('COMMIT');
   } catch (error) {
     try {

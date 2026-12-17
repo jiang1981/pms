@@ -976,15 +976,95 @@ const ADAPTERS = {
   },
   upgradeRelease: {
     load(bizId) {
-      // P1 只登记定义与表结构，上位机发布单在 P5 建表
-      return { id: Number(bizId), projectId: null, departmentId: null, code: '', title: '上位机发布' };
+      const row = db.prepare('SELECT * FROM upgradeReleases WHERE id = ?').get(Number(bizId));
+      if (!row) throw fail(404, 'NOT_FOUND', '发布单不存在');
+      const software = db
+        .prepare('SELECT id, name, code, owner FROM controlSoftware WHERE id = ?')
+        .get(row.softwareId);
+      const version = db
+        .prepare('SELECT version, projectId FROM softwareVersions WHERE id = ?')
+        .get(row.versionId);
+      const projectId = row.projectId ?? version?.projectId ?? null;
+      const project = projectId
+        ? db.prepare('SELECT departmentId FROM projects WHERE id = ?').get(projectId)
+        : null;
+      return {
+        ...row,
+        projectId,
+        departmentId: project?.departmentId ?? null,
+        code: row.code,
+        title: `${software?.name || ''} ${version?.version || ''}`.trim(),
+        softwareName: software?.name || ''
+      };
     },
-    onApproved() {},
-    onRejected() {},
-    onWithdrawn() {},
-    onCancelled() {},
-    link() {
-      return '/software';
+    onApproved(instance, biz) {
+      // 审批通过：冻结通道/平台/灰度上限（契约 §4.5）
+      const snapshot = safeJson(biz.approvalSnapshot, {});
+      const days = Number(
+        db.prepare("SELECT value FROM appConfig WHERE key = 'upgradeApprovalExpiresDays'").get()?.value || 7
+      ) || 7;
+      const stamp = nowIso();
+      db.prepare(
+        `UPDATE upgradeReleases SET status = 'approved', approvedMaxPercent = ?, approvalExpiresAt = ?,
+           updatedAt = ? WHERE id = ? AND status = 'pending_approval'`
+      ).run(
+        Math.min(100, Math.max(1, Number(snapshot.maxPercent) || biz.approvedMaxPercent || 100)),
+        new Date(Date.now() + days * 86400000).toISOString(),
+        stamp,
+        biz.id
+      );
+      insertUpgradeEvent({
+        entityType: 'release',
+        entityId: biz.id,
+        type: 'release.approved',
+        actor: instance.finishedBy || 'system',
+        payload: { instanceId: instance.id, approvedMaxPercent: snapshot.maxPercent }
+      });
+    },
+    onRejected(instance, biz, node, note) {
+      const stamp = nowIso();
+      db.prepare(
+        `UPDATE upgradeReleases SET status = 'rejected', statusReason = ?, updatedAt = ?
+         WHERE id = ? AND status = 'pending_approval'`
+      ).run(String(note || '审批驳回').slice(0, 500), stamp, biz.id);
+      insertUpgradeEvent({
+        entityType: 'release',
+        entityId: biz.id,
+        type: 'release.rejected',
+        actor: instance.finishedBy || 'system',
+        payload: { instanceId: instance.id, nodeId: node?.id ?? null, note: note || '' }
+      });
+    },
+    onWithdrawn(instance, biz, reason) {
+      const stamp = nowIso();
+      db.prepare(
+        `UPDATE upgradeReleases SET status = 'withdrawn', statusReason = ?, updatedAt = ?
+         WHERE id = ? AND status IN ('pending_approval', 'approved')`
+      ).run(String(reason || '审批撤回').slice(0, 500), stamp, biz.id);
+      insertUpgradeEvent({
+        entityType: 'release',
+        entityId: biz.id,
+        type: 'release.withdrawn',
+        actor: instance.finishedBy || 'system',
+        payload: { instanceId: instance.id, reason: reason || '' }
+      });
+    },
+    onCancelled(instance, biz, reason) {
+      const stamp = nowIso();
+      db.prepare(
+        `UPDATE upgradeReleases SET status = 'withdrawn', statusReason = ?, updatedAt = ?
+         WHERE id = ? AND status IN ('pending_approval', 'approved')`
+      ).run(String(reason || '审批取消').slice(0, 500), stamp, biz.id);
+      insertUpgradeEvent({
+        entityType: 'release',
+        entityId: biz.id,
+        type: 'release.withdrawn',
+        actor: instance.finishedBy || 'system',
+        payload: { instanceId: instance.id, cancelled: true, reason: reason || '' }
+      });
+    },
+    link(instance, biz) {
+      return `/software/${biz.softwareId}`;
     }
   }
 };
@@ -1176,6 +1256,25 @@ function currentNodeOf(instanceId) {
        ORDER BY sequence, id LIMIT 1`
     )
     .get(instanceId);
+}
+
+/** P5：审批适配器写升级事件（与审批事务同库同事务，失败整体回滚） */
+function insertUpgradeEvent({ entityType, entityId, type, actor = 'system', payload = {} }) {
+  const exists = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'upgradeEvents' LIMIT 1")
+    .get();
+  if (!exists) return;
+  db.prepare(
+    `INSERT INTO upgradeEvents (entityType, entityId, type, actorType, actor, payload, createdAt)
+     VALUES (?, ?, ?, 'user', ?, ?, ?)`
+  ).run(
+    String(entityType),
+    Number(entityId),
+    String(type),
+    String(actor || 'system').slice(0, 120),
+    JSON.stringify(payload || {}),
+    nowIso()
+  );
 }
 
 function notifyApproval({ recipients, kind, title, body, link, actor = 'system' }) {
