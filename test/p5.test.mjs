@@ -677,6 +677,28 @@ test('P5-A3：签名 required 强制、RSA 验签通过与校验接口', async (
   );
 });
 
+test('P5-A3b：配置值带 JSON 引号时按标量解析', async () => {
+  const content = Buffer.from('P5-QUOTED-CONFIG-PATCH');
+  await execSql(`UPDATE appConfig SET value = '"required"' WHERE key = 'artifactSignatureMode'`);
+  const required = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${ids.versionId}/artifacts`, {
+    fields: { platform: 'linux-x64', artifactType: 'patch' },
+    fileName: 'pms-quoted.patch',
+    content
+  });
+  assert.equal(required.status, 400, JSON.stringify(required.json));
+  assert.equal(required.json.code, 'ARTIFACT_SIGNATURE_REQUIRED');
+
+  await execSql(`UPDATE appConfig SET value = '"none"' WHERE key = 'artifactSignatureMode'`);
+  const none = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${ids.versionId}/artifacts`, {
+    fields: { platform: 'linux-x64', artifactType: 'patch' },
+    fileName: 'pms-quoted.patch',
+    content
+  });
+  assert.equal(none.status, 201, JSON.stringify(none.json));
+
+  await execSql(`UPDATE appConfig SET value = 'optional' WHERE key = 'artifactSignatureMode'`);
+});
+
 test('P5-A4：单文件上限、配额与 413', async () => {
   await execSql("UPDATE appConfig SET value = '8' WHERE key = 'artifactMaxBytes'");
   const tooLarge = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${ids.versionId}/artifacts`, {
