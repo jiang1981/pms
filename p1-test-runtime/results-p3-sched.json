@@ -1,0 +1,80 @@
+[
+  {
+    "id": "P3-C01",
+    "area": "周期",
+    "title": "ISO 周含 53 周与双周锚点",
+    "steps": [
+      "weeklyPeriod 2026-12-31/2027-01-01",
+      "biweeklyPeriod 锚点 2027-01-04"
+    ],
+    "expected": "跨年归 2026-W53（12-28~01-03）；双周 14 天",
+    "actual": "W53=2026-W53 2026-12-28~2027-01-03; 2027-01-01=2026-W53; B1=2027-01-04~2027-01-17; B2=2027-01-18",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-S03",
+    "area": "调度",
+    "title": "09:00 截止提醒与当日去重",
+    "steps": [
+      "pending 且截止已过 runWeeklyReminders",
+      "同日再跑"
+    ],
+    "expected": "首次通知未确认人；同日 0 重复",
+    "actual": "sent=2→0; 通知=2; 事件=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-S04",
+    "area": "调度",
+    "title": "逾期 24h 升级与当日去重",
+    "steps": [
+      "截止后 25h runWeeklyEscalations",
+      "同日再跑"
+    ],
+    "expected": "stage=24 通知负责人，同日不重复",
+    "actual": "sent=1→0; 通知=1; payload={\"reportId\":37,\"periodKey\":\"2026-W46\",\"stage\":24,\"remaining\":2}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-S05",
+    "area": "调度",
+    "title": "confirmed 满 24h 自动锁定",
+    "steps": [
+      "confirmedAt 置 25h 前",
+      "runWeeklyAutoLock"
+    ],
+    "expected": "自动 locked 并写 lockedAt",
+    "actual": "result={\"locked\":1}; status=locked; lockedAt=2026-12-17T01:52:11.371Z",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-S06",
+    "area": "调度",
+    "title": "失败重试 5 分钟退避",
+    "steps": [
+      "失败 run 20 分钟前",
+      "retryFailedWeeklyRuns"
+    ],
+    "expected": "attempts+1 且重试执行（成功则不再新建 retry 行）",
+    "actual": "retried={\"retried\":1}; attempts=2; retryRuns=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-S07",
+    "area": "调度",
+    "title": "02:00–12:00 启动补跑",
+    "steps": [
+      "10:00 startupCatchup",
+      "13:00 startupCatchup"
+    ],
+    "expected": "10:00 ran=true 并入队；13:00 ran=false",
+    "actual": "10:00={\"ran\":true,\"periodKey\":null,\"results\":[{\"projectId\":4,\"periodKey\":\"2026-W50\",\"result\":\"failed\",\"error\":\"周报已进入确认流程，请先重生成或重开\"}]}; catchupRuns=1; 13:00={\"ran\":false}",
+    "status": "PASS",
+    "note": ""
+  }
+]

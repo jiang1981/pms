@@ -1,0 +1,54 @@
+[
+  {
+    "id": "P3-M01",
+    "area": "迁移",
+    "title": "P3 迁移重复启动幂等",
+    "steps": [
+      "连续启动两次",
+      "比对周报/日报/点检/schemaMeta 行数"
+    ],
+    "expected": "9 张表行数一致",
+    "actual": "一致=true; {\"weeklyReports\":8,\"weeklyReportItems\":93,\"weeklyReportConfirmations\":15,\"weeklyReportObjections\":1,\"weeklyReportRuns\":2,\"dailyReports\":3,\"dailyReportItems\":2,\"milestoneCheckpoints\":3,\"schemaMeta\":20}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-M02",
+    "area": "迁移",
+    "title": "迁移前备份可打开",
+    "steps": [
+      "integrity_check",
+      "统计表数"
+    ],
+    "expected": "ok 且表数>0",
+    "actual": "backup=pms-pre-p0-2026-12-17T01-43-53-188Z.db; integrity=ok; tables=53",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-M03",
+    "area": "迁移",
+    "title": "里程碑 confidence 回填且幂等",
+    "steps": [
+      "清空 confidence 与标记",
+      "启动两次"
+    ],
+    "expected": "全部回填 high/medium/low；第二次不重复写入",
+    "actual": "残留空值=0; values=3→3; 首次回填=3; 二次回填=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-M04",
+    "area": "迁移",
+    "title": "P3 迁移标记与表结构",
+    "steps": [
+      "schemaMeta p3.*",
+      "周报 5 表"
+    ],
+    "expected": "迁移标记存在；5 张周报表齐全",
+    "actual": "p3Keys=4; weeklyTables=5",
+    "status": "PASS",
+    "note": ""
+  }
+]

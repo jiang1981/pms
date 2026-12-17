@@ -1,0 +1,318 @@
+[
+  {
+    "id": "P3-C02",
+    "area": "周期",
+    "title": "周报周期预览与 02:00/09:00 时点",
+    "steps": [
+      "GET report-periods count=6"
+    ],
+    "expected": "6 个 7 天周期；生成 02:00、截止 09:00",
+    "actual": "200; p0=2026-W51 2026-12-14~2026-12-20; gen=2026-12-21T02:00:00+08:00; deadline=2026-12-21T09:00:00+08:00",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-C03",
+    "area": "周期",
+    "title": "双周锚点配置与版本冲突",
+    "steps": [
+      "PUT report-cycle biweekly anchor",
+      "GET periods",
+      "PUT 恢复 weekly",
+      "陈旧版本再提交"
+    ],
+    "expected": "双周 14 天与 B 键；恢复 weekly；陈旧版本 409",
+    "actual": "200 cycle=biweekly; B0=2026-B50 2026-12-07~2026-12-20; 恢复=200; stale=409 WEEKLY_REVISION_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-C04",
+    "area": "周期",
+    "title": "当前周期已生成后改口径被拒",
+    "steps": [
+      "插入当前期周报",
+      "PUT biweekly"
+    ],
+    "expected": "400 WEEKLY_CYCLE_LOCKED",
+    "actual": "400 WEEKLY_CYCLE_LOCKED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-G01",
+    "area": "生成",
+    "title": "生成 8 类章节且条目 100% 可回溯",
+    "steps": [
+      "准备 W50 源数据",
+      "POST generate projectId=4 periodKey=2026-W50"
+    ],
+    "expected": "created/draft；8 类章节齐全；每条含 link",
+    "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=20; links=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-G02",
+    "area": "生成",
+    "title": "同输入生成幂等 skipped",
+    "steps": [
+      "再次 generate 同周期"
+    ],
+    "expected": "skipped；同一 id；仅 1 行",
+    "actual": "result=skipped; id=31; rows=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-G03",
+    "area": "生成",
+    "title": "草稿源数据变化 revision+1",
+    "steps": [
+      "修改任务 21 进度",
+      "再次 generate"
+    ],
+    "expected": "regenerated；revision 2；旧版本条目保留",
+    "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=20",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-G05",
+    "area": "生成",
+    "title": "人工叙事重生成不被覆盖",
+    "steps": [
+      "PATCH 三段叙事",
+      "regenerate",
+      "GET 详情"
+    ],
+    "expected": "summary 保留；narrativeMeta.summary.source=human",
+    "actual": "patch=200; regen=200 rev=3; summary=P3T 人工结论：本周完成联调; source=human",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P01",
+    "area": "确认",
+    "title": "发布生成确认人快照",
+    "steps": [
+      "POST publish"
+    ],
+    "expected": "pending_confirm；确认人=叶子任务责任人去重（停用责任人剔除）",
+    "actual": "status=pending_confirm; confirmers=5 [陈晨,沈悦,周扬,林一,顾行]; roles={\"task_assignee\":5}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-G04",
+    "area": "生成",
+    "title": "已进入确认流程后源变化 generate 409",
+    "steps": [
+      "pending_confirm 时修改源后 generate"
+    ],
+    "expected": "409 WEEKLY_STATUS_CONFLICT",
+    "actual": "409 WEEKLY_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P02",
+    "area": "确认",
+    "title": "确认人身份与幂等",
+    "steps": [
+      "非确认人确认",
+      "陈晨确认",
+      "重复确认"
+    ],
+    "expected": "非确认人 403 WEEKLY_CONFIRM_FORBIDDEN；本人 200；重复幂等",
+    "actual": "非确认人=403 WEEKLY_CONFIRM_FORBIDDEN; 陈晨=200; 重复=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P03",
+    "area": "异议",
+    "title": "异议原因校验与确认阻断",
+    "steps": [
+      "原因过短",
+      "周扬提异议",
+      "周扬确认"
+    ],
+    "expected": "400；异议 open；本人确认 409 WEEKLY_OBJECTION_OPEN；报告仍 pending",
+    "actual": "短=400 WEEKLY_PERIOD_INVALID; 异议=200; 确认=409 WEEKLY_OBJECTION_OPEN; 状态=pending_confirm; open=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P04",
+    "area": "异议",
+    "title": "异议解决后重新确认并全员通过",
+    "steps": [
+      "其余 4 人确认",
+      "负责人 rejected 解决",
+      "周扬重新确认"
+    ],
+    "expected": "confirmed；confirmed=total",
+    "actual": "resolve=200; 周扬=200; 状态=confirmed; progress={\"total\":5,\"confirmed\":5,\"objected\":0,\"pending\":0}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P05",
+    "area": "锁定",
+    "title": "锁定后 0 可写且导出可用",
+    "steps": [
+      "confirmed 后 lock",
+      "PATCH 叙事",
+      "导出 md"
+    ],
+    "expected": "locked；PATCH 409 WEEKLY_ALREADY_LOCKED；导出 200",
+    "actual": "lock=200; 状态=locked; patch=409 WEEKLY_ALREADY_LOCKED; export=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P06",
+    "area": "重开",
+    "title": "锁定后重开 revision+1 且确认重置",
+    "steps": [
+      "POST reopen",
+      "GET 最新",
+      "GET 旧 revision"
+    ],
+    "expected": "pending_confirm revision+1；确认 0；旧版本仍 locked 可查",
+    "actual": "reopen=200; 最新 rev=4 status=pending_confirm confirmed=0; 旧=locked",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P07",
+    "area": "锁定",
+    "title": "未全员确认锁定被拒",
+    "steps": [
+      "重开后直接 lock"
+    ],
+    "expected": "409（实现为 WEEKLY_STATUS_CONFLICT；NOT_ALL 分支受状态门限制不可达）",
+    "actual": "409 WEEKLY_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P08",
+    "area": "重开",
+    "title": "非锁定/确认态重开被拒",
+    "steps": [
+      "pending_confirm 时 reopen"
+    ],
+    "expected": "409 WEEKLY_STATUS_CONFLICT",
+    "actual": "409 WEEKLY_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-P09",
+    "area": "重开",
+    "title": "重开 7 天窗口与权限",
+    "steps": [
+      "8 天前锁定报告：负责人重开",
+      "非负责人重开",
+      "管理员重开"
+    ],
+    "expected": "负责人 409；非负责人 403；管理员 200",
+    "actual": "owner=409 WEEKLY_STATUS_CONFLICT; other=403 WEEKLY_MANAGE_FORBIDDEN; admin=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-D01",
+    "area": "日报",
+    "title": "日报提交冻结部门快照",
+    "steps": [
+      "POST daily 今日",
+      "POST submit",
+      "GET 详情"
+    ],
+    "expected": "departmentId=1；submittedSnapshot 非空；lateFlag=0",
+    "actual": "create=201; submit=200; dept=1; snapshot=true; late=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-D02",
+    "area": "日报",
+    "title": "补交历史日期标记迟报与补交提示",
+    "steps": [
+      "POST daily 2026-12-10"
+    ],
+    "expected": "lateFlag=1；返回 makeup 提示",
+    "actual": "create=201; submit=200; late=1; makeup={\"isMakeup\":true,\"periodKey\":\"2026-W50\",\"weeklyReportId\":34,\"weeklyStatus\":\"pending_confirm\",\"hint\":\"已补交上一期日报；负责人可重新生成，确认进度将重置。\",\"href\":\"/reports/weekly/34\"}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-D03",
+    "area": "日报",
+    "title": "部门可见与越权",
+    "steps": [
+      "罗川部门列表/汇总",
+      "顾行部门列表",
+      "罗川跨部门汇总"
+    ],
+    "expected": "部门负责人 200；普通用户/跨部门 403",
+    "actual": "list=200 canViewDept=true; summary=200; 普通=403 DAILY_DEPT_FORBIDDEN; 跨部门=403 DEPARTMENT_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-D04",
+    "area": "日报",
+    "title": "部门日报导出与权限",
+    "steps": [
+      "罗川导出 CSV",
+      "顾行导出"
+    ],
+    "expected": "200 带 BOM；普通用户 403",
+    "actual": "export=200 bom=true; 越权=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-E01",
+    "area": "导出",
+    "title": "周报 md/csv 导出与范围",
+    "steps": [
+      "部门负责人导出 md/csv",
+      "非法格式",
+      "跨部门导出"
+    ],
+    "expected": "md/csv 200；跨部门 404",
+    "actual": "md=200; csv=200; len=1073; bad=200; cross=404 WEEKLY_NOT_FOUND",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-N01",
+    "area": "通知",
+    "title": "周报关键节点通知",
+    "steps": [
+      "统计 notifications kind=weekly.*"
+    ],
+    "expected": "确认待办/异议/异议解决/锁定/重开通知均存在",
+    "actual": "weekly.confirm_todo:25; weekly.confirmed:5; weekly.escalated:2; weekly.generated:14; weekly.objection_raised:8; weekly.objection_resolved:4; weekly.reopened:35",
+    "status": "FAIL",
+    "note": ""
+  },
+  {
+    "id": "P3-A01",
+    "area": "审计",
+    "title": "周报动作审计与动态事件",
+    "steps": [
+      "统计 audit weekly_*",
+      "统计 activity weekly.*"
+    ],
+    "expected": "7 类审计与 6 类事件齐全",
+    "actual": "audit=weekly_confirm,weekly_cycle,weekly_generate,weekly_lock,weekly_narrative,weekly_object,weekly_publish,weekly_regenerate,weekly_reopen,weekly_resolve_objection; missingAudit=无; missingAct=无",
+    "status": "PASS",
+    "note": ""
+  }
+]

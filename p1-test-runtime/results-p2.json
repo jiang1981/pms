@@ -117,7 +117,7 @@
       "GET milestones"
     ],
     "expected": "每项含 progress/leafCount，summary 存在",
-    "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":1,\"dueSoon\":0,\"nextDueDate\":\"2026-11-29\",\"nextName\":\"方案与交互设计\"}",
+    "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":1,\"dueSoon\":0,\"nextDueDate\":\"2026-11-30\",\"nextName\":\"方案与交互设计\"}",
     "status": "PASS",
     "note": ""
   },
@@ -273,7 +273,7 @@
       "查 schemaMeta p2.trace.backfill"
     ],
     "expected": "存在回填报告（计数/时间）",
-    "actual": "{\"at\":\"2026-12-16T11:02:03.877Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
+    "actual": "{\"at\":\"2026-12-17T01:43:53.712Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
     "status": "PASS",
     "note": ""
   }

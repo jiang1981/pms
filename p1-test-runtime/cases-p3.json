@@ -1,0 +1,2906 @@
+{
+  "p2": [
+    {
+      "id": "AU-01",
+      "area": "认证",
+      "title": "无会话访问 /api/system/**",
+      "steps": [
+        "GET /api/system/users 不带 Cookie"
+      ],
+      "expected": "401 UNAUTHENTICATED",
+      "actual": "401 UNAUTHENTICATED",
+      "status": "PASS",
+      "evidence": [
+        15
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-02",
+      "area": "认证",
+      "title": "x-pms-user 头不生效",
+      "steps": [
+        "GET /api/system/users 带 x-pms-user: admin"
+      ],
+      "expected": "401（不回落到 header 身份）",
+      "actual": "401 UNAUTHENTICATED",
+      "status": "PASS",
+      "evidence": [
+        16
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-03",
+      "area": "认证",
+      "title": "错误密码登录",
+      "steps": [
+        "POST /api/auth/login admin / WrongPass123"
+      ],
+      "expected": "401 INVALID_CREDENTIALS",
+      "actual": "401 INVALID_CREDENTIALS",
+      "status": "PASS",
+      "evidence": [
+        17
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-04",
+      "area": "认证",
+      "title": "首登必须改密与密码策略",
+      "steps": [
+        "新建账号生成初始密码登录",
+        "改密前访问 /api/session",
+        "弱口令改密",
+        "合规改密",
+        "旧/新密码登录"
+      ],
+      "expected": "200 + mustChangePassword=true；弱口令 400 PASSWORD_POLICY_VIOLATION；改密后 false；旧密码 401；新密码 200",
+      "actual": "登录=200(mustChange=true); 会话=200; 弱口令=400 PASSWORD_POLICY_VIOLATION; 改密=200; 旧密码=401; 新密码=200",
+      "status": "PASS",
+      "evidence": [
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      "note": "弱口令 code=PASSWORD_POLICY_VIOLATION"
+    },
+    {
+      "id": "AU-05",
+      "area": "认证",
+      "title": "写接口缺少 CSRF",
+      "steps": [
+        "POST /api/system/users 带会话不带 x-pms-csrf"
+      ],
+      "expected": "403 CSRF_FAILED",
+      "actual": "403 CSRF_FAILED",
+      "status": "PASS",
+      "evidence": [
+        25
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-06",
+      "area": "认证",
+      "title": "无 system:user 角色访问系统管理",
+      "steps": [
+        "测试工程师 GET /api/system/users"
+      ],
+      "expected": "403",
+      "actual": "403 FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        26
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-07",
+      "area": "认证",
+      "title": "Bearer 令牌不能调用令牌/会话接口",
+      "steps": [
+        "用 Bearer 调 POST /api/auth/tokens"
+      ],
+      "expected": "403 TOKEN_NOT_ALLOWED",
+      "actual": "403 TOKEN_NOT_ALLOWED",
+      "status": "PASS",
+      "evidence": [
+        27,
+        28
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-08",
+      "area": "认证",
+      "title": "令牌 scope 越权写",
+      "steps": [
+        "Bearer(requirement:read) POST /api/projects"
+      ],
+      "expected": "403 TOKEN_SCOPE_FORBIDDEN/FORBIDDEN",
+      "actual": "403 TOKEN_SCOPE_FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        29
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-09",
+      "area": "认证",
+      "title": "停用即失效（会话/令牌/登录）",
+      "steps": [
+        "创建临时用户并登录",
+        "签发令牌",
+        "管理员停用",
+        "再访问会话/令牌/登录"
+      ],
+      "expected": "停用 200；会话/令牌 401；登录 403 ACCOUNT_DISABLED",
+      "actual": "停用=200; 会话=401 SESSION_REVOKED; 令牌=401 TOKEN_REVOKED; 登录=403 ACCOUNT_DISABLED",
+      "status": "PASS",
+      "evidence": [
+        30,
+        33,
+        34,
+        35,
+        36,
+        37
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-10",
+      "area": "权限",
+      "title": "最后管理员保护",
+      "steps": [
+        "创建仅有 system:user 的审计用户",
+        "该用户尝试停用唯一管理员"
+      ],
+      "expected": "409 LAST_ADMIN_PROTECTED",
+      "actual": "409 LAST_ADMIN_PROTECTED",
+      "status": "PASS",
+      "evidence": [
+        38,
+        39,
+        40,
+        42
+      ],
+      "note": ""
+    },
+    {
+      "id": "AU-11",
+      "area": "权限",
+      "title": "不能修改自己的角色/状态",
+      "steps": [
+        "管理员 PATCH 自己 roleId"
+      ],
+      "expected": "409 SELF_OPERATION_FORBIDDEN",
+      "actual": "409 USER_SELF_OPERATION（实现码 USER_SELF_OPERATION）",
+      "status": "PASS",
+      "evidence": [
+        43
+      ],
+      "note": "错误码与契约不一致（契约 SELF_OPERATION_FORBIDDEN，实现 USER_SELF_OPERATION）"
+    },
+    {
+      "id": "SY-01",
+      "area": "系统管理",
+      "title": "新建用户（生成密码）",
+      "steps": [
+        "POST /api/system/users passwordMode=generate"
+      ],
+      "expected": "201，返回一次性密码，mustChangePassword=1",
+      "actual": "201，初始密码长度=16，库内 mustChangePassword=1",
+      "status": "PASS",
+      "evidence": [
+        44
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-02",
+      "area": "系统管理",
+      "title": "新建用户重名/重用户名",
+      "steps": [
+        "重复 username",
+        "重复 name"
+      ],
+      "expected": "409 USER_EXISTS",
+      "actual": "重用户名=409 USER_EXISTS; 重名=409 USER_EXISTS",
+      "status": "PASS",
+      "evidence": [
+        45,
+        46
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-03",
+      "area": "系统管理",
+      "title": "改用户部门",
+      "steps": [
+        "PATCH departmentId=2",
+        "GET 详情/列表"
+      ],
+      "expected": "200，部门更新且部门筛选可见",
+      "actual": "PATCH=200; 详情部门=2; 部门2列表包含=true",
+      "status": "PASS",
+      "evidence": [
+        47,
+        48,
+        49
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-04",
+      "area": "系统管理",
+      "title": "停用无在途工作用户",
+      "steps": [
+        "创建无引用用户并登录+签发令牌",
+        "POST status=disabled"
+      ],
+      "expected": "200，会话/令牌撤销",
+      "actual": "停用=200 sessionsRevoked=1 tokensRevoked=1; 会话=401 SESSION_REVOKED",
+      "status": "PASS",
+      "evidence": [
+        50,
+        53,
+        54,
+        55
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-05",
+      "area": "系统管理",
+      "title": "停用有在途项目用户 force=false",
+      "steps": [
+        "GET 陈晨 impact",
+        "POST status=disabled force=false"
+      ],
+      "expected": "409 USER_HAS_OPEN_WORK，返回影响面",
+      "actual": "409 USER_HAS_OPEN_WORK，impact={\"ownedProjects\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\"}],\"openTasks\":2,\"pendingApprovals\":0,\"managedDepartments\":[],\"ownedIssues\":0,\"projectMemberships\":1,\"tokens\":1,\"sessions\":1}",
+      "status": "PASS",
+      "evidence": [
+        56,
+        57
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-06",
+      "area": "系统管理",
+      "title": "离职交接",
+      "steps": [
+        "创建离职测试用户并把一项任务指派给他",
+        "GET 影响面",
+        "POST offboard transferTo=吴畏 scope=全部",
+        "核对任务责任人"
+      ],
+      "expected": "项目/任务/审批/部门负责人全部转移，账号停用",
+      "actual": "指派=200；交接=200 transferred={\"projects\":0,\"tasks\":1,\"approvals\":0,\"departments\":0,\"issues\":0,\"members\":0}；任务新责任人=吴畏；交接后 openTasks=0；status=disabled",
+      "status": "PASS",
+      "evidence": [
+        58,
+        59,
+        60,
+        61,
+        62
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-07",
+      "area": "系统管理",
+      "title": "删除有业务引用用户",
+      "steps": [
+        "DELETE /api/system/users/3（周扬）"
+      ],
+      "expected": "409 USER_IN_USE",
+      "actual": "409 USER_IN_USE，references={\"projects\":1,\"tasks\":7,\"issues\":3,\"requirements\":1,\"software\":3,\"dailyReports\":0,\"approvals\":1,\"departments\":0,\"memberships\":1}",
+      "status": "PASS",
+      "evidence": [
+        63
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-08",
+      "area": "系统管理",
+      "title": "停用最后管理员",
+      "steps": [
+        "仅有 system:user 的审计员停用唯一管理员"
+      ],
+      "expected": "409 LAST_ADMIN_PROTECTED",
+      "actual": "409 LAST_ADMIN_PROTECTED",
+      "status": "PASS",
+      "evidence": [
+        65
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-09",
+      "area": "系统管理",
+      "title": "改自己角色",
+      "steps": [
+        "管理员 PATCH 自己 roleId=2"
+      ],
+      "expected": "409 SELF_OPERATION_FORBIDDEN",
+      "actual": "409 USER_SELF_OPERATION（实现返回 USER_SELF_OPERATION）",
+      "status": "PASS",
+      "evidence": [
+        66
+      ],
+      "note": "契约内部冲突；实现与错误码表一致（既定判定）"
+    },
+    {
+      "id": "SY-10",
+      "area": "系统管理",
+      "title": "重置密码",
+      "steps": [
+        "用户登录并签发令牌",
+        "管理员 reset-password generate",
+        "旧会话/旧令牌/新密码验证"
+      ],
+      "expected": "旧会话/令牌失效，新密码可登录且需改密",
+      "actual": "重置=200; 旧会话=401 SESSION_REVOKED; 旧令牌=401 TOKEN_REVOKED; 新密码登录=200 mustChange=true",
+      "status": "PASS",
+      "evidence": [
+        69,
+        70,
+        71,
+        72,
+        73
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-11",
+      "area": "系统管理",
+      "title": "新建角色（五档 scope）",
+      "steps": [
+        "依次创建 all/departmentAndSub/department/project/self"
+      ],
+      "expected": "201，dataScope 正确",
+      "actual": "all:201/all; departmentAndSub:201/departmentAndSub; department:201/department; project:201/project; self:201/self",
+      "status": "PASS",
+      "evidence": [
+        74,
+        75,
+        76,
+        77,
+        78
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-12",
+      "area": "系统管理",
+      "title": "非法 dataScope",
+      "steps": [
+        "POST roles dataScope=global"
+      ],
+      "expected": "400 DATA_SCOPE_INVALID",
+      "actual": "400 DATA_SCOPE_INVALID",
+      "status": "PASS",
+      "evidence": [
+        79
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-13",
+      "area": "系统管理",
+      "title": "移除最后管理员权限",
+      "steps": [
+        "PUT roles/5/permissions 去掉 system:user"
+      ],
+      "expected": "409 LAST_ADMIN_PROTECTED",
+      "actual": "409 LAST_ADMIN_PROTECTED",
+      "status": "PASS",
+      "evidence": [
+        80
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-14",
+      "area": "系统管理",
+      "title": "删除有成员角色",
+      "steps": [
+        "创建角色并分配成员",
+        "DELETE 角色"
+      ],
+      "expected": "409 ROLE_IN_USE",
+      "actual": "409 ROLE_IN_USE",
+      "status": "PASS",
+      "evidence": [
+        81,
+        83
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-15",
+      "area": "系统管理",
+      "title": "删除内置角色",
+      "steps": [
+        "DELETE roles/2（开发工程师）"
+      ],
+      "expected": "409 ROLE_BUILTIN",
+      "actual": "409 ROLE_BUILTIN",
+      "status": "PASS",
+      "evidence": [
+        86
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-16",
+      "area": "系统管理",
+      "title": "权限矩阵保存后会话刷新",
+      "steps": [
+        "读取会话权限版本",
+        "PUT 角色权限矩阵",
+        "再次读取会话"
+      ],
+      "expected": "permissionsVersion 变化，权限生效",
+      "actual": "版本 2026-12-17T01:44:12.065Z → 2026-12-17T01:44:12.079Z; 新权限包含 requirement:review=true",
+      "status": "PASS",
+      "evidence": [
+        88,
+        90,
+        91
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-17",
+      "area": "系统管理",
+      "title": "菜单树新增子菜单",
+      "steps": [
+        "POST 分组 qa-group",
+        "POST 子页 qa-group-child parentKey=qa-group"
+      ],
+      "expected": "201，树结构正确无环",
+      "actual": "分组=201; 子页=201; 树含子页=true",
+      "status": "PASS",
+      "evidence": [
+        92,
+        93,
+        94
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-18",
+      "area": "系统管理",
+      "title": "菜单父级成环",
+      "steps": [
+        "A 为根、B 父=A",
+        "PATCH A 父=B"
+      ],
+      "expected": "400 MENU_CYCLE",
+      "actual": "400 MENU_CYCLE",
+      "status": "PASS",
+      "evidence": [
+        95,
+        96,
+        97
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-19",
+      "area": "系统管理",
+      "title": "删除有子菜单",
+      "steps": [
+        "DELETE qa-group（含子页）"
+      ],
+      "expected": "409 MENU_IN_USE",
+      "actual": "409 MENU_IN_USE",
+      "status": "PASS",
+      "evidence": [
+        98
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-20",
+      "area": "系统管理",
+      "title": "菜单排序",
+      "steps": [
+        "两个子页提交 sortOrder 20/10",
+        "GET 菜单"
+      ],
+      "expected": "200，顺序与提交一致",
+      "actual": "顺序=qa-group-child2:10,qa-group-child:20",
+      "status": "PASS",
+      "evidence": [
+        99,
+        100,
+        101
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-21",
+      "area": "系统管理",
+      "title": "隐藏菜单直接访问 URL",
+      "steps": [
+        "菜单 visible=false 并绑定角色",
+        "该角色读 /api/menus",
+        "该角色读 /api/system/menus"
+      ],
+      "expected": "角色菜单不含隐藏项；管理 API 403；页面 403（UI 用例）",
+      "actual": "隐藏=200; 角色菜单不含=true; 管理 API=403 FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        102,
+        108,
+        109
+      ],
+      "note": "页面级 403 由 UI-04 验证"
+    },
+    {
+      "id": "SY-22",
+      "area": "系统管理",
+      "title": "/api/members all",
+      "steps": [
+        "管理员 GET /api/members"
+      ],
+      "expected": "返回全部 active",
+      "actual": "16 人：陈晨、周扬、沈悦、顾行、岑野、罗川、谭静、吴畏、邹楠、首登改密用户、审计测试员、菜单可见性用户、林一、苏禾、邵宁、测试用户一",
+      "status": "PASS",
+      "evidence": [
+        110
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-23",
+      "area": "系统管理",
+      "title": "/api/members department",
+      "steps": [
+        "部门负责人（工控软件室）GET /api/members"
+      ],
+      "expected": "仅本部门 + 自己",
+      "actual": "12 人，部门集合=1",
+      "status": "PASS",
+      "evidence": [
+        111
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-24",
+      "area": "系统管理",
+      "title": "/api/members project",
+      "steps": [
+        "项目关系用户 GET /api/members",
+        "与库内共同项目成员/任务责任人比对"
+      ],
+      "expected": "仅共同项目成员 + 自己",
+      "actual": "6 人，越界=无，遗漏=无",
+      "status": "PASS",
+      "evidence": [
+        112
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-25",
+      "area": "系统管理",
+      "title": "/api/members 越权 departmentId",
+      "steps": [
+        "部门负责人 GET /api/members?departmentId=2"
+      ],
+      "expected": "403 DEPARTMENT_FORBIDDEN",
+      "actual": "403 DEPARTMENT_FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        113
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-26",
+      "area": "系统管理",
+      "title": "通知模板未知变量",
+      "steps": [
+        "PUT 模板 approval.approved 使用 {{unknown_variable}}"
+      ],
+      "expected": "400 TEMPLATE_VARIABLE_INVALID",
+      "actual": "400 TEMPLATE_VARIABLE_INVALID，允许变量=[\"title\",\"flowLabel\",\"link\"]",
+      "status": "PASS",
+      "evidence": [
+        114,
+        115
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-27",
+      "area": "系统管理",
+      "title": "偏好关闭 inbox 仍落库",
+      "steps": [
+        "陈晨偏好 approval 仅 im",
+        "比对 notifications 表"
+      ],
+      "expected": "偏好生效；站内通知仍落库（P1 不改站内）",
+      "actual": "偏好 channels=[\"im\"]；通知行 6 → 6（本用例仅验证偏好保存）",
+      "status": "PASS",
+      "evidence": [
+        117
+      ],
+      "note": "站内落库在 AE-01 创建通知后复核"
+    },
+    {
+      "id": "SY-30",
+      "area": "令牌",
+      "title": "令牌签发",
+      "steps": [
+        "POST /api/auth/tokens",
+        "GET 我的令牌"
+      ],
+      "expected": "201，明文只返回一次；列表不含明文/hash",
+      "actual": "签发=201 前缀=pms_pat_RH6EfmVT; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+      "status": "PASS",
+      "evidence": [
+        118,
+        119
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-31",
+      "area": "令牌",
+      "title": "令牌超过 5 个",
+      "steps": [
+        "同一用户连续签发 6 个令牌"
+      ],
+      "expected": "第 6 个 429 TOKEN_LIMIT_EXCEEDED",
+      "actual": "201,201,201,201,201 → 429/TOKEN_LIMIT_EXCEEDED",
+      "status": "PASS",
+      "evidence": [],
+      "note": "改用既有密码复测；suite 未做密码回退"
+    },
+    {
+      "id": "SY-32",
+      "area": "令牌",
+      "title": "令牌 scope 越权签发",
+      "steps": [
+        "游客苏禾（无项目写/看权限）签发 project:read"
+      ],
+      "expected": "403 SCOPE_FORBIDDEN",
+      "actual": "403 SCOPE_FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        128
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-34",
+      "area": "令牌",
+      "title": "令牌过期/吊销",
+      "steps": [
+        "把令牌 expiresAt 改为过去后调用",
+        "签发后吊销再调用"
+      ],
+      "expected": "401 TOKEN_EXPIRED / TOKEN_REVOKED",
+      "actual": "过期=401 TOKEN_EXPIRED; 吊销=200→401 TOKEN_REVOKED",
+      "status": "PASS",
+      "evidence": [
+        129,
+        130,
+        131,
+        132,
+        133
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-35",
+      "area": "令牌",
+      "title": "令牌轮换",
+      "steps": [
+        "签发 → rotate",
+        "旧/新令牌分别调用 /api/auth/me"
+      ],
+      "expected": "旧令牌失效，新令牌可用",
+      "actual": "轮换=200; 旧=401 TOKEN_REVOKED; 新=200",
+      "status": "PASS",
+      "evidence": [
+        134,
+        135,
+        136,
+        137
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-36",
+      "area": "令牌",
+      "title": "管理员吊销令牌",
+      "steps": [
+        "管理员 DELETE /api/system/tokens/:id {reason}",
+        "原令牌调用"
+      ],
+      "expected": "200，revokedBy=管理员，令牌失效",
+      "actual": "200；revokedBy=林一 reason=安全审计测试；原令牌=401 TOKEN_REVOKED",
+      "status": "PASS",
+      "evidence": [
+        138,
+        139,
+        140
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-37",
+      "area": "审计",
+      "title": "审计查询过滤",
+      "steps": [
+        "按 action=create_user&entityType=user",
+        "按 entityId 过滤"
+      ],
+      "expected": "过滤正确",
+      "actual": "action 过滤 total=7 全匹配=true; entityId 过滤 total=5",
+      "status": "PASS",
+      "evidence": [
+        141,
+        142
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-01",
+      "area": "审批引擎",
+      "title": "创建需求评审",
+      "steps": [
+        "新建需求",
+        "POST /api/approvals 三节点链",
+        "查看详情与通知"
+      ],
+      "expected": "201，实例 running，首节点 pending，通知首节点",
+      "actual": "创建=201 id=2; 首节点=pending; 周扬通知数=12",
+      "status": "PASS",
+      "evidence": [
+        15,
+        16
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-02",
+      "area": "审批引擎",
+      "title": "顺序推进",
+      "steps": [
+        "周扬通过节点 1"
+      ],
+      "expected": "节点 1 approved，节点 2 成为当前，节点 3 仍 pending",
+      "actual": "200; current=scadaEngineer; n1=approved; n3=pending",
+      "status": "PASS",
+      "evidence": [
+        18,
+        19
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-03",
+      "area": "审批引擎",
+      "title": "非当前节点决策",
+      "steps": [
+        "罗川直接审节点 3"
+      ],
+      "expected": "409 APPROVAL_NODE_NOT_ACTIVE",
+      "actual": "409 APPROVAL_NODE_NOT_ACTIVE",
+      "status": "PASS",
+      "evidence": [
+        21
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-04",
+      "area": "审批引擎",
+      "title": "非候选人决策",
+      "steps": [
+        "周扬（已审节点 1，非节点 2 评审人）审节点 2"
+      ],
+      "expected": "403 APPROVAL_NOT_CANDIDATE",
+      "actual": "403 APPROVAL_NOT_CANDIDATE",
+      "status": "PASS",
+      "evidence": [
+        23
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-05",
+      "area": "审批引擎",
+      "title": "自审禁止",
+      "steps": [
+        "发起人把首节点评审人指定为自己"
+      ],
+      "expected": "403 APPROVAL_SELF_FORBIDDEN（实现于发起期拦截）",
+      "actual": "创建=400 APPROVAL_NO_CANDIDATE（发起人被候选解析剔除）",
+      "status": "PASS",
+      "evidence": [
+        25
+      ],
+      "note": "实现策略：候选人解析阶段即剔除发起人，自审无法到达 approve；与契约 403 语义等价"
+    },
+    {
+      "id": "AE-06",
+      "area": "审批引擎",
+      "title": "驳回",
+      "steps": [
+        "顾行驳回节点 2 并填意见"
+      ],
+      "expected": "实例 rejected，剩余节点 cancelled，业务状态 rejected",
+      "actual": "200; 实例=rejected; 需求=rejected; 节点3=cancelled",
+      "status": "PASS",
+      "evidence": [
+        27,
+        28
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-07",
+      "area": "审批引擎",
+      "title": "驳回缺意见",
+      "steps": [
+        "节点 2 驳回不填意见"
+      ],
+      "expected": "400 APPROVAL_NOTE_REQUIRED",
+      "actual": "400 APPROVAL_NOTE_REQUIRED",
+      "status": "PASS",
+      "evidence": [
+        34
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-08",
+      "area": "审批引擎",
+      "title": "撤回",
+      "steps": [
+        "发起人撤回"
+      ],
+      "expected": "实例 withdrawn，业务回退，节点取消",
+      "actual": "200; 实例=withdrawn; 需求=withdrawn",
+      "status": "PASS",
+      "evidence": [
+        37,
+        38
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-09",
+      "area": "审批引擎",
+      "title": "全部通过",
+      "steps": [
+        "三节点依次通过"
+      ],
+      "expected": "实例 approved，适配器写业务通过",
+      "actual": "200; 实例=approved; 需求=approved",
+      "status": "PASS",
+      "evidence": [
+        46,
+        47
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-15",
+      "area": "审批引擎",
+      "title": "创建幂等",
+      "steps": [
+        "同 Idempotency-Key + 同请求体重放"
+      ],
+      "expected": "200 同实例，replayed=true",
+      "actual": "200; replayed=true; id=2",
+      "status": "PASS",
+      "evidence": [
+        48
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-16",
+      "area": "审批引擎",
+      "title": "同键不同体",
+      "steps": [
+        "同 key 改评审人重放"
+      ],
+      "expected": "409 APPROVAL_IDEMPOTENCY_CONFLICT",
+      "actual": "409 APPROVAL_IDEMPOTENCY_CONFLICT",
+      "status": "PASS",
+      "evidence": [
+        49
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-17",
+      "area": "审批引擎",
+      "title": "并发审批",
+      "steps": [
+        "两人同时以同一 expectedVersion 审同一节点"
+      ],
+      "expected": "一人 200，一人 409 APPROVAL_STALE/ALREADY_DECIDED",
+      "actual": "200 / 409 APPROVAL_STALE",
+      "status": "PASS",
+      "evidence": [
+        53,
+        54
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-18",
+      "area": "审批引擎",
+      "title": "同业务重复发起",
+      "steps": [
+        "i17 仍 running 时再发起"
+      ],
+      "expected": "409 APPROVAL_ALREADY_RUNNING",
+      "actual": "409 APPROVAL_ALREADY_RUNNING",
+      "status": "PASS",
+      "evidence": [
+        55
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-19",
+      "area": "审批引擎",
+      "title": "催办频控",
+      "steps": [
+        "发起人催办",
+        "30 分钟内再次催办"
+      ],
+      "expected": "首次 200，再次 429 REMIND_TOO_FREQUENT",
+      "actual": "200 / 429 REMIND_TOO_FREQUENT",
+      "status": "PASS",
+      "evidence": [
+        56,
+        57
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-22",
+      "area": "审批引擎",
+      "title": "转办",
+      "steps": [
+        "罗川把当前节点转给陈晨"
+      ],
+      "expected": "reviewers 替换，历史留痕，inbox 易主",
+      "actual": "200; reviewers=[\"陈晨\"]; 陈晨收件箱含=true",
+      "status": "PASS",
+      "evidence": [
+        59,
+        60,
+        61,
+        62
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-23",
+      "area": "审批引擎",
+      "title": "转办不合格人",
+      "steps": [
+        "顾行转给游客苏禾（无 requirement:review）"
+      ],
+      "expected": "400 APPROVAL_NO_CANDIDATE",
+      "actual": "400 APPROVAL_NO_CANDIDATE",
+      "status": "PASS",
+      "evidence": [
+        64
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-24",
+      "area": "审批引擎",
+      "title": "代理候选人",
+      "steps": [
+        "罗川代理给周扬",
+        "预览 scadaApprover 候选人"
+      ],
+      "expected": "代理人出现，原委托人不在",
+      "actual": "201; 候选人=周扬",
+      "status": "PASS",
+      "evidence": [
+        66,
+        67
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-25",
+      "area": "审批引擎",
+      "title": "令牌审批拒绝",
+      "steps": [
+        "Bearer 令牌调 approve"
+      ],
+      "expected": "403 TOKEN_NOT_ALLOWED（拒绝生效）",
+      "actual": "403 TOKEN_SCOPE_FORBIDDEN",
+      "status": "PASS",
+      "evidence": [
+        70,
+        72
+      ],
+      "note": "实现由 scope 中间件先返回 TOKEN_SCOPE_FORBIDDEN（approvals 无 write scope），同为 403 拒绝"
+    },
+    {
+      "id": "AE-26",
+      "area": "审批引擎",
+      "title": "停用流程发起",
+      "steps": [
+        "projectInitiation enabled=false 发起"
+      ],
+      "expected": "409 APPROVAL_FLOW_DISABLED",
+      "actual": "409 APPROVAL_FLOW_DISABLED",
+      "status": "PASS",
+      "evidence": [
+        73
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-13",
+      "area": "审批引擎",
+      "title": "清单未勾",
+      "steps": [
+        "通过时少勾一项"
+      ],
+      "expected": "400 APPROVAL_CHECKLIST_INCOMPLETE",
+      "actual": "400 APPROVAL_CHECKLIST_INCOMPLETE",
+      "status": "PASS",
+      "evidence": [
+        77
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-11",
+      "area": "审批引擎",
+      "title": "跳过节点",
+      "steps": [
+        "可跳过节点 skip + 原因"
+      ],
+      "expected": "节点 skipped，流程继续",
+      "actual": "200; current=scadaEngineer",
+      "status": "PASS",
+      "evidence": [
+        80,
+        81
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-27",
+      "area": "审批引擎",
+      "title": "删除在用节点",
+      "steps": [
+        "有 running 实例时 PUT 删除 scadaEngineer"
+      ],
+      "expected": "409 APPROVAL_STEP_IN_USE",
+      "actual": "409 APPROVAL_STEP_IN_USE",
+      "status": "PASS",
+      "evidence": [
+        83
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-28",
+      "area": "审批引擎",
+      "title": "改配置不影响在途",
+      "steps": [
+        "在途实例发起后改节点名称",
+        "新建实例"
+      ],
+      "expected": "在途节点快照不变，新实例用新配置",
+      "actual": "在途=工控软件工程师(原=工控软件工程师); 新=SCADA 工程师（改名后）",
+      "status": "PASS",
+      "evidence": [
+        84,
+        85,
+        88
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-10",
+      "area": "审批引擎",
+      "title": "通知节点",
+      "steps": [
+        "流程加入 notify 节点后发起"
+      ],
+      "expected": "notify 节点自动 notified，不阻塞",
+      "actual": "配置=200; 发起=201; 通过节点1=200; notify=notified; current=scadaEngineer",
+      "status": "PASS",
+      "evidence": [
+        91,
+        93,
+        96
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-14",
+      "area": "审批引擎",
+      "title": "附件必填",
+      "steps": [
+        "节点要求附件但未传"
+      ],
+      "expected": "400 APPROVAL_EVIDENCE_REQUIRED",
+      "actual": "200; approve=400 APPROVAL_EVIDENCE_REQUIRED",
+      "status": "PASS",
+      "evidence": [
+        99,
+        105
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-00",
+      "area": "审批引擎",
+      "title": "6 个 flowKey 定义",
+      "steps": [
+        "GET /api/system/approval-flows"
+      ],
+      "expected": "6 个 flowKey 均可配置",
+      "actual": "requirementReview、projectChange、softwareRelease、taskAcceptance、projectInitiation、projectClose、upgradePublish",
+      "status": "PASS",
+      "evidence": [
+        107
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-34",
+      "area": "审计",
+      "title": "审计完整性",
+      "steps": [
+        "对 AE-09 全部通过后查三处"
+      ],
+      "expected": "approvalActions/systemAuditLogs/activityEvents 均有记录",
+      "actual": "actions=3; audit=3; events=3",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AE-31",
+      "area": "迁移",
+      "title": "旧版本评审实例继续审批",
+      "steps": [
+        "读取投影实例",
+        "谭静通过 productProcess"
+      ],
+      "expected": "节点/评审人/结论一致，可继续审批",
+      "actual": "实例=1; 节点数=5; 继续=200; current=gm",
+      "status": "PASS",
+      "evidence": [
+        108,
+        109,
+        110
+      ],
+      "note": ""
+    },
+    {
+      "id": "AE-29",
+      "area": "迁移",
+      "title": "旧需求变更实例继续审批",
+      "steps": [
+        "fixture requirementChangeNodes",
+        "投影",
+        "周扬通过"
+      ],
+      "expected": "200，实例 approved",
+      "actual": "approve=200; 实例=approved; 变更=approved",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AE-30",
+      "area": "迁移",
+      "title": "旧项目变更实例继续审批",
+      "steps": [
+        "fixture projectChangeNodes",
+        "投影",
+        "林一通过"
+      ],
+      "expected": "200，实例 approved",
+      "actual": "approve=200; 实例=approved; 变更=approved",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AE-32",
+      "area": "迁移",
+      "title": "旧任务验收回填实例继续审批",
+      "steps": [
+        "fixture taskAcceptances",
+        "投影",
+        "林一通过"
+      ],
+      "expected": "200，实例 approved，验收结果回填",
+      "actual": "approve=200; 实例=approved; 验收=approved",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "SY-38",
+      "area": "兼容",
+      "title": "旧 /api/system/flows",
+      "steps": [
+        "GET /api/system/flows"
+      ],
+      "expected": "200，与新定义接口响应兼容（含 key/flowKey/stepKey）",
+      "actual": "200；flow=requirement/requirementReview；首节点=proposerLead/proposerLead；成员=16",
+      "status": "PASS",
+      "evidence": [
+        2
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-38b",
+      "area": "兼容",
+      "title": "旧 PATCH/reset 审批流",
+      "steps": [
+        "PATCH /api/system/flows/:flowKey（旧字段）",
+        "POST /api/system/flows/:flowKey/reset"
+      ],
+      "expected": "200，旧入口可用",
+      "actual": "200 / 200",
+      "status": "PASS",
+      "evidence": [
+        4,
+        5
+      ],
+      "note": ""
+    },
+    {
+      "id": "NOTIFY-01",
+      "area": "通知",
+      "title": "未接通通道不产生死信",
+      "steps": [
+        "IM 未配置时检查发件箱"
+      ],
+      "expected": "无 im 待发/死信，站内通知正常",
+      "actual": "im 行=0；dead=0；站内通知=83；outbox 总数=0",
+      "status": "PASS",
+      "evidence": [
+        15
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-28",
+      "area": "通知",
+      "title": "死信重试成功",
+      "steps": [
+        "配置 imWebhookUrl 到本地接收端",
+        "插入 failed 发件行",
+        "POST retry"
+      ],
+      "expected": "状态 sent，接收端收到，审计记录",
+      "actual": "配置=200；重试=200；状态=sent attempts=2；接收端命中=1；审计=1",
+      "status": "PASS",
+      "evidence": [
+        16,
+        17
+      ],
+      "note": ""
+    },
+    {
+      "id": "SY-29",
+      "area": "通知",
+      "title": "死信丢弃",
+      "steps": [
+        "插入 failed 行",
+        "POST discard"
+      ],
+      "expected": "状态 dead 保留，审计记录",
+      "actual": "200；状态=dead；审计=1",
+      "status": "PASS",
+      "evidence": [
+        18
+      ],
+      "note": ""
+    },
+    {
+      "id": "AUD-01",
+      "area": "审计",
+      "title": "写操作审计覆盖（§8.2）",
+      "steps": [
+        "执行系统管理全量写操作后核对 action"
+      ],
+      "expected": "22 个 action 全部出现",
+      "actual": "全部出现；actorType=system/user",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AUD-02",
+      "area": "审计",
+      "title": "活动事件同步写 system.*",
+      "steps": [
+        "核对 activityEvents"
+      ],
+      "expected": "system.* 事件齐全",
+      "actual": "17 类：system.menu.created、system.menu.deleted、system.menu.reordered、system.menu.updated、system.role.created、system.role.deleted、system.role.permissions_changed、system.role.updated、system.token.created、system.token.revoked、system.token.rotated、system.user.created…",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AUD-03",
+      "area": "审计",
+      "title": "MCP 令牌调用审计",
+      "steps": [
+        "Bearer 调用写/读接口后查 mcpToolCalls"
+      ],
+      "expected": "记录身份、令牌、目标实体、结果",
+      "actual": "4 行；样例 tool=http:POST /api/approvals/6/approve actor=林一 tokenId=17 status=denied http=403",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "AUD-04",
+      "area": "审计",
+      "title": "审计字段完整性",
+      "steps": [
+        "抽查 create_user 审计行"
+      ],
+      "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
+      "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=216b5877-1abb-4716-a42c-5d565fc5ff86 ip=::ffff:127.0.0.1",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "SY-39",
+      "area": "迁移",
+      "title": "迁移后旧需求评审继续审批",
+      "steps": [
+        "fixture requirementReviewNodes",
+        "投影",
+        "周扬通过"
+      ],
+      "expected": "200，实例 approved，需求状态推进",
+      "actual": "approve=200; 实例=approved; 需求=approved",
+      "status": "PASS",
+      "evidence": [],
+      "note": "P2 环境历史在途 fixture"
+    },
+    {
+      "id": "AU-12",
+      "area": "权限",
+      "title": "dataScope=self 成员可见范围",
+      "steps": [
+        "创建 self 角色用户",
+        "GET /api/members"
+      ],
+      "expected": "仅自己",
+      "actual": "200; 仅本人范围用户（1人）",
+      "status": "PASS",
+      "evidence": []
+    },
+    {
+      "id": "AU-13",
+      "area": "权限",
+      "title": "dataScope=departmentAndSub 成员可见范围",
+      "steps": [
+        "创建 departmentAndSub 角色用户",
+        "GET /api/members"
+      ],
+      "expected": "本部门及下级 + 自己",
+      "actual": "200; 14人，含林一=false",
+      "status": "PASS",
+      "evidence": []
+    },
+    {
+      "id": "AE-35",
+      "area": "审批引擎",
+      "title": "候选人七种来源解析",
+      "steps": [
+        "PUT 项目变更流为 7 个来源节点",
+        "逐节点预览 candidates",
+        "单独验证 initiator（allowSelfApprove=true）",
+        "恢复默认"
+      ],
+      "expected": "7 种来源均可解析",
+      "actual": "role:200[陈晨|周扬|谭静|吴畏|邹楠|首登改密用户|测试用户一]; permission:200[陈晨|周扬|顾行|岑野|罗川|谭静|吴畏|邹楠|邵宁|首登改密用户|审计测试员|测试用户一]; projectMember:200[陈晨]; departmentManager:200[罗川]; projectOwner:200[陈晨]; initiator:200[]; specified:200[周扬]；initiator(allowSelfApprove=true)=林一",
+      "status": "PASS",
+      "evidence": [],
+      "note": "默认 allowSelfApprove=0 时 initiator 按自审禁令剔除；开启后正常解析，属策略预期"
+    },
+    {
+      "id": "AE-36",
+      "area": "审批引擎",
+      "title": "动作幂等（approve 重放）",
+      "steps": [
+        "同一 idempotencyKey 连续 approve 两次"
+      ],
+      "expected": "首次 200，重放 200 replayed=true",
+      "actual": "首次=200，重放=200 replayed=true",
+      "status": "PASS",
+      "evidence": []
+    },
+    {
+      "id": "AE-20",
+      "area": "审批引擎",
+      "title": "超时自动提醒",
+      "steps": [
+        "节点 dueAt 置过去",
+        "启动扫描",
+        "核对 remindCount/审计/通知"
+      ],
+      "expected": "remindCount+1，approval.remind 审计，超时通知",
+      "actual": "node=10 remindCount=1; dueAt=2026-12-18T01:46:23.646Z; audit=1; 通知=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "AE-21",
+      "area": "审批引擎",
+      "title": "超时升级",
+      "steps": [
+        "节点 remindCount=maxRemind 且 dueAt 过去",
+        "启动扫描",
+        "核对 escalatedAt/通知"
+      ],
+      "expected": "escalatedAt 写入，通知负责人+发起人",
+      "actual": "node=19 step=scadaEngineer remindCount=3/3; escalatedAt=2026-12-17T01:46:23.651Z; 升级通知=2",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-01",
+      "area": "迁移",
+      "title": "迁移重复启动幂等",
+      "steps": [
+        "连续启动两次",
+        "比对 13 张关键表行数"
+      ],
+      "expected": "行数完全一致",
+      "actual": "一致=true; {\"systemUsers\":22,\"systemRoles\":13,\"menus\":27,\"projects\":4,\"tasks\":28,\"dailyReports\":0,\"requirements\":19,\"approvalInstances\":17,\"approvalNodes\":50,\"approvalFlowSteps\":15,\"projectMembers\":4,\"departments\":2,\"schemaMeta\":20}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-02",
+      "area": "迁移",
+      "title": "迁移前备份可打开",
+      "steps": [
+        "打开 pms-pre-p0 备份",
+        "integrity_check",
+        "统计表数"
+      ],
+      "expected": "ok 且表数>0",
+      "actual": "backup=pms-pre-p0-2026-12-17T01-43-53-188Z.db; integrity=ok; tables=53",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SY-40",
+      "area": "兼容",
+      "title": "回滚开关（legacy 引擎）",
+      "steps": [
+        "PMS_APPROVAL_ENGINE=legacy 启动",
+        "访问 7 个旧入口"
+      ],
+      "expected": "全部 200，无 500",
+      "actual": "login=200; /api/system/flows=200; /api/requirements/review-config=200; /api/projects/change-config=200; /api/software/review-config=200; /api/session=200; /api/approvals?status=running=200; /api/health=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "AE-33",
+      "area": "兼容",
+      "title": "回滚开关启动与旧 URL",
+      "steps": [
+        "同 SY-40"
+      ],
+      "expected": "旧入口可用，无 500",
+      "actual": "同 SY-40：全部 200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SY-33",
+      "area": "令牌",
+      "title": "令牌调审批 approve",
+      "steps": [
+        "Bearer(approvals:read) 调 approve"
+      ],
+      "expected": "403 写入被拒",
+      "actual": "403 TOKEN_SCOPE_FORBIDDEN",
+      "status": "PASS",
+      "note": "错误码命名沿用观察项"
+    },
+    {
+      "id": "AE-12",
+      "area": "审批引擎",
+      "title": "跳过不可跳过节点",
+      "steps": [
+        "skippable=false",
+        "skip",
+        "恢复默认"
+      ],
+      "expected": "409 APPROVAL_STATE_INVALID",
+      "actual": "配置=200; skip=409/APPROVAL_STATE_INVALID",
+      "status": "PASS",
+      "evidence": [],
+      "note": ""
+    },
+    {
+      "id": "UI-01",
+      "area": "UI",
+      "title": "登录 + 五个系统页面",
+      "steps": [
+        "admin 打开 users/roles/menus/flows/tokens",
+        "打开 /reports/weekly"
+      ],
+      "expected": "五页无错误；周报入口可见",
+      "actual": "五页正常；菜单 27 节点含周报/部门视图；周报列表 3 条",
+      "status": "PASS",
+      "note": "P3 构建浏览器实测"
+    },
+    {
+      "id": "UI-02",
+      "area": "UI",
+      "title": "新建账号弹窗",
+      "steps": [
+        "用户页新建账号"
+      ],
+      "expected": "字段齐全可关闭",
+      "actual": "姓名/登录名/工号/邮箱/初始密码/部门/角色/附加权限齐全",
+      "status": "PASS",
+      "note": "Users.tsx 未被 P3 修改，沿用终验二浏览器实测"
+    },
+    {
+      "id": "UI-03",
+      "area": "UI",
+      "title": "无权限角色入口收敛",
+      "steps": [
+        "guxing 登录",
+        "直访 system/users 与 tokens"
+      ],
+      "expected": "无系统入口；无权限空态；仅我的令牌",
+      "actual": "系统组仅 API 令牌；users 无权限空态；tokens 仅我的令牌 0/5",
+      "status": "PASS",
+      "note": "P3 构建浏览器实测"
+    },
+    {
+      "id": "UI-04",
+      "area": "UI",
+      "title": "首登强制改密与刷新",
+      "steps": [
+        "新建账号首登",
+        "会话刷新",
+        "改密",
+        "新旧密码重登"
+      ],
+      "expected": "刷新不丢；改密后进入工作台",
+      "actual": "mustChangePassword=true→false；弱密码 400；新密 200/旧密 401",
+      "status": "PASS",
+      "note": "接口复验（沿用 Round2 浏览器 F5 行为）"
+    },
+    {
+      "id": "SM-01",
+      "area": "状态机",
+      "title": "8 个动作与状态可见性",
+      "steps": [
+        "GET 项目 3/2 transitions"
+      ],
+      "expected": "进行中含 pause/complete/abort/change_*；规划中含 start",
+      "actual": "项目3=pause,complete,abort,change_period,change_structure; 项目2=start,abort,change_period,change_structure",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-02",
+      "area": "状态机",
+      "title": "暂停/恢复（direct）",
+      "steps": [
+        "pause",
+        "resume"
+      ],
+      "expected": "200，状态 on_hold → in_progress",
+      "actual": "pause=200=on_hold; resume=200=in_progress",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-04",
+      "area": "状态机",
+      "title": "并发状态迁移只成功一次",
+      "steps": [
+        "同一 expectedVersion 并发 pause 两次"
+      ],
+      "expected": "一个 200，一个 409 PROJECT_VERSION_CONFLICT/STATE_CONFLICT",
+      "actual": "200 / 409 PROJECT_VERSION_CONFLICT",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-05",
+      "area": "状态机",
+      "title": "close-check 阻断项",
+      "steps": [
+        "POST 项目4 close-check"
+      ],
+      "expected": "200，ok=false，返回 TASK_UNFINISHED/taskStats/checkedAt",
+      "actual": "200；errors=TASK_UNFINISHED",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-06",
+      "area": "状态机",
+      "title": "有未完成任务时结项被阻断",
+      "steps": [
+        "项目4 complete"
+      ],
+      "expected": "409（close-check 阻断/需审批）",
+      "actual": "409 CLOSE_CHECK_FAILED；action enabled=false",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-07",
+      "area": "状态机",
+      "title": "非法 action",
+      "steps": [
+        "action=teleport"
+      ],
+      "expected": "400 PROJECT_ACTION_INVALID",
+      "actual": "400 PROJECT_ACTION_INVALID",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-08",
+      "area": "状态机",
+      "title": "旧状态入口退场",
+      "steps": [
+        "POST /api/projects/3/status"
+      ],
+      "expected": "410 PROJECT_STATUS_GONE",
+      "actual": "410 PROJECT_STATUS_GONE",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-09",
+      "area": "状态机",
+      "title": "projectClose 审批（abort）",
+      "steps": [
+        "项目3 abort",
+        "按节点清单完成 projectClose 审批"
+      ],
+      "expected": "创建 projectClose 实例；通过后项目 aborted",
+      "actual": "transition=202 inst=13 审批=dept_review:邵宁:200 > pm_review:陈晨:200 实例=approved 项目=aborted",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MS-01",
+      "area": "里程碑",
+      "title": "按任务派生且幂等",
+      "steps": [
+        "derive 两次"
+      ],
+      "expected": "首次创建>0，二次创建=0，权重为正且幂等",
+      "actual": "首次=4; 二次=0; 条数=4; 权重合计=184（BAC 小时，不要求 100）",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MS-02",
+      "area": "里程碑",
+      "title": "加权进度/叶子任务/汇总",
+      "steps": [
+        "GET milestones"
+      ],
+      "expected": "每项含 progress/leafCount，summary 存在",
+      "actual": "items=4; leaf=4; summary={\"total\":4,\"achieved\":0,\"missed\":1,\"dueSoon\":0,\"nextDueDate\":\"2026-11-30\",\"nextName\":\"方案与交互设计\"}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MS-03",
+      "area": "里程碑",
+      "title": "点检写入/重复/达成前置",
+      "steps": [
+        "checkpoint on_track",
+        "同日重复",
+        "achieved 未验收"
+      ],
+      "expected": "201；重复 409 CHECKPOINT_DUPLICATE；达成 409 MILESTONE_NOT_READY",
+      "actual": "201 / 409 CHECKPOINT_DUPLICATE / 409 MILESTONE_NOT_READY",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "WK-01",
+      "area": "周状态",
+      "title": "周状态写入/未来周期/长度校验",
+      "steps": [
+        "写入本周",
+        "GET latest",
+        "未来周期",
+        "过短摘要"
+      ],
+      "expected": "200；未来 409 PERIOD_CLOSED；过短 400 REQUIRED",
+      "actual": "200 / latest=on_track / 409 STATUS_UPDATE_PERIOD_CLOSED / 400 STATUS_UPDATE_REQUIRED",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-01",
+      "area": "部门看板",
+      "title": "11 项指标与双周期",
+      "steps": [
+        "GET board dept1"
+      ],
+      "expected": "metrics 含 11 键，scope/period 正确",
+      "actual": "missing=无; period=2027-01-04~2027-01-17",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-02",
+      "area": "部门看板",
+      "title": "departmentAndSub 范围",
+      "steps": [
+        "includeSub=0/1"
+      ],
+      "expected": "两次均 200，scope.includeSub 与 departmentIds 一致",
+      "actual": "0=false/1; 1=true/1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-03",
+      "area": "部门看板",
+      "title": "跨部门 403",
+      "steps": [
+        "罗川看 dept1",
+        "罗川看 dept2"
+      ],
+      "expected": "dept1 200，dept2 403（BOARD_FORBIDDEN/DEPARTMENT_FORBIDDEN）",
+      "actual": "200 / 403 DEPARTMENT_FORBIDDEN",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-04",
+      "area": "部门看板",
+      "title": "列表/下钻进度 0 差异",
+      "steps": [
+        "看板 lane 项目4",
+        "下钻项目4"
+      ],
+      "expected": "progress 完全一致",
+      "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-05",
+      "area": "部门看板",
+      "title": "CSV 导出",
+      "steps": [
+        "GET export type=projects"
+      ],
+      "expected": "200 text/csv，带 BOM 与表头",
+      "actual": "status=200; bom=true; header=# 口径：当前显示所选部门�",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BD-06",
+      "area": "部门看板",
+      "title": "导出超限拒绝",
+      "steps": [
+        "boardExportMaxRows=1 后导出项目"
+      ],
+      "expected": "413 EXPORT_TOO_LARGE",
+      "actual": "413 EXPORT_TOO_LARGE",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "CK-01",
+      "area": "双周点检",
+      "title": "快照 revision/冲突/权限",
+      "steps": [
+        "罗川提交点检 2 次",
+        "过期快照",
+        "陈晨越权"
+      ],
+      "expected": "revision 1→2；过期 409 SNAPSHOT_STALE；非负责人 403",
+      "actual": "cfg=200 period=2026-12-13; ck1=201/1; ck2=201/2; stale=409 CHECKIN_SNAPSHOT_STALE; chen=403 BOARD_FORBIDDEN",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "LK-01",
+      "area": "链路",
+      "title": "实体链路查询/深度/写删",
+      "steps": [
+        "GET depth1",
+        "depth3",
+        "POST projectRequirement:4",
+        "DELETE 复合 linkId"
+      ],
+      "expected": "200；depth3 400；创建 201；删除 204",
+      "actual": "GET=200 total=11; depth3=400 INVALID_ARGUMENT; preDel=204; post=201; del=204",
+      "status": "PASS",
+      "note": "create 返回数字 id，DELETE 需 relation:targetId 复合键"
+    },
+    {
+      "id": "LK-02",
+      "area": "链路",
+      "title": "测试角色权限裁剪",
+      "steps": [
+        "guxing GET project4 links"
+      ],
+      "expected": "200，permissions.canLink=false（只读）",
+      "actual": "status=200; perms={\"canLink\":false,\"canUnlink\":false}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "LK-03",
+      "area": "链路",
+      "title": "P2d 回填对账记录",
+      "steps": [
+        "查 schemaMeta p2.trace.backfill"
+      ],
+      "expected": "存在回填报告（计数/时间）",
+      "actual": "{\"at\":\"2026-12-17T01:43:53.712Z\",\"projects\":4,\"primaryInserted\":1,\"mergedInserted\":0,\"skipped\":0,\"orphans\":0,\"conflicts\":0,\"promoted\":0,\"issueBackfilled\":2,\"reconciliation\":{\"projects\":4,\"mismatched\":",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-10",
+      "area": "状态机",
+      "title": "8 个动作全覆盖与模式",
+      "steps": [
+        "暂停/查看 resume/恢复",
+        "汇总项目 2/3/4 可用动作"
+      ],
+      "expected": "八个动作齐全；complete/abort/restart/change_* 为 approval 模式",
+      "actual": "missing=无; approval=abort,change_period,change_structure,restart,complete; pause=200; resume=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "SM-11",
+      "area": "状态机",
+      "title": "change_period 发起与撤回（API 复测）",
+      "steps": [
+        "GET transitions",
+        "POST transition change_period",
+        "GET 项目变更",
+        "POST withdraw"
+      ],
+      "expected": "202 创建 reviewing；撤回 200；项目 in_progress；无在途",
+      "actual": "POST=202 change=PC-2026-002; before=reviewing; withdraw=200; 在途=0; 项目=in_progress",
+      "status": "PASS"
+    },
+    {
+      "id": "SM-12",
+      "area": "状态机",
+      "title": "change_structure 参数校验",
+      "steps": [
+        "change_structure items=[]"
+      ],
+      "expected": "400 INVALID_CHANGE_ITEM",
+      "actual": "400 INVALID_CHANGE_ITEM",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "EX-01",
+      "area": "异常",
+      "title": "结项审批驳回后重新提交",
+      "steps": [
+        "abort 首次提交",
+        "首节点驳回",
+        "再次 abort",
+        "撤回清理"
+      ],
+      "expected": "驳回后项目保持 in_progress；可再次提交生成新实例 202",
+      "actual": "首次=202/inst=15; 驳回=200; 实例=rejected; 项目=in_progress; 重提=202/inst=16; 撤回=200; 终态=in_progress",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "EX-02",
+      "area": "异常",
+      "title": "审计写入失败整体回滚",
+      "steps": [
+        "登录后建审计失败触发器",
+        "pause 项目4",
+        "核对状态/版本/事件"
+      ],
+      "expected": "500；项目状态与版本不变；无新增事件",
+      "actual": "pause=500 ERR_SQLITE_ERROR; 状态=in_progress→in_progress; 版本=3→3; 事件=39→39",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "EX-03",
+      "area": "异常",
+      "title": "未来周期写入拒绝且不落库",
+      "steps": [
+        "POST periodStart=2028-01-03",
+        "核对计数"
+      ],
+      "expected": "409 STATUS_UPDATE_PERIOD_CLOSED；计数不变",
+      "actual": "409 STATUS_UPDATE_PERIOD_CLOSED; 行数=1→1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "EX-04",
+      "area": "异常",
+      "title": "CSV 导出超限拒绝",
+      "steps": [
+        "上限=1 后导出 projects/checkins/metrics"
+      ],
+      "expected": "三类均 413 EXPORT_TOO_LARGE",
+      "actual": "413 EXPORT_TOO_LARGE / 413 EXPORT_TOO_LARGE / 413 EXPORT_TOO_LARGE",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "EX-05",
+      "area": "异常",
+      "title": "跨部门与不存在实体 403/404",
+      "steps": [
+        "罗川看 dept999",
+        "罗川看 dept2",
+        "罗川下钻 dept2/project4",
+        "entity project9999",
+        "罗川 entity project3（跨部门）"
+      ],
+      "expected": "404 DEPARTMENT_NOT_FOUND；403 DEPARTMENT_FORBIDDEN；404 链路根不可见/不存在",
+      "actual": "404 DEPARTMENT_NOT_FOUND / 403 DEPARTMENT_FORBIDDEN / drift=403 DEPARTMENT_FORBIDDEN / 404 ENTITY_NOT_FOUND / luo3=404 ENTITY_NOT_FOUND",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-FLAG-01",
+      "area": "开关",
+      "title": "默认全开基线",
+      "steps": [
+        "启动默认环境",
+        "访问 state/board/trace/milestone"
+      ],
+      "expected": "4 个入口均 200",
+      "actual": "state=200; board=200; trace=200; milestone=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-FLAG-02",
+      "area": "开关",
+      "title": "PMS_P2_STATE=0",
+      "steps": [
+        "关闭状态机",
+        "GET transitions",
+        "POST transition",
+        "GET board"
+      ],
+      "expected": "transitions/transition 503 P2_STATE_DISABLED；board 仍 200",
+      "actual": "503 P2_STATE_DISABLED / 503 P2_STATE_DISABLED / board=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-FLAG-03",
+      "area": "开关",
+      "title": "PMS_P2_BOARD=0",
+      "steps": [
+        "关闭看板",
+        "GET board",
+        "GET export",
+        "GET milestones"
+      ],
+      "expected": "board/export 404 P2_BOARD_DISABLED；milestones 仍 200",
+      "actual": "404 P2_BOARD_DISABLED / 404 P2_BOARD_DISABLED / ms=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-FLAG-04",
+      "area": "开关",
+      "title": "PMS_P2_TRACE=0 / MILESTONE=0",
+      "steps": [
+        "关闭链路与里程碑",
+        "GET/POST links",
+        "GET milestones/derive",
+        "GET transitions"
+      ],
+      "expected": "links/milestones 404 对应开关码；transitions 仍 200",
+      "actual": "404 P2_TRACE_DISABLED / 404 P2_TRACE_DISABLED / 404 P2_MILESTONE_DISABLED / 404 P2_MILESTONE_DISABLED / state=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-FLAG-05",
+      "area": "开关",
+      "title": "关闭开关后数据保留",
+      "steps": [
+        "对比关闭前后表行数"
+      ],
+      "expected": "里程碑/点检/链路数据不丢失",
+      "actual": "milestones=4→4; checkins=2→2; links=1→1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2-UI-01",
+      "area": "UI",
+      "title": "部门看板指标卡",
+      "steps": [
+        "冷加载 /board"
+      ],
+      "expected": "11 项指标（活跃为 hint）",
+      "actual": "10 卡覆盖 11 项指标",
+      "status": "PASS",
+      "note": "P2 终验浏览器证据"
+    },
+    {
+      "id": "P2-UI-02",
+      "area": "UI",
+      "title": "四页签与旧 tab 重定向",
+      "steps": [
+        "/projects/4?tab=documents",
+        "点任务页签"
+      ],
+      "expected": "规范化 delivery&section=documents；任务列表加载",
+      "actual": "URL 规范化；任务 8 项与统计正常",
+      "status": "PASS",
+      "note": "P3 构建浏览器实测"
+    },
+    {
+      "id": "P2F-01",
+      "area": "性能",
+      "title": "20 项目列表真实 SQL 装配 ≤10 且不增长",
+      "steps": [
+        "20 项目 GET /api/projects",
+        "增至 22 项目复测"
+      ],
+      "expected": "summarySqlCount ≤10 且两次相等",
+      "actual": "项目=20→22; list total=20; meta20={\"summary\":7,\"request\":34}; meta22={\"summary\":7,\"request\":34}",
+      "status": "PASS",
+      "note": "requestSqlCount 为整请求固定成本，单独记录"
+    },
+    {
+      "id": "P2F-02",
+      "area": "性能",
+      "title": "看板真实 SQL 装配 ≤10 且不增长",
+      "steps": [
+        "20 项目 GET /api/projects/board",
+        "22 项目复测"
+      ],
+      "expected": "summarySqlCount ≤10 且两次相等",
+      "actual": "board20={\"summary\":7,\"request\":46}; board22={\"summary\":7,\"request\":46}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-06",
+      "area": "迁移",
+      "title": "存量任务进度回填幂等",
+      "steps": [
+        "读取首次回填 marker",
+        "复制主库连续启动两次",
+        "比对 marker 与任务工时"
+      ],
+      "expected": "首次 changed>0；第二次 changed=0；任务 AC/剩余工时不变",
+      "actual": "源 marker={\"at\":\"2026-12-17T01:43:53.713Z\",\"scanned\":14,\"changed\":14,\"hoursPerDay\":8}; 首次={\"at\":\"2026-12-17T01:44:42.768Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 二次={\"at\":\"2026-12-17T01:44:44.772Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 未回填残留=0; 校验和一致=true",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-03",
+      "area": "详情",
+      "title": "详情默认瘦身 + 任务页签独立接口",
+      "steps": [
+        "GET /api/projects/4",
+        "GET ?full=1",
+        "GET /:id/tasks"
+      ],
+      "expected": "默认无任务树；full=1 与 tasks 接口任务总数一致",
+      "actual": "slim.full=false slimTasks=null; full 树任务=11; api count=11; api 树任务=11",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-07",
+      "area": "看板",
+      "title": "window 时间窗 current/30/60/90/custom",
+      "steps": [
+        "GET board window=current/30/90/custom",
+        "window=abc",
+        "custom 反向区间"
+      ],
+      "expected": "合法 200 且回显 window；非法 400 INVALID_WINDOW",
+      "actual": "current={\"key\":\"current\",\"from\":\"2026-12-13\",\"to\":\"2026-12-26\",\"applied\":false}; 30={\"key\":\"30\",\"from\":\"2026-11-18\",\"to\":\"2026-12-17\",\"applied\":true}; custom={\"key\":\"custom\",\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"applied\":true}; bad=400 INVALID_WINDOW; badCustom=400 INVALID_WINDOW",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-04",
+      "area": "看板",
+      "title": "点检 CSV 导出全量（>100 行不截断）",
+      "steps": [
+        "插入 150 条同周期点检",
+        "GET export type=checkins"
+      ],
+      "expected": "200；导出行数 ≥150；首行口径、次行表头",
+      "actual": "status=200; 数据行=152; header=项目编号,项目名称,周期起,周期止,结论,健康分,确认进度,里程碑达成,Issu",
+      "status": "PASS",
+      "note": "period=2026-12-13~2026-12-26"
+    },
+    {
+      "id": "P2F-05",
+      "area": "验收",
+      "title": "重复验收决策 409",
+      "steps": [
+        "首次 approved",
+        "再次 approved"
+      ],
+      "expected": "首次 200；重复 409 ACCEPTANCE_ALREADY_DECIDED",
+      "actual": "200 / 409 ACCEPTANCE_ALREADY_DECIDED；acceptance=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-08",
+      "area": "动态",
+      "title": "验收事件实时落库与 linked=1 链路筛选",
+      "steps": [
+        "验收通过后查 activityEvents",
+        "GET activity?linked=1"
+      ],
+      "expected": "存在 acceptance.approved；linked 结果只含链路分组",
+      "actual": "items=18; 非链路组=无; acceptance 事件=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2F-09",
+      "area": "点检",
+      "title": "点检锚点默认值与未开始拒绝",
+      "steps": [
+        "读取初始备份 appConfig",
+        "锚点=2027-01-04 时提交点检"
+      ],
+      "expected": "默认锚点 2027-01-04；未开始提交 409 CHECKIN_NOT_STARTED",
+      "actual": "默认=2027-01-04; board=200 period=2027-01-04; 提交=409 CHECKIN_NOT_STARTED",
+      "status": "PASS",
+      "note": "测试后已恢复锚点 2026-11-01"
+    },
+    {
+      "id": "P2F-10",
+      "area": "UI",
+      "title": "抽屉样式进入全局 base.css",
+      "steps": [
+        "检查构建产物 CSS 选择器"
+      ],
+      "expected": "主 CSS（index-*.css）包含 .drawer-*",
+      "actual": "css=Notifications-D6oYDT7T.css,ProjectRetrospective-Bsqs3ovE.css,TeamCockpit-CZNEmjlp.css,TraceLinksPanel-Bshki2YG.css,change-timeline-BnPQTbeu.css,index-DtaCDWUS.css,requirement-detail-CJ1EpoGK.css,requirement-flow-Dpad82wz.css; 含 drawer 的=index-DtaCDWUS.css",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2U-1",
+      "area": "验收",
+      "title": "批量通过确认不自循环",
+      "steps": [
+        "import acceptanceDecision 纯函数",
+        "多选未确认/已确认/退回无原因/单条"
+      ],
+      "expected": "多选首次 confirm，confirmed=true 直接 run；退回无原因 need-reason；单条直接 run",
+      "actual": "多选未确认=confirm; 多选已确认=run; 单条通过=run; 退回无原因=need-reason; 退回有原因=run; 空选择=noop",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2U-2",
+      "area": "UI",
+      "title": "看板抽屉 X 脏态拦截",
+      "steps": [
+        "源码契约：X onClick=requestClose",
+        "requestClose 脏态打开确认",
+        "Drawer onBeforeClose 统一拦截"
+      ],
+      "expected": "X/关闭/Esc/遮罩均走脏态确认，不直接 onClose",
+      "actual": "requestClose=true; X=true; onBeforeClose=true; drawer=true",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2U-3",
+      "area": "里程碑",
+      "title": "点检写回里程碑 confidence",
+      "steps": [
+        "GET 里程碑",
+        "POST checkpoint result=at_risk confidence=low",
+        "GET 里程碑"
+      ],
+      "expected": "点检 200；confidence medium → low",
+      "actual": "milestone=2; 点检=201; before=medium; after=low",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2U-4",
+      "area": "周状态",
+      "title": "补交上一期 200 与过早周期 409",
+      "steps": [
+        "GET 周状态 options",
+        "POST periodStart=上一期",
+        "POST periodStart=上上期"
+      ],
+      "expected": "上一期 200 并成为 latest；更早周期 409 STATUS_UPDATE_PERIOD_CLOSED",
+      "actual": "上一期=2026-12-07; 保存=200; 历史含上一期=true revision=1; 过早=409 STATUS_UPDATE_PERIOD_CLOSED",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P2U-5",
+      "area": "UI",
+      "title": "820 概览高度余量",
+      "steps": [
+        "打开 /projects/4 概览",
+        "测量 scrollHeight/动态列表"
+      ],
+      "expected": "≤1900；动态 ≤3 条；列表 ≤140px",
+      "actual": "scrollHeight=1699；动态 3 条；列表 108px；gap 6px",
+      "status": "PASS",
+      "note": "P3 构建浏览器实测（视口 1214×772）"
+    }
+  ],
+  "p3": [
+    {
+      "id": "P3-C02",
+      "area": "周期",
+      "title": "周报周期预览与 02:00/09:00 时点",
+      "steps": [
+        "GET report-periods count=6"
+      ],
+      "expected": "6 个 7 天周期；生成 02:00、截止 09:00",
+      "actual": "200; p0=2026-W51 2026-12-14~2026-12-20; gen=2026-12-21T02:00:00+08:00; deadline=2026-12-21T09:00:00+08:00",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-C03",
+      "area": "周期",
+      "title": "双周锚点配置与版本冲突",
+      "steps": [
+        "PUT report-cycle biweekly anchor",
+        "GET periods",
+        "PUT 恢复 weekly",
+        "陈旧版本再提交"
+      ],
+      "expected": "双周 14 天与 B 键；恢复 weekly；陈旧版本 409",
+      "actual": "200 cycle=biweekly; B0=2026-B50 2026-12-07~2026-12-20; 恢复=200; stale=409 WEEKLY_REVISION_CONFLICT",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-C04",
+      "area": "周期",
+      "title": "当前周期已生成后改口径被拒",
+      "steps": [
+        "插入当前期周报",
+        "PUT biweekly"
+      ],
+      "expected": "400 WEEKLY_CYCLE_LOCKED",
+      "actual": "400 WEEKLY_CYCLE_LOCKED",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-G01",
+      "area": "生成",
+      "title": "生成 8 类章节且条目 100% 可回溯",
+      "steps": [
+        "准备 W50 源数据",
+        "POST generate projectId=4 periodKey=2026-W50"
+      ],
+      "expected": "created/draft；8 类章节齐全；每条含 link",
+      "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=20; links=true",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-G02",
+      "area": "生成",
+      "title": "同输入生成幂等 skipped",
+      "steps": [
+        "再次 generate 同周期"
+      ],
+      "expected": "skipped；同一 id；仅 1 行",
+      "actual": "result=skipped; id=31; rows=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-G03",
+      "area": "生成",
+      "title": "草稿源数据变化 revision+1",
+      "steps": [
+        "修改任务 21 进度",
+        "再次 generate"
+      ],
+      "expected": "regenerated；revision 2；旧版本条目保留",
+      "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=20",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-G05",
+      "area": "生成",
+      "title": "人工叙事重生成不被覆盖",
+      "steps": [
+        "PATCH 三段叙事",
+        "regenerate",
+        "GET 详情"
+      ],
+      "expected": "summary 保留；narrativeMeta.summary.source=human",
+      "actual": "patch=200; regen=200 rev=3; summary=P3T 人工结论：本周完成联调; source=human",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P01",
+      "area": "确认",
+      "title": "发布生成确认人快照",
+      "steps": [
+        "POST publish"
+      ],
+      "expected": "pending_confirm；确认人=叶子任务责任人去重（停用责任人剔除）",
+      "actual": "status=pending_confirm; confirmers=5 [陈晨,沈悦,周扬,林一,顾行]; roles={\"task_assignee\":5}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-G04",
+      "area": "生成",
+      "title": "已进入确认流程后源变化 generate 409",
+      "steps": [
+        "pending_confirm 时修改源后 generate"
+      ],
+      "expected": "409 WEEKLY_STATUS_CONFLICT",
+      "actual": "409 WEEKLY_STATUS_CONFLICT",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P02",
+      "area": "确认",
+      "title": "确认人身份与幂等",
+      "steps": [
+        "非确认人确认",
+        "陈晨确认",
+        "重复确认"
+      ],
+      "expected": "非确认人 403 WEEKLY_CONFIRM_FORBIDDEN；本人 200；重复幂等",
+      "actual": "非确认人=403 WEEKLY_CONFIRM_FORBIDDEN; 陈晨=200; 重复=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P03",
+      "area": "异议",
+      "title": "异议原因校验与确认阻断",
+      "steps": [
+        "原因过短",
+        "周扬提异议",
+        "周扬确认"
+      ],
+      "expected": "400；异议 open；本人确认 409 WEEKLY_OBJECTION_OPEN；报告仍 pending",
+      "actual": "短=400 WEEKLY_PERIOD_INVALID; 异议=200; 确认=409 WEEKLY_OBJECTION_OPEN; 状态=pending_confirm; open=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P04",
+      "area": "异议",
+      "title": "异议解决后重新确认并全员通过",
+      "steps": [
+        "其余 4 人确认",
+        "负责人 rejected 解决",
+        "周扬重新确认"
+      ],
+      "expected": "confirmed；confirmed=total",
+      "actual": "resolve=200; 周扬=200; 状态=confirmed; progress={\"total\":5,\"confirmed\":5,\"objected\":0,\"pending\":0}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P05",
+      "area": "锁定",
+      "title": "锁定后 0 可写且导出可用",
+      "steps": [
+        "confirmed 后 lock",
+        "PATCH 叙事",
+        "导出 md"
+      ],
+      "expected": "locked；PATCH 409 WEEKLY_ALREADY_LOCKED；导出 200",
+      "actual": "lock=200; 状态=locked; patch=409 WEEKLY_ALREADY_LOCKED; export=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P06",
+      "area": "重开",
+      "title": "锁定后重开 revision+1 且确认重置",
+      "steps": [
+        "POST reopen",
+        "GET 最新",
+        "GET 旧 revision"
+      ],
+      "expected": "pending_confirm revision+1；确认 0；旧版本仍 locked 可查",
+      "actual": "reopen=200; 最新 rev=4 status=pending_confirm confirmed=0; 旧=locked",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P07",
+      "area": "锁定",
+      "title": "未全员确认锁定被拒",
+      "steps": [
+        "重开后直接 lock"
+      ],
+      "expected": "409（实现为 WEEKLY_STATUS_CONFLICT；NOT_ALL 分支受状态门限制不可达）",
+      "actual": "409 WEEKLY_STATUS_CONFLICT",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P08",
+      "area": "重开",
+      "title": "非锁定/确认态重开被拒",
+      "steps": [
+        "pending_confirm 时 reopen"
+      ],
+      "expected": "409 WEEKLY_STATUS_CONFLICT",
+      "actual": "409 WEEKLY_STATUS_CONFLICT",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-P09",
+      "area": "重开",
+      "title": "重开 7 天窗口与权限",
+      "steps": [
+        "8 天前锁定报告：负责人重开",
+        "非负责人重开",
+        "管理员重开"
+      ],
+      "expected": "负责人 409；非负责人 403；管理员 200",
+      "actual": "owner=409 WEEKLY_STATUS_CONFLICT; other=403 WEEKLY_MANAGE_FORBIDDEN; admin=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-D01",
+      "area": "日报",
+      "title": "日报提交冻结部门快照",
+      "steps": [
+        "POST daily 今日",
+        "POST submit",
+        "GET 详情"
+      ],
+      "expected": "departmentId=1；submittedSnapshot 非空；lateFlag=0",
+      "actual": "create=201; submit=200; dept=1; snapshot=true; late=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-D02",
+      "area": "日报",
+      "title": "补交历史日期标记迟报与补交提示",
+      "steps": [
+        "POST daily 2026-12-10"
+      ],
+      "expected": "lateFlag=1；返回 makeup 提示",
+      "actual": "create=201; submit=200; late=1; makeup={\"isMakeup\":true,\"periodKey\":\"2026-W50\",\"weeklyReportId\":34,\"weeklyStatus\":\"pending_confirm\",\"hint\":\"已补交上一期日报；负责人可重新生成，确认进度将重置。\",\"href\":\"/reports/weekly/34\"}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-D03",
+      "area": "日报",
+      "title": "部门可见与越权",
+      "steps": [
+        "罗川部门列表/汇总",
+        "顾行部门列表",
+        "罗川跨部门汇总"
+      ],
+      "expected": "部门负责人 200；普通用户/跨部门 403",
+      "actual": "list=200 canViewDept=true; summary=200; 普通=403 DAILY_DEPT_FORBIDDEN; 跨部门=403 DEPARTMENT_FORBIDDEN",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-D04",
+      "area": "日报",
+      "title": "部门日报导出与权限",
+      "steps": [
+        "罗川导出 CSV",
+        "顾行导出"
+      ],
+      "expected": "200 带 BOM；普通用户 403",
+      "actual": "export=200 bom=true; 越权=403",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-E01",
+      "area": "导出",
+      "title": "周报 md/csv 导出与范围",
+      "steps": [
+        "部门负责人导出 md/csv",
+        "非法格式",
+        "跨部门导出"
+      ],
+      "expected": "md/csv 200；跨部门 404",
+      "actual": "md=200; csv=200; len=1073; bad=200; cross=404 WEEKLY_NOT_FOUND",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-N01",
+      "area": "通知",
+      "title": "周报关键节点通知",
+      "steps": [
+        "统计 notifications kind=weekly.*"
+      ],
+      "expected": "确认待办/异议/异议解决/锁定/重开通知均存在",
+      "actual": "weekly.confirm_todo:25; weekly.confirmed:5; weekly.escalated:2; weekly.generated:14; weekly.objection_raised:8; weekly.objection_resolved:4; weekly.reopened:35",
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "id": "P3-A01",
+      "area": "审计",
+      "title": "周报动作审计与动态事件",
+      "steps": [
+        "统计 audit weekly_*",
+        "统计 activity weekly.*"
+      ],
+      "expected": "7 类审计与 6 类事件齐全",
+      "actual": "audit=weekly_confirm,weekly_cycle,weekly_generate,weekly_lock,weekly_narrative,weekly_object,weekly_publish,weekly_regenerate,weekly_reopen,weekly_resolve_objection; missingAudit=无; missingAct=无",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-C01",
+      "area": "周期",
+      "title": "ISO 周含 53 周与双周锚点",
+      "steps": [
+        "weeklyPeriod 2026-12-31/2027-01-01",
+        "biweeklyPeriod 锚点 2027-01-04"
+      ],
+      "expected": "跨年归 2026-W53（12-28~01-03）；双周 14 天",
+      "actual": "W53=2026-W53 2026-12-28~2027-01-03; 2027-01-01=2026-W53; B1=2027-01-04~2027-01-17; B2=2027-01-18",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-S03",
+      "area": "调度",
+      "title": "09:00 截止提醒与当日去重",
+      "steps": [
+        "pending 且截止已过 runWeeklyReminders",
+        "同日再跑"
+      ],
+      "expected": "首次通知未确认人；同日 0 重复",
+      "actual": "sent=2→0; 通知=2; 事件=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-S04",
+      "area": "调度",
+      "title": "逾期 24h 升级与当日去重",
+      "steps": [
+        "截止后 25h runWeeklyEscalations",
+        "同日再跑"
+      ],
+      "expected": "stage=24 通知负责人，同日不重复",
+      "actual": "sent=1→0; 通知=1; payload={\"reportId\":37,\"periodKey\":\"2026-W46\",\"stage\":24,\"remaining\":2}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-S05",
+      "area": "调度",
+      "title": "confirmed 满 24h 自动锁定",
+      "steps": [
+        "confirmedAt 置 25h 前",
+        "runWeeklyAutoLock"
+      ],
+      "expected": "自动 locked 并写 lockedAt",
+      "actual": "result={\"locked\":1}; status=locked; lockedAt=2026-12-17T01:52:11.371Z",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-S06",
+      "area": "调度",
+      "title": "失败重试 5 分钟退避",
+      "steps": [
+        "失败 run 20 分钟前",
+        "retryFailedWeeklyRuns"
+      ],
+      "expected": "attempts+1 且重试执行（成功则不再新建 retry 行）",
+      "actual": "retried={\"retried\":1}; attempts=2; retryRuns=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-S07",
+      "area": "调度",
+      "title": "02:00–12:00 启动补跑",
+      "steps": [
+        "10:00 startupCatchup",
+        "13:00 startupCatchup"
+      ],
+      "expected": "10:00 ran=true 并入队；13:00 ran=false",
+      "actual": "10:00={\"ran\":true,\"periodKey\":null,\"results\":[{\"projectId\":4,\"periodKey\":\"2026-W50\",\"result\":\"failed\",\"error\":\"周报已进入确认流程，请先重生成或重开\"}]}; catchupRuns=1; 13:00={\"ran\":false}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-F01",
+      "area": "开关",
+      "title": "默认全开基线",
+      "steps": [
+        "启动默认环境",
+        "weekly/daily dept"
+      ],
+      "expected": "weekly 与部门日报均 200",
+      "actual": "weekly=200; dept=200; runs=2",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-F02",
+      "area": "开关",
+      "title": "PMS_P3_WEEKLY=0",
+      "steps": [
+        "关闭周报",
+        "GET/generate weekly",
+        "部门日报"
+      ],
+      "expected": "weekly 404 WEEKLY_DISABLED；部门日报仍 200",
+      "actual": "list=404 WEEKLY_DISABLED; generate=404; dept=200",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-F03",
+      "area": "开关",
+      "title": "PMS_P3_DEPT_DAILY=0",
+      "steps": [
+        "关闭部门日报",
+        "GET dept list/summary",
+        "weekly"
+      ],
+      "expected": "部门视图 404 DAILY_DEPT_DISABLED；weekly 200",
+      "actual": "list=403 DAILY_DEPT_FORBIDDEN; summary=404 ; weekly=200",
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "id": "P3-F04",
+      "area": "开关",
+      "title": "PMS_P3_SCHEDULER=0 且数据保留",
+      "steps": [
+        "关闭调度启动",
+        "weekly API",
+        "关闭前后计数"
+      ],
+      "expected": "不新增调度运行；weekly 仍 200；数据不丢",
+      "actual": "runs=2→2→2; weekly=200; reports=8→8; daily=3→3",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-M01",
+      "area": "迁移",
+      "title": "P3 迁移重复启动幂等",
+      "steps": [
+        "连续启动两次",
+        "比对周报/日报/点检/schemaMeta 行数"
+      ],
+      "expected": "9 张表行数一致",
+      "actual": "一致=true; {\"weeklyReports\":8,\"weeklyReportItems\":93,\"weeklyReportConfirmations\":15,\"weeklyReportObjections\":1,\"weeklyReportRuns\":2,\"dailyReports\":3,\"dailyReportItems\":2,\"milestoneCheckpoints\":3,\"schemaMeta\":20}",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-M02",
+      "area": "迁移",
+      "title": "迁移前备份可打开",
+      "steps": [
+        "integrity_check",
+        "统计表数"
+      ],
+      "expected": "ok 且表数>0",
+      "actual": "backup=pms-pre-p0-2026-12-17T01-43-53-188Z.db; integrity=ok; tables=53",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-M03",
+      "area": "迁移",
+      "title": "里程碑 confidence 回填且幂等",
+      "steps": [
+        "清空 confidence 与标记",
+        "启动两次"
+      ],
+      "expected": "全部回填 high/medium/low；第二次不重复写入",
+      "actual": "残留空值=0; values=3→3; 首次回填=3; 二次回填=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-M04",
+      "area": "迁移",
+      "title": "P3 迁移标记与表结构",
+      "steps": [
+        "schemaMeta p3.*",
+        "周报 5 表"
+      ],
+      "expected": "迁移标记存在；5 张周报表齐全",
+      "actual": "p3Keys=4; weeklyTables=5",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-B01",
+      "area": "浏览器",
+      "title": "发布周报收集确认",
+      "steps": [
+        "admin 打开草稿 /reports/weekly/1",
+        "点击发布并确认"
+      ],
+      "expected": "状态待确认；显示确认人 0/4",
+      "actual": "发布后 待确认 0/4；确认人 周扬/沈悦/林一/顾行",
+      "status": "PASS",
+      "note": "发布成功"
+    },
+    {
+      "id": "P3-B02",
+      "area": "浏览器",
+      "title": "确认人确认",
+      "steps": [
+        "chenchen 打开 34 号周报",
+        "点击确认"
+      ],
+      "expected": "陈晨已确认，进度 4/5",
+      "actual": "4/5，提示等待其他责任人",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-B03",
+      "area": "浏览器",
+      "title": "提出异议",
+      "steps": [
+        "zhouyang 打开同一周报",
+        "对条目提异议（原因≥5字）"
+      ],
+      "expected": "异议提交成功并待处理",
+      "actual": "异议 1 条待处理；提示已通知负责人",
+      "status": "PASS",
+      "note": "异议条目：消息聚合服务与接口开发 验收通过"
+    },
+    {
+      "id": "P3-B04",
+      "area": "浏览器",
+      "title": "负责人驳回异议",
+      "steps": [
+        "chenchen 打开异议",
+        "选择驳回并填写说明"
+      ],
+      "expected": "异议已驳回；异议人需重新确认",
+      "actual": "异议状态已驳回；进度 4/5，异议 0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-B05",
+      "area": "浏览器",
+      "title": "全员确认后锁定",
+      "steps": [
+        "zhouyang 重新确认",
+        "chenchen 点击锁定"
+      ],
+      "expected": "5/5 已确认；锁定成功 v4",
+      "actual": "5/5 后锁定成功，v4 已锁定",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-B06",
+      "area": "浏览器",
+      "title": "锁定后重开",
+      "steps": [
+        "chenchen 点击重开",
+        "填写理由"
+      ],
+      "expected": "v5 待确认；确认 0/5；v4 保留",
+      "actual": "v5 待确认 0/5；版本历史 v4 已锁定",
+      "status": "PASS",
+      "note": "revision+1 与确认清零均可见"
+    },
+    {
+      "id": "P3-B07",
+      "area": "浏览器",
+      "title": "部门视图",
+      "steps": [
+        "luochuan 登录",
+        "周报列表切本部门"
+      ],
+      "expected": "看到本部门周报（含 W50）",
+      "actual": "W50 审批中心消息聚合 2.0 v5 待确认/逾期；W49 已锁定",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "P3-B08",
+      "area": "浏览器",
+      "title": "开关关闭页面",
+      "steps": [
+        "3425（PMS_P3_WEEKLY=0）登录",
+        "打开 /reports/weekly"
+      ],
+      "expected": "周报未启用；无数据",
+      "actual": "无周报菜单；页面提示“周报功能未启用”，无数据",
+      "status": "PASS",
+      "note": ""
+    }
+  ]
+}

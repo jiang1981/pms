@@ -1,0 +1,57 @@
+[
+  {
+    "id": "P2U-1",
+    "area": "验收",
+    "title": "批量通过确认不自循环",
+    "steps": [
+      "import acceptanceDecision 纯函数",
+      "多选未确认/已确认/退回无原因/单条"
+    ],
+    "expected": "多选首次 confirm，confirmed=true 直接 run；退回无原因 need-reason；单条直接 run",
+    "actual": "多选未确认=confirm; 多选已确认=run; 单条通过=run; 退回无原因=need-reason; 退回有原因=run; 空选择=noop",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2U-2",
+    "area": "UI",
+    "title": "看板抽屉 X 脏态拦截",
+    "steps": [
+      "源码契约：X onClick=requestClose",
+      "requestClose 脏态打开确认",
+      "Drawer onBeforeClose 统一拦截"
+    ],
+    "expected": "X/关闭/Esc/遮罩均走脏态确认，不直接 onClose",
+    "actual": "requestClose=true; X=true; onBeforeClose=true; drawer=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2U-3",
+    "area": "里程碑",
+    "title": "点检写回里程碑 confidence",
+    "steps": [
+      "GET 里程碑",
+      "POST checkpoint result=at_risk confidence=low",
+      "GET 里程碑"
+    ],
+    "expected": "点检 200；confidence medium → low",
+    "actual": "milestone=2; 点检=201; before=medium; after=low",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P2U-4",
+    "area": "周状态",
+    "title": "补交上一期 200 与过早周期 409",
+    "steps": [
+      "GET 周状态 options",
+      "POST periodStart=上一期",
+      "POST periodStart=上上期"
+    ],
+    "expected": "上一期 200 并成为 latest；更早周期 409 STATUS_UPDATE_PERIOD_CLOSED",
+    "actual": "上一期=2026-12-07; 保存=200; 历史含上一期=true revision=1; 过早=409 STATUS_UPDATE_PERIOD_CLOSED",
+    "status": "PASS",
+    "note": ""
+  }
+]

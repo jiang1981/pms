@@ -1,0 +1,57 @@
+[
+  {
+    "id": "P3-F01",
+    "area": "开关",
+    "title": "默认全开基线",
+    "steps": [
+      "启动默认环境",
+      "weekly/daily dept"
+    ],
+    "expected": "weekly 与部门日报均 200",
+    "actual": "weekly=200; dept=200; runs=2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-F02",
+    "area": "开关",
+    "title": "PMS_P3_WEEKLY=0",
+    "steps": [
+      "关闭周报",
+      "GET/generate weekly",
+      "部门日报"
+    ],
+    "expected": "weekly 404 WEEKLY_DISABLED；部门日报仍 200",
+    "actual": "list=404 WEEKLY_DISABLED; generate=404; dept=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P3-F03",
+    "area": "开关",
+    "title": "PMS_P3_DEPT_DAILY=0",
+    "steps": [
+      "关闭部门日报",
+      "GET dept list/summary",
+      "weekly"
+    ],
+    "expected": "部门视图 404 DAILY_DEPT_DISABLED；weekly 200",
+    "actual": "list=403 DAILY_DEPT_FORBIDDEN; summary=404 ; weekly=200",
+    "status": "FAIL",
+    "note": ""
+  },
+  {
+    "id": "P3-F04",
+    "area": "开关",
+    "title": "PMS_P3_SCHEDULER=0 且数据保留",
+    "steps": [
+      "关闭调度启动",
+      "weekly API",
+      "关闭前后计数"
+    ],
+    "expected": "不新增调度运行；weekly 仍 200；数据不丢",
+    "actual": "runs=2→2→2; weekly=200; reports=8→8; daily=3→3",
+    "status": "PASS",
+    "note": ""
+  }
+]

@@ -35,7 +35,7 @@
       "比对 marker 与任务工时"
     ],
     "expected": "首次 changed>0；第二次 changed=0；任务 AC/剩余工时不变",
-    "actual": "源 marker={\"at\":\"2026-12-16T11:02:03.880Z\",\"scanned\":14,\"changed\":14,\"hoursPerDay\":8}; 首次={\"at\":\"2026-12-16T11:04:17.596Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 二次={\"at\":\"2026-12-16T11:04:19.652Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 未回填残留=0; 校验和一致=true",
+    "actual": "源 marker={\"at\":\"2026-12-17T01:43:53.713Z\",\"scanned\":14,\"changed\":14,\"hoursPerDay\":8}; 首次={\"at\":\"2026-12-17T01:44:42.768Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 二次={\"at\":\"2026-12-17T01:44:44.772Z\",\"scanned\":0,\"changed\":0,\"hoursPerDay\":8}; 未回填残留=0; 校验和一致=true",
     "status": "PASS",
     "note": ""
   },
@@ -63,7 +63,7 @@
       "custom 反向区间"
     ],
     "expected": "合法 200 且回显 window；非法 400 INVALID_WINDOW",
-    "actual": "current={\"key\":\"current\",\"from\":\"2026-12-13\",\"to\":\"2026-12-26\",\"applied\":false}; 30={\"key\":\"30\",\"from\":\"2026-11-17\",\"to\":\"2026-12-16\",\"applied\":true}; custom={\"key\":\"custom\",\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"applied\":true}; bad=400 INVALID_WINDOW; badCustom=400 INVALID_WINDOW",
+    "actual": "current={\"key\":\"current\",\"from\":\"2026-12-13\",\"to\":\"2026-12-26\",\"applied\":false}; 30={\"key\":\"30\",\"from\":\"2026-11-18\",\"to\":\"2026-12-17\",\"applied\":true}; custom={\"key\":\"custom\",\"from\":\"2026-11-01\",\"to\":\"2026-11-30\",\"applied\":true}; bad=400 INVALID_WINDOW; badCustom=400 INVALID_WINDOW",
     "status": "PASS",
     "note": ""
   },
@@ -76,7 +76,7 @@
       "GET export type=checkins"
     ],
     "expected": "200；导出行数 ≥150；首行口径、次行表头",
-    "actual": "status=200; 数据行=153; header=项目编号,项目名称,周期起,周期止,结论,健康分,确认进度,里程碑达成,Issu",
+    "actual": "status=200; 数据行=152; header=项目编号,项目名称,周期起,周期止,结论,健康分,确认进度,里程碑达成,Issu",
     "status": "PASS",
     "note": "period=2026-12-13~2026-12-26"
   },
@@ -102,7 +102,7 @@
       "GET activity?linked=1"
     ],
     "expected": "存在 acceptance.approved；linked 结果只含链路分组",
-    "actual": "items=19; 非链路组=无; acceptance 事件=1",
+    "actual": "items=18; 非链路组=无; acceptance 事件=1",
     "status": "PASS",
     "note": ""
   },
@@ -127,7 +127,7 @@
       "检查构建产物 CSS 选择器"
     ],
     "expected": "主 CSS（index-*.css）包含 .drawer-*",
-    "actual": "css=Notifications-D6oYDT7T.css,ProjectRetrospective-Bsqs3ovE.css,TeamCockpit-CZNEmjlp.css,TraceLinksPanel-Bshki2YG.css,change-timeline-BnPQTbeu.css,index-RULF72Ow.css,requirement-detail-CJ1EpoGK.css,requirement-flow-Dpad82wz.css; 含 drawer 的=index-RULF72Ow.css",
+    "actual": "css=Notifications-D6oYDT7T.css,ProjectRetrospective-Bsqs3ovE.css,TeamCockpit-CZNEmjlp.css,TraceLinksPanel-Bshki2YG.css,change-timeline-BnPQTbeu.css,index-DtaCDWUS.css,requirement-detail-CJ1EpoGK.css,requirement-flow-Dpad82wz.css; 含 drawer 的=index-DtaCDWUS.css",
     "status": "PASS",
     "note": ""
   }

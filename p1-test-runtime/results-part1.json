@@ -452,7 +452,7 @@
       "再次读取会话"
     ],
     "expected": "permissionsVersion 变化，权限生效",
-    "actual": "版本 2026-12-16T11:02:16.398Z → 2026-12-16T11:02:16.412Z; 新权限包含 requirement:review=true",
+    "actual": "版本 2026-12-17T01:44:12.065Z → 2026-12-17T01:44:12.079Z; 新权限包含 requirement:review=true",
     "status": "PASS",
     "evidence": [
       88,
@@ -635,7 +635,7 @@
       "比对 notifications 表"
     ],
     "expected": "偏好生效；站内通知仍落库（P1 不改站内）",
-    "actual": "偏好 channels=[\"im\"]；通知行 5 → 5（本用例仅验证偏好保存）",
+    "actual": "偏好 channels=[\"im\"]；通知行 6 → 6（本用例仅验证偏好保存）",
     "status": "PASS",
     "evidence": [
       117
@@ -651,7 +651,7 @@
       "GET 我的令牌"
     ],
     "expected": "201，明文只返回一次；列表不含明文/hash",
-    "actual": "签发=201 前缀=pms_pat_Xj5qjnWr; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "actual": "签发=201 前缀=pms_pat_RH6EfmVT; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
     "status": "PASS",
     "evidence": [
       118,

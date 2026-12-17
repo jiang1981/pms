@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const BASE = 'http://127.0.0.1:3311';
-const DB = '/workspace/pms-28ibeemc/p1-test-runtime/data-p2f/pms.db';
+const DB = '/workspace/pms-28ibeemc/p1-test-runtime/data-p3/pms.db';
 const OUT = '/workspace/pms-28ibeemc/p1-test-runtime';
 const results = [];
 const rec = (id, area, title, steps, expected, actual, status, note = '') => {
