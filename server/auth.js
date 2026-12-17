@@ -539,6 +539,7 @@ function loadAuthContext(req, res) {
     req.user = user;
     req.session = null;
     req.tokenId = resolved.tokenId;
+    req.tokenKind = resolved.kind === 'service' ? 'service' : 'user';
     req.tokenScopes = resolved.scopes;
     req.authMode = 'token';
     return;

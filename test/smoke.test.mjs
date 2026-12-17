@@ -306,6 +306,16 @@ test('7. N2/N3：通配作用域拒绝、服务令牌未映射路径默认拒绝
   const issues = await api('/api/issues', { bearer: token, csrf: false });
   assert.equal(issues.status, 200, '白名单内的 issue:read 仍可用');
   assert.ok(Array.isArray(issues.json.issues));
+
+  // 服务令牌只读：写接口必须在服务端直接 403 TOKEN_READONLY，不能只靠 MCP 客户端拦截
+  const writeBlocked = await api('/api/issues', {
+    method: 'POST',
+    bearer: token,
+    csrf: false,
+    body: { title: '服务令牌写 Issue', description: '应被服务端拒绝', type: 'risk', severity: 'P2', owner: '林一' }
+  });
+  assert.equal(writeBlocked.status, 403);
+  assert.equal(writeBlocked.json.code, 'TOKEN_READONLY');
 });
 
 test('8. N4：重置密码撤销旧会话与令牌', async () => {
@@ -437,7 +447,13 @@ test('11. 服务身份校验：PMS_SERVICE_ACTOR 指向真人拒绝启动', asyn
 });
 
 test('12. B6：审计不可用时写请求 500 且业务不落库', async () => {
-  const token = serviceToken();
+  // 服务令牌已改为只读，这里用每用户 pms_pat_ 令牌验证审计 fail-closed
+  const issued = await api('/api/auth/tokens', {
+    method: 'POST',
+    body: { name: 'audit-smoke', scopes: ['issue:read', 'issue:write'] }
+  });
+  assert.equal(issued.status, 201, JSON.stringify(issued.json));
+  const token = issued.json.plaintext;
   const before = await api('/api/issues');
   assert.equal(before.status, 200);
   const beforeCount = before.json.counts.all;

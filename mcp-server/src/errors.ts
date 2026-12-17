@@ -276,6 +276,10 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
     const code = typeof payload.code === 'string' ? payload.code : '';
     if (code.startsWith('MCP_')) return code;
     if (code === 'TOKEN_SCOPE_FORBIDDEN' || code === 'SCOPE_FORBIDDEN') return 'MCP_SCOPE_DENIED';
+    if (code === 'TOKEN_READONLY') return 'MCP_ACTION_FORBIDDEN';
+    if (code === 'ISSUE_DELETE_DISABLED') return 'MCP_ACTION_FORBIDDEN';
+    if (code === 'ISSUE_STATUS_VIA_TRANSITION') return 'MCP_VALIDATION_ERROR';
+    if (code === 'TASK_ACCEPTANCE_PENDING') return 'MCP_CONFLICT';
     if (code === 'TOKEN_EXPIRED') return 'MCP_TOKEN_EXPIRED';
     if (code === 'TOKEN_REVOKED') return 'MCP_TOKEN_REVOKED';
     if (code === 'TOKEN_USER_DISABLED' || code === 'ACCOUNT_DISABLED') return 'MCP_USER_DISABLED';

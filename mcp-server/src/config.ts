@@ -7,6 +7,8 @@ export interface PmsRuntimeConfig {
   baseUrl: string;
   token: string;
   timeoutMs: number;
+  /** 审计签名密钥（PMS_MCP_AUDIT_SECRET 或 data/mcp-audit-secret）；为空表示未启用签名 */
+  auditSecret: string;
   /** MCP 工具契约 v2（26 工具）；关闭时只注册既有 4 个工具 */
   toolsV2: boolean;
   /** 写工具总开关；关闭时写工具返回 MCP_ACTION_FORBIDDEN */
@@ -27,6 +29,28 @@ function tokenFileCandidates(env: NodeJS.ProcessEnv): string[] {
 
 function readTokenFile(env: NodeJS.ProcessEnv): string {
   for (const file of tokenFileCandidates(env)) {
+    try {
+      const value = fs.readFileSync(file, 'utf8').trim();
+      if (value) return value;
+    } catch {
+      /* 继续尝试下一个候选路径 */
+    }
+  }
+  return '';
+}
+
+/** 审计签名密钥候选：环境变量 → 显式文件 → 数据目录 → 仓库 data/ */
+function readAuditSecret(env: NodeJS.ProcessEnv): string {
+  const direct = (env.PMS_MCP_AUDIT_SECRET || '').trim();
+  if (direct) return direct;
+  const candidates: string[] = [];
+  if (env.PMS_MCP_AUDIT_SECRET_FILE) candidates.push(path.resolve(env.PMS_MCP_AUDIT_SECRET_FILE));
+  for (const dir of [env.PMS_DATA_DIR, env.DATA_DIR]) {
+    if (dir) candidates.push(path.join(path.resolve(dir), 'mcp-audit-secret'));
+  }
+  candidates.push(path.join(process.cwd(), 'data', 'mcp-audit-secret'));
+  candidates.push(path.resolve(MODULE_DIR, '..', '..', 'data', 'mcp-audit-secret'));
+  for (const file of Array.from(new Set(candidates))) {
     try {
       const value = fs.readFileSync(file, 'utf8').trim();
       if (value) return value;
@@ -65,6 +89,7 @@ export function readConfig(env: NodeJS.ProcessEnv): PmsRuntimeConfig {
     baseUrl,
     token,
     timeoutMs,
+    auditSecret: readAuditSecret(env),
     toolsV2: !flagOff(env.PMS_MCP_TOOLS_V2),
     writeEnabled: !flagOff(env.PMS_MCP_WRITE),
     maxPageSize

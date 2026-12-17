@@ -274,6 +274,7 @@ import {
 import { approvalBlock, managementOverview } from './management.js';
 import {
   cleanupMcpArtifacts,
+  enforceServiceTokenReadonly,
   enforceTokenScopes,
   ensureServiceToken,
   issueToken,
@@ -491,6 +492,8 @@ const route = (handler) => (req, res, next) => {
  */
 app.use('/api', mcpCallAudit);
 app.use('/api', authContext);
+// 服务令牌只读：kind=service 对所有写接口一律 403 TOKEN_READONLY（不依赖 MCP 客户端拦截）
+app.use('/api', enforceServiceTokenReadonly);
 app.use('/api', enforceTokenScopes);
 // MCP 工具契约：V2 开关、confirm、幂等、乐观锁与限流
 app.use('/api', mcpContractGuard);
@@ -2256,6 +2259,14 @@ app.post(
       assertSoftwareVisible(req, sw.softwareId);
     }
 
+    // 契约 §4.2 create_requirement_draft：可选关联项目（必须可见）
+    const projectId = body.projectId ? Number(body.projectId) : null;
+    if (projectId) {
+      const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+      if (!project) throw httpError(404, '关联项目不存在');
+      assertProjectVisible(req, projectId);
+    }
+
     // 需求与评审链路要一起落库，选人校验不过时不能留下没有节点的「评审中」需求
     let requirement;
     db.exec('BEGIN');
@@ -2264,8 +2275,8 @@ app.post(
         .prepare(
           `INSERT INTO requirements
          (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
-          expectedDate, docName, docStored, docSize, docUrl, softwareVersionId, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          expectedDate, docName, docStored, docSize, docUrl, softwareVersionId, projectId, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -2283,6 +2294,7 @@ app.post(
           doc?.size ?? null,
           doc ? '' : docUrl,
           softwareVersionId,
+          projectId,
           status,
           now,
           now
@@ -3386,12 +3398,26 @@ app.patch(
       }
     }
 
+    // 关联项目：PATCH 仅在 body 显式带 projectId 时更新，且必须可见
+    let nextProjectId = requirement.projectId ?? null;
+    if (Object.prototype.hasOwnProperty.call(body, 'projectId')) {
+      if (body.projectId == null || body.projectId === '') {
+        nextProjectId = null;
+      } else {
+        const parsedProjectId = Number(body.projectId);
+        const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(parsedProjectId);
+        if (!project) throw httpError(404, '关联项目不存在');
+        assertProjectVisible(req, parsedProjectId);
+        nextProjectId = parsedProjectId;
+      }
+    }
+
     const now = new Date().toISOString();
     db.prepare(
       `UPDATE requirements
        SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
            acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
-           softwareVersionId = ?, updatedAt = ?
+           softwareVersionId = ?, projectId = ?, updatedAt = ?
        WHERE id = ?`
     ).run(
       title,
@@ -3407,6 +3433,7 @@ app.patch(
       nextDoc.size,
       nextDoc.url,
       nextSoftwareVersionId,
+      nextProjectId,
       now,
       requirement.id
     );
@@ -7342,7 +7369,27 @@ app.get(
     const project = db
       .prepare('SELECT id, code, name, status, owner FROM projects WHERE id = ?')
       .get(task.projectId);
-    res.json({ task: taskView(task), project: project || null });
+    // 契约 §4.1 get_task：任务字段 + 里程碑 + 验收状态 + 最近日报
+    const milestones = listMilestones(task.projectId).items.filter(
+      (item) => Number(item.derivedTaskId) === Number(task.id)
+    );
+    const acceptance =
+      db.prepare('SELECT * FROM taskAcceptances WHERE taskId = ? ORDER BY id DESC LIMIT 1').get(task.id) ?? null;
+    const recentDailyReports = db
+      .prepare(
+        `SELECT i.id, i.reportId, i.progressBefore, i.progressAfter, i.note, i.blocker, i.completed, i.createdAt,
+                r.reportDate, r.author
+         FROM dailyReportItems i JOIN dailyReports r ON r.id = i.reportId
+         WHERE i.taskId = ? ORDER BY i.id DESC LIMIT 3`
+      )
+      .all(task.id);
+    res.json({
+      task: taskView(task),
+      project: project || null,
+      milestones,
+      acceptance,
+      recentDailyReports
+    });
   })
 );
 
@@ -7366,6 +7413,19 @@ app.patch(
       });
     }
     assertProjectWritable(project, '更新任务进度');
+    // 契约 §6.2：存在待处理验收时禁止再写进度，避免验收前后进度互相覆盖
+    const pendingAcceptance =
+      task.acceptanceStatus === 'pending' ||
+      Boolean(
+        db
+          .prepare("SELECT id FROM taskAcceptances WHERE taskId = ? AND result = 'pending' ORDER BY id DESC LIMIT 1")
+          .get(task.id)
+      );
+    if (pendingAcceptance) {
+      throw httpError(409, '任务存在待处理验收，验收完成前不能更新进度', {
+        code: 'TASK_ACCEPTANCE_PENDING'
+      });
+    }
     const body = req.body || {};
     const remainingRaw = body.remainingHours;
     let remaining = null;
@@ -7776,62 +7836,15 @@ app.patch(
     const body = req.body || {};
     const p15On = p15Flag('issue');
 
-    // P1.5：状态字段只做兼容映射，统一走 transition（契约 §3.2/§8.2）
-    if (p15On && body.status !== undefined) {
-      const target = text(body.status);
-      if (target && target !== existing.status) {
-        const action =
-          target === 'in_progress'
-            ? ['open', 'reopened'].includes(existing.status)
-              ? 'start'
-              : 'reopen'
-            : { resolved: 'resolve', verified: 'verify', closed: 'close', reopened: 'reopen', open: 'reopen' }[
-                target
-              ];
-        if (!action) {
-          throw httpError(409, `不支持从「${existing.status}」直接改为「${target}」，请使用状态动作`, {
-            code: 'ISSUE_STATUS_CONFLICT'
-          });
-        }
-        const result = transitionIssue({
-          issue: existing,
-          action,
-          body: {
-            ...body,
-            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
-          },
-          req,
-          actorName: req.actorName
-        });
-        existing = issueById(existing.id);
-        const infoFields = [
-          'title',
-          'description',
-          'type',
-          'severity',
-          'projectId',
-          'dueDate',
-          'owner',
-          'requirementId',
-          'taskId',
-          'softwareVersionId',
-          'verifier'
-        ];
-        if (!infoFields.some((field) => body[field] !== undefined)) {
-          const fresh = issueRows().find((item) => item.id === existing.id);
-          return res.json({
-            issue: issueView(fresh),
-            applied: result.applied,
-            actions: result.actions
-          });
-        }
-        delete body.status;
-        delete body.resolution;
-      }
+    // 契约 §6.2：状态变更只能走 /transition，旧 PATCH 不再接受 status（也不做兼容映射）
+    if (body.status !== undefined) {
+      throw httpError(400, 'Issue 状态请通过 /api/issues/:id/transition 变更，PATCH 不再接受 status', {
+        code: 'ISSUE_STATUS_VIA_TRANSITION'
+      });
     }
 
-    // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
-    // 状态流转与解决说明属于协作动作，仍按 issue:update 权限放行。
+    // 字段级权限：提出人可编辑信息但不能改负责人；负责人只能改描述/严重度；
+    // 改 owner/verifier 仅测试负责人或项目负责人。
     const INFO_FIELDS = [
       'title',
       'description',
@@ -7839,19 +7852,37 @@ app.patch(
       'severity',
       'projectId',
       'dueDate',
-      'owner',
       'requirementId',
       'taskId',
       'softwareVersionId'
     ];
+    const ASSIGN_FIELDS = ['owner', 'verifier'];
+    const OWNER_EDITABLE = ['description', 'severity'];
     const touchesInfo = INFO_FIELDS.some((field) => body[field] !== undefined);
+    const touchesAssign = ASSIGN_FIELDS.some((field) => body[field] !== undefined);
     const ownerInput = text(body.owner);
-    const touchesCollaboration = body.status !== undefined || body.resolution !== undefined;
+    const touchesCollaboration = body.resolution !== undefined;
+    const isReporter = req.actorName === existing.reporter;
+    const isIssueOwner = req.actorName === existing.owner;
+    const projectRow = existing.projectId
+      ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(existing.projectId)
+      : null;
+    const isTestLead = testLeadsOf(existing.projectId).includes(req.actorName);
+    const isProjectOwner = Boolean(projectRow && projectRow.owner === req.actorName);
+    const canAssign = isTestLead || isProjectOwner;
+    const ownerTouchesBeyondEditable = INFO_FIELDS.some(
+      (field) => body[field] !== undefined && !OWNER_EDITABLE.includes(field)
+    );
 
-    if (touchesInfo && req.actorName !== existing.reporter) {
+    if (touchesAssign && !canAssign) {
+      throw httpError(403, '只有测试负责人或项目负责人可以调整 Issue 负责人/验证人');
+    }
+    if (touchesInfo && !isReporter && !canAssign && !(isIssueOwner && !ownerTouchesBeyondEditable)) {
       throw httpError(
         403,
-        `只有 Issue 提出人（${existing.reporter}）可以编辑 Issue 信息，你可以继续推进状态流转`
+        isIssueOwner
+          ? 'Issue 负责人只能修改描述与严重度，其他信息请由提出人、测试负责人或项目负责人修改'
+          : `只有 Issue 提出人（${existing.reporter}）、测试负责人或项目负责人可以编辑 Issue 信息`
       );
     }
     if (touchesCollaboration) assertPermission(req, 'issue:update');
@@ -7872,12 +7903,8 @@ app.patch(
 
     const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
-    // P1.5 开启时状态只能经 transition 变更，这里保持原值
-    const status = p15On
-      ? existing.status
-      : Object.keys(ISSUE_STATUS).includes(body.status)
-        ? body.status
-        : existing.status;
+    // 状态只能经 transition 变更，这里始终保持原值
+    const status = existing.status;
     // 链路字段：与创建同一套校验；只改关联项时项目保持不变
     const links = validateIssueLinks(req, body, existing);
     projectId = links.projectId;
@@ -7887,22 +7914,13 @@ app.patch(
       owner !== existing.owner
         ? db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null
         : existing.ownerId ?? null;
-    // 验证人转派（契约 §4）：提出人 / 测试负责人 / 项目负责人可操作
+    // 验证人转派：权限已在上方按 test_lead / 项目负责人收敛
     let verifier = existing.verifier || '';
     let verifierId = existing.verifierId ?? null;
     if (body.verifier !== undefined) {
-      const leads = testLeadsOf(existing.projectId);
       const project = existing.projectId
         ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(existing.projectId)
         : null;
-      const allowed =
-        req.actorName === existing.reporter ||
-        leads.includes(req.actorName) ||
-        project?.owner === req.actorName ||
-        can(req.actor, 'system:audit');
-      if (!allowed) {
-        throw httpError(403, '只有提出人、测试负责人或项目负责人可以转派验证人');
-      }
       const next = text(body.verifier);
       if (next && next !== verifier) {
         const user = db
@@ -9422,15 +9440,13 @@ app.post(
 app.delete(
   '/api/issues/:id',
   route((req, res) => {
-    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
+    const issue = db.prepare('SELECT id FROM issues WHERE id = ?').get(req.params.id);
     if (!issue) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, issue.id);
-    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
-    if (req.actorName !== issue.reporter) {
-      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
-    }
-    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
-    res.json({ ok: true });
+    // 契约 §5：Issue 不开放删除；历史问题保留可追溯性，关闭请走 /transition 的 close 动作。
+    throw httpError(405, 'Issue 不支持删除，请使用状态流转关闭该 Issue', {
+      code: 'ISSUE_DELETE_DISABLED'
+    });
   })
 );
 

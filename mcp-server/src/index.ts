@@ -5,7 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { readConfig } from './config.js';
 import { PmsClient, queryString } from './pmsClient.js';
-import { toToolError } from './errors.js';
+import { PmsHttpError, toToolError } from './errors.js';
 
 /**
  * PMS MCP 工具集（契约 pms-mcp-tools-contract）：
@@ -549,14 +549,16 @@ if (config.toolsV2) server.registerTool(
     description: '按状态、关键字分页查询当前令牌可见的需求（只读）。',
     inputSchema: {
       status: z.string().max(30).optional().describe('需求状态，如 draft/reviewing/approved/all'),
-      q: z.string().max(100).optional().describe('标题/编号关键字'),
+      keyword: z.string().max(100).optional().describe('标题/编号关键字'),
+      q: z.string().max(100).optional().describe('兼容旧参数：等同 keyword'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询需求列表' }
   },
   defineTool('list_requirements', 'requirements:read', async (args) => {
+    const keyword = asString(args.keyword) ?? asString(args.q) ?? '';
     const raw = await pms.get(
-      `/api/requirements${queryString({ status: asString(args.status) ?? 'all', q: asString(args.q) ?? '' })}`,
+      `/api/requirements${queryString({ status: asString(args.status) ?? 'all', q: keyword })}`,
       'list_requirements'
     );
     let items = listFrom(raw, ['requirements', 'items']);
@@ -564,7 +566,7 @@ if (config.toolsV2) server.registerTool(
     const total = items.length;
     items = items.slice(offset, offset + size);
     const mapped = items.map((item) =>
-      pick(item, ['id', 'code', 'title', 'status', 'priority', 'category', 'proposer', 'reviewer', 'projectId', 'createdAt', 'updatedAt'])
+      pick(item, ['id', 'code', 'title', 'status', 'priority', 'category', 'proposer', 'expectedDate', 'projectId', 'createdAt', 'updatedAt'])
     );
     return {
       data: {
@@ -629,26 +631,30 @@ if (config.toolsV2) server.registerTool(
     description: '按状态与关键字分页查询当前令牌可见的项目（只读）。',
     inputSchema: {
       status: z.string().max(30).optional().describe('项目状态，如 in_progress/completed/all'),
-      q: z.string().max(100).optional().describe('项目名称/编号关键字'),
+      departmentId: z.number().int().positive().optional().describe('部门 ID（需在令牌数据范围内）'),
+      keyword: z.string().max(100).optional().describe('项目名称/编号关键字'),
+      q: z.string().max(100).optional().describe('兼容旧参数：等同 keyword'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询项目列表' }
   },
   defineTool('list_projects', 'projects:read', async (args) => {
+    const keyword = asString(args.keyword) ?? asString(args.q) ?? '';
+    const status = asString(args.status);
+    const { size, page } = pageArgs(args);
+    // 分页模式不接受 status=all（省略即全部），关键字/分页参数统一交给服务端
     const raw = await pms.get(
-      `/api/projects${queryString({ status: asString(args.status) ?? 'all', q: asString(args.q) ?? '' })}`,
+      `/api/projects${queryString({
+        status: status && status !== 'all' ? status : undefined,
+        q: keyword,
+        departmentId: args.departmentId === undefined ? undefined : Number(args.departmentId),
+        page,
+        size
+      })}`,
       'list_projects'
     );
-    let items = listFrom(raw, ['projects', 'items']);
-    const q = (asString(args.q) ?? '').toLowerCase();
-    if (q) {
-      items = items.filter((item) =>
-        [asString(item.name), asString(item.code), asString(item.owner)].filter(Boolean).join(' ').toLowerCase().includes(q)
-      );
-    }
-    const { size, page, offset } = pageArgs(args);
-    const total = items.length;
-    items = items.slice(offset, offset + size);
+    const items = listFrom(raw, ['projects', 'items']);
+    const total = Number(asRecord(raw).total ?? items.length);
     const mapped = items.map((item) =>
       pick(item, ['id', 'code', 'name', 'status', 'subState', 'progress', 'owner', 'priority', 'startDate', 'endDate', 'departmentId', 'health', 'updatedAt'])
     );
@@ -786,7 +792,7 @@ server.registerTool(
   {
     title: '查询我的任务',
     description:
-      '按当前用户聚合可见项目里的叶子任务，默认只返回未完成项，可按项目、逾期过滤。后端无「我的任务」聚合接口，返回 degraded=true。',
+      '按当前用户聚合可见项目里的叶子任务，默认只返回未完成项，可按项目、逾期过滤。',
     inputSchema: {
       projectId: z.number().int().positive().optional().describe('只查某个项目下的任务'),
       includeCompleted: z.boolean().default(false).describe('是否包含已完成（100%）任务'),
@@ -846,7 +852,6 @@ server.registerTool(
       data: {
         items,
         page: pageOf(total, size, page),
-        degraded: true,
         source: { strategy: 'projects+project-detail', projectsScanned: projects.length, projectsSkipped, projectsTruncated: truncated }
       },
       text: items.length ? `共 ${total} 个任务，返回 ${items.length} 个：\n${items.map(humanTaskLine).join('\n')}` : '当前没有符合条件的任务。'
@@ -884,10 +889,18 @@ if (config.toolsV2) server.registerTool(
           'dueDate',
           'blocked',
           'blocker',
+          'acceptanceStatus',
           'parentId',
           'updatedAt'
         ]),
-        project: asRecordOrNull(raw.project)
+        project: asRecordOrNull(raw.project),
+        milestones: asArray(raw.milestones).filter(isRecord).map((item) =>
+          pick(item, ['id', 'name', 'status', 'dueDate', 'progress', 'derivedTaskId', 'nextAction'])
+        ),
+        acceptance: asRecordOrNull(raw.acceptance),
+        recentDailyReports: asArray(raw.recentDailyReports)
+          .filter(isRecord)
+          .map((item) => pick(item, ['id', 'reportId', 'reportDate', 'author', 'progressAfter', 'note', 'blocker', 'completed', 'createdAt']))
       },
       text: `任务 #${task.id ?? args.taskId}「${asString(task.title) ?? ''}」进度 ${task.progress ?? 0}%，剩余 ${
         task.remainingHours ?? '-'
@@ -895,7 +908,6 @@ if (config.toolsV2) server.registerTool(
     };
   })
 );
-
 /* ---------- 10-11. Issue ---------- */
 
 if (config.toolsV2) server.registerTool(
@@ -907,6 +919,7 @@ if (config.toolsV2) server.registerTool(
       status: z.string().max(30).optional().describe('状态：open/in_progress/resolved/verified/closed/reopened/active/pendingVerify'),
       severity: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('严重度'),
       projectId: z.number().int().positive().optional().describe('项目 ID'),
+      overdue: z.boolean().optional().describe('仅返回已逾期 Issue'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询 Issue 列表' }
@@ -916,13 +929,15 @@ if (config.toolsV2) server.registerTool(
       await pms.get(
         `/api/issues${queryString({
           status: asString(args.status) ?? 'all',
-          projectId: args.projectId === undefined ? undefined : Number(args.projectId)
+          projectId: args.projectId === undefined ? undefined : Number(args.projectId),
+          overdue: args.overdue === true ? 1 : undefined
         })}`,
         'list_issues'
       )
     );
     let items = listFrom(raw, ['issues', 'items']);
     if (args.severity) items = items.filter((item) => asString(item.severity) === args.severity);
+    if (args.overdue === true) items = items.filter((item) => item.isOverdue === true || item.overdue === true);
     const { size, page, offset } = pageArgs(args);
     const total = items.length;
     items = items.slice(offset, offset + size);
@@ -982,6 +997,9 @@ if (config.toolsV2) server.registerTool(
         ]),
         sla: raw.sla ?? null,
         actions: raw.actions ?? [],
+        events: asArray(raw.events)
+          .filter(isRecord)
+          .map((item) => pick(item, ['id', 'action', 'actor', 'field', 'fromValue', 'toValue', 'detail', 'createdAt'])),
         evidences: asArray(raw.evidences).filter(isRecord).map((item) => pick(item, ['id', 'kind', 'fileName', 'sizeBytes', 'uploadedBy', 'createdAt'])),
         links: asRecordOrNull(raw.links)
       },
@@ -1002,6 +1020,7 @@ if (config.toolsV2) server.registerTool(
     inputSchema: {
       softwareId: z.number().int().positive().optional().describe('上位机 ID'),
       projectId: z.number().int().positive().optional().describe('仅返回该项目交付产生的版本'),
+      status: z.string().max(30).optional().describe('版本状态过滤，如 draft/reviewing/released/archived'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询上位机版本' }
@@ -1037,6 +1056,9 @@ if (config.toolsV2) server.registerTool(
     if (args.projectId !== undefined) {
       filtered = filtered.filter((version) => asNumber(version.projectId) === Number(args.projectId));
     }
+    if (args.status) {
+      filtered = filtered.filter((version) => asString(version.status) === asString(args.status));
+    }
     const { size, page, offset } = pageArgs(args);
     const total = filtered.length;
     const items = filtered.slice(offset, offset + size).map((item) =>
@@ -1059,7 +1081,7 @@ if (config.toolsV2) server.registerTool(
     title: '读取上位机版本详情',
     description: '读取指定上位机版本的字段、评审状态与制品摘要（只读）。',
     inputSchema: {
-      softwareId: z.number().int().positive().describe('上位机 ID'),
+      softwareId: z.number().int().positive().optional().describe('上位机 ID；缺省时按 versionId/version 在可见上位机中查找'),
       versionId: z.number().int().positive().optional().describe('版本 ID'),
       version: z.string().max(60).optional().describe('版本号（与 versionId 二选一）')
     },
@@ -1069,15 +1091,31 @@ if (config.toolsV2) server.registerTool(
     if (args.versionId === undefined && !args.version) {
       throw new McpToolError('MCP_VALIDATION_ERROR', '请提供 versionId 或 version', 400);
     }
-    const raw = asRecord(await pms.get(`/api/software/${Number(args.softwareId)}`, 'get_software_version'));
-    const software = asRecord(raw.software);
-    const version = asArray(software.versions)
-      .filter(isRecord)
-      .find(
-        (item) =>
-          (args.versionId !== undefined && asNumber(item.id) === Number(args.versionId)) ||
-          (args.version !== undefined && asString(item.version) === args.version)
-      );
+    const matches = (item: JsonRecord): boolean =>
+      (args.versionId !== undefined && asNumber(item.id) === Number(args.versionId)) ||
+      (args.version !== undefined && asString(item.version) === args.version);
+    let software: JsonRecord = {};
+    let version: JsonRecord | undefined;
+    if (args.softwareId !== undefined) {
+      const raw = asRecord(await pms.get(`/api/software/${Number(args.softwareId)}`, 'get_software_version'));
+      software = asRecord(raw.software);
+      version = asArray(software.versions).filter(isRecord).find(matches);
+    } else {
+      // 契约：softwareId 可选；未给时在可见上位机内定位版本
+      const list = asRecord(await pms.get('/api/software', 'get_software_version'));
+      for (const item of listFrom(list, ['software', 'items'])) {
+        const softwareId = asNumber(item.id);
+        if (!softwareId) continue;
+        const detail = asRecord(await pms.get(`/api/software/${softwareId}`, 'get_software_version'));
+        const candidate = asRecord(detail.software);
+        const hit = asArray(candidate.versions).filter(isRecord).find(matches);
+        if (hit) {
+          software = candidate;
+          version = hit;
+          break;
+        }
+      }
+    }
     if (!version) throw new McpToolError('MCP_NOT_FOUND', '版本不存在或不可见', 404, 'not_found_or_no_access');
     return {
       data: {
@@ -1098,24 +1136,38 @@ if (config.toolsV2) server.registerTool(
     description: '按上位机、状态分页查询升级发布单与通道指针（只读）。',
     inputSchema: {
       softwareId: z.number().int().positive().optional().describe('上位机 ID'),
+      channel: z.enum(['stable', 'beta', 'canary']).optional().describe('发布通道'),
       status: z.string().max(30).optional().describe('发布状态，如 draft/running/completed/withdrawn'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询升级发布单' }
   },
   defineTool('list_upgrade_releases', 'versions:read', async (args) => {
-    const raw = asRecord(
-      await pms.get(
-        `/api/upgrade/releases${queryString({
-          softwareId: args.softwareId === undefined ? undefined : Number(args.softwareId),
-          status: asString(args.status) ?? undefined
-        })}`,
-        'list_upgrade_releases'
-      )
-    );
+    const { size, page, offset } = pageArgs(args);
+    let raw: JsonRecord;
+    try {
+      raw = asRecord(
+        await pms.get(
+          `/api/upgrade/releases${queryString({
+            softwareId: args.softwareId === undefined ? undefined : Number(args.softwareId),
+            channel: asString(args.channel) ?? undefined,
+            status: asString(args.status) ?? undefined
+          })}`,
+          'list_upgrade_releases'
+        )
+      );
+    } catch (error) {
+      // 契约 D12：P5 未启用时返回空列表 + featureDisabled，不伪造数据也不报 500
+      if (error instanceof PmsHttpError && asString(asRecord(error.payload).code) === 'RELEASE_DISABLED') {
+        return {
+          data: { items: [], page: pageOf(0, size, page), featureDisabled: true },
+          text: '升级发布功能未启用（RELEASE_DISABLED）。'
+        };
+      }
+      throw error;
+    }
     let items = listFrom(raw, ['releases', 'items']);
     if (args.status) items = items.filter((item) => asString(item.status) === args.status);
-    const { size, page, offset } = pageArgs(args);
     const total = items.length;
     items = items.slice(offset, offset + size);
     const mapped = items.map((item) =>
@@ -1165,20 +1217,51 @@ if (config.toolsV2) server.registerTool(
     title: '读取实体链路',
     description: '读取需求/项目/问题/版本等实体之间的关联链路，用于从任一实体下钻（只读）。',
     inputSchema: {
-      entityType: z.enum(['requirement', 'project', 'issue', 'software', 'software_version', 'task']).describe('实体类型'),
-      entityId: z.number().int().positive().describe('实体 ID')
+      type: z.enum(['requirement', 'project', 'issue', 'software', 'software_version', 'task']).optional().describe('实体类型'),
+      id: z.number().int().positive().optional().describe('实体 ID'),
+      entityType: z
+        .enum(['requirement', 'project', 'issue', 'software', 'software_version', 'task'])
+        .optional()
+        .describe('兼容旧参数：等同 type'),
+      entityId: z.number().int().positive().optional().describe('兼容旧参数：等同 id'),
+      depth: z.number().int().min(1).max(2).default(1).describe('展开深度：1 直接关联，2 两跳'),
+      types: z.string().max(200).optional().describe('只返回指定类型，逗号分隔'),
+      ...PAGING
     },
     annotations: { ...READ_ONLY, title: '读取实体链路' }
   },
   defineTool('get_entity_links', 'links:read', async (args) => {
+    const type = asString(args.type) ?? asString(args.entityType) ?? '';
+    const id = args.id !== undefined ? Number(args.id) : args.entityId !== undefined ? Number(args.entityId) : null;
+    if (!type || !id) {
+      throw new McpToolError('MCP_VALIDATION_ERROR', '请提供 type 与 id（兼容 entityType/entityId）', 400);
+    }
+    const { size, page } = pageArgs(args);
     const raw = asRecord(
-      await pms.get(`/api/entities/${args.entityType}/${Number(args.entityId)}/links`, 'get_entity_links')
+      await pms.get(
+        `/api/entities/${type}/${id}/links${queryString({
+          depth: asNumber(args.depth) ?? 1,
+          types: asString(args.types) ?? '',
+          page,
+          size
+        })}`,
+        'get_entity_links'
+      )
     );
-    const links = asArray(raw.links ?? raw.items).filter(isRecord);
+    const links = asArray(raw.links).filter(isRecord);
+    const nodes = asArray(raw.nodes).filter(isRecord);
     return {
-      data: { links, entity: asRecordOrNull(raw.entity) },
-      text: links.length
-        ? `关联链路 ${links.length} 条：\n${links
+      data: {
+        root: asRecordOrNull(raw.root),
+        links,
+        nodes,
+        edges: asArray(raw.edges).filter(isRecord),
+        groups: asArray(raw.groups).filter(isRecord),
+        total: raw.total ?? null,
+        truncated: raw.truncated === true
+      },
+      text: links.length || nodes.length
+        ? `关联链路 ${links.length || nodes.length} 条：\n${(links.length ? links : nodes)
             .map((item) => `- ${asString(item.type) ?? asString(item.entityType) ?? ''} #${item.id ?? item.entityId ?? ''}`)
             .join('\n')}`
         : '该实体暂无关联链路。'
@@ -1194,7 +1277,9 @@ if (config.toolsV2) server.registerTool(
     title: '读取部门看板',
     description: '读取部门项目看板与问题构成（活跃/待验证/已验证/逾期）；仅令牌数据范围覆盖的部门可见（只读）。',
     inputSchema: {
-      departmentId: z.number().int().positive().optional().describe('部门 ID；缺省取当前用户可见的第一个部门')
+      departmentId: z.number().int().positive().optional().describe('部门 ID；缺省取当前用户可见的第一个部门'),
+      includeSub: z.boolean().default(true).describe('是否包含下级部门'),
+      metricsOnly: z.boolean().default(false).describe('只返回指标，省略项目泳道')
     },
     annotations: { ...READ_ONLY, title: '读取部门看板' }
   },
@@ -1207,16 +1292,22 @@ if (config.toolsV2) server.registerTool(
       departmentId = asNumber(first?.id);
     }
     if (!departmentId) throw new McpToolError('MCP_NOT_FOUND', '没有可见的部门', 404, 'not_found_or_no_access');
-    const raw = asRecord(await pms.get(`/api/board/departments/${departmentId}`, 'get_department_board'));
+    const raw = asRecord(
+      await pms.get(
+        `/api/board/departments/${departmentId}${queryString({ includeSub: args.includeSub === false ? '0' : '1' })}`,
+        'get_department_board'
+      )
+    );
+    const projects = asArray(raw.projects).filter(isRecord).map((item) =>
+      pick(item, ['id', 'code', 'name', 'status', 'progress', 'health', 'issue'])
+    );
     return {
       data: {
         departmentId,
         metrics: raw.metrics ?? null,
-        projects: asArray(raw.projects).filter(isRecord).map((item) =>
-          pick(item, ['id', 'code', 'name', 'status', 'progress', 'health', 'issue'])
-        )
+        projects: args.metricsOnly === true ? [] : projects
       },
-      text: `部门 #${departmentId} 看板：项目 ${asArray(raw.projects).length} 个。`
+      text: `部门 #${departmentId} 看板：项目 ${projects.length} 个${args.metricsOnly === true ? '（仅指标）' : ''}。`
     };
   })
 );
@@ -1230,6 +1321,8 @@ if (config.toolsV2) server.registerTool(
     description: '按项目与周期分页查询周报/双周报状态（只读）。',
     inputSchema: {
       projectId: z.number().int().positive().optional().describe('项目 ID'),
+      periodKey: z.string().max(40).optional().describe('周期键，如 2026-W50'),
+      status: z.string().max(30).optional().describe('周报状态，如 draft/pending/confirmed/published'),
       ...PAGING
     },
     annotations: { ...READ_ONLY, title: '查询项目周报' }
@@ -1237,7 +1330,11 @@ if (config.toolsV2) server.registerTool(
   defineTool('list_weekly_reports', 'weekly:read', async (args) => {
     const raw = asRecord(
       await pms.get(
-        `/api/weekly-reports${queryString({ projectId: args.projectId === undefined ? undefined : Number(args.projectId) })}`,
+        `/api/weekly-reports${queryString({
+          projectId: args.projectId === undefined ? undefined : Number(args.projectId),
+          periodKey: asString(args.periodKey) ?? undefined,
+          status: asString(args.status) ?? undefined
+        })}`,
         'list_weekly_reports'
       )
     );
@@ -1246,7 +1343,7 @@ if (config.toolsV2) server.registerTool(
     const total = items.length;
     items = items.slice(offset, offset + size);
     const mapped = items.map((item) =>
-      pick(item, ['id', 'projectId', 'projectName', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
+      pick(item, ['id', 'projectId', 'projectName', 'periodKey', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
     );
     return {
       data: { items: mapped, page: pageOf(total, size, page) },
@@ -1264,15 +1361,23 @@ if (config.toolsV2) server.registerTool(
   {
     title: '读取周报详情',
     description: '读取周报分节内容、确认状态与异议（只读）。',
-    inputSchema: { reportId: z.number().int().positive().describe('周报 ID') },
+    inputSchema: {
+      reportId: z.number().int().positive().describe('周报 ID'),
+      revision: z.number().int().min(1).optional().describe('周报修订版本号')
+    },
     annotations: { ...READ_ONLY, title: '读取周报详情' }
   },
   defineTool('get_weekly_report', 'weekly:read', async (args) => {
-    const raw = asRecord(await pms.get(`/api/weekly-reports/${Number(args.reportId)}`, 'get_weekly_report'));
+    const raw = asRecord(
+      await pms.get(
+        `/api/weekly-reports/${Number(args.reportId)}${queryString({ revision: asNumber(args.revision) ?? undefined })}`,
+        'get_weekly_report'
+      )
+    );
     const report = asRecord(raw.report ?? raw);
     return {
       data: {
-        report: pick(report, ['id', 'projectId', 'periodStart', 'periodEnd', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
+        report: pick(report, ['id', 'projectId', 'periodKey', 'periodStart', 'periodEnd', 'revision', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
         sections: raw.sections ?? null,
         objections: raw.objections ?? null,
         confirmations: raw.confirmations ?? null
@@ -1295,6 +1400,7 @@ if (config.toolsV2) server.registerTool(
       category: z.string().max(30).optional().describe('需求类别'),
       priority: z.enum(['P0', 'P1', 'P2', 'P3']).default('P2').describe('优先级'),
       expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
+      projectId: z.number().int().positive().optional().describe('关联项目 ID（需可见）'),
       businessValue: z.string().max(2000).optional().describe('业务价值'),
       acceptanceCriteria: z.string().max(2000).optional().describe('验收标准'),
       ...WRITE_BASE
@@ -1309,7 +1415,7 @@ if (config.toolsV2) server.registerTool(
       priority: args.priority,
       draft: true
     };
-    for (const key of ['category', 'expectedDate', 'businessValue', 'acceptanceCriteria']) {
+    for (const key of ['category', 'expectedDate', 'projectId', 'businessValue', 'acceptanceCriteria']) {
       if (args[key] !== undefined) body[key] = args[key];
     }
     const raw = asRecord(
@@ -1335,8 +1441,22 @@ if (config.toolsV2) server.registerTool(
       category: z.string().max(30).optional().describe('类别'),
       priority: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('优先级'),
       expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
+      projectId: z.number().int().positive().optional().describe('关联项目 ID'),
       businessValue: z.string().max(2000).optional().describe('业务价值'),
       acceptanceCriteria: z.string().max(2000).optional().describe('验收标准'),
+      fields: z
+        .object({
+          title: z.string().min(2).max(120).optional(),
+          description: z.string().max(4000).optional(),
+          category: z.string().max(30).optional(),
+          priority: z.enum(['P0', 'P1', 'P2', 'P3']).optional(),
+          expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+          projectId: z.number().int().positive().optional(),
+          businessValue: z.string().max(2000).optional(),
+          acceptanceCriteria: z.string().max(2000).optional()
+        })
+        .optional()
+        .describe('契约参数：待更新字段对象（与扁平参数等价，同时传时以 fields 为准）'),
       expectedUpdatedAt: z
         .string()
         .min(10)
@@ -1354,8 +1474,12 @@ if (config.toolsV2) server.registerTool(
     if (asString(requirement.status) !== 'draft') {
       throw new McpToolError('MCP_CONFLICT', '只能更新草稿状态的需求；已提交评审的需求请走变更流程', 409, 'conflict');
     }
-    const changed = ['title', 'description', 'category', 'priority', 'businessValue', 'acceptanceCriteria', 'expectedDate'].filter(
-      (key) => args[key] !== undefined
+    const fields: JsonRecord = { ...asRecord(args.fields) };
+    for (const key of ['title', 'description', 'category', 'priority', 'businessValue', 'acceptanceCriteria', 'expectedDate', 'projectId']) {
+      if (args[key] !== undefined && fields[key] === undefined) fields[key] = args[key];
+    }
+    const changed = ['title', 'description', 'category', 'priority', 'businessValue', 'acceptanceCriteria', 'expectedDate', 'projectId'].filter(
+      (key) => fields[key] !== undefined
     );
     if (!changed.length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
     // PATCH /api/requirements/:id 要求提交完整字段，这里以当前草稿为底再覆盖改动项
@@ -1368,7 +1492,7 @@ if (config.toolsV2) server.registerTool(
       acceptanceCriteria: asString(requirement.acceptanceCriteria) ?? ''
     };
     if (asString(requirement.expectedDate)) body.expectedDate = asString(requirement.expectedDate);
-    for (const key of changed) body[key] = args[key];
+    for (const key of changed) body[key] = fields[key];
     const raw = asRecord(
       await writeRequest(args, {
         tool: 'update_requirement_draft',
@@ -1397,7 +1521,7 @@ if (config.toolsV2) server.registerTool(
     inputSchema: {
       taskId: z.number().int().positive().describe('任务 ID'),
       remainingHours: z.number().min(0).max(10000).optional().describe('剩余工作小时，必须 > 0（0 会被拒绝）'),
-      status: z.enum(['todo', 'in_progress', 'blocked', 'done']).optional().describe('任务状态（done 会被拒绝，完成需走验收）'),
+      status: z.enum(['todo', 'in_progress', 'blocked']).optional().describe('任务状态（仅待开始/进行中/阻塞；完成需走验收）'),
       note: z.string().max(200).optional().describe('备注/阻塞原因'),
       expectedUpdatedAt: z
         .string()
@@ -1535,7 +1659,7 @@ if (config.toolsV2) server.registerTool(
   {
     title: '更新 Issue 信息',
     description:
-      '只更新 Issue 标题/描述/类型/严重度/负责人/目标日期，不能修改状态。需 confirm=true、expectedUpdatedAt 与 Idempotency-Key。',
+      '更新 Issue 信息，不能修改状态（状态走 transition）。负责人只能改描述/严重度；改 owner/verifier 需测试负责人或项目负责人。需 confirm=true、expectedUpdatedAt 与 Idempotency-Key。',
     inputSchema: {
       issueId: z.number().int().positive().describe('Issue ID'),
       title: z.string().min(2).max(120).optional().describe('标题'),
@@ -1548,6 +1672,21 @@ if (config.toolsV2) server.registerTool(
       taskId: z.number().int().positive().optional().describe('关联任务 ID'),
       softwareVersionId: z.number().int().positive().optional().describe('关联上位机版本 ID'),
       dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('目标解决日期'),
+      fields: z
+        .object({
+          title: z.string().min(2).max(120).optional(),
+          description: z.string().max(2000).optional(),
+          type: z.enum(['risk', 'bug', 'blocker', 'dependency']).optional(),
+          severity: z.enum(['P0', 'P1', 'P2', 'P3']).optional(),
+          owner: z.string().min(1).optional(),
+          verifier: z.string().min(1).optional(),
+          requirementId: z.number().int().positive().optional(),
+          taskId: z.number().int().positive().optional(),
+          softwareVersionId: z.number().int().positive().optional(),
+          dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+        })
+        .optional()
+        .describe('契约参数：待更新字段对象（与扁平参数等价，同时传时以 fields 为准）'),
       expectedUpdatedAt: z
         .string()
         .min(10)
@@ -1558,9 +1697,11 @@ if (config.toolsV2) server.registerTool(
     annotations: { ...WRITE, title: '更新 Issue 信息' }
   },
   defineTool('update_issue', 'issues:write', async (args) => {
+    const fields: JsonRecord = { ...asRecord(args.fields) };
     const body: JsonRecord = {};
     for (const key of ['title', 'description', 'type', 'severity', 'owner', 'verifier', 'requirementId', 'taskId', 'softwareVersionId', 'dueDate']) {
-      if (args[key] !== undefined) body[key] = args[key];
+      if (args[key] !== undefined && fields[key] === undefined) fields[key] = args[key];
+      if (fields[key] !== undefined) body[key] = fields[key];
     }
     if (!Object.keys(body).length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
     const raw = asRecord(

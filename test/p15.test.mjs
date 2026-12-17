@@ -745,13 +745,14 @@ test('计数口径：活跃含重开，resolved 不计入已关闭', async () =>
   assert.ok(summary.json.topOverdue.length >= 1);
 });
 
-test('旧 PATCH 兼容映射：status=in_progress → start', async () => {
+test('旧 PATCH 不再接受 status，统一走 transition', async () => {
+  let issueId = null;
   await withUser('陈晨', async () => {
     const created = await api('/api/issues', {
       method: 'POST',
       body: {
         projectId: ids.project,
-        title: 'PATCH 兼容样例',
+        title: 'PATCH 状态拒绝样例',
         description: '旧前端只传 status',
         severity: 'P3',
         owner: '周扬',
@@ -759,13 +760,21 @@ test('旧 PATCH 兼容映射：status=in_progress → start', async () => {
       }
     });
     assert.equal(created.status, 201);
-    const issueId = created.json.issue.id;
+    issueId = created.json.issue.id;
     const patched = await api(`/api/issues/${issueId}`, {
       method: 'PATCH',
       body: { status: 'in_progress' }
     });
-    assert.equal(patched.status, 200, JSON.stringify(patched.json));
-    assert.equal(patched.json.issue.status, 'in_progress');
+    assert.equal(patched.status, 400, JSON.stringify(patched.json));
+    assert.equal(patched.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
+  });
+  await withUser('周扬', async () => {
+    const transitioned = await api(`/api/issues/${issueId}/transition`, {
+      method: 'POST',
+      body: { action: 'start' }
+    });
+    assert.equal(transitioned.status, 200, JSON.stringify(transitioned.json));
+    assert.equal(transitioned.json.issue.status, 'in_progress');
   });
 });
 

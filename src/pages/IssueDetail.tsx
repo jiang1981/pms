@@ -732,12 +732,6 @@ export default function IssueDetail() {
                   编辑信息
                 </button>
               )}
-              {isReporter && (
-                <button className="btn btn-danger-soft" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 size={15} />
-                  删除
-                </button>
-              )}
             </div>
           </aside>
         )}

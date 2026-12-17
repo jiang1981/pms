@@ -34,6 +34,21 @@ function digest(value: unknown): string {
   }
 }
 
+/** 与服务端 mcp-auth.auditSignature 保持一致：toolName\nmethod\npath\nargsDigest\nrequestId */
+function auditSignature(
+  secret: string,
+  toolName: string,
+  method: HttpMethod,
+  pathname: string,
+  argsDigest: string,
+  requestId: string
+): string {
+  return crypto
+    .createHmac('sha256', secret)
+    .update([toolName, method, pathname, argsDigest, requestId].join('\n'))
+    .digest('hex');
+}
+
 /**
  * PMS HTTP 客户端：只走 API，不直连数据库。
  * 身份固定为 Bearer 令牌（服务端解析为对应用户），并附带 MCP 工具名与参数摘要，
@@ -90,9 +105,22 @@ export class PmsClient {
       'x-pms-mcp-client': 'pms-mcp-server/0.2.0'
     };
     if (tool) {
+      const requestId = crypto.randomUUID();
+      const argsDigest = digest(body ?? { path });
       headers['x-pms-mcp-tool'] = tool;
-      headers['x-pms-mcp-request-id'] = crypto.randomUUID();
-      headers['x-pms-mcp-args-digest'] = digest(body ?? { path });
+      headers['x-pms-mcp-request-id'] = requestId;
+      headers['x-pms-mcp-args-digest'] = argsDigest;
+      // 审计字段签名：服务端验签失败会把工具名降级为 http:METHOD 并告警
+      if (this.config.auditSecret) {
+        headers['x-pms-mcp-audit-signature'] = auditSignature(
+          this.config.auditSecret,
+          tool,
+          method,
+          path.split('?')[0] ?? path,
+          argsDigest,
+          requestId
+        );
+      }
       // V2 关闭时回到旧工具通道：不声明契约头，服务端不做写确认/幂等校验
       if (this.config.toolsV2) headers['x-pms-mcp-contract'] = 'v2';
     }

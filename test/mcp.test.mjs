@@ -275,7 +275,7 @@ class McpClient {
   constructor(env) {
     this.child = spawn(process.execPath, ['mcp-server/dist/index.js'], {
       cwd: ROOT,
-      env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '15000', ...env },
+      env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '15000', PMS_DATA_DIR: DATA_DIR, ...env },
       stdio: ['pipe', 'pipe', 'pipe']
     });
     this.nextId = 1;
@@ -501,6 +501,9 @@ test('工具目录：36 个工具（24 只读 + 12 写），既有 4 个工具�
   for (const legacy of ['get_my_workspace', 'list_my_tasks', 'get_project', 'create_issue']) {
     assert.ok(byName.has(legacy), `缺少兼容工具 ${legacy}`);
   }
+  const progressStatus = byName.get('update_task_progress')?.inputSchema?.properties?.status;
+  assert.ok(progressStatus, 'update_task_progress 必须有 status 参数');
+  assert.ok(!(progressStatus.enum || []).includes('done'), '工具参数不暴露 done，完成只能走验收');
   const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false);
   assert.equal(writes.length, 12, '写工具应为 12 个');
   for (const tool of tools) {
@@ -632,6 +635,7 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
   assert.equal(errorCode(done), 'MCP_ACTION_FORBIDDEN');
   assert.equal(done.structured.error.httpStatus, 400);
 
+  // 工具目录不再暴露 done；即使调用方绕过 SDK 校验直接传，服务端/工具仍拒绝
   const doneStatus = await mcpFull.call('update_task_progress', {
     taskId: ids.task,
     status: 'done',
@@ -870,6 +874,145 @@ test('服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN', async (
   } finally {
     client.close();
   }
+});
+
+test('服务令牌服务端只读：绕过 MCP 客户端直接 HTTP 写也 403 TOKEN_READONLY', async () => {
+  const serviceToken = fs.readFileSync(path.join(DATA_DIR, 'mcp-service-token'), 'utf8').trim();
+  const response = await tokenApi('/api/issues', {
+    method: 'POST',
+    token: serviceToken,
+    body: { title: '服务令牌直写', description: '必须被服务端拦截', type: 'risk', severity: 'P2', owner: '周扬' },
+    mcp: {
+      'x-pms-mcp-tool': 'create_issue',
+      'x-pms-mcp-contract': 'v2',
+      'x-pms-mcp-confirmed': 'true',
+      'idempotency-key': 'service-http-write-1'
+    }
+  });
+  assert.equal(response.status, 403, JSON.stringify(response.json));
+  assert.equal(response.json?.code, 'TOKEN_READONLY');
+});
+
+test('Issue 字段级权限：负责人仅改描述/严重度，改 owner/verifier 需 test_lead/项目负责人', async () => {
+  const now = new Date().toISOString();
+  await execSql(`
+    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+      resolution, resolvedAt, createdAt, updatedAt)
+    VALUES ('MCP-PERM-1', ${ids.project}, '权限矩阵样例', '初始描述', 'bug', 'P2', 'open', '陈晨', '周扬',
+      '2026-12-30', '', NULL, '${now}', '${now}');
+  `);
+  const issueId = Number((await querySql("SELECT id FROM issues WHERE code = 'MCP-PERM-1'"))[0].id);
+
+  await withUser('陈晨', async () => {
+    const description = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { description: '负责人改描述' } });
+    assert.equal(description.status, 200, JSON.stringify(description.json));
+    const severity = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { severity: 'P3' } });
+    assert.equal(severity.status, 200, JSON.stringify(severity.json));
+    const title = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { title: '负责人越权改标题' } });
+    assert.equal(title.status, 403, JSON.stringify(title.json));
+    const owner = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { owner: '周扬' } });
+    assert.equal(owner.status, 403, '提出人/普通负责人不能改负责人');
+  });
+
+  await withUser('顾行', async () => {
+    const assigned = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { owner: '周扬' } });
+    assert.equal(assigned.status, 200, JSON.stringify(assigned.json));
+    assert.equal(assigned.json.issue.owner, '周扬');
+  });
+
+  await withUser('周扬', async () => {
+    const verifier = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { verifier: '顾行' } });
+    assert.equal(verifier.status, 200, JSON.stringify(verifier.json));
+    const status = await api(`/api/issues/${issueId}`, { method: 'PATCH', body: { status: 'closed' } });
+    assert.equal(status.status, 400, JSON.stringify(status.json));
+    assert.equal(status.json.code, 'ISSUE_STATUS_VIA_TRANSITION');
+    const removed = await api(`/api/issues/${issueId}`, { method: 'DELETE' });
+    assert.equal(removed.status, 405, JSON.stringify(removed.json));
+    assert.equal(removed.json.code, 'ISSUE_DELETE_DISABLED');
+  });
+});
+
+test('任务有 pending 验收：PATCH progress 返回 409 TASK_ACCEPTANCE_PENDING', async () => {
+  const now = new Date().toISOString();
+  await execSql(
+    `INSERT INTO taskAcceptances (taskId, applicant, result, reason, appliedAt)
+     VALUES (${ids.task}, '陈晨', 'pending', '', '${now}')`
+  );
+  try {
+    const rows = await querySql('SELECT updatedAt FROM tasks WHERE id = ?', ids.task);
+    const response = await tokenApi(`/api/tasks/${ids.task}/progress`, {
+      method: 'PATCH',
+      token: tokens.chenApi,
+      body: { remainingHours: 6, expectedUpdatedAt: rows[0].updatedAt },
+      mcp: {
+        'x-pms-mcp-tool': 'update_task_progress',
+        'x-pms-mcp-contract': 'v2',
+        'x-pms-mcp-confirmed': 'true',
+        'idempotency-key': 'task-pending-acceptance-1',
+        'x-pms-mcp-require-version': '1'
+      }
+    });
+    assert.equal(response.status, 409, JSON.stringify(response.json));
+    assert.equal(response.json?.code, 'TASK_ACCEPTANCE_PENDING');
+  } finally {
+    await execSql(`DELETE FROM taskAcceptances WHERE taskId = ${ids.task} AND result = 'pending'`);
+  }
+});
+
+test('审计签名：裸头验签失败降级为 http:METHOD，MCP 客户端签名可正常记录', async () => {
+  const response = await tokenApi('/api/session', {
+    token: tokens.chenApi,
+    mcp: {
+      'x-pms-mcp-tool': 'get_my_workspace',
+      'x-pms-mcp-request-id': 'forged-audit-1',
+      'x-pms-mcp-args-digest': 'forged-digest'
+    }
+  });
+  assert.equal(response.status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const forged = await querySql("SELECT toolName FROM mcpToolCalls WHERE requestId = 'forged-audit-1'");
+  assert.equal(forged.length, 1);
+  assert.equal(forged[0].toolName, 'http:GET /api/session');
+
+  const signed = await querySql("SELECT COUNT(*) AS count FROM mcpToolCalls WHERE toolName = 'list_projects'");
+  assert.ok(Number(signed[0].count) >= 1, 'MCP 客户端必须携带有效签名，审计保留真实工具名');
+});
+
+test('契约参数：keyword/departmentId、overdue、links depth/types、board includeSub/metricsOnly', async () => {
+  const projects = await mcpFull.call('list_projects', { keyword: 'MCP', page: 1, size: 5 });
+  assert.equal(projects.isError, false, projects.text);
+  assert.ok(projects.structured.data.items.some((item) => Number(item.id) === ids.project));
+
+  const requirements = await mcpFull.call('list_requirements', { keyword: 'MCP 需求草稿', page: 1, size: 5 });
+  assert.equal(requirements.isError, false, requirements.text);
+
+  const issues = await mcpFull.call('list_issues', { projectId: ids.project, overdue: false, page: 1, size: 5 });
+  assert.equal(issues.isError, false, issues.text);
+
+  const task = await mcpFull.call('get_task', { taskId: ids.task });
+  assert.equal(task.isError, false, task.text);
+  assert.ok(Array.isArray(task.structured.data.milestones));
+  assert.ok('acceptance' in task.structured.data);
+  assert.ok(Array.isArray(task.structured.data.recentDailyReports));
+
+  const links = await mcpFull.call('get_entity_links', {
+    type: 'project',
+    id: ids.project,
+    depth: 1,
+    types: 'issue',
+    page: 1,
+    size: 5
+  });
+  assert.equal(links.isError, false, links.text);
+  assert.ok(Array.isArray(links.structured.data.links));
+
+  const board = await mcpAdmin.call('get_department_board', { includeSub: false, metricsOnly: true });
+  assert.equal(board.isError, false, board.text);
+  assert.deepEqual(board.structured.data.projects, []);
+
+  const releases = await mcpAdmin.call('list_upgrade_releases', { channel: 'stable', page: 1, size: 5 });
+  assert.equal(releases.isError, false, releases.text);
+  assert.ok(Array.isArray(releases.structured.data.items));
 });
 
 test('开关回滚：PMS_MCP_TOOLS_V2=0 只注册 4 个工具', async () => {

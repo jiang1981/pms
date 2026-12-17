@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, dataDir } from './db.js';
@@ -18,6 +19,55 @@ export const SERVICE_ROLE = (process.env.PMS_SERVICE_ROLE || 'mcpService').trim(
 export const SERVICE_TOKEN_FILE = process.env.PMS_SERVICE_TOKEN_FILE
   ? path.resolve(process.env.PMS_SERVICE_TOKEN_FILE)
   : path.join(dataDir, 'mcp-service-token');
+
+/** 审计签名密钥：环境变量优先，否则使用 data/mcp-audit-secret（0600，启动自动生成）。 */
+export const AUDIT_SECRET_FILE = process.env.PMS_MCP_AUDIT_SECRET_FILE
+  ? path.resolve(process.env.PMS_MCP_AUDIT_SECRET_FILE)
+  : path.join(dataDir, 'mcp-audit-secret');
+let auditSecretCache = null;
+
+export function auditSecret() {
+  if (auditSecretCache) return auditSecretCache;
+  const envSecret = String(process.env.PMS_MCP_AUDIT_SECRET || '').trim();
+  if (envSecret) {
+    auditSecretCache = envSecret;
+    return auditSecretCache;
+  }
+  try {
+    const saved = fs.readFileSync(AUDIT_SECRET_FILE, 'utf8').trim();
+    if (saved) {
+      auditSecretCache = saved;
+      return auditSecretCache;
+    }
+  } catch {
+    /* 首次启动尚无密钥文件 */
+  }
+  const generated = randomToken(48);
+  fs.writeFileSync(AUDIT_SECRET_FILE, `${generated}\n`, { mode: 0o600 });
+  try {
+    fs.chmodSync(AUDIT_SECRET_FILE, 0o600);
+  } catch {
+    /* 文件系统不支持 chmod 时忽略 */
+  }
+  console.log(`[mcp] 已生成审计签名密钥并写入 ${AUDIT_SECRET_FILE}（0600），MCP 客户端需读取同一密钥`);
+  auditSecretCache = generated;
+  return auditSecretCache;
+}
+
+/** 审计签名字串：toolName\nmethod\npath\nargsDigest\nrequestId（path 不含查询串）。 */
+export function auditSignature({ toolName, method, path: pathname, argsDigest, requestId }) {
+  return crypto
+    .createHmac('sha256', auditSecret())
+    .update([toolName, method, pathname, argsDigest, requestId].join('\n'))
+    .digest('hex');
+}
+
+function sameSignature(left, right) {
+  if (!left || !right) return false;
+  const a = Buffer.from(String(left), 'utf8');
+  const b = Buffer.from(String(right), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 const SERVICE_ACTOR_PATTERN = /^service:[a-z0-9][a-z0-9._-]{0,63}$/;
 const DAY_MS = 24 * 3600 * 1000;
@@ -398,6 +448,16 @@ function httpErrorForToken(message, code = 'TOKEN_SCOPE_FORBIDDEN') {
   });
 }
 
+/**
+ * 服务令牌只读（契约 §12 Q6）：`kind=service` 的令牌对所有写接口一律 403 TOKEN_READONLY。
+ * 该判定必须在路由与 MCP 契约守卫之前，不能依赖 MCP 客户端自行拦截。
+ */
+export function enforceServiceTokenReadonly(req, res, next) {
+  if (req.authMode !== 'token' || req.tokenKind !== 'service') return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  next(httpErrorForToken('服务令牌为只读，不能调用写接口；写操作请使用每用户 pms_pat_ 令牌', 'TOKEN_READONLY'));
+}
+
 const ENTITY_PATHS = [
   ['projects', 'project'],
   ['issues', 'issue'],
@@ -471,10 +531,22 @@ export function mcpCallAudit(req, res, next) {
 
   const path = String(req.originalUrl || '').split('?')[0];
   const method = req.method;
-  const toolName = (headerTool || `http:${method} ${path}`).slice(0, 80);
-  if (!headerTool) console.warn(`[mcp] 工具调用缺少 x-pms-mcp-tool，按 ${toolName} 记录`);
   const requestId = String(req.get('x-pms-mcp-request-id') || '').trim().slice(0, 80) || randomToken(8);
   const argsDigest = String(req.get('x-pms-mcp-args-digest') || '').trim().slice(0, 64) || digestArgs(req.body);
+  // 审计字段不可伪造：toolName/argsDigest/requestId 必须由 MCP 服务端用共享密钥签名。
+  // 验签失败不阻断业务，但审计工具名降级为 `http:METHOD path` 并告警，避免出现伪造的工具名。
+  let toolName = `http:${method} ${path}`.slice(0, 80);
+  if (headerTool) {
+    const claimed = headerTool.slice(0, 80);
+    const expected = auditSignature({ toolName: claimed, method, path, argsDigest, requestId });
+    if (sameSignature(String(req.get('x-pms-mcp-audit-signature') || '').trim(), expected)) {
+      toolName = claimed;
+    } else {
+      console.warn(`[mcp] 审计签名缺失或无效，按 ${toolName} 记录（声称工具 ${claimed}）`);
+    }
+  } else {
+    console.warn(`[mcp] 工具调用缺少 x-pms-mcp-tool，按 ${toolName} 记录`);
+  }
   const isWrite = WRITE_METHODS.has(method);
   const startedAt = process.hrtime.bigint();
   let auditId = null;
