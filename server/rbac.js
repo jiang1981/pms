@@ -45,6 +45,19 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'upgrade',
+    label: '上位机升级',
+    hint: '升级制品、发布单与灰度',
+    permissions: [
+      { key: 'upgrade:view', label: '查看升级', hint: '查看制品、发布单与通道指针' },
+      { key: 'upgrade:artifact', label: '维护制品', hint: '上传、校验与删除升级制品' },
+      { key: 'upgrade:release', label: '发布升级', hint: '创建、提交、部署、放量与暂停发布' },
+      { key: 'upgrade:rollback', label: '回滚版本', hint: '把通道回滚到曾审批通过的制品' },
+      { key: 'upgrade:device', label: '管理升级设备', hint: '注册设备、签发与吊销设备令牌（P5b）' },
+      { key: 'upgrade:override_gate', label: '项目门禁例外', hint: '在“任务全验收、仅差结项”时允许发布例外' }
+    ]
+  },
+  {
     key: 'daily',
     label: '日报管理',
     hint: '日报草稿、提交与团队汇总',

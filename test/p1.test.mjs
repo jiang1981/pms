@@ -270,7 +270,9 @@ test('迁移：7 个 flowKey、schemaMeta、旧实例投影与备份可用', asy
   assert.equal(flows.json.flows.length, 7);
   const byKey = new Map(flows.json.flows.map((flow) => [flow.flowKey, flow]));
   assert.equal(byKey.get('projectInitiation').enabled, false);
-  assert.equal(byKey.get('upgradePublish').enabled, false);
+  // P5a：upgradePublish 启用并补齐三节点（知会 → 质量评审 → 发布经理）
+  assert.equal(byKey.get('upgradePublish').enabled, true);
+  assert.equal(byKey.get('upgradePublish').steps.length, 3);
   assert.equal(byKey.get('taskAcceptance').enabled, true);
   assert.equal(byKey.get('projectClose').enabled, true);
   assert.equal(byKey.get('projectClose').steps.length, 3);

@@ -1,0 +1,297 @@
+import fs from 'node:fs';
+import { db } from './db.js';
+import { artifactsRoot, artifactsTmpDir } from './p5-paths.js';
+
+/**
+ * P5a 迁移（契约 pms-p5-contract §10.1/§10.2）：
+ * - 新建 P5a 子集：softwareArtifacts、upgradeReleases、upgradeChannelVersions、upgradeEvents；
+ *   设备/令牌/设备组/部署表属于 P5b/P5c，本轮不建；
+ * - 种子制品配额/签名/审批有效期配置；
+ * - 启用 upgradePublish 审批流并补齐 3 节点（知会 → 质量评审 → 发布经理）；
+ * - 补齐 upgrade:* 权限码并授予内置角色；
+ * - 写 schemaMeta p5.artifacts / p5.release，创建 data/artifacts 与 .tmp 目录。
+ * 全部幂等，失败随启动事务整体回滚。
+ */
+
+export const P5_SCHEMA_VERSIONS = {
+  'p5.artifacts': '2026.12.p5.artifacts',
+  'p5.release': '2026.12.p5.release'
+};
+
+const P5_CONFIG = {
+  artifactSignatureMode: 'optional',
+  artifactSigningPublicKeys: '{}',
+  artifactMaxBytes: '2147483648',
+  artifactQuotaBytesPerSoftware: '53687091200',
+  artifactQuotaBytesGlobal: '536870912000',
+  artifactRetentionDays: '180',
+  artifactDiskWatermark: '85',
+  artifactEd25519MaxBytes: '268435456',
+  upgradeApprovalExpiresDays: '7',
+  upgradeMaxRolloutPercent: '100'
+};
+
+const UPGRADE_ROLE_GRANTS = {
+  admin: [
+    'upgrade:view',
+    'upgrade:artifact',
+    'upgrade:release',
+    'upgrade:rollback',
+    'upgrade:device',
+    'upgrade:override_gate'
+  ],
+  teamManager: [
+    'upgrade:view',
+    'upgrade:artifact',
+    'upgrade:release',
+    'upgrade:rollback',
+    'upgrade:device',
+    'upgrade:override_gate'
+  ],
+  developer: ['upgrade:view'],
+  tester: ['upgrade:view']
+};
+
+/** upgradePublish 默认三节点（契约 §4.5）：知会 → 质量评审 → 发布经理 */
+const UPGRADE_FLOW_STEPS = [
+  {
+    stepKey: 'release_owner',
+    label: '知会发布负责人',
+    nodeType: 'notify',
+    candidateSource: 'permission',
+    candidatePermissions: ['software:release', 'upgrade:release'],
+    requiredPermission: '',
+    checklist: [],
+    timeoutHours: 24
+  },
+  {
+    stepKey: 'qa_review',
+    label: '质量评审',
+    nodeType: 'approval',
+    candidateSource: 'permission',
+    candidatePermissions: ['software:review'],
+    requiredPermission: 'software:review',
+    checklist: ['制品校验与签名有效', '回滚方案已确认'],
+    timeoutHours: 48
+  },
+  {
+    stepKey: 'release_manager',
+    label: '发布经理确认',
+    nodeType: 'approval',
+    candidateSource: 'permission',
+    candidatePermissions: ['software:release', 'upgrade:release'],
+    requiredPermission: 'software:release',
+    checklist: ['灰度范围与上限已确认', '项目门禁结论可接受'],
+    timeoutHours: 48
+  }
+];
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function ensureConfig(key, value) {
+  db.prepare('INSERT OR IGNORE INTO appConfig (key, value, updatedAt) VALUES (?, ?, ?)').run(
+    key,
+    value,
+    nowIso()
+  );
+}
+
+function grantPermission(roleKey, permission) {
+  const row = db.prepare('SELECT id, permissions FROM systemRoles WHERE key = ?').get(roleKey);
+  if (!row) return;
+  let list = [];
+  try {
+    list = JSON.parse(row.permissions || '[]');
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list)) list = [];
+  if (list.includes(permission)) return;
+  list.push(permission);
+  db.prepare('UPDATE systemRoles SET permissions = ?, updatedAt = ? WHERE id = ?').run(
+    JSON.stringify(list),
+    nowIso(),
+    row.id
+  );
+}
+
+function setSchemaValue(key, value) {
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(key, value);
+}
+
+function createTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS softwareArtifacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      softwareId INTEGER NOT NULL,
+      versionId INTEGER NOT NULL REFERENCES softwareVersions(id) ON DELETE CASCADE,
+      platform TEXT NOT NULL,
+      artifactType TEXT NOT NULL,
+      fileName TEXT NOT NULL,
+      storedPath TEXT NOT NULL,
+      nasPath TEXT NOT NULL DEFAULT '',
+      storageTier TEXT NOT NULL DEFAULT 'local',
+      sizeBytes INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL,
+      clientSha256 TEXT NOT NULL DEFAULT '',
+      signature TEXT NOT NULL DEFAULT '',
+      signatureAlgo TEXT NOT NULL DEFAULT 'none',
+      signerKeyId TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'uploading',
+      scanStatus TEXT NOT NULL DEFAULT 'skipped',
+      backupStatus TEXT NOT NULL DEFAULT 'none',
+      uploadedBy TEXT NOT NULL DEFAULT '',
+      uploadedAt TEXT NOT NULL,
+      verifiedAt TEXT,
+      deletedAt TEXT,
+      retentionUntil TEXT,
+      downloadCount INTEGER NOT NULL DEFAULT 0,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_artifact_version_platform_type
+      ON softwareArtifacts(versionId, platform, artifactType) WHERE status != 'deleted';
+    CREATE INDEX IF NOT EXISTS idx_artifacts_software ON softwareArtifacts(softwareId, versionId);
+    CREATE INDEX IF NOT EXISTS idx_artifacts_sha ON softwareArtifacts(sha256);
+    CREATE INDEX IF NOT EXISTS idx_artifacts_status ON softwareArtifacts(status, backupStatus);
+
+    CREATE TABLE IF NOT EXISTS upgradeReleases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      softwareId INTEGER NOT NULL,
+      versionId INTEGER NOT NULL,
+      artifactId INTEGER,
+      platform TEXT NOT NULL,
+      channel TEXT NOT NULL DEFAULT 'stable',
+      kind TEXT NOT NULL DEFAULT 'normal',
+      allowDowngrade INTEGER NOT NULL DEFAULT 0,
+      strategy TEXT NOT NULL DEFAULT 'percentage',
+      rolloutConfig TEXT NOT NULL DEFAULT '{}',
+      rolloutPercent INTEGER NOT NULL DEFAULT 0,
+      approvedMaxPercent INTEGER NOT NULL DEFAULT 100,
+      status TEXT NOT NULL DEFAULT 'draft',
+      projectId INTEGER,
+      projectGate TEXT NOT NULL DEFAULT '{}',
+      mandatory INTEGER NOT NULL DEFAULT 0,
+      minVersion TEXT NOT NULL DEFAULT '',
+      releaseNotes TEXT NOT NULL DEFAULT '',
+      approvalInstanceId INTEGER,
+      approvalSnapshot TEXT NOT NULL DEFAULT '{}',
+      approvalExpiresAt TEXT,
+      scheduledAt TEXT,
+      startedAt TEXT,
+      completedAt TEXT,
+      pausedAt TEXT,
+      pauseReason TEXT NOT NULL DEFAULT '',
+      rollbackOf INTEGER,
+      createdBy TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      statusReason TEXT NOT NULL DEFAULT ''
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_release_active
+      ON upgradeReleases(softwareId, channel, platform)
+      WHERE status IN ('approved', 'deploying', 'paused');
+    CREATE INDEX IF NOT EXISTS idx_release_software ON upgradeReleases(softwareId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_release_status ON upgradeReleases(status, scheduledAt);
+    CREATE INDEX IF NOT EXISTS idx_release_version ON upgradeReleases(versionId);
+
+    CREATE TABLE IF NOT EXISTS upgradeChannelVersions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      softwareId INTEGER NOT NULL,
+      channel TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      releaseId INTEGER,
+      versionId INTEGER,
+      artifactId INTEGER,
+      status TEXT NOT NULL DEFAULT 'active',
+      activatedAt TEXT,
+      supersededAt TEXT,
+      createdBy TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_channel_active
+      ON upgradeChannelVersions(softwareId, channel, platform) WHERE status = 'active';
+    CREATE INDEX IF NOT EXISTS idx_channel_release ON upgradeChannelVersions(releaseId);
+
+    CREATE TABLE IF NOT EXISTS upgradeEvents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entityType TEXT NOT NULL,
+      entityId INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      actorType TEXT NOT NULL DEFAULT 'system',
+      actor TEXT NOT NULL DEFAULT 'system',
+      payload TEXT NOT NULL DEFAULT '{}',
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_upgrade_events_entity
+      ON upgradeEvents(entityType, entityId, createdAt DESC);
+  `);
+}
+
+/** 启用升级发布审批流：只替换仍是 P1 种子单节点的定义，管理员自定义链路保持不动 */
+function enableUpgradeFlow() {
+  const flow = db.prepare("SELECT * FROM approvalFlows WHERE flowKey = 'upgradePublish'").get();
+  if (!flow) return;
+  const steps = db
+    .prepare('SELECT * FROM approvalFlowSteps WHERE flowKey = ? ORDER BY sequence, id')
+    .all('upgradePublish');
+  const seededOnly =
+    steps.length === 1 && steps[0].stepKey === 'releaseApprover' && steps[0].nodeType === 'approval';
+  const stamp = nowIso();
+  if (!seededOnly) {
+    if (Number(flow.enabled) !== 1) {
+      db.prepare('UPDATE approvalFlows SET enabled = 1, updatedAt = ? WHERE id = ?').run(stamp, flow.id);
+    }
+    return;
+  }
+  db.prepare('DELETE FROM approvalFlowSteps WHERE flowId = ?').run(flow.id);
+  const insert = db.prepare(
+    `INSERT INTO approvalFlowSteps
+      (flowId, flowKey, stepKey, label, sequence, nodeType, candidateSource, candidateRoleKeys,
+       candidatePermissions, candidateProjectRoles, defaultReviewers, requiredPermission, approvalMode,
+       skippable, checklist, evidence, timeoutHours, remindIntervalHours, maxRemind, active, createdAt, updatedAt)
+     VALUES (?, 'upgradePublish', ?, ?, ?, ?, ?, '[]', ?, '[]', '[]', ?, 'any', 0, ?, '{}', ?, 24, 3, 1, ?, ?)`
+  );
+  UPGRADE_FLOW_STEPS.forEach((step, index) => {
+    insert.run(
+      flow.id,
+      step.stepKey,
+      step.label,
+      index + 1,
+      step.nodeType,
+      step.candidateSource,
+      JSON.stringify(step.candidatePermissions || []),
+      step.requiredPermission || '',
+      JSON.stringify(step.checklist || []),
+      Number(step.timeoutHours) || 48,
+      stamp,
+      stamp
+    );
+  });
+  db.prepare(
+    'UPDATE approvalFlows SET enabled = 1, allowSelfApprove = 0, version = version + 1, description = ?, updatedAt = ? WHERE id = ?'
+  ).run('上位机发布审批：知会发布负责人 → 质量评审 → 发布经理确认。', stamp, flow.id);
+}
+
+function ensureDirectories() {
+  fs.mkdirSync(artifactsRoot(), { recursive: true });
+  fs.mkdirSync(artifactsTmpDir(), { recursive: true });
+}
+
+export function runP5Migrations() {
+  createTables();
+  enableUpgradeFlow();
+  for (const [key, value] of Object.entries(P5_CONFIG)) ensureConfig(key, value);
+  for (const [roleKey, permissions] of Object.entries(UPGRADE_ROLE_GRANTS)) {
+    for (const permission of permissions) grantPermission(roleKey, permission);
+  }
+  ensureDirectories();
+  for (const [key, value] of Object.entries(P5_SCHEMA_VERSIONS)) setSchemaValue(key, value);
+}

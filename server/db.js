@@ -37,6 +37,7 @@ import { runP2cMigrations } from './p2c-migration.js';
 import { runP2dMigrations } from './p2d-migration.js';
 import { P3_SCHEMA_VERSIONS, runP3Migrations } from './p3-migration.js';
 import { P4_SCHEMA_VERSIONS, runP4Migrations } from './p4-migration.js';
+import { P5_SCHEMA_VERSIONS, runP5Migrations } from './p5-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -3193,7 +3194,8 @@ const P0_SCHEMA_VERSIONS = {
   p0b: '2026.12.p0b',
   ...P1_SCHEMA_VERSIONS,
   ...P3_SCHEMA_VERSIONS,
-  ...P4_SCHEMA_VERSIONS
+  ...P4_SCHEMA_VERSIONS,
+  ...P5_SCHEMA_VERSIONS
 };
 
 /** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
@@ -3303,6 +3305,8 @@ function runP0Migrations() {
     runP3Migrations();
     // P4a：工作台个人状态表、配置与权限码（只增表/配置，幂等）
     runP4Migrations();
+    // P5a：制品、发布单、通道指针与升级事件（只增表/配置，幂等）
+    runP5Migrations();
     db.exec('COMMIT');
   } catch (error) {
     try {

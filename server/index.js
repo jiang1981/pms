@@ -25,6 +25,31 @@ import {
 } from './daily-department.js';
 import { p3Flag, p3Switches } from './p3-flags.js';
 import { p4Flag } from './p4-flags.js';
+import { p5Flag, p5GateMode } from './p5-flags.js';
+import {
+  artifactForDownload,
+  artifactSummaryOfVersion,
+  deleteArtifact,
+  listArtifacts,
+  uploadArtifact,
+  verifyArtifact
+} from './artifact-service.js';
+import {
+  channelPointersOfSoftware,
+  createRelease,
+  deployRelease,
+  listReleases,
+  pauseRelease,
+  releaseDetail,
+  releaseSummaryOfVersion,
+  resumeRelease,
+  rollbackRelease,
+  rolloutRelease,
+  submitRelease,
+  updateRelease,
+  upgradeCounters,
+  withdrawRelease
+} from './upgrade-release-service.js';
 import {
   batchItems,
   buildScopedWorkItems,
@@ -237,7 +262,7 @@ import {
   queryError
 } from './projects-query.js';
 import { isActiveMember, listActiveMembers } from './members.js';
-import { auditContext, auditWrite, emitActivity, listActivity } from './audit-write.js';
+import { auditContext, auditWrite, contextOf, emitActivity, listActivity } from './audit-write.js';
 import { loadProjectSummary, loadProjectSummaries } from './project-summary.js';
 import {
   appendCheckpoint,
@@ -778,7 +803,10 @@ function versionView(version, reviews = []) {
     reviewerMember: version.reviewer ? memberOf(version.reviewer) : null,
     reviews,
     review: latest,
-    activeNode: latest?.activeNode ?? null
+    activeNode: latest?.activeNode ?? null,
+    // P5a：版本详情的制品/发布摘要（契约 §8.6）
+    artifacts: artifactSummaryOfVersion(version.id),
+    releases: p5Flag('release') ? releaseSummaryOfVersion(version.id) : null
   };
 }
 
@@ -805,7 +833,15 @@ function softwareDetail(id) {
   const software = softwareRows().find((item) => item.id === Number(id));
   if (!software) return null;
   const reviewMap = reviewsByVersion(software.id);
-  return { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  const detail = { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  // P5a：软件详情补通道指针与发布摘要（关闭发布开关时不暴露）
+  if (p5Flag('release')) {
+    detail.channelPointers = channelPointersOfSoftware(software.id);
+    detail.releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE softwareId = ?').get(software.id).count || 0
+    );
+  }
+  return detail;
 }
 
 function projectRows() {
@@ -1666,6 +1702,8 @@ app.get(
         ? ''
         : '工作台只统计与你相关的需求、项目、任务、Issue 与日报，待你评审或审批的条目会始终可见。',
       approvals: approvalBlock(actorName, today),
+      // P5a：待我审批的升级发布 / 生效中的升级（P4 来源之外的单列计数）
+      upgrade: p5Flag('release') ? upgradeCounters(actorName) : null,
       generatedAt: new Date().toISOString()
     });
   })
@@ -8321,7 +8359,13 @@ app.post(
       'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
     ).run(version.version, nextStatus, now, software.id);
 
-    res.json({ software: softwareDetail(software.id) });
+    res.json({
+      software: softwareDetail(software.id),
+      // 台账发布只更新版本状态；正式部署必须创建升级发布并走 upgradePublish 审批
+      hint: p5Flag('release')
+        ? '台账发布已完成；正式部署请创建升级发布并提交审批'
+        : '台账发布已完成'
+    });
   })
 );
 
@@ -8337,11 +8381,253 @@ app.delete(
     if (version.status === 'reviewing') {
       throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
     }
+    // P5a：有制品或发布单的版本不能直接删除，避免制品文件成为孤儿
+    const artifactCount = Number(
+      db
+        .prepare("SELECT COUNT(*) AS count FROM softwareArtifacts WHERE versionId = ? AND status != 'deleted'")
+        .get(version.id).count || 0
+    );
+    if (artifactCount) {
+      throw httpError(409, '请先删除该版本的制品，再删除版本', { code: 'ARTIFACT_IN_USE' });
+    }
+    const releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE versionId = ?').get(version.id).count || 0
+    );
+    if (releaseCount) {
+      throw httpError(409, '该版本已有升级发布单，不能删除', { code: 'RELEASE_STATUS_CONFLICT' });
+    }
     db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
     db
       .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
       .run(new Date().toISOString(), software.id);
     res.json({ ok: true });
+  })
+);
+
+/* ---------------- P5a 制品（契约 §3.6 / A1–A5） ---------------- */
+function p5Context(req) {
+  return {
+    actor: req.actorName,
+    permissions: req.actor?.permissions || [],
+    ctx: {
+      ...contextOf(req),
+      permissions: req.actor?.permissions || [],
+      departmentId: req.actor?.departmentId ?? null,
+      dataScope: req.actor?.dataScope
+    }
+  };
+}
+
+function assertArtifactVisible(req, artifactId) {
+  const row = db.prepare('SELECT softwareId FROM softwareArtifacts WHERE id = ?').get(Number(artifactId));
+  if (!row) throw httpError(404, '制品不存在', { code: 'ARTIFACT_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/software/:id/versions/:versionId/artifacts',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertSoftwareVisible(req, req.params.id);
+    res.json(listArtifacts(req.params.id, req.params.versionId));
+  })
+);
+
+app.post('/api/software/:id/versions/:versionId/artifacts', (req, res, next) => {
+  try {
+    assertPermission(req, 'upgrade:artifact');
+    assertSoftwareVisible(req, req.params.id);
+  } catch (error) {
+    return next(error);
+  }
+  const { actor, ctx } = p5Context(req);
+  uploadArtifact(req, { softwareId: req.params.id, versionId: req.params.versionId, actor, ctx })
+    .then((artifact) => res.status(201).json({ artifact }))
+    .catch(next);
+});
+
+app.post(
+  '/api/artifacts/:id/verify',
+  (req, res, next) => {
+    try {
+      assertPermission(req, 'upgrade:artifact');
+      assertArtifactVisible(req, req.params.id);
+    } catch (error) {
+      return next(error);
+    }
+    const { actor, ctx } = p5Context(req);
+    verifyArtifact(req.params.id, { actor, ctx })
+      .then((artifact) => res.json({ artifact }))
+      .catch(next);
+  }
+);
+
+app.delete(
+  '/api/artifacts/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:artifact');
+    assertArtifactVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    const hard = String(req.query.hard || '') === '1';
+    res.json(deleteArtifact(req.params.id, { hard, actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/artifacts/:id/download',
+  route((req, res, next) => {
+    assertPermission(req, 'upgrade:view');
+    assertArtifactVisible(req, req.params.id);
+    const { artifact, absolutePath } = artifactForDownload(req.params.id);
+    res.sendFile(
+      absolutePath,
+      {
+        etag: false,
+        headers: {
+          ETag: `"${artifact.sha256}"`,
+          'X-Checksum-Sha256': artifact.sha256,
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(artifact.fileName)}"`,
+          'Cache-Control': 'private, max-age=0'
+        }
+      },
+      (error) => {
+        if (error && !res.headersSent) next(error);
+      }
+    );
+  })
+);
+
+/* ---------------- P5a 发布单（契约 §4 / B1–B11） ---------------- */
+function visibleSoftwareIdSet(req) {
+  if (hasGlobalScope(req)) return null;
+  return new Set(scopeSoftware(req, softwareRows().map((row) => ({ id: row.id }))).map((row) => row.id));
+}
+
+function assertReleaseVisible(req, id) {
+  const row = db.prepare('SELECT softwareId FROM upgradeReleases WHERE id = ?').get(Number(id));
+  if (!row) throw httpError(404, '发布单不存在', { code: 'RELEASE_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(
+      listReleases(req.query, { visibleSoftwareIds: visibleSoftwareIdSet(req) })
+    );
+  })
+);
+
+app.get(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertReleaseVisible(req, req.params.id);
+    res.json(releaseDetail(req.params.id));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    if (!Number(req.body?.softwareId)) {
+      throw httpError(400, '请选择软件与版本', { code: 'VALIDATION_ERROR' });
+    }
+    assertSoftwareVisible(req, req.body.softwareId);
+    const { actor, ctx, permissions } = p5Context(req);
+    const detail = createRelease(req.body || {}, { actor, ctx, permissions });
+    res.status(201).json(detail);
+  })
+);
+
+app.patch(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(updateRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/submit',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.status(202).json(
+      submitRelease(req.params.id, req.body || {}, {
+        actor,
+        ctx,
+        permissions,
+        actorType: ctx.actorType
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/deploy',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(deployRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollout',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rolloutRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/pause',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(pauseRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/resume',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(resumeRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollback',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:rollback');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rollbackRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(withdrawRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
   })
 );
 
@@ -9849,7 +10135,10 @@ app.get(
     assertPermission(req, 'workbench:view');
     const scope = workbenchScopeOf(req);
     const view = String(req.query.view) === 'list' ? 'list' : 'quadrants';
-    res.json(workbenchPayload(workbenchActor(req), { scope, view, manager: workbenchActor(req) }));
+    const payload = workbenchPayload(workbenchActor(req), { scope, view, manager: workbenchActor(req) });
+    // P5a：升级计数单独挂在 counts 之外，保持 P4「total = 四象限之和 = 来源之和」不变量
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
   })
 );
 
@@ -9866,7 +10155,9 @@ app.get(
   route((req, res) => {
     assertPermission(req, 'workbench:view');
     const scope = workbenchScopeOf(req);
-    res.json(countsPayload(workbenchActor(req), { scope, manager: workbenchActor(req) }));
+    const payload = countsPayload(workbenchActor(req), { scope, manager: workbenchActor(req) });
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
   })
 );
 
@@ -10420,7 +10711,11 @@ function sessionPayload(req) {
       workbench: p4Flag('workbench'),
       workbenchState: p4Flag('state'),
       managerView: p4Flag('manager_view'),
-      mergeInbox: p4Flag('merge_inbox')
+      mergeInbox: p4Flag('merge_inbox'),
+      // P5a：制品与发布开关随会话下发，前端据此隐藏入口
+      upgradeArtifact: p5Flag('artifact'),
+      upgradeRelease: p5Flag('release'),
+      upgradeGateMode: p5GateMode()
     },
     auth: {
       mode: req.authMode,
