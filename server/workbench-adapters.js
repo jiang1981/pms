@@ -359,10 +359,11 @@ function loadMilestone(ctx) {
   const rows = db
     .prepare(
       `SELECT m.id, m.projectId, m.name, m.status, m.dueDate, m.owner, m.confidence,
-              m.createdAt, m.updatedAt,
+              m.createdAt, m.updatedAt, dt.startDate AS planStartDate,
               p.code AS projectCode, p.name AS projectName, p.owner AS projectOwner, ${HEALTH_SQL},
               (SELECT MAX(c.checkDate) FROM milestoneCheckpoints c WHERE c.milestoneId = m.id) AS lastCheckDate
        FROM projectMilestones m JOIN projects p ON p.id = m.projectId
+       LEFT JOIN tasks dt ON dt.id = m.derivedTaskId
        WHERE m.status NOT IN ('achieved', 'cancelled')
          AND p.status IN ('in_progress', 'on_hold')
          AND (m.owner = ? OR p.owner = ?)
@@ -372,7 +373,13 @@ function loadMilestone(ctx) {
   const horizon = toDateStr(addDays(ctx.today, 3));
   const items = [];
   for (const row of rows) {
-    const baseDate = row.lastCheckDate ? isoDate(row.lastCheckDate) : ctx.today;
+    // 从未点检时以计划开始日（派生任务开始日）为基准，缺省回退创建日；
+    // 不能取今天，否则历史里程碑永远不会进入待办。
+    const baseDate = row.lastCheckDate
+      ? isoDate(row.lastCheckDate)
+      : row.planStartDate
+        ? isoDate(row.planStartDate)
+        : isoDate(row.createdAt);
     const checkinDue = toDateStr(addDays(baseDate, 14));
     if (checkinDue > horizon) continue;
     const item = baseItem(row);
@@ -410,6 +417,9 @@ function loadDeptCheckin(ctx) {
     return { status: 'disabled', items: [], error: null };
   }
   const period = checkinPeriodAt(ctx.today);
+  if (!period.active) {
+    return { status: 'ok', items: [], error: null };
+  }
   const items = [];
   const seen = new Set();
   for (const department of departments) {

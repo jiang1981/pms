@@ -500,6 +500,19 @@ async function insertFixtures() {
     VALUES (${ids.milestone2}, ${projectA}, '${toDateStr(addDays(TODAY, -14))}', 'on_track', 'high', 40, '', '', '陈晨', 'project_owner', '${ISO}');
   `);
 
+  // 从未点检的里程碑：旧条目按创建日 +14 天进入待办，新建条目尚未到点检日
+  await execSql(`
+    INSERT INTO projectMilestones (projectId, name, description, dueDate, status, source, owner, weight, confidence, sortOrder, createdAt, updatedAt)
+    VALUES (${projectA}, 'P4 里程碑-无点检旧', '', '${toDateStr(addDays(TODAY, 7))}', 'planned', 'manual', '陈晨', 1, 'medium', 3, '${toDateStr(addDays(TODAY, -30))}T00:00:00.000Z', '${ISO}');
+    INSERT INTO projectMilestones (projectId, name, description, dueDate, status, source, owner, weight, confidence, sortOrder, createdAt, updatedAt)
+    VALUES (${projectA}, 'P4 里程碑-无点检新', '', '${toDateStr(addDays(TODAY, 7))}', 'planned', 'manual', '陈晨', 1, 'medium', 4, '${TODAY}T00:00:00.000Z', '${ISO}');
+  `);
+  const unchecked = await querySql(
+    "SELECT id, name FROM projectMilestones WHERE name IN ('P4 里程碑-无点检旧', 'P4 里程碑-无点检新') ORDER BY id"
+  );
+  ids.milestoneUncheckedOld = Number(unchecked[0].id);
+  ids.milestoneUncheckedNew = Number(unchecked[1].id);
+
   // 预警：1 条独立（项目级）、1 条挂 Issue 应并入 issue:<id>
   await execSql(`
     INSERT INTO alerts (projectId, targetType, targetId, ruleCode, level, title, detail, status, active, firstAt, lastAt)
@@ -823,7 +836,22 @@ test('P4-I7：批量上限、部分失败与逐条结果', async () => {
   });
 });
 
+test('P4-I8a：从未点检的里程碑按计划开始/创建日计算，不取今天', async () => {
+  await withUser('陈晨', async () => {
+    const result = await api('/api/work-items?state=active&size=200&source=milestone');
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    const byKey = new Map(result.json.items.map((item) => [item.key, item]));
+    const old = byKey.get(`milestone:${ids.milestoneUncheckedOld}`);
+    assert.ok(old, '无点检的旧里程碑应进入待办');
+    assert.equal(old.dueAt, toDateStr(addDays(TODAY, -16)), '基准应取创建日，due=创建日+14');
+    assert.ok(old.overdueDays >= 3);
+    assert.ok(!byKey.has(`milestone:${ids.milestoneUncheckedNew}`), '新建未满 14 天不应出现');
+  });
+});
+
 test('P4-I8：部门双周点检来源（部门负责人）', async () => {
+  // 点检锚点默认在 2027-01-04；先前移锚点，保证当前周期已开始
+  await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
   await withUser('罗川', async () => {
     const result = await api('/api/workbench?view=list');
     assert.equal(result.status, 200, JSON.stringify(result.json));
@@ -834,6 +862,16 @@ test('P4-I8：部门双周点检来源（部门负责人）', async () => {
     assert.equal(result.json.counts.total, result.json.counts.q1 + result.json.counts.q2 + result.json.counts.q3 + result.json.counts.q4);
     assert.equal(result.json.counts.total, sumBySource(result.json.counts));
   });
+
+  // 锚点在未来时周期未开始，不得生成未来周期的点检待办
+  await execSql("UPDATE appConfig SET value = '2027-01-04' WHERE key = 'managementCheckinAnchorDate'");
+  await withUser('罗川', async () => {
+    const result = await api('/api/workbench?view=list');
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    assert.equal(result.json.counts.bySource.dept_checkin, 0);
+    assert.ok(!result.json.items.some((item) => item.source === 'dept_checkin'));
+  });
+  await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
 });
 
 test('P4-I9：管理者视图默认关闭、开启后只读且忽略个人状态', async () => {
