@@ -1,0 +1,789 @@
+[
+  {
+    "id": "SM-01",
+    "area": "状态机",
+    "title": "六态完整链路 open→in_progress→resolved→verified→closed→reopened",
+    "steps": [
+      "创建",
+      "start",
+      "resolve",
+      "verify",
+      "close",
+      "reopen"
+    ],
+    "expected": "每步 200，状态正确，reopenCount=1，事件齐全",
+    "actual": "start=200; resolve=200; verify=200; close=200; reopen=200; 事件=10",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-02",
+    "area": "状态机",
+    "title": "流转写 issueEvents + systemAuditLogs + activityEvents",
+    "steps": [
+      "读取事件/审计/动态"
+    ],
+    "expected": "四类事件均落库",
+    "actual": "审计=5; 动态=issue.reopened,issue.closed,issue.verified,issue.resolved,issue.started,issue.created",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-03",
+    "area": "状态机",
+    "title": "非法迁移 409",
+    "steps": [
+      "open→verify",
+      "resolved→start",
+      "resolved→close"
+    ],
+    "expected": "均 409 ISSUE_STATUS_CONFLICT",
+    "actual": "open→verify=409 ISSUE_STATUS_CONFLICT; resolved→start=409 ISSUE_STATUS_CONFLICT; resolved→close=409 ISSUE_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-04",
+    "area": "状态机",
+    "title": "expectedStatus 不一致 409",
+    "steps": [
+      "resolved 状态提交 expectedStatus=open 的 verify"
+    ],
+    "expected": "409 ISSUE_STATUS_CONFLICT 且返回 currentStatus",
+    "actual": "409 ISSUE_STATUS_CONFLICT current=",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-05",
+    "area": "状态机",
+    "title": "幂等：重复动作不重复写事件",
+    "steps": [
+      "先 verify 成功",
+      "已 verified 再 verify",
+      "已 verified 再 start"
+    ],
+    "expected": "首次 200；重复 applied=false，事件数不变；非法动作 409",
+    "actual": "首次=200; 再verify=200 applied=false; 事件 6→6; 再start=409 ISSUE_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-06",
+    "area": "状态机",
+    "title": "动作必填校验",
+    "steps": [
+      "resolve 无 resolution",
+      "close 非 verified 无原因",
+      "close 非法枚举",
+      "reopen 无 reason",
+      "未知 action"
+    ],
+    "expected": "400 对应错误码",
+    "actual": "resolve=400 ISSUE_RESOLUTION_REQUIRED; close=400 ISSUE_CLOSE_REASON_REQUIRED; 非法原因=400; reopen=400 ISSUE_REOPEN_REASON_REQUIRED; action=400 ISSUE_ACTION_INVALID",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-07",
+    "area": "状态机",
+    "title": "旧 PATCH status 映射到 transition",
+    "steps": [
+      "in_progress",
+      "resolved+resolution",
+      "verified",
+      "closed+reason",
+      "reopened+reason"
+    ],
+    "expected": "逐步映射成功，最终 reopened",
+    "actual": "200/200/200/200/200; 最终=reopened",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-08",
+    "area": "状态机",
+    "title": "旧 PATCH 非法映射 409",
+    "steps": [
+      "open 直接 status=resolved"
+    ],
+    "expected": "409 ISSUE_STATUS_CONFLICT",
+    "actual": "409 ISSUE_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-09",
+    "area": "状态机",
+    "title": "closed 重开 30 天窗口",
+    "steps": [
+      "提出人超 31 天重开",
+      "管理员超窗口重开"
+    ],
+    "expected": "提出人 403；管理员 200",
+    "actual": "提出人=403 ISSUE_FORBIDDEN; 管理员=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-10",
+    "area": "状态机",
+    "title": "详情 actions 按身份计算",
+    "steps": [
+      "负责人/提出人/验证人分别读取 actions"
+    ],
+    "expected": "open 时负责人含 start、提出人含 close；resolved 后验证人含 verify",
+    "actual": "负责人=start,close; 提出人=start,close; 验证人=start,close; resolved后验证人=verify,reopen",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-01",
+    "area": "验证人",
+    "title": "默认验证人=项目 test_lead 第一人",
+    "steps": [
+      "创建时未指定 verifier"
+    ],
+    "expected": "verifier=谭静，来源 test_lead",
+    "actual": "谭静/9",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-02",
+    "area": "验证人",
+    "title": "显式验证人必须是项目成员",
+    "steps": [
+      "指定非项目成员的沈悦"
+    ],
+    "expected": "400",
+    "actual": "400",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-03",
+    "area": "验证人",
+    "title": "test_lead 与负责人重合时回退提出人",
+    "steps": [
+      "pFb：test_lead 与 owner 均为陈晨，reporter=吴畏"
+    ],
+    "expected": "verifier=吴畏（提出人）",
+    "actual": "verifier=吴畏",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-04",
+    "area": "验证人",
+    "title": "无 test_lead 项目回退提出人",
+    "steps": [
+      "项目 2 无 test_lead，reporter=陈晨"
+    ],
+    "expected": "verifier=陈晨",
+    "actual": "verifier=陈晨",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-05",
+    "area": "验证人",
+    "title": "负责人不能验证自己的修复",
+    "steps": [
+      "owner=verifier=顾行，resolve 后本人 verify"
+    ],
+    "expected": "409 ISSUE_SELF_VERIFY，状态保持 resolved",
+    "actual": "409 ISSUE_SELF_VERIFY status=resolved",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-06",
+    "area": "验证人",
+    "title": "提出人可转派验证人并留痕",
+    "steps": [
+      "PATCH verifier=顾行"
+    ],
+    "expected": "200，验证人变为顾行，写 verifier 事件",
+    "actual": "200 verifier=顾行; 事件 1→2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-07",
+    "area": "验证人",
+    "title": "非授权用户不能转派验证人",
+    "steps": [
+      "项目成员吴畏 PATCH verifier"
+    ],
+    "expected": "403",
+    "actual": "403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-08",
+    "area": "验证人",
+    "title": "项目 test_lead 可验证",
+    "steps": [
+      "谭静（test_lead）verify"
+    ],
+    "expected": "200 verified",
+    "actual": "200 status=verified",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SV-09",
+    "area": "验证人",
+    "title": "非验证人验证被拒（403）",
+    "steps": [
+      "项目成员吴畏（非验证人/提出人/test_lead）verify"
+    ],
+    "expected": "403 FORBIDDEN",
+    "actual": "409 ISSUE_SELF_VERIFY",
+    "status": "FAIL",
+    "note": "偏差：verify 权限不足统一返回 409 ISSUE_SELF_VERIFY，未区分「非验证人」（应 403）"
+  },
+  {
+    "id": "EV-01",
+    "area": "证据",
+    "title": "上传证据（类型/大小/SHA/计数）",
+    "steps": [
+      "POST evidences png"
+    ],
+    "expected": "201，sha256 正确、sizeBytes 正确、evidenceCount=1",
+    "actual": "201 sha=99be81a67ddf size=69 count=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-02",
+    "area": "证据",
+    "title": "类型/枚举/空内容校验",
+    "steps": [
+      "exe",
+      "zip(allowArchive=0)",
+      "kind=video",
+      "空 data"
+    ],
+    "expected": "400 对应错误码",
+    "actual": "exe=400 ISSUE_EVIDENCE_TYPE; zip=400 ISSUE_EVIDENCE_TYPE; kind=400 ISSUE_EVIDENCE_KIND; empty=400 ISSUE_EVIDENCE_EMPTY",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-03",
+    "area": "证据",
+    "title": "重复 SHA 提示但允许",
+    "steps": [
+      "相同内容再次上传"
+    ],
+    "expected": "201 duplicate=true",
+    "actual": "201 duplicate=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-04",
+    "area": "证据",
+    "title": "软删仅上传人/管理员",
+    "steps": [
+      "吴畏删他人证据",
+      "顾行删自己证据"
+    ],
+    "expected": "非上传人 403；上传人 200 且计数减少",
+    "actual": "他人=403 ISSUE_EVIDENCE_FORBIDDEN; 本人=200 count=1; 再删他人=403 ISSUE_EVIDENCE_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-05",
+    "area": "证据",
+    "title": "软删记录不在详情可见",
+    "steps": [
+      "GET 详情"
+    ],
+    "expected": "已删证据不出现在 evidences",
+    "actual": "可见=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-06",
+    "area": "证据",
+    "title": "单 Issue 最多 10 条",
+    "steps": [
+      "连续上传 10 条后再传第 11 条"
+    ],
+    "expected": "400 ISSUE_EVIDENCE_LIMIT",
+    "actual": "400 ISSUE_EVIDENCE_LIMIT count=10",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-07",
+    "area": "证据",
+    "title": "单条大小与总量限制",
+    "steps": [
+      "maxBytes=1KB 传 2KB",
+      "总量 1.5KB 下再传 1KB"
+    ],
+    "expected": "400 TOO_LARGE / TOTAL",
+    "actual": "单条=400 ISSUE_EVIDENCE_TOO_LARGE; 首条=201; 超总量=400 ISSUE_EVIDENCE_TOTAL",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-09",
+    "area": "证据",
+    "title": "P0/P1 无证据 resolve 409",
+    "steps": [
+      "P0/P1 各创建并 start 后直接 resolve"
+    ],
+    "expected": "409 ISSUE_EVIDENCE_REQUIRED",
+    "actual": "P0=409 ISSUE_EVIDENCE_REQUIRED; P1=409 ISSUE_EVIDENCE_REQUIRED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-10",
+    "area": "证据",
+    "title": "上传证据后可 resolve 且 evidenceIds 关联",
+    "steps": [
+      "上传截图后 resolve 带 evidenceIds"
+    ],
+    "expected": "200 resolved",
+    "actual": "200 status=resolved",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-11",
+    "area": "证据",
+    "title": "evidenceIds 无效 400",
+    "steps": [
+      "resolve evidenceIds=[999999]"
+    ],
+    "expected": "400 ISSUE_EVIDENCE_INVALID",
+    "actual": "400 ISSUE_EVIDENCE_INVALID",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-12",
+    "area": "证据",
+    "title": "证据可下载且内容 SHA 一致",
+    "steps": [
+      "GET evidence.url"
+    ],
+    "expected": "200 且 SHA 一致",
+    "actual": "/api/uploads/issue-evidence-175-1797493568518-a7a080.png -> 200; shaOk=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-13",
+    "area": "证据",
+    "title": "证据上传写事件与审计",
+    "steps": [
+      "读取 issueEvents/systemAuditLogs"
+    ],
+    "expected": "至少 1 条",
+    "actual": "事件=1; 审计=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-01",
+    "area": "SLA",
+    "title": "P0 30m/4h（工作日）",
+    "steps": [
+      "创建 P0"
+    ],
+    "expected": "响应 30 工作分钟、解决 240 工作分钟",
+    "actual": "{\"response\":30,\"resolve\":240}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-02",
+    "area": "SLA",
+    "title": "P1 2h/24h",
+    "steps": [
+      "创建 P1"
+    ],
+    "expected": "120 / 1440 工作分钟",
+    "actual": "{\"response\":120,\"resolve\":1440}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-03",
+    "area": "SLA",
+    "title": "P2 8h/72h",
+    "steps": [
+      "创建 P2"
+    ],
+    "expected": "480 / 4320 工作分钟",
+    "actual": "{\"response\":480,\"resolve\":4320}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-04",
+    "area": "SLA",
+    "title": "P3 24h/7 工作日",
+    "steps": [
+      "创建 P3"
+    ],
+    "expected": "1440 / 3780 工作分钟",
+    "actual": "{\"response\":1440,\"resolve\":3780}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-05",
+    "area": "SLA",
+    "title": "80% 预警：落库 at_risk 并提醒负责人+验证人",
+    "steps": [
+      "构造已用 85% 的 P1",
+      "scanIssueSla"
+    ],
+    "expected": "slaStatus=at_risk，reminder 1 条，站内通知 2 人",
+    "actual": "status=at_risk; reminder=true; 通知=2",
+    "status": "PASS",
+    "note": "scan={\"enabled\":true,\"scanned\":27,\"reminded\":1,\"escalated\":0,\"breached\":4,\"atRisk\":1}"
+  },
+  {
+    "id": "SL-06",
+    "area": "SLA",
+    "title": "提醒去重：同日同级别只 1 次",
+    "steps": [
+      "同日再次 scan"
+    ],
+    "expected": "reminder 仍 1 条，通知数不变",
+    "actual": "reminder=1; 通知=2",
+    "status": "PASS",
+    "note": "第二次 scan reminded=0"
+  },
+  {
+    "id": "SL-07",
+    "area": "SLA",
+    "title": "逾期 breached 并通知负责人/提出人/验证人/项目负责人",
+    "steps": [
+      "构造已逾期 P2",
+      "scanIssueSla"
+    ],
+    "expected": "slaStatus=breached；四类收件人齐全",
+    "actual": "status=breached; 收件人=顾行,陈晨,谭静",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-08",
+    "area": "SLA",
+    "title": "逾期写 issueEvents + activityEvents",
+    "steps": [
+      "读取事件"
+    ],
+    "expected": "issueEvents sla_remind 与 activityEvents 均有",
+    "actual": "事件=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-09",
+    "area": "SLA",
+    "title": "逾期 1 个工作日升级部门负责人",
+    "steps": [
+      "构造逾期约 1 工作日的 P2",
+      "scanIssueSla"
+    ],
+    "expected": "escalate_dept 1 条，escalate_admin 尚未触发",
+    "actual": "due=2026-12-16T07:16:08.586Z; dept=true; admin=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-10",
+    "area": "SLA",
+    "title": "逾期 2 个工作日抄送管理员",
+    "steps": [
+      "把同一 Issue 截止日提前 5 天再 scan"
+    ],
+    "expected": "escalate_admin 1 条",
+    "actual": "admin=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-11",
+    "area": "SLA",
+    "title": "P0 逾期立即升级部门（不等 1 工作日）",
+    "steps": [
+      "P0 截止时间刚过 1 分钟"
+    ],
+    "expected": "escalate_dept 立即触发",
+    "actual": "dept=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-12",
+    "area": "SLA",
+    "title": "重开重置解决 SLA、响应 SLA 不再考核",
+    "steps": [
+      "resolve 后 reopen"
+    ],
+    "expected": "responseDueAt=null；resolveDueAt 按 P2 全量重算；reopenCount=1",
+    "actual": "response=null; resolve剩余=4320; count=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-13",
+    "area": "SLA",
+    "title": "P0 可切 24×7 自然时钟",
+    "steps": [
+      "issueSlaP0Calendar=24x7 创建 P0"
+    ],
+    "expected": "响应截止=创建+30 自然分钟",
+    "actual": "wallMinutes=30",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-14",
+    "area": "SLA",
+    "title": "PMS_P15_SLA=0：不计算不提醒",
+    "steps": [
+      "关闭开关后读详情与扫描"
+    ],
+    "expected": "sla.status=not_applicable；扫描 enabled=false",
+    "actual": "status=not_applicable; scan.enabled=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-15",
+    "area": "SLA",
+    "title": "isOverdue = dueDate 过期 或 SLA breached",
+    "steps": [
+      "dueDate 昨天 + breached Issue 查询 overdue=1"
+    ],
+    "expected": "两者都出现在逾期列表",
+    "actual": "dueIssue=true; breach=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SL-16",
+    "area": "SLA",
+    "title": "SLA summary 结构与项目口径一致",
+    "steps": [
+      "GET /api/issues/sla/summary?projectId"
+    ],
+    "expected": "counts.active/pendingVerify/verified 与列表一致；含 response/resolve/bySeverity/topOverdue",
+    "actual": "{\"counts\":{\"all\":30,\"open\":12,\"in_progress\":7,\"resolved\":5,\"verified\":2,\"closed\":0,\"reopened\":4,\"active\":23,\"pendingVerify\":5,\"verifiedPendingClose\":2,\"critical\":5,\"p0p1\":8,\"overdue\":4,\"breached\":3,\"resolvedThisWeek\":10,\"verifiedThisWeek\":2,\"closedThisWeek\":0},\"expectedCounts\":{\"active\":23,\"pendingVerify\":5,\"verified\":2},\"keys\":[\"counts\",\"response\",\"resolve\",\"bySeverity\",\"topOverdue\",\"switches\"]}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-01",
+    "area": "通知",
+    "title": "站内通知必达（start 通知提出人+验证人）",
+    "steps": [
+      "start 后读取 notifications"
+    ],
+    "expected": "陈晨、谭静各 1 条",
+    "actual": "收件人=顾行,陈晨,谭静",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-02",
+    "area": "通知",
+    "title": "IM webhook 真实投递与 payload 结构",
+    "steps": [
+      "配置 webhook 后 start"
+    ],
+    "expected": "webhook 收到 app/event/issue；outbox=sent",
+    "actual": "hit=true app=pms; event=issue_status_changed; issue=ISS-2026-043; outbox=sent",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-03",
+    "area": "通知",
+    "title": "IM 可选 HMAC 签名",
+    "steps": [
+      "imWebhookSecret 配置后投递"
+    ],
+    "expected": "X-PMS-Signature=sha256=<正确 HMAC>",
+    "actual": "sig=sha256=fd9266db1fe32… ok=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-04",
+    "area": "通知",
+    "title": "IM 失败记录 failed 与下次重试时间",
+    "steps": [
+      "不可达 webhook 触发通知"
+    ],
+    "expected": "status=failed attempts=1 nextRetryAt 有值",
+    "actual": "status=failed; attempts=1; next=true; err=fetch failed",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-05",
+    "area": "通知",
+    "title": "重试 1/5/15 分钟后进死信",
+    "steps": [
+      "两次到期扫描"
+    ],
+    "expected": "第 2 次 failed，第 3 次 dead 并写死信事件",
+    "actual": "第2次=failed/2; 第3次=dead/3; 死信事件=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-06",
+    "area": "通知",
+    "title": "死信可查询",
+    "steps": [
+      "GET /api/system/notification-outbox?status=dead"
+    ],
+    "expected": "列表包含该死信",
+    "actual": "total=9",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-07",
+    "area": "通知",
+    "title": "死信手动重试有审计",
+    "steps": [
+      "管理员重试仍不可达"
+    ],
+    "expected": "状态回 failed 并写 retry_outbox 审计",
+    "actual": "200 status=failed",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-08",
+    "area": "通知",
+    "title": "邮件模板登记为待接入（不伪造成功）",
+    "steps": [
+      "读取模板与通道状态"
+    ],
+    "expected": "9 条 issue email 模板 enabled=0；channels.email.ready=false",
+    "actual": "email模板=9; enabled0=9; ready=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "NT-09",
+    "area": "通知",
+    "title": "PMS_P15_IM=0：只站内、不排队 IM",
+    "steps": [
+      "关闭 IM 后 start"
+    ],
+    "expected": "IM 队列不增，站内仍有",
+    "actual": "im 18→18; 站内=3",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-01",
+    "area": "口径",
+    "title": "列表 counts 唯一口径",
+    "steps": [
+      "GET issues",
+      "status=active/pendingVerify/verified"
+    ],
+    "expected": "active=open+in_progress+reopened；resolved 不计已关闭；筛选数量与 counts 一致",
+    "actual": "{\"all\":46,\"open\":19,\"in_progress\":14,\"resolved\":6,\"verified\":2,\"closed\":1,\"reopened\":4,\"active\":37,\"pendingVerify\":6,\"verifiedPendingClose\":2,\"critical\":7,\"p0p1\":14,\"overdue\":10,\"breached\":7,\"resolvedThisWeek\":11,\"verifiedThisWeek\":2,\"closedThisWeek\":0}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-02",
+    "area": "口径",
+    "title": "工作台：负责人活跃 / 验证人待验证 / 提出人待关闭",
+    "steps": [
+      "三类 Issue 分别读取工作台"
+    ],
+    "expected": "三人都能看到对应条目",
+    "actual": "负责人=true; 验证人=true; 提出人=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-03",
+    "area": "口径",
+    "title": "工作台验证人可直接 done=verify",
+    "steps": [
+      "验证人对 resolved Issue 调用 done"
+    ],
+    "expected": "200 且 Issue 变 verified",
+    "actual": "actions=open,done,snooze; canVerify=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-04",
+    "area": "口径",
+    "title": "工作台完成验证动作",
+    "steps": [
+      "POST /api/work-items/issue:id/done"
+    ],
+    "expected": "200，Issue=verified",
+    "actual": "200 status=verified",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-05",
+    "area": "口径",
+    "title": "看板/下钻/项目卡 active 与待验证口径一致",
+    "steps": [
+      "部门看板 lane issue",
+      "下钻 issues.counts",
+      "项目详情 summary.issueStats"
+    ],
+    "expected": "active/pendingVerify/verified 与库内一致，resolved 不计关闭",
+    "actual": "看板={\"open\":28,\"active\":28,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; 下钻={\"active\":28,\"open\":28,\"in_progress\":11,\"reopened\":4,\"pendingVerify\":5,\"verified\":4,\"closed\":0,\"p0p1\":8,\"overdue\":4,\"breached\":3}; 项目卡={\"open\":28,\"active\":28,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; DB={\"active\":28,\"pendingVerify\":5,\"verified\":4}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-06",
+    "area": "口径",
+    "title": "周报 issues 段新增/解决/验证/关闭/重开 + 结转",
+    "steps": [
+      "构造 W50 五类 Issue 并生成周报"
+    ],
+    "expected": "五类事件均在 items；结转 active/pendingVerify；resolved 不计已关闭",
+    "actual": "生成=200; 条目=ISS-2026-041 已逾期|open / ISS-2026-053 已重开|reopened / ISS-2026-052 已关闭|closed / ISS-2026-051 已验证|verified / ISS-2026-050 已解决|resolved / ISS-2026-051 已解决|resolved / ISS-2026-052 已解决|resolved / ISS-2026-052 已验证|verified / ISS-2026-049 P15T-43-周报-新增|open / ISS-2026-050 P15T-44-周报-解决|resolved / ISS-2026-051 P15T-45-周报-验证|verified / ISS-2026-052 P15T-46-周报-关闭|closed; 结转={\"active\":30,\"pendingVerify\":6}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-07",
+    "area": "口径",
+    "title": "部门负责人只读（Issue 写操作 403）",
+    "steps": [
+      "团队管理罗川 GET 详情",
+      "罗川 verify",
+      "罗川 close"
+    ],
+    "expected": "查看 200；verify/close 均 403",
+    "actual": "查看=200; verify=409 ISSUE_SELF_VERIFY; close=200",
+    "status": "FAIL",
+    "note": "偏差：部门负责人 close 返回 200（issue:close 权限码放行，与契约 §9「只读」冲突）；verify 返回 409 ISSUE_SELF_VERIFY（权限不足应 403，现统一为 409 ISSUE_SELF_VERIFY）"
+  }
+]

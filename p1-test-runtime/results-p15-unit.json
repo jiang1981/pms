@@ -1,0 +1,138 @@
+[
+  {
+    "id": "UN-01",
+    "area": "SLA 纯函数",
+    "title": "工作日跨周末：周五 17:30 + 60m",
+    "steps": [
+      "addBusinessMinutes(Fri 17:30, 60)"
+    ],
+    "expected": "周一 09:30",
+    "actual": "Mon Dec 21 2026 09:30:00 GMT+0800 (中国标准时间)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-02",
+    "area": "SLA 纯函数",
+    "title": "P0 解决 4h 跨日：周四 17:00 +240m",
+    "steps": [
+      "addBusinessMinutes"
+    ],
+    "expected": "周五 12:00（当日 60m + 次日 180m）",
+    "actual": "Fri Dec 18 2026 12:00:00 GMT+0800 (中国标准时间)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-03",
+    "area": "SLA 纯函数",
+    "title": "24×7 自然时钟",
+    "steps": [
+      "addBusinessMinutes(..., 240, 24x7)"
+    ],
+    "expected": "相差 240 分钟（跨周末）",
+    "actual": "Fri Dec 18 2026 21:30:00 GMT+0800 (中国标准时间) (240m)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-04",
+    "area": "SLA 纯函数",
+    "title": "周末起点顺延到周一",
+    "steps": [
+      "addBusinessMinutes(Sat 10:00, 30)"
+    ],
+    "expected": "周一 09:30",
+    "actual": "Mon Dec 21 2026 09:30:00 GMT+0800 (中国标准时间)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-05",
+    "area": "SLA 纯函数",
+    "title": "法定节假日跳过",
+    "steps": [
+      "12-21 设为假日，周五 17:30 +60m"
+    ],
+    "expected": "周二 09:30",
+    "actual": "Tue Dec 22 2026 09:30:00 GMT+0800 (中国标准时间)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-06",
+    "area": "SLA 纯函数",
+    "title": "businessMinutesBetween 周末/非工作时段为 0",
+    "steps": [
+      "Fri18:00→Mon09:00"
+    ],
+    "expected": "workday=0；24x7=3780",
+    "actual": "workday=0; 24x7=3780",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-07",
+    "area": "SLA 纯函数",
+    "title": "at_risk 80% 边界",
+    "steps": [
+      "已用 85%",
+      "已用 70%"
+    ],
+    "expected": "85% → at_risk；70% → ok",
+    "actual": "at_risk / ok",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-08",
+    "area": "SLA 纯函数",
+    "title": "isOverdue = dueDate 过期 或 SLA breached，非活跃不算",
+    "steps": [
+      "dueDate 过期",
+      "SLA 过期",
+      "resolved"
+    ],
+    "expected": "true/true/false",
+    "actual": "true/true/false",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-09",
+    "area": "SLA 纯函数",
+    "title": "issueCountsOf 唯一口径",
+    "steps": [
+      "构造六态各 1 条"
+    ],
+    "expected": "active=3，pendingVerify=1，verifiedPendingClose=1，closed 不含 resolved",
+    "actual": "{\"all\":6,\"open\":1,\"in_progress\":1,\"resolved\":1,\"verified\":1,\"closed\":1,\"reopened\":1,\"active\":3,\"pendingVerify\":1,\"verifiedPendingClose\":1,\"critical\":1,\"p0p1\":2,\"overdue\":0,\"breached\":0,\"resolvedThisWeek\":0,\"verifiedThisWeek\":0,\"closedThisWeek\":0}",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-10",
+    "area": "SLA 纯函数",
+    "title": "slaView 暂停与未启用",
+    "steps": [
+      "resolved",
+      "PMS_P15_SLA=0"
+    ],
+    "expected": "paused / not_applicable",
+    "actual": "paused / not_applicable",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-11",
+    "area": "SLA 纯函数",
+    "title": "P3 解决时限 7×9 工作小时",
+    "steps": [
+      "周一 09:00 +3780m"
+    ],
+    "expected": "正好 3780 工作分钟（下周二 18:00）",
+    "actual": "Tue Dec 22 2026 18:00:00 GMT+0800 (中国标准时间) (3780m)",
+    "status": "PASS"
+  },
+  {
+    "id": "UN-12",
+    "area": "SLA 纯函数",
+    "title": "单个工作日容量=9h（09:00–18:00 连续）",
+    "steps": [
+      "09:00 +540m"
+    ],
+    "expected": "当日 18:00",
+    "actual": "Thu Dec 17 2026 18:00:00 GMT+0800 (中国标准时间)",
+    "status": "PASS"
+  }
+]

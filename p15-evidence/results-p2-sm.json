@@ -1,0 +1,40 @@
+[
+  {
+    "id": "SM-10",
+    "area": "状态机",
+    "title": "8 个动作全覆盖与模式",
+    "steps": [
+      "暂停/查看 resume/恢复",
+      "汇总项目 2/3/4 可用动作"
+    ],
+    "expected": "八个动作齐全；complete/abort/restart/change_* 为 approval 模式",
+    "actual": "missing=无; approval=abort,change_period,change_structure,restart,complete; pause=200; resume=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-11",
+    "area": "状态机",
+    "title": "change_period 发起与撤回",
+    "steps": [
+      "change_period 提交周期变更",
+      "撤回变更审批"
+    ],
+    "expected": "202 创建 projectChange 实例；撤回 200；项目保持 in_progress",
+    "actual": "202 change=PC-2026-002; inst=2; withdraw=200; 在途=0; 项目=in_progress",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "SM-12",
+    "area": "状态机",
+    "title": "change_structure 参数校验",
+    "steps": [
+      "change_structure items=[]"
+    ],
+    "expected": "400 INVALID_CHANGE_ITEM",
+    "actual": "400 INVALID_CHANGE_ITEM",
+    "status": "PASS",
+    "note": ""
+  }
+]

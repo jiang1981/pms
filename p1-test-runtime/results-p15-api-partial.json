@@ -1,0 +1,91 @@
+[
+  {
+    "id": "CT-01",
+    "area": "口径",
+    "title": "列表 counts 唯一口径",
+    "steps": [
+      "GET issues",
+      "status=active/pendingVerify/verified"
+    ],
+    "expected": "active=open+in_progress+reopened；resolved 不计已关闭；筛选数量与 counts 一致",
+    "actual": "{\"all\":8,\"open\":4,\"in_progress\":3,\"resolved\":0,\"verified\":0,\"closed\":1,\"reopened\":0,\"active\":7,\"pendingVerify\":0,\"verifiedPendingClose\":0,\"critical\":2,\"p0p1\":6,\"overdue\":6,\"breached\":4,\"resolvedThisWeek\":0,\"verifiedThisWeek\":0,\"closedThisWeek\":0}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-02",
+    "area": "口径",
+    "title": "工作台：负责人活跃 / 验证人待验证 / 提出人待关闭",
+    "steps": [
+      "三类 Issue 分别读取工作台"
+    ],
+    "expected": "三人都能看到对应条目",
+    "actual": "负责人=true; 验证人=true; 提出人=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-03",
+    "area": "口径",
+    "title": "工作台验证人可直接 done=verify",
+    "steps": [
+      "验证人对 resolved Issue 调用 done"
+    ],
+    "expected": "200 且 Issue 变 verified",
+    "actual": "actions=open,done,snooze; canVerify=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-04",
+    "area": "口径",
+    "title": "工作台完成验证动作",
+    "steps": [
+      "POST /api/work-items/issue:id/done"
+    ],
+    "expected": "200，Issue=verified",
+    "actual": "200 status=verified",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-05",
+    "area": "口径",
+    "title": "看板/下钻/项目卡 active 与待验证口径一致",
+    "steps": [
+      "部门看板 lane issue",
+      "下钻 issues.counts",
+      "项目详情 summary.issueStats"
+    ],
+    "expected": "active/pendingVerify/verified 与库内一致，resolved 不计关闭",
+    "actual": "看板={\"open\":1,\"active\":1,\"blocking\":0,\"overdue\":0,\"breached\":0,\"p0p1\":0,\"pendingVerify\":0,\"verified\":2}; 下钻={\"active\":1,\"open\":1,\"in_progress\":0,\"reopened\":0,\"pendingVerify\":0,\"verified\":2,\"closed\":0,\"p0p1\":0,\"overdue\":0,\"breached\":0}; 项目卡={\"open\":1,\"active\":1,\"blocking\":0,\"overdue\":0,\"breached\":0,\"p0p1\":0,\"pendingVerify\":0,\"verified\":2}; DB={\"active\":1,\"pendingVerify\":0,\"verified\":2}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-06",
+    "area": "口径",
+    "title": "周报 issues 段新增/解决/验证/关闭/重开 + 结转",
+    "steps": [
+      "构造 W50 五类 Issue 并生成周报"
+    ],
+    "expected": "五类事件均在 items；结转 active/pendingVerify；resolved 不计已关闭",
+    "actual": "生成=200; 条目=ISS-2026-015 已重开|reopened / ISS-2026-014 已关闭|closed / ISS-2026-013 已验证|verified / ISS-2026-012 已解决|resolved / ISS-2026-013 已解决|resolved / ISS-2026-014 已解决|resolved / ISS-2026-014 已验证|verified / ISS-2026-011 P15T-4-周报-新增|open / ISS-2026-012 P15T-5-周报-解决|resolved / ISS-2026-013 P15T-6-周报-验证|verified / ISS-2026-014 P15T-7-周报-关闭|closed / ISS-2026-015 P15T-8-周报-重开|reopened; 结转={\"active\":3,\"pendingVerify\":1}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CT-07",
+    "area": "口径",
+    "title": "部门负责人只读（Issue 写操作 403）",
+    "steps": [
+      "团队管理罗川 GET 详情",
+      "罗川 verify",
+      "罗川 close"
+    ],
+    "expected": "查看 200；verify/close 均 403",
+    "actual": "查看=200; verify=409 ISSUE_SELF_VERIFY; close=200",
+    "status": "FAIL",
+    "note": "偏差：部门负责人 close 返回 200（issue:close 权限码放行，与契约 §9「只读」冲突）；verify 返回 409 ISSUE_SELF_VERIFY（权限不足应 403，现统一为 409 ISSUE_SELF_VERIFY）"
+  }
+]

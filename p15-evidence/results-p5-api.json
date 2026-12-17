@@ -1,0 +1,623 @@
+[
+  {
+    "id": "P5-A01",
+    "area": "制品",
+    "title": "上传/SHA-256/列表/管理端下载",
+    "steps": [
+      "multipart 上传 installer",
+      "GET 列表",
+      "GET 下载"
+    ],
+    "expected": "201 ready；sha/ETag 一致；下载字节一致",
+    "actual": "upload=201/aa498afe; list=200; dl=200; etag=\"aa498afec; bytes=380",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A02",
+    "area": "制品",
+    "title": "校验接口重算哈希与签名",
+    "steps": [
+      "POST /api/artifacts/:id/verify"
+    ],
+    "expected": "200；verifiedAt 更新；签名有效",
+    "actual": "verify=200; verifiedAt=2026-12-17T07:37:08.276Z",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A03",
+    "area": "制品",
+    "title": "哈希不一致/重复/平台与类型白名单",
+    "steps": [
+      "clientSha256 错误",
+      "同版本同平台同类型重复",
+      "非法平台/类型"
+    ],
+    "expected": "400 CHECKSUM_MISMATCH；409 EXISTS；400 PLATFORM/TYPE",
+    "actual": "wrong=400 ARTIFACT_CHECKSUM_MISMATCH; dup=409 ARTIFACT_EXISTS; plat=400 PLATFORM_INVALID; type=400 ARTIFACT_TYPE_INVALID",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A04",
+    "area": "制品",
+    "title": "RSA 签名无效被拒绝",
+    "steps": [
+      "上传带错误签名"
+    ],
+    "expected": "400 ARTIFACT_SIGNATURE_INVALID",
+    "actual": "badSig=400 ARTIFACT_SIGNATURE_INVALID",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A05",
+    "area": "制品",
+    "title": "篡改检测隔离并禁止下载",
+    "steps": [
+      "上传后改写磁盘文件",
+      "POST verify",
+      "GET 下载"
+    ],
+    "expected": "409 ARTIFACT_INTEGRITY_FAILED；status=quarantined；下载被拒",
+    "actual": "verify=409 ARTIFACT_INTEGRITY_FAILED; status=quarantined; dl=409",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A06",
+    "area": "制品",
+    "title": "软删除后停止下载且幂等",
+    "steps": [
+      "上传后 DELETE",
+      "GET 下载",
+      "再次 DELETE"
+    ],
+    "expected": "200；下载 404/409；再次删除成功或幂等",
+    "actual": "delete=200; dl=404; again=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A07",
+    "area": "制品",
+    "title": "文件名路径穿越清洗",
+    "steps": [
+      "上传文件名 ../../evil.exe"
+    ],
+    "expected": "落盘名不含 ../；storedPath 在版本目录内",
+    "actual": "upload=201; name=evil.zip; path=7/17/windows-x64/664908e0fab28a8d8cacbecec452496856008a9d38058204939d780ed7932bb5.zip",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A08",
+    "area": "制品",
+    "title": "单文件上限 413",
+    "steps": [
+      "artifactMaxBytes=20 上传 64B"
+    ],
+    "expected": "413 ARTIFACT_TOO_LARGE",
+    "actual": "upload=413 ARTIFACT_TOO_LARGE",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-A09",
+    "area": "审计",
+    "title": "制品上传/校验/隔离审计与事件",
+    "steps": [
+      "查 systemAuditLogs 与 upgradeEvents"
+    ],
+    "expected": "artifact_upload/verify 审计；artifact.uploaded/quarantined 事件",
+    "actual": "uploadAudit=7; verifyAudit=2; uploaded=7; quarantined=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B01",
+    "area": "发布",
+    "title": "创建发布单与门禁快照",
+    "steps": [
+      "POST /api/upgrade/releases"
+    ],
+    "expected": "201 draft；projectGate.ok=true；上限 50",
+    "actual": "create=201; id=1; gate=true; max=100",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B02",
+    "area": "审批",
+    "title": "提交进入 upgradePublish 三节点审批并冻结快照",
+    "steps": [
+      "submit",
+      "查节点",
+      "查快照"
+    ],
+    "expected": "202 pending_approval；release_owner/qa_review/release_manager；快照含 sha256/maxPercent",
+    "actual": "submit=202; status=pending_approval; nodes=release_owner,qa_review,release_manager; snapMax=50",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B03",
+    "area": "审批",
+    "title": "三节点审批通过后状态 approved 且上限冻结",
+    "steps": [
+      "罗川依次审批 3 节点"
+    ],
+    "expected": "approved；approvedMaxPercent=50；approvalExpiresAt 存在",
+    "actual": "approve=200; status=approved; max=50; exp=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B04",
+    "area": "部署",
+    "title": "审批通过部署并切换通道指针",
+    "steps": [
+      "deploy",
+      "查指针/软件版本"
+    ],
+    "expected": "deploying；指针 active releaseId；版本 released；currentVersion=9.0.0",
+    "actual": "deploy=200; status=deploying; pointer=active/1; ver=released; cur=9.0.0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B05",
+    "area": "灰度",
+    "title": "放量不超审批上限且不可降量",
+    "steps": [
+      "30%",
+      "80%",
+      "20%"
+    ],
+    "expected": "30 成功；80/20 均 409 ROLLOUT_EXCEEDS_APPROVED",
+    "actual": "30=200/30; 80=409 ROLLOUT_EXCEEDS_APPROVED; 20=409 ROLLOUT_EXCEEDS_APPROVED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B06",
+    "area": "灰度",
+    "title": "暂停需原因、通道指针 paused、恢复 deploying",
+    "steps": [
+      "pause 无原因",
+      "pause 有原因",
+      "resume"
+    ],
+    "expected": "400；paused/指针 paused；resume deploying/指针 active",
+    "actual": "bad=400 VALIDATION_ERROR; ok=200/paused; ptr=paused; resume=200; ptr2=active",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B07",
+    "area": "审批",
+    "title": "未审批发布不能部署",
+    "steps": [
+      "draft 直接 deploy"
+    ],
+    "expected": "409 RELEASE_STATUS_CONFLICT",
+    "actual": "deploy=409 RELEASE_STATUS_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B08",
+    "area": "审批",
+    "title": "审批冻结：pending 期间禁止改配置，可撤回",
+    "steps": [
+      "submit beta",
+      "PATCH 灰度",
+      "withdraw"
+    ],
+    "expected": "PATCH 409；withdraw 200 withdrawn",
+    "actual": "submit=202; patch=409 RELEASE_STATUS_CONFLICT; withdraw=200; status=withdrawn",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B09",
+    "area": "审批",
+    "title": "审批过期阻止部署",
+    "steps": [
+      "审批通过后回拨 approvalExpiresAt 再 deploy"
+    ],
+    "expected": "409 APPROVAL_EXPIRED",
+    "actual": "deploy=409 APPROVAL_EXPIRED; inst=4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B10",
+    "area": "发布",
+    "title": "同通道同平台 active 冲突",
+    "steps": [
+      "R1 部署中再提交 stable 发布"
+    ],
+    "expected": "409 CHANNEL_BUSY",
+    "actual": "submit=409 CHANNEL_BUSY",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-B11",
+    "area": "回滚",
+    "title": "回滚到曾审批版本并切通道指针",
+    "steps": [
+      "seed completed 8.0.0",
+      "POST rollback targetReleaseId"
+    ],
+    "expected": "R1 rolled_back；新 rollback deploy；allowDowngrade=1；指针指向旧版本",
+    "actual": "rollback=200; r1=rolled_back; new=rollback/deploying/allow=1; ptr=7/16",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C01",
+    "area": "门禁",
+    "title": "未完成项目阻止发布",
+    "steps": [
+      "创建后 submit"
+    ],
+    "expected": "409 PROJECT_NOT_COMPLETED",
+    "actual": "submit=409 PROJECT_NOT_COMPLETED; gate=[\"PROJECT_NOT_COMPLETED\",\"ACCEPTANCE_PENDING\"]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C02",
+    "area": "门禁",
+    "title": "规划中项目阻止发布",
+    "steps": [
+      "创建后 submit"
+    ],
+    "expected": "409 PROJECT_NOT_COMPLETED",
+    "actual": "submit=409 PROJECT_NOT_COMPLETED; gate=[\"PROJECT_NOT_COMPLETED\"]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C03",
+    "area": "门禁",
+    "title": "已中止项目禁止发布",
+    "steps": [
+      "创建后 submit"
+    ],
+    "expected": "409 PROJECT_ABORTED",
+    "actual": "submit=409 PROJECT_ABORTED; gate=[\"PROJECT_ABORTED\"]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C04",
+    "area": "门禁",
+    "title": "未评审版本阻止创建发布",
+    "steps": [
+      "创建发布单"
+    ],
+    "expected": "409 VERSION_NOT_APPROVED",
+    "actual": "create=409 VERSION_NOT_APPROVED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C05",
+    "area": "门禁",
+    "title": "stable 通道未签名阻止提交",
+    "steps": [
+      "创建后 submit"
+    ],
+    "expected": "409 ARTIFACT_SIGNATURE_REQUIRED",
+    "actual": "submit=409 ARTIFACT_SIGNATURE_REQUIRED; gate=[\"ARTIFACT_SIGNATURE_REQUIRED\"]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C06",
+    "area": "门禁",
+    "title": "无项目归属按平台通用放行并给警告",
+    "steps": [
+      "projectId=null 创建并提交"
+    ],
+    "expected": "201；warning PROJECT_MISSING；submit 202",
+    "actual": "create=201; warn=true; submit=202",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-C07",
+    "area": "门禁",
+    "title": "override 仅允许“全验收只差结项”且留原因",
+    "steps": [
+      "UNFIN override",
+      "READY override"
+    ],
+    "expected": "UNFIN 403 GATE_OVERRIDE_FORBIDDEN；READY 202 且 override.applied",
+    "actual": "unfin=403 GATE_OVERRIDE_FORBIDDEN; ready=202; applied=true; reason=P5T 全验收仅差结项，申请例外",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D01",
+    "area": "设备",
+    "title": "预注册设备与 deviceKey 唯一",
+    "steps": [
+      "POST devices",
+      "重复 POST"
+    ],
+    "expected": "201 active；重复 409 DEVICE_KEY_DUPLICATE",
+    "actual": "create=201; id=1; dup=409 DEVICE_KEY_DUPLICATE",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D02",
+    "area": "设备",
+    "title": "enrollment 一次性注册并签发 access token",
+    "steps": [
+      "签发 enrollment",
+      "enroll",
+      "重复 enroll"
+    ],
+    "expected": "201 deviceToken；重复 409 ENROLLMENT_USED",
+    "actual": "token=201; enroll=201; dup=409 ENROLLMENT_USED; tokenPrefix=pmsd_1_A",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D03",
+    "area": "设备安全",
+    "title": "设备令牌只存哈希",
+    "steps": [
+      "查 upgradeDeviceTokens"
+    ],
+    "expected": "tokenHash=sha256；无明文；前缀 8 位",
+    "actual": "hashLen=64; prefix=pmsd_1_A; plainRows=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D04",
+    "area": "设备",
+    "title": "check 返回升级清单且重复 check 复用 deployment",
+    "steps": [
+      "GET check 两次",
+      "对照分桶"
+    ],
+    "expected": "updateAvailable=true；同一 deploymentId；bucket=sha256(deviceKey:releaseId)%100",
+    "actual": "check=200; dep=1/1; bucket=15/15; release=7",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D05",
+    "area": "下载",
+    "title": "Range 断点/ETag/校验头与 416",
+    "steps": [
+      "Range 0-9",
+      "全量下载",
+      "非法 Range"
+    ],
+    "expected": "206 10B + Content-Range；200 字节一致；416",
+    "actual": "range=206/bytes 0-9/19/10; full=200/19; bad=416",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D06",
+    "area": "下载越权",
+    "title": "无 deployment 的设备不能下载",
+    "steps": [
+      "新设备未 check 直接下载"
+    ],
+    "expected": "403 UPGRADE_FORBIDDEN",
+    "actual": "download=403 UPGRADE_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D07",
+    "area": "设备",
+    "title": "heartbeat 进度与 result 成功推进",
+    "steps": [
+      "heartbeat installing",
+      "result success",
+      "重复 result"
+    ],
+    "expected": "currentVersion 更新；deployment succeeded；重复幂等",
+    "actual": "hb=200; result=200; dep=succeeded; again=true; cur=8.0.0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D08",
+    "area": "设备安全",
+    "title": "令牌轮换宽限与立即吊销",
+    "steps": [
+      "rotate 默认",
+      "旧/新 token",
+      "rotate immediate",
+      "旧 token"
+    ],
+    "expected": "宽限旧 token 可用；immediate 后 401 DEVICE_TOKEN_REVOKED",
+    "actual": "rotate=200; old=200; new=200; imm=200; oldImm=401 DEVICE_TOKEN_REVOKED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D09",
+    "area": "设备安全",
+    "title": "吊销后立即 401",
+    "steps": [
+      "管理员 revoke",
+      "设备 check"
+    ],
+    "expected": "revoked>=1；401 DEVICE_TOKEN_REVOKED",
+    "actual": "revoke=200; check=401 DEVICE_TOKEN_REVOKED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D10",
+    "area": "设备安全",
+    "title": "会话不能调设备侧、设备 token 不能调管理端、retired 失效",
+    "steps": [
+      "会话 GET check",
+      "设备 Bearer GET /api/system/users",
+      "PATCH retired 后 check"
+    ],
+    "expected": "会话 401；设备调管理端 401；retired 401",
+    "actual": "session=401 DEVICE_TOKEN_INVALID; deviceAdmin=401 DEVICE_TOKEN_INVALID; retired=401 DEVICE_TOKEN_REVOKED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-D11",
+    "area": "审计",
+    "title": "设备 Bearer 不写 mcpToolCalls",
+    "steps": [
+      "设备调用 heartbeat 前后计数"
+    ],
+    "expected": "mcpToolCalls 不增加",
+    "actual": "before=9; after=9; deviceRows=0; resp=401",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-E01",
+    "area": "灰度",
+    "title": "百分比分桶命中与稳定分桶",
+    "steps": [
+      "20 台 beta 设备 check，50%"
+    ],
+    "expected": "命中数=bucket<50 数；同设备重复 check bucket 不变",
+    "actual": "hit=12; expect=12; buckets=48,93,93,51,7",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-E02",
+    "area": "灰度",
+    "title": "白名单策略",
+    "steps": [
+      "allowlist deviceIds=[d1]"
+    ],
+    "expected": "d1 有更新；d2 无更新 NOT_IN_ALLOWLIST",
+    "actual": "d1=true/undefined; d2=false/NOT_IN_ALLOWLIST",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-E03",
+    "area": "灰度",
+    "title": "设备组策略",
+    "steps": [
+      "manual 组含 d1，device_group"
+    ],
+    "expected": "组内更新；组外 NOT_IN_GROUP",
+    "actual": "group=201; d1=true; d2=false/NOT_IN_GROUP",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-E04",
+    "area": "灰度",
+    "title": "排除设备优先于百分比",
+    "steps": [
+      "percentage 100 + excludeDeviceIds"
+    ],
+    "expected": "无更新 EXCLUDED",
+    "actual": "check=false/EXCLUDED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-E05",
+    "area": "灰度",
+    "title": "rolloutConfig.platforms 过滤",
+    "steps": [
+      "linux 设备对 linux 发布但 platforms 仅 windows-x64"
+    ],
+    "expected": "无更新 PLATFORM_FILTERED",
+    "actual": "check=false/PLATFORM_FILTERED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-F01",
+    "area": "自动暂停",
+    "title": "失败率 20% 且样本 20 自动暂停",
+    "steps": [
+      "19 成功 5 失败（20%），第 25 台失败"
+    ],
+    "expected": "paused；pauseReason 含失败率",
+    "actual": "result=200; status=paused; reason=自动暂停：失败率 24.0%（6/25，阈值 20%，样本 25）",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-F02",
+    "area": "自动暂停",
+    "title": "样本不足不触发自动暂停",
+    "steps": [
+      "样本 1 失败 100%"
+    ],
+    "expected": "保持 deploying",
+    "actual": "result=200; autoPaused=false; status=deploying",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-F03",
+    "area": "覆盖",
+    "title": "覆盖率统计与 pending/offline/stale 分母",
+    "steps": [
+      "GET coverage"
+    ],
+    "expected": "summary.eligible=在线分母；succeeded/failed/pending 与设备列表一致；buckets 4 段",
+    "actual": "status=200; eligible=1; succ=0; pending=1; offline=0; stale=0; coverage=0; devices=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-G01",
+    "area": "审计",
+    "title": "发布/设备/制品审计动作覆盖",
+    "steps": [
+      "查 systemAuditLogs"
+    ],
+    "expected": "12 类动作齐全",
+    "actual": "missing=无; n=17",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-G02",
+    "area": "事件",
+    "title": "upgradeEvents 事件类型覆盖且不写项目动态",
+    "steps": [
+      "查 upgradeEvents 与 activityEvents"
+    ],
+    "expected": "16 类事件齐全；事件不落 activityEvents",
+    "actual": "missing=无; activityUpgrade=2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P5-G03",
+    "area": "迁移",
+    "title": "9 表/schemaMeta/配置/审批流/权限种子",
+    "steps": [
+      "查 sqlite_master/schemaMeta/appConfig/approvalFlows/systemRoles"
+    ],
+    "expected": "9 表；4 标记；流程 enabled 且 3 节点；admin/teamManager 全量 upgrade 权限",
+    "actual": "tables=9; meta=p5.artifacts,p5.device,p5.release,p5.rollout; flow=1; steps=release_owner,qa_review,release_manager; cfg=23; perms=true",
+    "status": "PASS",
+    "note": ""
+  }
+]

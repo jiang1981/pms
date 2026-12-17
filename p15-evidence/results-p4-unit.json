@@ -1,0 +1,57 @@
+[
+  {
+    "id": "P4-U01",
+    "area": "评分",
+    "title": "重要度基础分、加成与封顶",
+    "steps": [
+      "approval 基础 65+10",
+      "issue P0 blocker 红项目",
+      "task urgent 阻塞 黄项目",
+      "alert red"
+    ],
+    "expected": "75 / 100 / 93 / 65，封顶 100",
+    "actual": "approval=75; issueP0=100; taskUrgent=93; alertRed=65; cap=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-U02",
+    "area": "评分",
+    "title": "紧急度截止信号与修正封顶",
+    "steps": [
+      "逾期5天/1天/今天/明天/7天/14天/无截止",
+      "alert red 叠加"
+    ],
+    "expected": "90/70/60/50/35/20/0；alert 90",
+    "actual": "o5=90; o1=70; today=60; tomorrow=50; d7=35; d14=20; none=0; alert=90",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-U03",
+    "area": "评分",
+    "title": "59/60 边界、权重与排序",
+    "steps": [
+      "quadrantOf 59/60 四组合",
+      "scoreOf(100,60)",
+      "rank 优先 + 截止日升序"
+    ],
+    "expected": "q4/q2/q3/q1；84；b,c,a；60/60/0.6/0.4",
+    "actual": "q=q4_later,q2_schedule,q3_quick,q1_do; score=84; order=b,c,a; cfg=60/60/0.6/0.4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-U04",
+    "area": "评分",
+    "title": "周报确认 24h 内 +25、已过截止 +35",
+    "steps": [
+      "deadline 12h 后",
+      "deadline 1h 前"
+    ],
+    "expected": "85 / 95",
+    "actual": "soon=85; past=95",
+    "status": "PASS",
+    "note": ""
+  }
+]

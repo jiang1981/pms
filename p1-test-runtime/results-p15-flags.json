@@ -1,0 +1,137 @@
+[
+  {
+    "id": "MG-01",
+    "area": "迁移",
+    "title": "p1.5 迁移结构完整",
+    "steps": [
+      "PRAGMA/sqlite_master/schemaMeta"
+    ],
+    "expected": "19 列、3 表、3 索引、4 schemaMeta、9+9 模板、角色权限码",
+    "actual": "缺列=无; 表=true; 索引=true; meta=4; inbox=9; email=9; cfg=20",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-02",
+    "area": "迁移",
+    "title": "权限码与邮件待接入",
+    "steps": [
+      "读取 systemRoles/notificationTemplates"
+    ],
+    "expected": "teamManager/tester 有 verify/close/reopen；developer/guest 有 view；email enabled=0",
+    "actual": "tm=issue:view,issue:create,issue:update,issue:verify,issue:close,issue:reopen; dev=issue:view,issue:create,issue:update; email0=9",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-03",
+    "area": "迁移",
+    "title": "SLA/证据配置种子",
+    "steps": [
+      "读取 appConfig"
+    ],
+    "expected": "四档响应/解决、80%、24x7 开关、证据四项上限（20 项）",
+    "actual": "keys=issueSlaP0ResponseMinutes,issueSlaP0ResolveMinutes,issueSlaP1ResponseMinutes,issueSlaP1ResolveMinutes,issueSlaP2ResponseMinutes,issueSlaP2ResolveMinutes,issueSlaP3ResponseMinutes,issueSlaP3ResolveMinutes,issueSlaP0Calendar,issueSlaWorkStartHour,issueSlaWorkEndHour,issueSlaAtRiskPercent,issueSlaEscalateDeptDays,issueSlaEscalateAdminDays,issueSlaAutoCloseWorkdays,issueSlaReopenWindowDays,issueEvidenceMaxBytes,issueEvidenceMaxCount,issueEvidenceTotalBytes,issueEvidenceAllowArchive",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-04",
+    "area": "迁移",
+    "title": "历史 Issue 回填验证人与 SLA",
+    "steps": [
+      "读取 p1.5.backfill 与 issues"
+    ],
+    "expected": "issues=14；无验证人=0；无 SLA=0；closed 无 closedAt=0",
+    "actual": "backfill={\"at\":\"2026-12-17T07:36:36.080Z\",\"verifier\":0,\"ownerId\":0,\"verifierId\":0,\"sla\":0,\"closedAt\":0,\"issues\":14}; issues=14; noVerifier=0; noSla=0; closedNoTime=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-05",
+    "area": "迁移",
+    "title": "证据元数据与文件对齐",
+    "steps": [
+      "上传证据后校验 issueEvidences 与 uploads"
+    ],
+    "expected": "证据行有记录、文件存在、evidenceCount 对齐",
+    "actual": "upload=201; 证据=1; 缺文件=0; count=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-06",
+    "area": "迁移",
+    "title": "重复启动迁移幂等",
+    "steps": [
+      "同一数据目录启动两次并比对"
+    ],
+    "expected": "列/表/模板/权限/配置/schemaMeta 完全一致",
+    "actual": "before={\"cols\":37,\"tables\":95,\"tpl\":42,\"perms\":\"teamManager:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:create\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"project:change:decide\\\",\\\"project:viewAll\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:manage\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"software:release\\\",\\\"daily:write\\\",\\\"daily:viewAll\\\",\\\"daily:viewDept\\\",\\\"daily:export\\\",\\\"weekly:view\\\",\\\"weekly:viewDept\\\",\\\"workbench:view\\\",\\\"workbench:viewTeam\\\",\\\"team:view\\\",\\\"board:view\\\",\\\"team:members\\\",\\\"upgrade:view\\\",\\\"upgrade:artifact\\\",\\\"upgrade:release\\\",\\\"upgrade:rollback\\\",\\\"upgrade:device\\\",\\\"upgrade:override_gate\\\"]|developer:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"daily:write\\\",\\\"weekly:view\\\",\\\"workbench:view\\\",\\\"upgrade:view\\\"]|tester:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:review\\\",\\\"daily:write\\\",\\\"weekly:view\\\",\\\"workbench:view\\\",\\\"upgrade:view\\\"]|guest:[\\\"requirement:create\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"weekly:view\\\",\\\"workbench:view\\\"]|admin:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:create\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"project:change:decide\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:manage\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"software:release\\\",\\\"upgrade:view\\\",\\\"upgrade:artifact\\\",\\\"upgrade:release\\\",\\\"upgrade:rollback\\\",\\\"upgrade:device\\\",\\\"upgrade:override_gate\\\",\\\"daily:write\\\",\\\"daily:viewDept\\\",\\\"daily:export\\\",\\\"weekly:view\\\",\\\"weekly:viewDept\\\",\\\"weekly:manage\\\",\\\"weekly:admin\\\",\\\"workbench:view\\\",\\\"workbench:viewTeam\\\",\\\"workbench:admin\\\",\\\"team:view\\\",\\\"board:view\\\",\\\"team:members\\\",\\\"system:role\\\",\\\"system:user\\\",\\\"system:team\\\",\\\"system:flow\\\",\\\"system:menu\\\",\\\"system:token\\\",\\\"system:notify\\\",\\\"system:audit\\\"]|mcpService:[\\\"issue:create\\\"]|qaAuditor:[\\\"system:user\\\",\\\"requirement:review\\\"]|qa_all:[\\\"issue:create\\\"]|qa_departmentandsub:[\\\"issue:create\\\"]|qa_department:[\\\"issue:create\\\"]|qa_project:[\\\"issue:create\\\"]|qa_self:[\\\"issue:create\\\"]|qa_menu_viewer:[\\\"issue:create\\\"]\",\"cfg\":20,\"meta\":\"p0a=2026.12.p0a.2|p0a.mcp=2026.12.p0a.mcp.2|p0b=2026.12.p0b|p1.5.issue=2026.12.p1.5|p1.5.notify=2026.12.p1.5.notify|p1.5.sla=2026.12.p1.5.sla|p1.approval=2026.12.p1.approval|p1.system=2026.12.p1.system|p1.tokens=2026.12.p1.tokens|p2.board=2026.12.p2.board|p2.checkin=2026.12.p2.checkin|p2.events=2026.12.p2.events|p2.milestone=2026.12.p2.milestone|p2.state=2026.12.p2.state|p2.trace=2026.12.p2.trace|p3.daily=2026.12.p3.daily|p3.scheduler=2026.12.p3.scheduler|p3.weekly=2026.12.p3.weekly|p4.workbench=2026.12.p4.workbench|p5.artifacts=2026.12.p5.artifacts|p5.device=2026.12.p5.device|p5.release=2026.12.p5.release|p5.rollout=2026.12.p5.rollout|projects=2026.12.p1\"}; after={\"cols\":37,\"tables\":95,\"tpl\":42,\"perms\":\"teamManager:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:create\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"project:change:decide\\\",\\\"project:viewAll\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:manage\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"software:release\\\",\\\"daily:write\\\",\\\"daily:viewAll\\\",\\\"daily:viewDept\\\",\\\"daily:export\\\",\\\"weekly:view\\\",\\\"weekly:viewDept\\\",\\\"workbench:view\\\",\\\"workbench:viewTeam\\\",\\\"team:view\\\",\\\"board:view\\\",\\\"team:members\\\",\\\"upgrade:view\\\",\\\"upgrade:artifact\\\",\\\"upgrade:release\\\",\\\"upgrade:rollback\\\",\\\"upgrade:device\\\",\\\"upgrade:override_gate\\\"]|developer:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"daily:write\\\",\\\"weekly:view\\\",\\\"workbench:view\\\",\\\"upgrade:view\\\"]|tester:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:review\\\",\\\"daily:write\\\",\\\"weekly:view\\\",\\\"workbench:view\\\",\\\"upgrade:view\\\"]|guest:[\\\"requirement:create\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"weekly:view\\\",\\\"workbench:view\\\"]|admin:[\\\"requirement:create\\\",\\\"requirement:review\\\",\\\"project:create\\\",\\\"project:settings\\\",\\\"project:task\\\",\\\"project:checkin\\\",\\\"project:change\\\",\\\"project:change:decide\\\",\\\"issue:view\\\",\\\"issue:create\\\",\\\"issue:update\\\",\\\"issue:verify\\\",\\\"issue:close\\\",\\\"issue:reopen\\\",\\\"software:manage\\\",\\\"software:version\\\",\\\"software:review\\\",\\\"software:release\\\",\\\"upgrade:view\\\",\\\"upgrade:artifact\\\",\\\"upgrade:release\\\",\\\"upgrade:rollback\\\",\\\"upgrade:device\\\",\\\"upgrade:override_gate\\\",\\\"daily:write\\\",\\\"daily:viewDept\\\",\\\"daily:export\\\",\\\"weekly:view\\\",\\\"weekly:viewDept\\\",\\\"weekly:manage\\\",\\\"weekly:admin\\\",\\\"workbench:view\\\",\\\"workbench:viewTeam\\\",\\\"workbench:admin\\\",\\\"team:view\\\",\\\"board:view\\\",\\\"team:members\\\",\\\"system:role\\\",\\\"system:user\\\",\\\"system:team\\\",\\\"system:flow\\\",\\\"system:menu\\\",\\\"system:token\\\",\\\"system:notify\\\",\\\"system:audit\\\"]|mcpService:[\\\"issue:create\\\"]|qaAuditor:[\\\"system:user\\\",\\\"requirement:review\\\"]|qa_all:[\\\"issue:create\\\"]|qa_departmentandsub:[\\\"issue:create\\\"]|qa_department:[\\\"issue:create\\\"]|qa_project:[\\\"issue:create\\\"]|qa_self:[\\\"issue:create\\\"]|qa_menu_viewer:[\\\"issue:create\\\"]\",\"cfg\":20,\"meta\":\"p0a=2026.12.p0a.2|p0a.mcp=2026.12.p0a.mcp.2|p0b=2026.12.p0b|p1.5.issue=2026.12.p1.5|p1.5.notify=2026.12.p1.5.notify|p1.5.sla=2026.12.p1.5.sla|p1.approval=2026.12.p1.approval|p1.system=2026.12.p1.system|p1.tokens=2026.12.p1.tokens|p2.board=2026.12.p2.board|p2.checkin=2026.12.p2.checkin|p2.events=2026.12.p2.events|p2.milestone=2026.12.p2.milestone|p2.state=2026.12.p2.state|p2.trace=2026.12.p2.trace|p3.daily=2026.12.p3.daily|p3.scheduler=2026.12.p3.scheduler|p3.weekly=2026.12.p3.weekly|p4.workbench=2026.12.p4.workbench|p5.artifacts=2026.12.p5.artifacts|p5.device=2026.12.p5.device|p5.release=2026.12.p5.release|p5.rollout=2026.12.p5.rollout|projects=2026.12.p1\"}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-07",
+    "area": "开关",
+    "title": "PMS_P15_AUTOCLOSE=0 不自动关闭，开启后关闭",
+    "steps": [
+      "verified 回拨 4 工作日",
+      "先关后开扫描"
+    ],
+    "expected": "关闭时 verified；开启后 closed",
+    "actual": "verify=200; OFF=verified; ON=closed",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-08",
+    "area": "回滚",
+    "title": "rollback-p15 导出六态/证据/提醒并写开关",
+    "steps": [
+      "node scripts/rollback-p15.mjs"
+    ],
+    "expected": "退出码 0；导出 JSON 含 issues/evidences/reminders/schemaMeta；四个开关 false",
+    "actual": "exit=0; export=p15-rollback-2026-12-17T07-36-37-669Z.json; issues=14; evidences=0; reminders=8; flags={\"PMS_P15_ISSUE\":false,\"PMS_P15_SLA\":false,\"PMS_P15_IM\":false,\"PMS_P15_AUTOCLOSE\":false}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-09",
+    "area": "回滚",
+    "title": "PMS_P15_ISSUE=0：transition 404，旧 PATCH 四态可用",
+    "steps": [
+      "回滚后创建 Issue",
+      "transition",
+      "PATCH open→in_progress→resolved→closed"
+    ],
+    "expected": "transition 404；列表 200；旧 PATCH 全部 200 且 closed；sla=not_applicable",
+    "actual": "create=201; transition=404 ISSUE_FEATURE_DISABLED; list=200; patch=200/200/200; status=closed; sla=not_applicable",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-10",
+    "area": "回滚",
+    "title": "--export-only 不写开关",
+    "steps": [
+      "rollback-p15 --export-only"
+    ],
+    "expected": "退出码 0；导出文件存在；无 p15-flags.json",
+    "actual": "exit=0; export=true; flags=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MG-11",
+    "area": "迁移",
+    "title": "P5 旧库升级到 P1.5",
+    "steps": [
+      "P5 基线库（无 p1.5）启动 P1.5"
+    ],
+    "expected": "补齐列/schemaMeta；历史 Issue 回填验证人与 SLA；列表可打开",
+    "actual": "login=200(mustChange=false); 缺列=0; meta=4; issues=7→7; 无验证人=0; 无SLA=0; backfill.issues=7; list=200/7",
+    "status": "PASS",
+    "note": ""
+  }
+]

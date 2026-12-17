@@ -1,0 +1,70 @@
+[
+  {
+    "id": "BD-01",
+    "area": "部门看板",
+    "title": "11 项指标与双周期",
+    "steps": [
+      "GET board dept1"
+    ],
+    "expected": "metrics 含 11 键，scope/period 正确",
+    "actual": "missing=无; period=2026-12-14~2026-12-27; issues={\"open\":8,\"active\":8,\"p0p1\":5,\"overdue\":4,\"breached\":2,\"pendingVerify\":1,\"verified\":0,\"blocking\":2}",
+    "status": "PASS"
+  },
+  {
+    "id": "BD-02",
+    "area": "部门看板",
+    "title": "departmentAndSub 范围",
+    "steps": [
+      "includeSub=0/1"
+    ],
+    "expected": "两次均 200，scope.includeSub 与 departmentIds 一致",
+    "actual": "0=false/1; 1=true/1",
+    "status": "PASS"
+  },
+  {
+    "id": "BD-03",
+    "area": "部门看板",
+    "title": "跨部门 403",
+    "steps": [
+      "罗川看 dept1",
+      "罗川看 dept2"
+    ],
+    "expected": "dept1 200，dept2 403",
+    "actual": "200 / 403 DEPARTMENT_FORBIDDEN",
+    "status": "PASS"
+  },
+  {
+    "id": "BD-04",
+    "area": "部门看板",
+    "title": "列表/下钻进度 0 差异",
+    "steps": [
+      "看板 lane 项目4",
+      "下钻项目4"
+    ],
+    "expected": "progress 完全一致",
+    "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}; issue={\"open\":5,\"active\":5,\"blocking\":1,\"overdue\":2,\"breached\":1,\"p0p1\":2,\"pendingVerify\":0,\"verified\":0}",
+    "status": "PASS"
+  },
+  {
+    "id": "BD-05",
+    "area": "部门看板",
+    "title": "CSV 导出",
+    "steps": [
+      "GET export type=projects"
+    ],
+    "expected": "200 text/csv，带 BOM 与表头",
+    "actual": "status=200; bom=true; header=# 口径：当前显示所选部门�",
+    "status": "PASS"
+  },
+  {
+    "id": "BD-06",
+    "area": "部门看板",
+    "title": "导出超限拒绝",
+    "steps": [
+      "boardExportMaxRows=1 后导出项目"
+    ],
+    "expected": "413 EXPORT_TOO_LARGE",
+    "actual": "413 EXPORT_TOO_LARGE",
+    "status": "PASS"
+  }
+]
