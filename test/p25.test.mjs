@@ -272,7 +272,7 @@ class McpClient {
   constructor(env) {
     this.child = spawn(process.execPath, ['mcp-server/dist/index.js'], {
       cwd: ROOT,
-      env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '20000', ...env },
+      env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '20000', PMS_DATA_DIR: DATA_DIR, ...env },
       stdio: ['pipe', 'pipe', 'pipe']
     });
     this.nextId = 1;
@@ -435,6 +435,7 @@ async function issueToken(name, tokenName, scopes) {
 let mcpChen = null;
 let mcpChenB = null;
 let mcpChenC = null;
+let mcpZhou = null;
 
 test.before(async () => {
   if (!fs.existsSync(path.join(ROOT, 'mcp-server', 'dist', 'index.js'))) {
@@ -458,10 +459,25 @@ test.before(async () => {
       '', '', 'draft', '${now}', '${now}');
     INSERT INTO projects (code, name, description, goal, owner, status, priority, startDate, endDate, createdAt, updatedAt)
     VALUES ('P25-P1', '临时工作区测试项目', '', '', '周扬', 'in_progress', 'P1', '2026-01-01', '2026-12-31', '${now}', '${now}');
+    INSERT INTO requirements (code, title, description, category, priority, source, proposer,
+      businessValue, acceptanceCriteria, status, createdAt, updatedAt)
+    VALUES ('REQ-P25-2', 'P2.5 他人草稿需求', '由陈晨提出，周扬提交设计稿', '业务需求', 'P2', '内部提出', '陈晨',
+      '', '', 'draft', '${now}', '${now}');
+    UPDATE requirements SET projectId = (SELECT id FROM projects WHERE code = 'P25-P1') WHERE code IN ('REQ-P25-1','REQ-P25-2');
+  `);
+  const memberRows = await querySql("SELECT id, name FROM systemUsers WHERE name IN ('陈晨','周扬')");
+  const memberIds = new Map(memberRows.map((row) => [row.name, Number(row.id)]));
+  await execSql(`
+    INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+    SELECT id, ${memberIds.get('陈晨')}, '陈晨', 'member', '系统', '${now}', '${now}' FROM projects WHERE code = 'P25-P1';
+    INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+    SELECT id, ${memberIds.get('周扬')}, '周扬', 'owner', '系统', '${now}', '${now}' FROM projects WHERE code = 'P25-P1';
   `);
   const requirement = (await querySql("SELECT id FROM requirements WHERE code = 'REQ-P25-1'"))[0];
+  const requirement2 = (await querySql("SELECT id FROM requirements WHERE code = 'REQ-P25-2'"))[0];
   const project = (await querySql("SELECT id FROM projects WHERE code = 'P25-P1'"))[0];
   ids.requirement = Number(requirement.id);
+  ids.requirement2 = Number(requirement2.id);
   ids.project = Number(project.id);
 
   const mirrorUrl = `file://${MIRROR_REPO}`;
@@ -483,6 +499,7 @@ test.before(async () => {
   mcpChen = await openClient(tokens.chen);
   mcpChenB = await openClient(tokens.chenB);
   mcpChenC = await openClient(tokens.chenC);
+  mcpZhou = await openClient(tokens.zhou);
 });
 
 test.after(async () => {
@@ -661,6 +678,79 @@ test('写设计稿 → submit_design → 需求草稿可见', async () => {
     "SELECT action FROM systemAuditLogs WHERE action = 'workspace_submit_design' ORDER BY id DESC LIMIT 1"
   );
   assert.ok(audit.length === 1);
+});
+
+test('B1/B3：项目成员为他人 draft 需求提交设计稿，不产生孤儿草稿且审计可串联', async () => {
+  const created = await mcpZhou.call(
+    'create_workspace',
+    writeArgs({ requirementId: ids.requirement2, repoKey: 'demo', branch: 'main' })
+  );
+  assert.equal(created.isError, false, created.text);
+  const jobId2 = created.structured.data.job.jobId;
+
+  const cloned = await mcpZhou.call('clone_repo', writeArgs({ jobId: jobId2, repoKey: 'demo', branch: 'main' }));
+  assert.equal(cloned.isError, false, cloned.text);
+  const written = await mcpZhou.call(
+    'write_file',
+    writeArgs({ jobId: jobId2, path: 'design/design.md', content: '# 他人草稿设计\n\n由项目成员追加。\n' })
+  );
+  assert.equal(written.isError, false, written.text);
+
+  const submitted = await mcpZhou.call(
+    'submit_design',
+    writeArgs({
+      jobId: jobId2,
+      title: '他人草稿设计稿',
+      summary: '追加到原需求草稿',
+      artifactPaths: ['design/design.md']
+    })
+  );
+  assert.equal(submitted.isError, false, submitted.text);
+  const data = submitted.structured.data;
+  assert.equal(data.requirementId, ids.requirement2, '设计稿必须追加到原需求，不能另建草稿');
+  assert.equal(data.created, false);
+  assert.equal(data.draft, true);
+  assert.ok(data.attachments[0].artifactId, '产物需返回 artifactId 供审计串联');
+
+  const requirement = (
+    await querySql('SELECT projectId, proposer, status FROM requirements WHERE id = ?', ids.requirement2)
+  )[0];
+  assert.equal(Number(requirement.projectId), ids.project, '原需求项目归属必须保留');
+  assert.equal(requirement.proposer, '陈晨');
+  assert.equal(requirement.status, 'draft');
+  const orphans = await querySql(
+    "SELECT COUNT(*) AS count FROM requirements WHERE source = 'agent_workspace' AND projectId IS NULL"
+  );
+  assert.equal(Number(orphans[0].count), 0, '不能产生 projectId=null 的孤儿草稿');
+
+  const notes = await withUser('陈晨', async () => api(`/api/requirements/${ids.requirement2}/notes`));
+  assert.equal(notes.status, 200);
+  assert.ok(notes.json.notes.length >= 1, '原需求应能看到成员提交的设计稿附件');
+
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const jobRow = (await querySql('SELECT requestId FROM workspaceJobs WHERE jobKey = ?', jobId2))[0];
+  assert.ok(jobRow.requestId, 'workspaceJobs.requestId 必须记录 MCP 请求 ID');
+  const createAudit = (
+    await querySql(
+      "SELECT requestId, jobId, entityType, entityId FROM mcpToolCalls WHERE toolName = 'create_workspace' AND jobId = ? ORDER BY id DESC LIMIT 1",
+      jobId2
+    )
+  )[0];
+  assert.ok(createAudit, 'create_workspace 审计需带 jobId');
+  assert.equal(createAudit.requestId, jobRow.requestId, '请求 ID 必须同源，可按 requestId 串联');
+  assert.equal(createAudit.entityType, 'job');
+  assert.equal(createAudit.entityId, jobId2);
+
+  const submitAudit = (
+    await querySql(
+      "SELECT jobId, artifactId, entityType, entityId FROM mcpToolCalls WHERE toolName = 'submit_design' AND jobId = ? ORDER BY id DESC LIMIT 1",
+      jobId2
+    )
+  )[0];
+  assert.ok(submitAudit, 'submit_design 审计需带 artifactId');
+  assert.equal(Number(submitAudit.artifactId), Number(data.attachments[0].artifactId));
+  assert.equal(submitAudit.entityType, 'artifact');
+  assert.equal(submitAudit.entityId, String(data.attachments[0].artifactId));
 });
 
 test('越权、路径穿越、密钥/二进制/符号链接与任务归属', async () => {

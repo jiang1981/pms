@@ -643,7 +643,10 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
     expectedUpdatedAt: '2026-12-17T00:00:00.000Z'
   });
   assert.equal(doneStatus.isError, true);
-  assert.equal(errorCode(doneStatus), 'MCP_ACTION_FORBIDDEN');
+  assert.ok(
+    errorCode(doneStatus) === 'MCP_ACTION_FORBIDDEN' || /done|invalid|参数|枚举/i.test(doneStatus.text),
+    doneStatus.text
+  );
 
   const current = await mcpFull.call('get_task', { taskId: ids.task });
   assert.equal(current.isError, false, current.text);

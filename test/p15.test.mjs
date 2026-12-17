@@ -411,8 +411,8 @@ test('状态机：非法迁移 409、自证拦截、证据强制、验证/关闭
     assert.equal(forbidden.json.error?.code || forbidden.json.code, 'ISSUE_FORBIDDEN');
   });
 
-  // 把验证人改成负责人本人 → 才是自证 409
-  await withUser('陈晨', async () => {
+  // 把验证人改成负责人本人 → 才是自证 409（改验证人需 test_lead/项目负责人）
+  await withUser('顾行', async () => {
     const transferred = await api(`/api/issues/${ids.issue}`, {
       method: 'PATCH',
       body: { verifier: '周扬' }
@@ -429,13 +429,15 @@ test('状态机：非法迁移 409、自证拦截、证据强制、验证/关闭
     assert.equal(self.json.error?.code || self.json.code, 'ISSUE_SELF_VERIFY');
   });
 
-  // 验证人改回顾行，由提出人验证通过
-  await withUser('陈晨', async () => {
+  // 验证人改回顾行（需 test_lead），再由提出人验证通过
+  await withUser('顾行', async () => {
     const restored = await api(`/api/issues/${ids.issue}`, {
       method: 'PATCH',
       body: { verifier: '顾行' }
     });
     assert.equal(restored.status, 200, JSON.stringify(restored.json));
+  });
+  await withUser('陈晨', async () => {
     const verified = await api(`/api/issues/${ids.issue}/transition`, {
       method: 'POST',
       body: { action: 'verify', note: '已复现验证', expectedStatus: 'resolved' }

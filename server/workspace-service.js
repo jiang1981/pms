@@ -112,6 +112,12 @@ function assertUsePermission(req) {
   }
 }
 
+function mcpRequestId(req) {
+  return String(
+    req.get?.('x-pms-mcp-request-id') || req.get?.('x-request-id') || req.auditContext?.requestId || ''
+  ).slice(0, 80);
+}
+
 function audit(action, job, detail, extra = {}) {
   try {
     auditWrite({
@@ -358,24 +364,45 @@ function resolveGitSource(repo) {
   return { source: url, mode: 'remote' };
 }
 
+function killProcessGroup(child, signal = 'SIGKILL') {
+  if (!child || !child.pid) return;
+  try {
+    // detached 启动后子进程是进程组组长，负 pid 可连同 git 派生的子进程一起杀掉
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      /* 进程可能已退出 */
+    }
+  }
+}
+
 function runGit(args, { cwd, timeoutMs, onSpawn }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', args, {
-      cwd,
-      env: {
-        PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-        HOME: cwd,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_ASKPASS: '/bin/false',
-        GIT_LFS_SKIP_SMUDGE: '1',
-        GIT_SSH_COMMAND: 'false',
-        LANG: 'C',
-        LC_ALL: 'C'
-      },
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
+    // ulimit -f 限制单文件大小（POSIX 512 字节块），防止异常大仓写满磁盘
+    const fileLimitBlocks = Math.max(1024, Math.floor((workspaceConfig().diskMb * 1024 * 1024) / 512));
+    const child = spawn(
+      '/bin/sh',
+      ['-c', `ulimit -f ${fileLimitBlocks} 2>/dev/null || true; exec git "$@"`, 'git-workspace', ...args],
+      {
+        cwd,
+        detached: true,
+        env: {
+          PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+          HOME: cwd,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_ASKPASS: '/bin/false',
+          GIT_LFS_SKIP_SMUDGE: '1',
+          GIT_SSH_COMMAND: 'false',
+          LANG: 'C',
+          LC_ALL: 'C'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+      }
+    );
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -383,11 +410,7 @@ function runGit(args, { cwd, timeoutMs, onSpawn }) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* 进程可能已退出 */
-      }
+      killProcessGroup(child);
       reject(Object.assign(new Error('git 操作超时'), { code: 'CLONE_TIMEOUT' }));
     }, timeoutMs);
     child.stdout.setEncoding('utf8');
@@ -529,14 +552,14 @@ export function createWorkspace(req, { requirementId, repoKey, branch, ttlMinute
     ttl,
     expiresAt,
     now,
-    String(req.get?.('x-request-id') || req.auditContext?.requestId || '').slice(0, 80)
+    mcpRequestId(req)
   );
 
   const job = db.prepare('SELECT * FROM workspaceJobs WHERE jobKey = ?').get(jobKey);
   audit('workspace_create', job, `创建临时工作区：需求 #${id}，仓库 ${repo.key}@${targetBranch}，TTL ${ttl} 分钟`, {
     actor: req.actorName,
     actorType: 'user',
-    requestId: req.auditContext?.requestId || ''
+    requestId: mcpRequestId(req)
   });
   return jobView(job);
 }
@@ -565,6 +588,28 @@ export function cloneRepo(req, jobKey, { repoKey, branch } = {}) {
   const root = jobRoot(job);
   const repoDir = path.join(root, 'repo');
   const cfg = workspaceConfig();
+
+  // 克隆前磁盘配额：至少预留 2 倍单任务上限，避免大仓库写满磁盘
+  try {
+    const stats = fs.statfsSync(root);
+    const freeBytes = Number(stats.bavail) * Number(stats.bsize);
+    const requiredBytes = cfg.diskMb * 1024 * 1024 * 2;
+    if (Number.isFinite(freeBytes) && freeBytes < requiredBytes) {
+      db.prepare("UPDATE workspaceJobs SET status = 'failed', finishedAt = ?, errorCode = 'WORKSPACE_DISK_LOW', errorMessage = ? WHERE id = ?").run(
+        nowIso(),
+        `剩余磁盘 ${Math.round(freeBytes / 1024 / 1024)}MB，低于克隆所需 ${Math.round(requiredBytes / 1024 / 1024)}MB`,
+        job.id
+      );
+      audit('workspace_disk_low', job, '克隆前磁盘配额不足，任务已终止', {
+        actor: req.actorName,
+        actorType: 'user',
+        requestId: mcpRequestId(req)
+      });
+      fail(507, 'WORKSPACE_DISK_LOW', '服务器磁盘空间不足，暂时不能创建工作区仓库');
+    }
+  } catch {
+    /* statfs 不可用时退化为克隆后配额检查 */
+  }
 
   db.prepare("UPDATE workspaceJobs SET status = 'cloning', branch = ?, startedAt = COALESCE(startedAt, ?), errorCode = '', errorMessage = '' WHERE id = ?").run(
     targetBranch,
@@ -766,9 +811,14 @@ export function searchCode(req, jobKey, { query, glob, maxResults } = {}) {
   const matches = [];
   let truncated = false;
   const lowerNeedle = needle.toLowerCase();
+  // 同步检索的硬上限：时间/扫描字节/文件数任一触顶即停止，避免阻塞事件循环
+  const deadline = Date.now() + 400;
+  let scannedBytes = 0;
+  let visited = 0;
+  const exceeded = () => Date.now() > deadline || scannedBytes > 8 * 1024 * 1024 || visited > 2000;
 
   const walk = (dir) => {
-    if (matches.length >= limit) {
+    if (matches.length >= limit || exceeded()) {
       truncated = true;
       return;
     }
@@ -780,7 +830,7 @@ export function searchCode(req, jobKey, { query, glob, maxResults } = {}) {
     }
     children.sort((a, b) => a.name.localeCompare(b.name));
     for (const child of children) {
-      if (matches.length >= limit) {
+      if (matches.length >= limit || exceeded()) {
         truncated = true;
         return;
       }
@@ -802,6 +852,12 @@ export function searchCode(req, jobKey, { query, glob, maxResults } = {}) {
         continue;
       }
       if (stat.size > 1024 * 1024) continue;
+      visited += 1;
+      scannedBytes += stat.size;
+      if (scannedBytes > 8 * 1024 * 1024 || visited > 2000 || Date.now() > deadline) {
+        truncated = true;
+        return;
+      }
       let buffer;
       try {
         buffer = fs.readFileSync(absolute);
@@ -811,7 +867,7 @@ export function searchCode(req, jobKey, { query, glob, maxResults } = {}) {
       if (buffer.subarray(0, 8192).includes(0)) continue;
       const lines = buffer.toString('utf8').split(/\r?\n/);
       for (let index = 0; index < lines.length; index += 1) {
-        if (matches.length >= limit) {
+        if (matches.length >= limit || (index % 2000 === 0 && Date.now() > deadline)) {
           truncated = true;
           return;
         }
@@ -937,7 +993,8 @@ function storeUpload(fileName, buffer) {
 
 function ensureDraftRequirement(req, job, { title, summary }) {
   const requirement = db.prepare('SELECT * FROM requirements WHERE id = ?').get(job.requirementId);
-  if (requirement && requirement.status === 'draft' && requirement.proposer === req.actorName) {
+  if (requirement && requirement.status === 'draft') {
+    // 本人草稿直接完善；他人草稿也不另建孤儿草稿，直接把设计稿追加到原需求，保持项目/链路归属
     return { requirement, created: false };
   }
   if (!can(req.actor, 'requirement:create')) {
@@ -945,14 +1002,16 @@ function ensureDraftRequirement(req, job, { title, summary }) {
   }
   const now = nowIso();
   const code = nextCode('requirements', 'REQ', new Date().getFullYear());
+  // 继承原需求 / 工作区的项目归属，避免产生 projectId=null 的孤儿草稿
+  const projectId = requirement?.projectId ?? job.projectId ?? null;
   const result = db
     .prepare(
       `INSERT INTO requirements
        (code, title, description, category, priority, source, proposer, businessValue,
-        acceptanceCriteria, status, createdAt, updatedAt)
-       VALUES (?, ?, ?, '业务需求', 'P2', 'agent_workspace', ?, '', '', 'draft', ?, ?)`
+        acceptanceCriteria, projectId, status, createdAt, updatedAt)
+       VALUES (?, ?, ?, '业务需求', 'P2', 'agent_workspace', ?, '', '', ?, 'draft', ?, ?)`
     )
-    .run(code, title, summary || '', req.actorName, now, now);
+    .run(code, title, summary || '', req.actorName, projectId, now, now);
   return {
     requirement: db.prepare('SELECT * FROM requirements WHERE id = ?').get(result.lastInsertRowid),
     created: true
@@ -1050,7 +1109,7 @@ export function submitDesign(req, jobKey, { title, summary, artifactPaths } = {}
         now
       );
       const attachmentId = Number(attachmentResult.lastInsertRowid);
-      artifactInsert.run(
+      const artifactResult = artifactInsert.run(
         job.id,
         item.fileName.slice(0, 200),
         item.mimeType,
@@ -1066,7 +1125,8 @@ export function submitDesign(req, jobKey, { title, summary, artifactPaths } = {}
         sizeBytes: item.size,
         sha256: item.sha256,
         mimeType: item.mimeType,
-        attachmentId
+        attachmentId,
+        artifactId: Number(artifactResult.lastInsertRowid)
       });
     }
     db.prepare("UPDATE workspaceJobs SET status = 'ready', lastQuotaCheckAt = ? WHERE id = ?").run(now, job.id);
@@ -1128,11 +1188,7 @@ export function submitDesign(req, jobKey, { title, summary, artifactPaths } = {}
 function destroyInternal(job, { status = 'destroyed', reason = '', actor = WORKSPACE_SERVICE_ACTOR, actorType = 'service' } = {}) {
   const child = activeClones.get(job.id);
   if (child) {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      /* 进程可能已退出 */
-    }
+    killProcessGroup(child);
     activeClones.delete(job.id);
   }
   let root = '';

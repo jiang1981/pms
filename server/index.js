@@ -273,6 +273,7 @@ import {
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
 import {
+  auditSecret,
   cleanupMcpArtifacts,
   enforceServiceTokenReadonly,
   enforceTokenScopes,
@@ -12141,6 +12142,8 @@ startWeeklyScheduler();
 startP5RetentionScheduler();
 startIssueSlaScheduler();
 ensureServiceToken();
+// 启动即生成/加载审计签名密钥，保证 MCP 客户端启动时能读到同一密钥
+auditSecret();
 // P2.5：临时工作区启动对账 + 定时清理（开关关闭时只打日志，不建目录）
 startWorkspaceScheduler();
 

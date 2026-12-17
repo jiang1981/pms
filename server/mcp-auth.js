@@ -467,6 +467,29 @@ const ENTITY_PATHS = [
   ['software', 'software']
 ];
 
+/** 工作区审计串联：jobId 来自路径，artifactId 优先取响应里的首个产物。 */
+function workspaceAuditTarget(req, payload) {
+  const path = String(req.originalUrl || '').split('?')[0];
+  const matched = path.match(/^\/api\/workspaces\/([^/]+)/);
+  const record = payload && typeof payload === 'object' ? payload : {};
+  let jobId = matched && matched[1] !== 'repositories' ? decodeURIComponent(matched[1]).slice(0, 80) : '';
+  if (!jobId) {
+    // create_workspace 的 jobKey 只在响应里，按响应回填以便串联
+    const job = record.job && typeof record.job === 'object' ? record.job : {};
+    const fromPayload = job.jobId ?? record.jobId;
+    if (fromPayload !== undefined && fromPayload !== null && fromPayload !== '') {
+      jobId = String(fromPayload).slice(0, 80);
+    }
+  }
+  if (!jobId) return { jobId: '', artifactId: null };
+  let artifactId = null;
+  const attachments = Array.isArray(record.attachments) ? record.attachments : [];
+  const first = attachments.find((item) => item && typeof item === 'object' && item.artifactId !== undefined);
+  if (first) artifactId = Number(first.artifactId) || null;
+  else if (record.artifactId !== undefined) artifactId = Number(record.artifactId) || null;
+  return { jobId, artifactId };
+}
+
 function detectEntity(req, payload) {
   const pathMatch = String(req.originalUrl || '').match(/^\/api\/([a-z-]+)\/(\d+)/);
   if (pathMatch) {
@@ -548,6 +571,7 @@ export function mcpCallAudit(req, res, next) {
     console.warn(`[mcp] 工具调用缺少 x-pms-mcp-tool，按 ${toolName} 记录`);
   }
   const isWrite = WRITE_METHODS.has(method);
+  const workspace = workspaceAuditTarget(req, null);
   const startedAt = process.hrtime.bigint();
   let auditId = null;
   let payload = null;
@@ -563,8 +587,8 @@ export function mcpCallAudit(req, res, next) {
         .prepare(
           `INSERT INTO mcpToolCalls
            (requestId, toolName, actor, actorType, actorUserId, tokenId, client, ip, argsDigest,
-            entityType, entityId, method, path, status, result, httpStatus, errorCode, durationMs, error, createdAt)
-           VALUES (?, ?, '', '', NULL, NULL, ?, ?, ?, '', '', ?, ?, 'pending', '', NULL, '', 0, '', ?)`
+            entityType, entityId, jobId, artifactId, method, path, status, result, httpStatus, errorCode, durationMs, error, createdAt)
+           VALUES (?, ?, '', '', NULL, NULL, ?, ?, ?, '', '', ?, NULL, ?, ?, 'pending', '', NULL, '', 0, '', ?)`
         )
         .run(
           requestId,
@@ -572,6 +596,7 @@ export function mcpCallAudit(req, res, next) {
           String(req.get('x-pms-mcp-client') || req.get('user-agent') || '').slice(0, 120),
           String(req.ip || ''),
           argsDigest,
+          workspace.jobId,
           method,
           path.slice(0, 200),
           nowIso()
@@ -587,7 +612,12 @@ export function mcpCallAudit(req, res, next) {
   res.on('finish', () => {
     const durationMs = Number((process.hrtime.bigint() - startedAt) / 1_000_000n);
     const status = auditStatus(res.statusCode);
-    const entity = detectEntity(req, payload);
+    const workspaceAfter = workspaceAuditTarget(req, payload);
+    const entity = workspaceAfter.jobId
+      ? workspaceAfter.artifactId
+        ? { entityType: 'artifact', entityId: String(workspaceAfter.artifactId) }
+        : { entityType: 'job', entityId: workspaceAfter.jobId }
+      : detectEntity(req, payload);
     const errorCode = String(payload?.code || '').slice(0, 60);
     const resultText =
       status === 'success' ? 'success' : String(payload?.message || errorCode || `HTTP ${res.statusCode}`).slice(0, 200);
@@ -601,6 +631,8 @@ export function mcpCallAudit(req, res, next) {
       argsDigest,
       entity.entityType,
       entity.entityId,
+      workspaceAfter.jobId,
+      workspaceAfter.artifactId,
       status,
       resultText,
       res.statusCode,
@@ -612,22 +644,23 @@ export function mcpCallAudit(req, res, next) {
       if (auditId) {
         db.prepare(
           `UPDATE mcpToolCalls SET actor = ?, actorType = ?, actorUserId = ?, tokenId = ?, client = ?, ip = ?,
-             argsDigest = ?, entityType = ?, entityId = ?, status = ?, result = ?, httpStatus = ?, errorCode = ?,
-             durationMs = ?, error = ? WHERE id = ?`
+             argsDigest = ?, entityType = ?, entityId = ?, jobId = ?, artifactId = ?, status = ?, result = ?,
+             httpStatus = ?, errorCode = ?, durationMs = ?, error = ? WHERE id = ?`
         ).run(...fields, auditId);
       } else {
         db.prepare(
           `INSERT INTO mcpToolCalls
            (requestId, toolName, actor, actorType, actorUserId, tokenId, client, ip, argsDigest,
-            entityType, entityId, method, path, status, result, httpStatus, errorCode, durationMs, error, createdAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            entityType, entityId, jobId, artifactId, method, path, status, result, httpStatus, errorCode,
+            durationMs, error, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           requestId,
           toolName,
-          ...fields.slice(0, 9),
+          ...fields.slice(0, 11),
           method,
           path.slice(0, 200),
-          ...fields.slice(9),
+          ...fields.slice(11),
           nowIso()
         );
       }

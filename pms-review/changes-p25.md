@@ -126,3 +126,31 @@ MCP 侧（`mcp-server/src`）：
 - 容器/服务启动账号需对工作区根目录有读写权限；生产建议按契约使用独立 `pms-workspace` OS 账号、systemd 加固与本地裸镜像。
 - 本实现为同机 MVP：工作区服务逻辑随 pms 进程运行，MCP 只调 HTTP API、不直连 SQLite；独立工作节点与 `service:workspace` 内部端点可在后续阶段按契约拆分。
 - 设计稿写入 `data/uploads` 并关联需求备注附件；人工确认、编辑、提交评审仍走既有需求详情页。
+
+## 8. 复评修复（2026-12-17）
+
+### 阻塞项
+
+- **B1 设计稿不再脱离项目**：`ensureDraftRequirement` 遇到他人 `draft` 需求时不再新建草稿，直接把设计稿追加到原需求备注附件；确需新建时继承 `requirement.projectId ?? job.projectId`，从源头消除 `projectId=null` 的孤儿草稿。新增用例「项目成员为他人 draft 需求建工作区并提交」，断言原需求 `projectId/proposer/status` 不变、无孤儿草稿、附件可在原需求查看。
+- **B2 服务令牌只读（与 MCP 修复同批）**：`kind=service` 的令牌在所有 `/api` 写方法（POST/PUT/PATCH/DELETE）于鉴权后、路由前统一返回 403 `TOKEN_READONLY`，覆盖工作区与全部业务写接口；MCP 客户端拦截仅作提示，不作为安全边界。
+- **B3 审计串联**：`mcpToolCalls` 新增 `jobId`（TEXT）与 `artifactId`（INTEGER）；工作区调用 `entityType/entityId` 记为 `job/<jobKey>`，`submit_design` 记为 `artifact/<artifactId>`；`workspaceJobs.requestId` 改为优先取 `x-pms-mcp-request-id`，与 MCP 工具调用同一请求 ID，可按 `requestId` 串起「工具调用 → job → artifact」。
+
+### 重要项
+
+- **克隆前磁盘检查**：读取 `statfs`，可用空间低于单任务上限 2 倍时任务置 `failed/WORKSPACE_DISK_LOW` 并返回 507，不启动 git。
+- **git 资源限制**：克隆以 `/bin/sh -c 'ulimit -f …; exec git "$@"'` 启动，限制单文件大小；保留超时与克隆后磁盘/文件数配额复核。cgroup 需独立节点接入。
+- **进程组清理**：git 以 `detached: true` 启动，超时、销毁与在线清理脚本均按进程组 `kill(-pid)`，可终止 pms 进程内派生的 git 子进程；`scripts/workspace-cleanup.mjs` 会扫描 `/proc` 中仍指向工作区根目录的 git 进程并强杀。
+- **search_code 有界执行**：时间 400ms、扫描 8MB、文件 2000 个任一触顶即停止并置 `truncated=true`，避免同步遍历阻塞事件循环；异步化留待独立工作节点。
+
+### 同机 MVP 明确未实现（独立工作节点前置，不假装已具备）
+
+- 低权限 OS 账号（`pms-workspace`）隔离：当前仍以 pms 进程账号运行，依赖 0700 目录与路径校验。
+- `/internal/*` 内部端点、独立 `service:workspace` 服务身份、`authRef` 令牌交换：当前工作区与管理 API 同进程、同 Bearer 令牌体系。
+- cgroup/nsjail 级 CPU/内存/IO 隔离、独立 VM 或容器：当前仅 `ulimit` + 超时 + 磁盘配额。
+- 在线清理脚本只能清理本机同账号可见的 git 进程；跨机/跨账号需工作节点上报与集中回收。
+
+### 复评验证
+
+- `npm run build`、`cd mcp-server && npm run build` 通过。
+- 全量 `npm test`：198 项，197 通过，0 失败，1 跳过。
+- `test/p25.test.mjs`：10 项全部通过（含 B1/B3 新用例）。

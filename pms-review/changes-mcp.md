@@ -74,3 +74,41 @@ scope 映射（客户端换算为既有令牌域）：
 - `pms-mcp.patch` 应用于 HEAD 后与当前工作树逐文件一致。
 - `pms-p3-mcp-full.patch` 由 P3 基线（反向应用 `pms-p3-p15-full.patch` 重建）应用后与当前工作树逐文件一致。
 - 回滚：`PMS_MCP_TOOLS_V2=0` 回到 4 工具；`PMS_MCP_WRITE=0` 只读可用；令牌/审计表不动。
+
+## 8. 架构复评修复（2026-12-17）
+
+### 阻塞项
+
+1. **服务令牌服务端只读**：`server/auth.js` 记录 `req.tokenKind`；`server/mcp-auth.js` 新增 `enforceServiceTokenReadonly`，在鉴权后、路由/契约守卫前拦截 `kind=service` 的所有非 GET/HEAD/OPTIONS 请求，返回 403 `TOKEN_READONLY`。已用服务令牌直接 HTTP 建 Issue 验证 403，不再依赖 MCP 客户端。（同时覆盖 P2.5 工作区写接口。）
+2. **update_issue 字段级权限**：Issue 提出人可编辑信息但不能改 `owner`；负责人仅可改 `description/severity`；改 `owner/verifier` 仅 `test_lead` 或项目负责人。`server/index.js` 的 `PATCH /api/issues/:id` 按字段判定，不再使用「仅提出人」的一刀切规则。
+3. **pending 验收锁进度**：`PATCH /api/tasks/:id/progress` 在 `acceptanceStatus='pending'` 或存在 pending `taskAcceptances` 时返回 409 `TASK_ACCEPTANCE_PENDING`。
+4. **旧 Issue 写接口收口**：`PATCH /api/issues/:id` 出现 `status` 即 400 `ISSUE_STATUS_VIA_TRANSITION`；`DELETE /api/issues/:id` 返回 405 `ISSUE_DELETE_DISABLED`，关闭统一走 transition；前端 Issue 详情移除删除按钮。
+5. **审计字段不可伪造**：服务端以 `PMS_MCP_AUDIT_SECRET` 或 `data/mcp-audit-secret`（0600，启动生成）对 `toolName\nmethod\npath\nargsDigest\nrequestId` 做 HMAC-SHA256，校验头 `x-pms-mcp-audit-signature`；验签失败仍放行但 `toolName` 降级为 `http:METHOD path` 并告警，裸头不再被当作工具调用。MCP 客户端 `pmsClient.ts` 自动读取同一密钥并签名，测试环境通过 `PMS_DATA_DIR` 共享密钥文件。
+6. **契约参数/返回修正（17 处）**：
+   - `list_requirements`：`keyword`；
+   - `list_projects`：`departmentId/keyword`，分页交由服务端，`all` 不再下发；
+   - `list_my_tasks`：移除 `degraded`；
+   - `get_task`：补 `milestones/acceptance/recentDailyReports`；
+   - `list_issues`：`overdue`；
+   - `get_issue`：返回 `events`；
+   - `list_software_versions`：`status`；
+   - `get_software_version`：`softwareId` 可选，可在可见上位机内按版本定位；
+   - `list_upgrade_releases`：`channel`，功能关闭返回空列表 + `featureDisabled`；
+   - `get_entity_links`：`type/id/depth/types`（保留 `entityType/entityId` 兼容）；
+   - `get_department_board`：`includeSub/metricsOnly`；
+   - `list_weekly_reports`：`periodKey/status`；
+   - `get_weekly_report`：`revision`；
+   - `create_requirement_draft`：`projectId`（后端需求创建/更新同步支持关联项目）；
+   - `update_requirement_draft`、`update_issue`：支持 `fields` 对象；
+   - `update_task_progress`：状态枚举移除 `done`，完成只能走验收。
+
+### 审计串联（配合工作区复评 B3）
+
+- `mcpToolCalls` 新增 `jobId/artifactId`；`/api/workspaces/*` 审计 `entityType/entityId` 记为 `job/<jobKey>`，`submit_design` 记为 `artifact/<artifactId>`；`workspaceJobs.requestId` 与 `x-pms-mcp-request-id` 同源。
+
+### 测试
+
+- `test/mcp.test.mjs` 新增：服务令牌直写 403、Issue 权限矩阵、status 拒绝与 DELETE 405、pending 验收 409、审计裸头降级、契约新参数。
+- `test/smoke.test.mjs`：审计 fail-closed 改用每用户 PAT（服务令牌已只读），并断言服务令牌写 403 `TOKEN_READONLY`。
+- `test/p15.test.mjs`：旧 PATCH status 改为断言 400，改验证人改由 test_lead 执行。
+- 串行执行：`npm run build`、`cd mcp-server && npm run build` 通过；全量 `npm test` 198 项，197 通过，0 失败，1 跳过。

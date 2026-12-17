@@ -3021,6 +3021,9 @@ function migrateMcpAuth() {
   ensureColumn('mcpToolCalls', 'ip', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('mcpToolCalls', 'result', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('mcpToolCalls', 'errorCode', "TEXT NOT NULL DEFAULT ''");
+  // P2.5 审计串联：工作区任务与设计稿产物可直接按 jobId/artifactId 追溯
+  ensureColumn('mcpToolCalls', 'jobId', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('mcpToolCalls', 'artifactId', 'INTEGER');
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_apiTokens_expiry ON apiTokens(expiresAt);
     CREATE INDEX IF NOT EXISTS idx_mcpToolCalls_actor ON mcpToolCalls(actorUserId, createdAt DESC);

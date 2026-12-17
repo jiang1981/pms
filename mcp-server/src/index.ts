@@ -2125,7 +2125,7 @@ if (config.toolsV2) server.registerTool(
       })
     );
     const attachments = asArray(raw.attachments).filter(isRecord).map((item) =>
-      pick(item, ['name', 'sizeBytes', 'sha256', 'mimeType', 'attachmentId'])
+      pick(item, ['name', 'sizeBytes', 'sha256', 'mimeType', 'attachmentId', 'artifactId'])
     );
     return {
       data: {
