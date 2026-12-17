@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -56,6 +56,13 @@ function projectNames(report: DailyReport, projectMap: Map<number, string>) {
   return report.projectIds.map((id) => projectMap.get(id) || `项目 #${id}`);
 }
 
+/** 补交徽标连续展示 7 天：按提交时间判断，历史补交不长期挂在列表上 */
+function isMakeupVisible(report: DailyReport) {
+  if (!report.makeupForPeriod) return false;
+  if (!report.submittedAt) return true;
+  return Date.now() - new Date(report.submittedAt).getTime() <= 7 * 24 * 60 * 60 * 1000;
+}
+
 export default function Reports() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -65,6 +72,13 @@ export default function Reports() {
   const [groupMode, setGroupMode] = useState<GroupMode>('date');
   const [keyword, setKeyword] = useState('');
   const [searchInput, setSearchInput] = useState('');
+
+  /** 契约 /reports?scope=department：部门日报视图统一收敛到部门视图页 */
+  useEffect(() => {
+    if (searchParams.get('scope') === 'department') {
+      navigate('/reports/department?view=daily', { replace: true });
+    }
+  }, [searchParams, navigate]);
 
   const projectMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -174,9 +188,16 @@ export default function Reports() {
         title="日报管理"
         description="按天记录项目与任务进展；提交后自动写回任务进度，影响项目进度、健康度与燃尽图。"
         actions={
-          <button className="btn btn-primary" onClick={createToday}>
-            <Plus size={15} /> 写今日日报
-          </button>
+          <div className="flex items-center gap-2">
+            {data?.canViewDept ? (
+              <Link className="btn btn-secondary" to="/reports/department?view=daily">
+                <Users size={15} /> 部门视图
+              </Link>
+            ) : null}
+            <button className="btn btn-primary" onClick={createToday}>
+              <Plus size={15} /> 写今日日报
+            </button>
+          </div>
         }
       />
 
@@ -508,6 +529,11 @@ export default function Reports() {
                         {report.late && (
                           <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] bg-[rgba(190,88,60,0.1)] px-[7px] py-[1px] text-[length:var(--text-meta)] [font-weight:650] tracking-[0.02em] text-[color:var(--danger-600,#b64b32)]">
                             迟报
+                          </span>
+                        )}
+                        {isMakeupVisible(report) && (
+                          <span className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-[999px] border border-[var(--info-100)] bg-[var(--info-50)] px-[7px] py-[1px] text-[length:var(--text-meta)] [font-weight:650] text-[color:var(--info-700)]">
+                            补交
                           </span>
                         )}
                         <button

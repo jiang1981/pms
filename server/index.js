@@ -15,6 +15,37 @@ import {
   projectDailyReports
 } from './daily-report.js';
 import {
+  canViewDepartmentDaily,
+  departmentDailyCsv,
+  departmentDailySummary,
+  makeupHint,
+  resolveAuthorDepartment,
+  buildSubmittedSnapshot,
+  visibleDepartmentIds
+} from './daily-department.js';
+import { p3Flag, p3Switches } from './p3-flags.js';import {
+  confirmWeeklyReport,
+  exportWeeklyReport,
+  generateWeeklyReport,
+  listWeeklyReports,
+  listWeeklyRuns,
+  lockWeeklyReport,
+  objectWeeklyReport,
+  pendingConfirmations,
+  projectReportPeriods,
+  publishWeeklyReport,
+  regenerateWeeklyReport,
+  reopenWeeklyReport,
+  remindWeeklyReport,
+  resolveWeeklyObjection,
+  updateProjectReportCycle,
+  updateWeeklyNarrative,
+  weeklyReportDetail,
+  projectCycleOf
+} from './weekly-report.js';
+import { startWeeklyScheduler } from './weekly-scheduler.js';
+import { periodKeyOfDate } from './weekly-period.js';
+import {
   evaluateAlerts,
   handleAlert,
   listAlerts,
@@ -8857,7 +8888,15 @@ function canViewProjectDaily(req, projectId) {
 app.get(
   '/api/daily-reports',
   route((req, res) => {
+    const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
+      ? String(req.query.scope)
+      : 'mine';
     const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
+    const canViewDept =
+      p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
+    if (scope === 'department' && !canViewDept) {
+      throw httpError(403, '你的角色没有本部门日报视图权限', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
     const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
     // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
     const authors = managed.length
@@ -8870,12 +8909,32 @@ app.get(
             .map((row) => row.name)
         )
       : null;
-    const reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+    let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+    if (scope === 'department' && canViewDept) {
+      const departmentId =
+        assertDepartmentAllowed(req, req.query.departmentId) ??
+        (req.user?.departmentId ?? null);
+      const departmentIds = departmentId ? visibleDepartmentIds(req.actor, req, departmentId) : [];
+      reports = reports.filter(
+        (report) =>
+          report.author === req.actorName ||
+          (report.departmentId && departmentIds.includes(Number(report.departmentId)))
+      );
+      // 部门视图不展示他人草稿（契约 D11）
+      reports = reports.filter((report) => report.author === req.actorName || report.status !== 'draft');
+    }
     const today = toDateStr();
     const currentDayReport =
       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
     const projects = scopeProjects(req, projectRows());
+    const departmentId = req.user?.departmentId ?? null;
+    const department = departmentId
+      ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
+      : null;
     res.json({
+      scope,
+      department,
+      canViewDept,
       reports,
       currentDayReport,
       canViewAll: canViewAll || Boolean(authors),
@@ -8902,6 +8961,53 @@ app.get(
     const coverage = projectDailyCoverage(projectId, from, to);
     if (!coverage) throw httpError(404, '项目不存在');
     res.json(coverage);
+  })
+);
+
+/** P3-D3：部门日报汇总（应报/已交/迟报/缺报），按 dataScope 只读本部门 */
+app.get(
+  '/api/daily-reports/department-summary',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
+    assertPermission(req, 'daily:viewDept');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    res.json(departmentDailySummary({ departmentId, from, to, departmentIds: visibleDepartmentIds(req.actor, req, departmentId) }));
+  })
+);
+
+/** P3-D4：部门日报导出 CSV */
+app.get(
+  '/api/daily-reports/export',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
+    assertPermission(req, 'daily:viewDept');
+    assertPermission(req, 'daily:export');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    const csv = departmentDailyCsv({
+      departmentId,
+      from,
+      to,
+      departmentIds: visibleDepartmentIds(req.actor, req, departmentId)
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="daily-reports-${from}-${to}.csv"`);
+    res.send(csv);
   })
 );
 
@@ -9010,8 +9116,16 @@ app.get(
       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
       .all(report.id)
       .map((row) => row.projectId);
+    // P3-D2：部门视图可只读查看本部门已提交日报，草稿仍只限本人
+    const deptReadable = (() => {
+      if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
+      if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
+      const departmentIds = visibleDepartmentIds(req.actor, req, report.departmentId);
+      return departmentIds.includes(Number(report.departmentId));
+    })();
     if (
       report.author !== req.actorName &&
+      !deptReadable &&
       !hasGlobalScope(req) &&
       !canViewAllDaily(req) &&
       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
@@ -9277,9 +9391,37 @@ app.post(
         db
           .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
           .get(report.id).hours;
+      // P3：提交时冻结部门、条目与进度变化快照；补交上一期写 late/makeupForPeriod
+      const submitDate = toDateStr();
+      const late = report.reportDate < submitDate;
+      const department = resolveAuthorDepartment(report.author);
+      const makeupProject = projectIds.length
+        ? db.prepare('SELECT * FROM projects WHERE id = ?').get(projectIds[0])
+        : null;
+      const makeupForPeriod = late && makeupProject
+        ? periodKeyOfDate(report.reportDate, projectCycleOf(makeupProject))
+        : '';
+      const snapshot = buildSubmittedSnapshot(
+        { ...report, status: 'submitted', submittedAt: now },
+        { department, makeupForPeriod, backfilled: false }
+      );
       db.prepare(
-        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0 WHERE id = ?"
-      ).run(now, now, totalHours, report.id);
+        `UPDATE dailyReports
+         SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0,
+             departmentId = ?, departmentNameSnapshot = ?, submittedSnapshot = ?, lateFlag = ?,
+             makeupForPeriod = ?, revision = revision + 1
+         WHERE id = ?`
+      ).run(
+        now,
+        now,
+        totalHours,
+        department?.id ?? report.departmentId ?? null,
+        department?.name ?? report.departmentNameSnapshot ?? '',
+        JSON.stringify(snapshot),
+        late ? 1 : 0,
+        makeupForPeriod,
+        report.id
+      );
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -9338,8 +9480,13 @@ app.post(
         link: `/daily-reports/${report.id}`
       }
     );
+    const submittedRow = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id);
     res.json({
-      report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
+      report: dailyReportView(submittedRow),
+      makeup: makeupHint(submittedRow),
+      department: submittedRow.departmentId
+        ? { id: Number(submittedRow.departmentId), name: submittedRow.departmentNameSnapshot || '' }
+        : null,
       effects,
       baselineChanges,
       autoCompleted: autoCompleted.map((item) => ({
@@ -9364,6 +9511,272 @@ app.delete(
   })
 );
 
+// ---------------- P3 周报（契约 §7） ----------------
+function assertWeeklyEnabled() {
+  if (!p3Flag('weekly')) throw httpError(404, '周报功能未启用', { code: 'WEEKLY_DISABLED' });
+}
+
+app.get(
+  '/api/weekly-reports/pending-confirmations',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(pendingConfirmations({ id: req.user?.id ?? null, name: req.actorName }));
+  })
+);
+
+app.get(
+  '/api/weekly-reports/runs',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:admin');
+    res.json(
+      listWeeklyRuns({
+        status: req.query.status,
+        periodKey: req.query.periodKey,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const scope = String(req.query.scope || 'mine');
+    if (scope === 'department') assertPermission(req, 'weekly:viewDept');
+    const actor = {
+      ...(req.actor || {}),
+      id: req.user?.id ?? req.actor?.id ?? null,
+      name: req.actorName,
+      departmentId: req.user?.departmentId ?? req.actor?.departmentId ?? null
+    };
+    res.json(
+      listWeeklyReports(actor, {
+        scope,
+        projectId: req.query.projectId,
+        departmentId: req.query.departmentId,
+        periodKey: req.query.periodKey,
+        status: req.query.status,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id/export',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const format = String(req.query.format || 'md').toLowerCase() === 'csv' ? 'csv' : 'md';
+    const result = exportWeeklyReport(req.params.id, format, { req });
+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
+    res.send(result.content);
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(weeklyReportDetail(req.params.id, { revision: req.query.revision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/generate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const body = req.body || {};
+    if (body.projectId) {
+      try {
+        return res.json(
+          generateWeeklyReport({
+            projectId: body.projectId,
+            periodKey: body.periodKey,
+            periodStart: body.periodStart,
+            trigger: 'manual',
+            generatedBy: 'manual',
+            req
+          })
+        );
+      } catch (error) {
+        if (error.status) throw error;
+        throw httpError(500, `周报生成失败：${error.message}`, { code: 'WEEKLY_GENERATION_FAILED' });
+      }
+    }
+    assertPermission(req, 'weekly:admin');
+    const today = toDateStr();
+    const projects = db
+      .prepare("SELECT * FROM projects WHERE status IN ('in_progress', 'on_hold') ORDER BY id LIMIT 200")
+      .all();
+    const results = projects.map((project) => {
+      try {
+        const outcome = generateWeeklyReport({
+          projectId: project.id,
+          periodKey: body.periodKey,
+          periodStart: body.periodStart,
+          trigger: 'manual',
+          generatedBy: 'manual',
+          req
+        });
+        return { projectId: project.id, result: outcome.result, reportId: outcome.report?.id };
+      } catch (error) {
+        return { projectId: project.id, result: 'failed', error: error.message, code: error.code };
+      }
+    });
+    return res.json({ date: today, results });
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/regenerate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      regenerateWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.patch(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateWeeklyNarrative(req.params.id, {
+        summary: req.body?.summary,
+        nextPlan: req.body?.nextPlan,
+        risksNarrative: req.body?.risksNarrative,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/publish',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(publishWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/confirm',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(confirmWeeklyReport(req.params.id, { revision: req.body?.revision, note: req.body?.note, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/object',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      objectWeeklyReport(req.params.id, {
+        revision: req.body?.revision,
+        itemId: req.body?.itemId,
+        reason: req.body?.reason,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/objections/:objectionId/resolve',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      resolveWeeklyObjection(req.params.id, req.params.objectionId, {
+        status: req.body?.status,
+        resolution: req.body?.resolution,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/lock',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(lockWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/reopen',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      reopenWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        regenerate: Boolean(req.body?.regenerate),
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/remind',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(remindWeeklyReport(req.params.id, { req }));
+  })
+);
+
+app.put(
+  '/api/projects/:id/report-cycle',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateProjectReportCycle(req.params.id, {
+        cycle: req.body?.cycle,
+        anchorDate: req.body?.anchorDate,
+        expectedVersion: req.body?.expectedVersion,
+        req
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/projects/:id/report-periods',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const count = Number(req.query.count) || 6;
+    res.json({ periods: projectReportPeriods(req.params.id, count), switches: p3Switches() });
+  })
+);
+
 app.get('/api/dashboard/range', (req, res) => {
   res.json({
     weekStart: startOfWeek(),
@@ -9371,7 +9784,6 @@ app.get('/api/dashboard/range', (req, res) => {
     rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
   });
 });
-
 // ---------------- Team (团队管理) ----------------
 function teamMemberNames() {
   return db
@@ -10445,6 +10857,7 @@ startAlertScheduler();
 startSessionCleanup();
 startApprovalScheduler();
 startNotificationOutboxScheduler();
+startWeeklyScheduler();
 ensureServiceToken();
 
 app.listen(PORT, () => {

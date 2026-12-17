@@ -19,7 +19,14 @@ import type {
   DataScope,
   DailyCoverage,
   DailyCoverageSummary,
+  DailyMakeupHint,
   DailyReport,
+  DailyReportsPayload,
+  DepartmentDailySummary,
+  ProjectReportPeriodsPayload,
+  WeeklyPendingPayload,
+  WeeklyReportDetailPayload,
+  WeeklyReportsPayload,
   DailyReportDetailSection,
   DailyReportDraft,
   DailyReportEvidence,
@@ -243,6 +250,29 @@ function json(method: string, body?: unknown): RequestInit {
     method,
     body: body === undefined ? undefined : JSON.stringify(body)
   };
+}
+
+/** 导出类接口：同源 Cookie 鉴权，按 Content-Disposition 落盘 */
+async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const response = await fetch(url, { credentials: 'include' });
+  if (!response.ok) {
+    const payload = response.headers.get('content-type')?.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null;
+    throw new ApiError(payload?.message || '导出失败，请稍后重试', response.status, payload);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const matched = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  const filename = matched ? decodeURIComponent(matched[1].trim()) : fallbackName;
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(href);
 }
 
 export interface RequirementInput {
@@ -1143,14 +1173,23 @@ export const api = {
   deleteSoftware: (id: number | string) =>
     request<{ ok: boolean }>(`/api/software/${id}`, json('DELETE')),
 
-  getDailyReports: () =>
-    request<{
-      reports: DailyReport[];
-      currentDayReport: DailyReport | null;
-      counts: { all: number; draft: number; submitted: number; today: number };
-      coverage: DailyCoverageSummary;
-      canViewAll: boolean;
-    }>('/api/daily-reports'),
+  getDailyReports: (params: { scope?: 'mine' | 'review' | 'department'; departmentId?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<DailyReportsPayload>(`/api/daily-reports${suffix}`);
+  },
+  getDepartmentDailySummary: (params: { from: string; to: string; departmentId?: number }) => {
+    const query = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    return request<DepartmentDailySummary>(`/api/daily-reports/department-summary?${query.toString()}`);
+  },
+  exportDepartmentDaily: (params: { from: string; to: string; departmentId?: number }) => {
+    const query = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    return downloadFile(`/api/daily-reports/export?${query.toString()}`, `daily-reports-${params.from}-${params.to}.csv`);
+  },
   getDailyReport: (id: number | string) =>
     request<{ report: DailyReport; projects: DailyReportDetailSection[] }>(
       `/api/daily-reports/${id}`
@@ -1172,6 +1211,8 @@ export const api = {
         changed: boolean;
       }[];
       autoCompleted: { projectId: number; projectName: string; releaseHint: string }[] | null;
+      makeup?: DailyMakeupHint | null;
+      department?: { id: number; name: string } | null;
     }>(`/api/daily-reports/${id}/submit`, json('POST')),
   deleteDailyReport: (id: number | string) =>
     request<{ ok: boolean }>(`/api/daily-reports/${id}`, json('DELETE')),
@@ -1189,6 +1230,88 @@ export const api = {
     request<ProjectDailyReportDay>(
       `/api/projects/${projectId}/daily-reports?date=${encodeURIComponent(date)}`
     ),
+
+  /* ---------------- P3 周报 ---------------- */
+  getWeeklyReports: (
+    params: {
+      scope?: 'mine' | 'project' | 'department';
+      projectId?: number | string;
+      departmentId?: number | string;
+      periodKey?: string;
+      status?: string;
+      page?: number;
+      size?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.periodKey) query.set('periodKey', params.periodKey);
+    if (params.status) query.set('status', params.status);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WeeklyReportsPayload>(`/api/weekly-reports${suffix}`);
+  },
+  getWeeklyReport: (id: number | string, revision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}${revision ? `?revision=${revision}` : ''}`
+    ),
+  getWeeklyPendingConfirmations: () =>
+    request<WeeklyPendingPayload>('/api/weekly-reports/pending-confirmations'),
+  generateWeeklyReport: (input: { projectId: number; periodKey?: string; periodStart?: string }) =>
+    request<{ result: string; report: WeeklyReportDetailPayload['report'] }>(
+      '/api/weekly-reports/generate',
+      json('POST', input)
+    ),
+  regenerateWeeklyReport: (
+    id: number | string,
+    input: { reason: string; expectedRevision?: number }
+  ) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/regenerate`,
+      json('POST', input)
+    ),
+  updateWeeklyNarrative: (
+    id: number | string,
+    input: { summary?: string; nextPlan?: string; risksNarrative?: string; expectedRevision?: number }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}`, json('PATCH', input)),
+  publishWeeklyReport: (id: number | string, expectedRevision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/publish`,
+      json('POST', { expectedRevision })
+    ),
+  confirmWeeklyReport: (id: number | string, input: { revision: number; note?: string }) =>
+    request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/confirm`, json('POST', input)),
+  objectWeeklyReport: (
+    id: number | string,
+    input: { revision: number; itemId?: number | null; reason: string }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/object`, json('POST', input)),
+  resolveWeeklyObjection: (
+    id: number | string,
+    objectionId: number,
+    input: { status: 'accepted' | 'rejected'; resolution: string }
+  ) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/objections/${objectionId}/resolve`,
+      json('POST', input)
+    ),
+  lockWeeklyReport: (id: number | string, expectedRevision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/lock`,
+      json('POST', { expectedRevision })
+    ),
+  reopenWeeklyReport: (
+    id: number | string,
+    input: { reason: string; regenerate?: boolean }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/reopen`, json('POST', input)),
+  remindWeeklyReport: (id: number | string) =>
+    request<{ ok: boolean; reminded?: number }>(`/api/weekly-reports/${id}/remind`, json('POST')),
+  exportWeeklyReport: (id: number | string, format: 'md' | 'csv', filename: string) =>
+    downloadFile(`/api/weekly-reports/${id}/export?format=${format}`, filename),
+  getProjectReportPeriods: (projectId: number | string, count = 6) =>
+    request<ProjectReportPeriodsPayload>(`/api/projects/${projectId}/report-periods?count=${count}`),
 
   getNotifications: (params: { recipient?: string; unread?: boolean; limit?: number } = {}) => {
     const query = new URLSearchParams();

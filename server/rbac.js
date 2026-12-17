@@ -50,7 +50,20 @@ export const PERMISSION_GROUPS = [
     hint: '日报草稿、提交与团队汇总',
     permissions: [
       { key: 'daily:write', label: '编写日报', hint: '生成草稿并关联项目任务进展' },
-      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' }
+      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' },
+      { key: 'daily:viewDept', label: '查看本部门日报', hint: '按数据范围只读本部门全员日报与汇总' },
+      { key: 'daily:export', label: '导出部门日报', hint: '导出本部门日报 CSV（不含绩效字段）' }
+    ]
+  },
+  {
+    key: 'weekly',
+    label: '周报管理',
+    hint: '周报生成、确认、锁定与部门视图',
+    permissions: [
+      { key: 'weekly:view', label: '查看周报', hint: '按数据范围查看参与项目的周报' },
+      { key: 'weekly:viewDept', label: '查看本部门周报', hint: '查看本部门非草稿周报并可导出' },
+      { key: 'weekly:manage', label: '管理周报', hint: '发布、重生成、锁定与催办（项目负责人默认具备）' },
+      { key: 'weekly:admin', label: '周报运维', hint: '跨项目锁定/重开与生成运行记录' }
     ]
   },
   {
@@ -183,6 +196,10 @@ export const BUILTIN_ROLES = [
       'software:release',
       'daily:write',
       'daily:viewAll',
+      'daily:viewDept',
+      'daily:export',
+      'weekly:view',
+      'weekly:viewDept',
       'team:view',
       'board:view',
       'team:members'
@@ -204,7 +221,8 @@ export const BUILTIN_ROLES = [
       'issue:update',
       'software:version',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view'
     ]
   },
   {
@@ -220,7 +238,8 @@ export const BUILTIN_ROLES = [
       'issue:create',
       'issue:update',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view'
     ]
   },
   {
@@ -228,7 +247,7 @@ export const BUILTIN_ROLES = [
     label: '游客',
     dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
-    permissions: ['requirement:create', 'issue:create']
+    permissions: ['requirement:create', 'issue:create', 'weekly:view']
   },
   {
     key: 'admin',

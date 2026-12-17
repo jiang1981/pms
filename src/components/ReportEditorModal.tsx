@@ -694,11 +694,13 @@ export default function ReportEditorModal({
         const result = await api.submitDailyReport(saved.id);
         const changes = result.effects.filter((effect) => effect.changed);
         toast(
-          changes.length
-            ? `日报已提交，${changes
-                .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
-                .join('，')}`
-            : '日报已提交，任务进度已同步到项目'
+          result.makeup?.hint
+            ? result.makeup.hint
+            : changes.length
+              ? `日报已提交，${changes
+                  .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
+                  .join('，')}`
+              : '日报已提交，任务进度已同步到项目'
         );
         navigate(`/daily-reports/${saved.id}`);
       } else {
@@ -847,6 +849,13 @@ export default function ReportEditorModal({
               </span>
             </div>
           </div>
+
+          {reportDate < today ? (
+            <div className="mt-[13px] rounded-[10px] border border-[var(--info-100)] bg-[var(--info-50)] px-[12px] py-[9px] text-[11px] leading-[1.7] text-[color:var(--info-700)]">
+              <strong className="mr-1 font-semibold">补交上一期说明</strong>
+              提交后按该期周报状态处理：① 周报未生成时，生成会纳入；② 已生成未锁定时，负责人可重新生成，确认进度会重置；③ 已锁定则不写入，可在下一期「上期结转」查看。
+            </div>
+          ) : null}
 
           <div className="mt-[14px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
             <div className="flex flex-wrap items-center gap-[7px]">

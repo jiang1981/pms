@@ -1084,6 +1084,14 @@ export interface DailyReport {
   completedCount: number;
   averageProgress: number;
   late: boolean;
+  /** P3：提交时冻结的部门快照 */
+  department?: NamedRef | null;
+  departmentId?: number | null;
+  departmentNameSnapshot?: string;
+  submittedSnapshot?: Record<string, unknown>;
+  lateFlag?: number;
+  makeupForPeriod?: string;
+  makeup?: DailyMakeupHint | null;
 }
 
 export interface TaskAcceptance {
@@ -3433,4 +3441,256 @@ export interface IssueLinkSummary {
   requirement: { id: number; code: string; title: string; status: string } | null;
   task: { id: number; title: string; status: string; projectId: number | null } | null;
   version: { id: number; version: string; status: string } | null;
+}
+
+/* ---------------- P3 周报与部门日报 ---------------- */
+
+export interface NamedRef {
+  id: number;
+  name: string;
+}
+
+/** 日报补交提示：提交后按该期周报状态返回可执行文案（契约 §3.4） */
+export interface DailyMakeupHint {
+  isMakeup: boolean;
+  periodKey: string;
+  weeklyReportId: number | null;
+  weeklyStatus: 'missing' | WeeklyReportStatus;
+  hint: string;
+  href: string;
+}
+
+export interface DailyReportsPayload {
+  scope: 'mine' | 'review' | 'department';
+  department: NamedRef | null;
+  canViewDept: boolean;
+  reports: DailyReport[];
+  currentDayReport: DailyReport | null;
+  canViewAll: boolean;
+  coverage: DailyCoverageSummary;
+  counts: { all: number; draft: number; submitted: number; today: number };
+}
+
+export interface DepartmentDailyPerson {
+  userId: number;
+  name: string;
+  departmentId: number;
+  expectedDays: number;
+  submitted: number;
+  late: number;
+  missing: number;
+  lastSubmittedAt: string | null;
+}
+
+export interface DepartmentDailySummary {
+  department: NamedRef;
+  from: string;
+  to: string;
+  people: DepartmentDailyPerson[];
+  summary: {
+    people: number;
+    expectedDays: number;
+    submitted: number;
+    late: number;
+    missing: number;
+    coverage: number;
+  };
+}
+
+export type WeeklyReportStatus = 'draft' | 'pending_confirm' | 'confirmed' | 'locked';
+
+export type WeeklySection =
+  | 'completed'
+  | 'delayed'
+  | 'blocked'
+  | 'acceptance'
+  | 'issues'
+  | 'milestones'
+  | 'risks'
+  | 'carryOver';
+
+export type WeeklySourceType =
+  | 'task'
+  | 'acceptance'
+  | 'issue'
+  | 'milestone'
+  | 'dailyReport'
+  | 'checkin'
+  | 'statusUpdate'
+  | 'health'
+  | 'manual';
+
+export interface WeeklyConfirmProgress {
+  total: number;
+  confirmed: number;
+  objected: number;
+  pending: number;
+}
+
+export interface WeeklyStatsSnapshot {
+  empty?: boolean;
+  progress?: { confirmed?: number; self?: number; expected?: number };
+  tasks?: { done?: number; total?: number };
+  acceptance?: { pending?: number };
+  issues?: { open?: number; p0p1?: number };
+  milestones?: { achieved?: number; total?: number };
+  [key: string]: unknown;
+}
+
+export interface WeeklyNarrativeMeta {
+  source: 'auto_prefill' | 'human';
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface WeeklyReportListItem {
+  id: number;
+  projectId: number;
+  departmentId: number | null;
+  department: NamedRef | null;
+  projectCode: string;
+  projectName: string;
+  projectOwner: string;
+  periodType: 'weekly' | 'biweekly';
+  periodKey: string;
+  periodStart: string;
+  periodEnd: string;
+  revision: number;
+  isCurrent: boolean;
+  status: WeeklyReportStatus;
+  summary: string;
+  nextPlan: string;
+  risksNarrative: string;
+  narrativeMeta: Record<string, WeeklyNarrativeMeta>;
+  statsSnapshot: WeeklyStatsSnapshot;
+  generateDueAt: string | null;
+  confirmDeadlineAt: string | null;
+  generatedAt: string | null;
+  generatedBy: string;
+  publishedAt: string | null;
+  confirmedAt: string | null;
+  lockedAt: string | null;
+  reopenedAt: string | null;
+  reopenReason: string;
+  createdAt: string;
+  updatedAt: string;
+  confirmProgress: WeeklyConfirmProgress;
+  objections: number;
+  overdue: boolean;
+}
+
+export interface WeeklyReportItem {
+  id: number;
+  section: WeeklySection;
+  title: string;
+  detail: string;
+  owner: string;
+  status: string;
+  occurredAt: string | null;
+  link: { type: WeeklySourceType; id: string; label: string } | null;
+  snapshot: Record<string, unknown>;
+}
+
+export interface WeeklyConfirmation {
+  userId: number;
+  userName: string;
+  role: 'task_assignee' | 'project_owner' | 'fallback' | string;
+  status: 'pending' | 'confirmed' | 'objected';
+  confirmedAt: string | null;
+  objectionId: number | null;
+  note: string;
+}
+
+export interface WeeklyObjection {
+  id: number;
+  reportId: number;
+  revision: number;
+  itemId: number | null;
+  raisedBy: string;
+  raisedById: number | null;
+  reason: string;
+  status: 'open' | 'resolved' | 'rejected';
+  resolvedBy: string;
+  resolution: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface WeeklyCapabilities {
+  canEditNarrative: boolean;
+  canPublish: boolean;
+  canRegenerate: boolean;
+  canLock: boolean;
+  canReopen: boolean;
+  canConfirm: boolean;
+  canObject: boolean;
+  canExport: boolean;
+}
+
+export interface WeeklyVersion {
+  id: number;
+  revision: number;
+  status: WeeklyReportStatus;
+  isCurrent: boolean;
+  createdAt: string;
+  lockedAt: string | null;
+}
+
+export interface WeeklyReportDetailPayload {
+  report: WeeklyReportListItem & {
+    openObjections: number;
+    allConfirmed: boolean;
+  };
+  items: WeeklyReportItem[];
+  confirmations: WeeklyConfirmation[];
+  objections: WeeklyObjection[];
+  capabilities: WeeklyCapabilities;
+  versions: WeeklyVersion[];
+  links: {
+    project: { id: number; code: string; name: string };
+    dailyReports: number;
+    milestones: number;
+  };
+}
+
+export interface WeeklyReportsPayload {
+  items: WeeklyReportListItem[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+export interface WeeklyPendingConfirmation {
+  id: number;
+  projectId: number;
+  projectCode: string;
+  projectName: string;
+  periodKey: string;
+  status: WeeklyReportStatus;
+  confirmStatus: 'pending' | 'objected';
+  deadline: string | null;
+  overdue: boolean;
+  remainingConfirmers: number;
+  objections: number;
+  href: string;
+}
+
+export interface WeeklyPendingPayload {
+  items: WeeklyPendingConfirmation[];
+  summary: { pending: number; overdue: number; objected: number };
+}
+
+export interface ProjectReportPeriod {
+  periodKey: string;
+  periodStart: string;
+  periodEnd: string;
+  generateDueAt: string;
+  confirmDeadlineAt: string;
+  isCurrent: boolean;
+  closed: boolean;
+}
+
+export interface ProjectReportPeriodsPayload {
+  periods: ProjectReportPeriod[];
+  switches: { weekly: boolean; deptDaily: boolean; scheduler: boolean };
 }
