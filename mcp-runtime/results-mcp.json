@@ -1,0 +1,843 @@
+[
+  {
+    "id": "A-01",
+    "area": "目录",
+    "title": "26 工具（19 只读 + 7 写）与旧 4 工具",
+    "steps": [
+      "tools/list"
+    ],
+    "expected": "26 个，名称集合一致，旧 4 个存在",
+    "actual": "n=26; 缺=无; 多=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-02",
+    "area": "目录",
+    "title": "只读/写注解与数量",
+    "steps": [
+      "annotations.readOnlyHint"
+    ],
+    "expected": "只读 19、写 7",
+    "actual": "只读=19; 写=7",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-03",
+    "area": "目录",
+    "title": "无 actor 类参数",
+    "steps": [
+      "遍历 inputSchema.properties"
+    ],
+    "expected": "0 个工具暴露身份参数",
+    "actual": "泄漏=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-04",
+    "area": "目录",
+    "title": "分页参数统一 page/size（默认 20，最大 50）",
+    "steps": [
+      "读取列表类工具 schema"
+    ],
+    "expected": "7 个列表工具 size max50 default20、page default1",
+    "actual": "不合规=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-05",
+    "area": "目录",
+    "title": "update_* 暴露 expectedUpdatedAt 与 confirm",
+    "steps": [
+      "读取 4 个 update 工具 schema"
+    ],
+    "expected": "均含 expectedUpdatedAt/confirm/idempotencyKey",
+    "actual": "缺 expectedUpdatedAt=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-06",
+    "area": "目录",
+    "title": "越界能力无工具",
+    "steps": [
+      "匹配审批/发布/回滚/删除/配置/流转关键词"
+    ],
+    "expected": "0 个",
+    "actual": "命中=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-01",
+    "area": "只读",
+    "title": "get_my_workspace 身份与待办",
+    "steps": [
+      "无参调用"
+    ],
+    "expected": "ok，actor.name 存在",
+    "actual": "ok {\"ok\":true,\"actor\":{\"name\":\"陈晨\",\"roleKey\":\"developer\",\"roleLabel\":\"开发工程师\",\"dataScope\":\"project\",\"accountStatus",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-02",
+    "area": "只读",
+    "title": "list_requirements 列表",
+    "steps": [
+      "page=1 size=5"
+    ],
+    "expected": "ok，items + meta.total",
+    "actual": "ok {\"items\":[{\"id\":15,\"code\":\"MCPX-REQ-1797497420753\",\"title\":\"MCPX 需求基线\",\"status\":\"draft\",\"priority\":\"P2\",\"categ",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-03",
+    "area": "只读",
+    "title": "get_requirement 详情",
+    "steps": [
+      "requirementId 夹具"
+    ],
+    "expected": "ok，id 匹配",
+    "actual": "ok {\"requirement\":{\"id\":15,\"code\":\"MCPX-REQ-1797497420753\",\"title\":\"MCPX 需求基线\",\"description\":\"MCP 系统测试需求正文\",\"cate",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-04",
+    "area": "只读",
+    "title": "list_projects 列表",
+    "steps": [
+      "page=1 size=10"
+    ],
+    "expected": "ok，items",
+    "actual": "ok {\"items\":[{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\",\"subState\":\"running\",\"prog",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-05",
+    "area": "只读",
+    "title": "get_project 详情",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok，id=4",
+    "actual": "ok {\"ok\":true,\"project\":{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\",\"subState\":\"run",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-06",
+    "area": "只读",
+    "title": "get_project_summary 概览",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok，概览字段",
+    "actual": "ok {\"project\":{\"id\":4,\"code\":\"PM-2026-004\",\"name\":\"审批中心消息聚合 2.0\",\"status\":\"in_progress\",\"progress\":37,\"owner\":\"陈晨",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-07",
+    "area": "只读",
+    "title": "get_project_next_actions 下一步",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok，nextActions",
+    "actual": "ok {\"nextActions\":[{\"key\":\"acceptance\",\"label\":\"验收 1 个任务\",\"href\":\"?tab=overview\",\"tone\":\"warning\"},{\"key\":\"my-tas",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-08",
+    "area": "只读",
+    "title": "list_my_tasks 我的任务",
+    "steps": [
+      "page/size"
+    ],
+    "expected": "ok，任务数组",
+    "actual": "ok {\"ok\":true,\"items\":[{\"taskId\":5,\"projectId\":2,\"projectCode\":\"PM-2026-002\",\"projectName\":\"合同管理 3.0 重构\",\"title\":",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-09",
+    "area": "只读",
+    "title": "get_task 详情",
+    "steps": [
+      "taskId 夹具"
+    ],
+    "expected": "ok，id 匹配",
+    "actual": "ok {\"task\":{\"id\":37,\"projectId\":4,\"title\":\"MCPX 联调任务\",\"description\":\"\",\"status\":\"in_progress\",\"progress\":30,\"rema",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-10",
+    "area": "只读",
+    "title": "list_issues 列表",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok，items + counts",
+    "actual": "ok {\"items\":[{\"id\":2,\"code\":\"ISS-2026-002\",\"title\":\"消息去重规则误合并不同单据，需补充业务主键校验\",\"type\":\"bug\",\"severity\":\"P1\",\"status",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-11",
+    "area": "只读",
+    "title": "get_issue 详情",
+    "steps": [
+      "issueId 夹具"
+    ],
+    "expected": "ok，含 sla/verifier",
+    "actual": "ok {\"issue\":{\"id\":26,\"code\":\"ISS-2026-008\",\"title\":\"MCPX 开放问题\",\"description\":\"MCP 系统测试夹具\",\"type\":\"bug\",\"severity\"",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-12",
+    "area": "只读",
+    "title": "list_software_versions 版本列表",
+    "steps": [
+      "page/size"
+    ],
+    "expected": "ok，items 非空",
+    "actual": "ok {\"items\":[{\"id\":7,\"softwareId\":4,\"softwareName\":\"WinCC 过程监控系统\",\"version\":\"7.5 SP3\",\"status\":\"reviewing\",\"proje",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-13",
+    "area": "只读",
+    "title": "get_software_version 版本详情",
+    "steps": [
+      "softwareId=1 version=6.5"
+    ],
+    "expected": "ok，版本字段",
+    "actual": "ok {\"version\":{\"id\":1,\"version\":\"6.5\",\"status\":\"released\",\"notes\":\"升级至 6.5，补充 OPC UA 采集通道与报警分级策略。\",\"projectId\":nu",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-14",
+    "area": "只读",
+    "title": "list_upgrade_releases 发布列表",
+    "steps": [
+      "page/size"
+    ],
+    "expected": "ok，items（含夹具）",
+    "actual": "ok {\"items\":[{\"id\":5,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"stab",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-15",
+    "area": "只读",
+    "title": "get_upgrade_release 发布详情",
+    "steps": [
+      "releaseId 夹具"
+    ],
+    "expected": "ok，id 匹配",
+    "actual": "ok {\"release\":{\"id\":5,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"sta",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-16",
+    "area": "只读",
+    "title": "get_entity_links 链路",
+    "steps": [
+      "project:4"
+    ],
+    "expected": "ok，links/groups",
+    "actual": "ok {\"links\":[{\"type\":\"requirement\",\"id\":6,\"href\":\"/requirements/6\",\"code\":\"REQ-2026-006\",\"title\":\"审批中心消息聚合 2.0\",\"",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-17",
+    "area": "只读",
+    "title": "get_department_board 部门看板",
+    "steps": [
+      "罗川 board:read"
+    ],
+    "expected": "ok，指标/泳道",
+    "actual": "ok {\"departmentId\":1,\"metrics\":{\"projects\":{\"total\":3,\"planning\":1,\"in_progress\":1,\"on_hold\":0,\"completed\":1,\"abo",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-18",
+    "area": "只读",
+    "title": "list_weekly_reports 周报列表",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok，items",
+    "actual": "ok {\"items\":[{\"id\":5,\"projectId\":4,\"projectName\":\"审批中心消息聚合 2.0\",\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-12-1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-19",
+    "area": "只读",
+    "title": "get_weekly_report 周报详情",
+    "steps": [
+      "reportId 夹具"
+    ],
+    "expected": "ok，条目/确认进度",
+    "actual": "ok {\"report\":{\"id\":5,\"projectId\":4,\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-12-13\",\"status\":\"draft\",\"confirme",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-20",
+    "area": "只读",
+    "title": "get_department_board 部门范围 meta.scope",
+    "steps": [
+      "罗川令牌调用"
+    ],
+    "expected": "ok 且 meta.scope=department",
+    "actual": "ok=true scope=department",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-21",
+    "area": "只读",
+    "title": "分页 page/size 与 meta.total/nextPage",
+    "steps": [
+      "size=2 查需求"
+    ],
+    "expected": "items≤2；meta.total 数值；nextPage 存在",
+    "actual": "items=2; total=5; nextPage=2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-22",
+    "area": "只读",
+    "title": "size 超上限 50 被拒",
+    "steps": [
+      "size=51"
+    ],
+    "expected": "校验错误",
+    "actual": "isError=true code=",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-23",
+    "area": "只读",
+    "title": "status 过滤 + 分页",
+    "steps": [
+      "status=in_progress size=2"
+    ],
+    "expected": "ok，items ≤2 且全部 in_progress",
+    "actual": "ok=true items=2 status=in_progress,in_progress",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-01",
+    "area": "权限",
+    "title": "scope 不足 403 MCP_SCOPE_DENIED",
+    "steps": [
+      "仅 project:read 令牌调 list_issues"
+    ],
+    "expected": "403 MCP_SCOPE_DENIED",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-02",
+    "area": "权限",
+    "title": "纯读令牌调看板 scope 拒绝",
+    "steps": [
+      "project:read 调 board"
+    ],
+    "expected": "MCP_SCOPE_DENIED",
+    "actual": "MCP_SCOPE_DENIED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-03",
+    "area": "权限",
+    "title": "不可见项目 404 MCP_NOT_FOUND",
+    "steps": [
+      "get_project(7) 跨部门非成员"
+    ],
+    "expected": "404 MCP_NOT_FOUND",
+    "actual": "MCP_NOT_FOUND http=404",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-04",
+    "area": "权限",
+    "title": "项目成员/部门裁剪：列表不含不可见项目",
+    "steps": [
+      "陈晨 list_projects size=50"
+    ],
+    "expected": "不含隐藏项目",
+    "actual": "n=3; leaked=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-05",
+    "area": "权限",
+    "title": "跨部门 Issue 详情 404",
+    "steps": [
+      "get_issue 隐藏项目内 Issue"
+    ],
+    "expected": "404 MCP_NOT_FOUND",
+    "actual": "issue=25 code=MCP_NOT_FOUND",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-06",
+    "area": "权限",
+    "title": "admin(all) 可见跨部门项目",
+    "steps": [
+      "陈晨 vs 林一 get_project 隐藏项目"
+    ],
+    "expected": "陈晨 404；林一 ok",
+    "actual": "chen=MCP_NOT_FOUND; admin=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-07",
+    "area": "权限",
+    "title": "服务令牌只读可用、写工具 403",
+    "steps": [
+      "服务令牌 list_projects / create_issue"
+    ],
+    "expected": "读 ok；写 MCP_ACTION_FORBIDDEN",
+    "actual": "read=true; write=MCP_ACTION_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-08",
+    "area": "权限",
+    "title": "伪造令牌 401 MCP_TOKEN_INVALID",
+    "steps": [
+      "无效 pms_pat_ 令牌"
+    ],
+    "expected": "MCP_TOKEN_INVALID",
+    "actual": "MCP_TOKEN_INVALID http=401",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-09",
+    "area": "权限",
+    "title": "吊销令牌 401 MCP_TOKEN_REVOKED",
+    "steps": [
+      "签发后立即吊销再调用"
+    ],
+    "expected": "MCP_TOKEN_REVOKED",
+    "actual": "MCP_TOKEN_REVOKED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-10",
+    "area": "权限",
+    "title": "周报只读：参与项目 vs 部门",
+    "steps": [
+      "谭静(成员) / 罗川(部门) list_weekly_reports"
+    ],
+    "expected": "两者均 ok",
+    "actual": "tan=true luo=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-11",
+    "area": "权限",
+    "title": "越权部门看板拒绝",
+    "steps": [
+      "罗川请求不存在部门"
+    ],
+    "expected": "拒绝（404/403）",
+    "actual": "MCP_NOT_FOUND isError=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-01",
+    "area": "写安全",
+    "title": "缺 confirm 400 MCP_CONFIRMATION_REQUIRED",
+    "steps": [
+      "create_requirement_draft 不带 confirm"
+    ],
+    "expected": "400 MCP_CONFIRMATION_REQUIRED",
+    "actual": "MCP_CONFIRMATION_REQUIRED http=400",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-02",
+    "area": "写安全",
+    "title": "update_task_progress 缺 confirm",
+    "steps": [
+      "不带 confirm"
+    ],
+    "expected": "MCP_CONFIRMATION_REQUIRED",
+    "actual": "MCP_CONFIRMATION_REQUIRED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-03",
+    "area": "写安全",
+    "title": "update_* 缺 expectedUpdatedAt 400",
+    "steps": [
+      "不带 expectedUpdatedAt"
+    ],
+    "expected": "400 MCP_VALIDATION_ERROR",
+    "actual": "MCP_VALIDATION_ERROR http=400",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-04",
+    "area": "写安全",
+    "title": "expectedUpdatedAt 不一致 409",
+    "steps": [
+      "传过期时间戳"
+    ],
+    "expected": "409 MCP_CONFLICT",
+    "actual": "MCP_CONFLICT http=409",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-05",
+    "area": "写安全",
+    "title": "Idempotency-Key 同参重放不重复写",
+    "steps": [
+      "同 key 同参调用两次"
+    ],
+    "expected": "两次同一 id；库中 1 条",
+    "actual": "a=16 b=16 count=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-06",
+    "area": "写安全",
+    "title": "同 key 不同参数 409 MCP_IDEMPOTENCY_MISMATCH",
+    "steps": [
+      "复用 key 改标题（同令牌）"
+    ],
+    "expected": "409 MCP_IDEMPOTENCY_MISMATCH",
+    "actual": "MCP_IDEMPOTENCY_MISMATCH a=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-07",
+    "area": "写安全",
+    "title": "create_issue 提出人=令牌用户、状态 open",
+    "steps": [
+      "MCP create_issue"
+    ],
+    "expected": "ok；reporter=陈晨；status=open",
+    "actual": "ok=true reporter=陈晨 status=open",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-08",
+    "area": "写安全",
+    "title": "create_issue 立即通知 owner/verifier",
+    "steps": [
+      "MCP 建单 owner=顾行 verifier=谭静",
+      "统计站内通知"
+    ],
+    "expected": "ok 且 ≥1 条通知，收件人含顾行/谭静",
+    "actual": "ok=true 通知=1 收件人=顾行",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-09",
+    "area": "写安全",
+    "title": "update_issue 不能改状态",
+    "steps": [
+      "传 status=closed"
+    ],
+    "expected": "拒绝且状态不变",
+    "actual": "code=MCP_VALIDATION_ERROR status=open",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-10",
+    "area": "写安全",
+    "title": "comment_issue 写入评论",
+    "steps": [
+      "1–500 字"
+    ],
+    "expected": "ok；备注落库",
+    "actual": "ok=true notes=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-11",
+    "area": "写安全",
+    "title": "comment_issue 超 500 字拒绝",
+    "steps": [
+      "501 字"
+    ],
+    "expected": "校验错误",
+    "actual": " isError=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-12",
+    "area": "写安全",
+    "title": "verify_issue 验证人通过",
+    "steps": [
+      "谭静=verifier 调 verify_issue"
+    ],
+    "expected": "ok；status=verified",
+    "actual": "ok=true status=verified by=谭静",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-13",
+    "area": "写安全",
+    "title": "verify_issue 负责人自证拒绝（错误码应为 ACTION_FORBIDDEN）",
+    "steps": [
+      "陈晨(负责人)调 verify"
+    ],
+    "expected": "403 MCP_ACTION_FORBIDDEN；状态不变",
+    "actual": "MCP_SCOPE_DENIED http=403 status=resolved",
+    "status": "FAIL",
+    "note": "偏差：被 403 拦截但映射为 MCP_SCOPE_DENIED（业务码 OUT_OF_SCOPE），应归为 MCP_ACTION_FORBIDDEN"
+  },
+  {
+    "id": "D-14",
+    "area": "写安全",
+    "title": "PMS_MCP_WRITE=0 写工具 403、只读可用",
+    "steps": [
+      "写开关关闭客户端"
+    ],
+    "expected": "写 MCP_ACTION_FORBIDDEN；读 ok",
+    "actual": "write=MCP_ACTION_FORBIDDEN read=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-15",
+    "area": "写安全",
+    "title": "审计失败 500 且业务回滚",
+    "steps": [
+      "改名 mcpToolCalls 后以 MCP 头写 Issue"
+    ],
+    "expected": "500 AUDIT_UNAVAILABLE，Issue 未创建",
+    "actual": "status=500 code=AUDIT_UNAVAILABLE before=0 after=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-16",
+    "area": "写安全",
+    "title": "update_requirement_draft 正常更新（仅 draft）",
+    "steps": [
+      "正确 expectedUpdatedAt"
+    ],
+    "expected": "ok；标题更新；状态仍 draft",
+    "actual": "ok=true title=MCPX 草稿成功更新 status=draft",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-17",
+    "area": "写安全",
+    "title": "update_task_progress 正常更新",
+    "steps": [
+      "remainingHours=6"
+    ],
+    "expected": "ok；剩余工时写入",
+    "actual": "ok=true remaining=6",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-18",
+    "area": "写安全",
+    "title": "工具参数不能覆盖 actor",
+    "steps": [
+      "create_issue 传 actor/user=林一"
+    ],
+    "expected": "reporter 仍为陈晨",
+    "actual": "ok=true reporter=陈晨",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-01",
+    "area": "边界",
+    "title": "任务不能置 done",
+    "steps": [
+      "status=done"
+    ],
+    "expected": "拒绝；状态仍 done",
+    "actual": "MCP_ACTION_FORBIDDEN status=done",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-02",
+    "area": "边界",
+    "title": "任务不能写 100%/done（剩余 0）",
+    "steps": [
+      "status=done remainingHours=0"
+    ],
+    "expected": "拒绝；任务未完成",
+    "actual": "MCP_ACTION_FORBIDDEN status=todo",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-03",
+    "area": "边界",
+    "title": "有 pending 验收时 409 MCP_CONFLICT",
+    "steps": [
+      "待验收任务更新进度"
+    ],
+    "expected": "409 MCP_CONFLICT（契约 §6.2）",
+    "actual": "ok(200) remaining=8",
+    "status": "FAIL",
+    "note": "偏差：未校验 pending 验收，更新被直接接受"
+  },
+  {
+    "id": "E-04",
+    "area": "边界",
+    "title": "verify_issue 仅 resolved",
+    "steps": [
+      "对 open Issue 验证"
+    ],
+    "expected": "MCP_CONFLICT/ACTION_FORBIDDEN；状态不变",
+    "actual": "MCP_CONFLICT status=open",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-05",
+    "area": "边界",
+    "title": "不存在实体 404",
+    "steps": [
+      "get_project(999999)"
+    ],
+    "expected": "MCP_NOT_FOUND",
+    "actual": "MCP_NOT_FOUND",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-06",
+    "area": "边界",
+    "title": "update_issue 不能写解决说明",
+    "steps": [
+      "传 resolution"
+    ],
+    "expected": "拒绝；状态不变",
+    "actual": "code=MCP_VALIDATION_ERROR status=open",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-01",
+    "area": "兼容",
+    "title": "legacy get_my_workspace 结构",
+    "steps": [
+      "无参"
+    ],
+    "expected": "ok + actor + inbox + meta",
+    "actual": "actor=true inbox=true meta=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-02",
+    "area": "兼容",
+    "title": "legacy list_my_tasks 结构",
+    "steps": [
+      "size=5"
+    ],
+    "expected": "ok + items 数组",
+    "actual": "ok=true items=true n=3",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-03",
+    "area": "兼容",
+    "title": "legacy get_project 结构",
+    "steps": [
+      "projectId=4"
+    ],
+    "expected": "ok + 项目字段 + meta",
+    "actual": "ok=true code=PM-2026-004",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-04",
+    "area": "兼容",
+    "title": "legacy create_issue 仍可用",
+    "steps": [
+      "confirm + key 调用"
+    ],
+    "expected": "ok；Issue 落库",
+    "actual": "ok=true id=32",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-05",
+    "area": "开关",
+    "title": "PMS_MCP_TOOLS_V2=0 只注册 4 工具",
+    "steps": [
+      "客户端 listTools + 调用新工具"
+    ],
+    "expected": "4 个工具；新工具不可用",
+    "actual": "tools=create_issue,get_my_workspace,get_project,list_my_tasks; newErr=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-06",
+    "area": "stdio",
+    "title": "真实 stdio 客户端成功调用 ≥10 个工具",
+    "steps": [
+      "逐个 tools/call 统计成功"
+    ],
+    "expected": "≥10",
+    "actual": "成功=15: get_my_workspace,list_requirements,list_projects,get_project,get_project_summary,list_issues,get_issue,list_my_tasks,get_task,list_software_versions,get_upgrade_release,get_entity_links,list_weekly_reports,get_weekly_report,get_department_board",
+    "status": "PASS",
+    "note": ""
+  }
+]

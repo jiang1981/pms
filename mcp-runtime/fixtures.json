@@ -1,0 +1,14 @@
+{
+  "project": 4,
+  "hiddenP": 7,
+  "hiddenIssue": 25,
+  "taskInProgress": 37,
+  "taskDone": 19,
+  "taskPendingAcc": 38,
+  "issueOpen": 26,
+  "issueResolved": 27,
+  "issueOwnerResolved": 28,
+  "reqSeed": 15,
+  "releaseId": 5,
+  "reportId": 5
+}
