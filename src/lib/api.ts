@@ -101,7 +101,17 @@ import type {
   DataQualityData,
   ChangesRisksData,
   RetrospectiveData,
-  NotifyChannelStatus
+  NotifyChannelStatus,
+  WorkbenchPayload,
+  WorkItemBatchResult,
+  WorkItemCounts,
+  WorkItemCountsPayload,
+  WorkItemHistoryPayload,
+  WorkItemLifecycle,
+  WorkItemListPayload,
+  WorkItemQuadrant,
+  WorkItemSourceStatus,
+  WorkItemStateView
 } from './types';
 import type {
   ApprovalFlowV2,
@@ -1598,7 +1608,89 @@ export const api = {
       json('POST', input)
     ),
   removeProjectRequirement: (projectId: number | string, requirementId: number) =>
-    request<void>(`/api/projects/${projectId}/requirements/${requirementId}`, json('DELETE'))
+    request<void>(`/api/projects/${projectId}/requirements/${requirementId}`, json('DELETE')),
+
+  /* ---------------- P4 我的工作（契约 §8.1） ---------------- */
+  getWorkbench: (params: { scope?: string; view?: 'quadrants' | 'list' } = {}) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.view) query.set('view', params.view);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkbenchPayload>(`/api/workbench${suffix}`);
+  },
+  getWorkbenchSources: () =>
+    request<{ sources: WorkItemSourceStatus[]; counts: WorkItemCounts; generatedAt: string }>(
+      '/api/workbench/sources'
+    ),
+  getWorkItems: (
+    params: {
+      quadrant?: WorkItemQuadrant | '';
+      source?: string;
+      state?: WorkItemLifecycle;
+      q?: string;
+      page?: number;
+      size?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkItemListPayload>(`/api/work-items${suffix}`);
+  },
+  getWorkItemCounts: (scope = 'self') =>
+    request<WorkItemCountsPayload>(`/api/work-items/counts?scope=${encodeURIComponent(scope)}`),
+  getWorkItemHistory: (
+    params: { state?: 'done' | 'snoozed'; from?: string; to?: string; page?: number; size?: number } = {}
+  ) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkItemHistoryPayload>(`/api/work-items/history${suffix}`);
+  },
+  snoozeWorkItem: (
+    key: string,
+    body: { preset: '1h' | 'today' | 'tomorrow' | 'next_week' | 'custom'; until?: string; note?: string }
+  ) =>
+    request<{ key: string; state: WorkItemStateView }>(
+      `/api/work-items/${encodeURIComponent(key)}/snooze`,
+      json('POST', body)
+    ),
+  doneWorkItem: (
+    key: string,
+    body: {
+      note?: string;
+      expectedVersion?: string;
+      evidence?: { type: string; url: string }[];
+    } = {}
+  ) =>
+    request<{ key: string; state: WorkItemStateView; result?: unknown }>(
+      `/api/work-items/${encodeURIComponent(key)}/done`,
+      json('POST', body)
+    ),
+  restoreWorkItem: (key: string, body: { clear?: 'done' | 'snooze' | 'quadrant' | 'rank' | 'all' } = {}) =>
+    request<{ key: string; cleared: string; state: WorkItemStateView }>(
+      `/api/work-items/${encodeURIComponent(key)}/restore`,
+      json('POST', body)
+    ),
+  patchWorkItemState: (
+    key: string,
+    body: { quadrant?: WorkItemQuadrant | null; rank?: number | null; expectedUpdatedAt?: string }
+  ) =>
+    request<{
+      key: string;
+      state: WorkItemStateView;
+      quadrant: WorkItemQuadrant;
+      quadrantSource: 'auto' | 'manual';
+    }>(`/api/work-items/${encodeURIComponent(key)}/state`, json('PATCH', body)),
+  batchWorkItems: (body: {
+    action: 'snooze' | 'move' | 'restore' | 'done';
+    keys: string[];
+    payload?: Record<string, unknown>;
+  }) => request<WorkItemBatchResult>('/api/work-items/batch', json('POST', body))
 };
 
 export function attachmentUrl(storedName: string) {

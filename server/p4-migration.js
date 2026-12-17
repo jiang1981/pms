@@ -70,8 +70,7 @@ function setSchemaValue(key, value) {
   ).run(key, value);
 }
 
-function createTables() {
-  db.exec(`
+function createTables() {  db.exec(`
     CREATE TABLE IF NOT EXISTS workItemStates (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       userId INTEGER NOT NULL,
@@ -103,8 +102,28 @@ function createTables() {
   `);
 }
 
+/**
+ * P4b 导航合并：工作台改「我的工作」指向 /workbench。
+ * 只迁移仍是种子默认值的行，管理员改过的名称/路径/权限保持不动。
+ */
+function syncWorkbenchMenu() {
+  const table = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'menus'")
+    .get();
+  if (!table) return;
+  db.prepare(
+    `UPDATE menus SET label = '我的工作', path = '/workbench',
+       permissionKeys = '["workbench:view"]', updatedAt = ?
+     WHERE key = 'workbench'
+       AND path = '/'
+       AND label = '工作台'
+       AND permissionKeys = '[]'`
+  ).run(nowIso());
+}
+
 export function runP4Migrations() {
   createTables();
+  syncWorkbenchMenu();
   for (const [key, value] of Object.entries(P4_CONFIG)) ensureConfig(key, value);
   for (const [roleKey, permissions] of Object.entries(P4_ROLE_GRANTS)) {
     for (const permission of permissions) grantPermission(roleKey, permission);

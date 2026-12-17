@@ -10,6 +10,7 @@ import { EmptyState, LoadingBlock } from './components/ui';
 /* 路由级代码分割：图表与该页专属逻辑只在访问对应页面时下载，
    避免首屏把 ECharts 与全部页面一起塞进单个 1.7MB 的包。 */
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Workbench = lazy(() => import('./pages/Workbench'));
 const Requirements = lazy(() => import('./pages/Requirements'));
 const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
 const Projects = lazy(() => import('./pages/Projects'));
@@ -112,8 +113,7 @@ function RequirePermission({
   return <>{children}</>;
 }
 
-function RequireAuth({ children }: { children: ReactNode }) {
-  const { status, user } = useSession();
+function RequireAuth({ children }: { children: ReactNode }) {  const { status, user } = useSession();
   const location = useLocation();
   if (status === 'loading') {
     return (
@@ -130,6 +130,28 @@ function RequireAuth({ children }: { children: ReactNode }) {
     return <Navigate to="/change-password" replace />;
   }
   return <>{children}</>;
+}
+
+/** P4b：默认落地页改为「我的工作」；PMS_P4_WORKBENCH=0 时保留旧工作台用于回滚 */
+function HomeRoute() {
+  const { features } = useSession();
+  if (features?.workbench === false) return <Dashboard />;
+  return <Navigate to="/workbench" replace />;
+}
+
+function DashboardRoute() {
+  const { features } = useSession();
+  return <Navigate to={features?.workbench === false ? '/' : '/workbench'} replace />;
+}
+
+function WorkbenchRoute() {
+  const { features } = useSession();
+  if (features?.workbench === false) return <Navigate to="/" replace />;
+  return (
+    <RequirePermission permission="workbench:view">
+      <Workbench />
+    </RequirePermission>
+  );
 }
 
 export default function App() {
@@ -152,7 +174,9 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route index element={<Dashboard />} />
+        <Route index element={<HomeRoute />} />
+        <Route path="dashboard" element={<DashboardRoute />} />
+        <Route path="workbench" element={<WorkbenchRoute />} />
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />

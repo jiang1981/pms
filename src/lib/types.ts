@@ -3700,3 +3700,165 @@ export interface ProjectReportPeriodsPayload {
   periods: ProjectReportPeriod[];
   switches: { weekly: boolean; deptDaily: boolean; scheduler: boolean };
 }
+
+/* ---------------- P4 我的工作（契约 §3–§6） ---------------- */
+
+export type WorkItemQuadrant = 'q1_do' | 'q2_schedule' | 'q3_quick' | 'q4_later';
+export type WorkItemSourceKey =
+  | 'task'
+  | 'approval'
+  | 'acceptance'
+  | 'issue'
+  | 'weekly'
+  | 'milestone'
+  | 'dept_checkin'
+  | 'alert'
+  | 'daily';
+export type WorkItemLifecycle = 'active' | 'snoozed' | 'done';
+
+export interface WorkItemStateView {
+  snoozedUntil: string | null;
+  doneAt: string | null;
+  note: string;
+  state: WorkItemLifecycle;
+  updatedAt: string | null;
+}
+
+export interface WorkItemProject {
+  id: number;
+  code: string;
+  name: string;
+  health: 'green' | 'yellow' | 'red' | string;
+}
+
+export interface WorkItem {
+  key: string;
+  source: WorkItemSourceKey;
+  sourceId: string;
+  sources: WorkItemSourceKey[];
+  typeLabel: string;
+  title: string;
+  subtitle: string;
+  project: WorkItemProject | null;
+  owner: string;
+  actorRole: string;
+  dueAt: string | null;
+  overdueDays: number;
+  waitingDays: number;
+  priority: string | null;
+  severity: string | null;
+  importance: number;
+  urgency: number;
+  score: number;
+  quadrant: WorkItemQuadrant;
+  autoQuadrant: WorkItemQuadrant;
+  quadrantSource: 'auto' | 'manual';
+  rank: number | null;
+  reasons: string[];
+  actions: string[];
+  href: string;
+  sourceVersion: string;
+  state: WorkItemStateView;
+  reappeared?: boolean;
+  member?: { id: number; name: string };
+  meta: Record<string, unknown>;
+  updatedAt: string | null;
+}
+
+export interface WorkItemCounts {
+  total: number;
+  q1: number;
+  q2: number;
+  q3: number;
+  q4: number;
+  overdue: number;
+  dueToday: number;
+  snoozed: number;
+  doneToday: number;
+  unreadNotifications: number;
+  bySource: Record<string, number>;
+}
+
+export interface WorkItemSourceStatus {
+  key: WorkItemSourceKey;
+  label: string;
+  count: number;
+  status: 'ok' | 'error' | 'disabled';
+  error: string | null;
+}
+
+export interface WorkbenchScope {
+  key: 'self' | 'team' | 'department';
+  label: string;
+  readOnly: boolean;
+}
+
+export interface WorkbenchQuadrant {
+  key: WorkItemQuadrant;
+  label: string;
+  count: number;
+  items: WorkItem[];
+}
+
+export interface WorkbenchPayload {
+  scope: WorkbenchScope;
+  counts: WorkItemCounts;
+  sources: WorkItemSourceStatus[];
+  generatedAt: string;
+  quadrants?: WorkbenchQuadrant[];
+  items?: WorkItem[];
+}
+
+export interface WorkItemCountsPayload {
+  scope: WorkbenchScope;
+  counts: WorkItemCounts;
+  generatedAt: string;
+}
+
+export interface WorkItemListPayload {
+  items: WorkItem[];
+  page: number;
+  size: number;
+  total: number;
+  state: WorkItemLifecycle;
+  counts: WorkItemCounts;
+}
+
+export interface WorkItemHistoryItem {
+  key: string;
+  source: WorkItemSourceKey;
+  sourceId: string;
+  sources: WorkItemSourceKey[];
+  typeLabel: string;
+  title: string;
+  subtitle: string;
+  project: WorkItemProject | null;
+  dueAt: string | null;
+  href: string;
+  note: string;
+  state: WorkItemStateView;
+  doneAt: string | null;
+  snoozedUntil: string | null;
+  updatedAt: string | null;
+}
+
+export interface WorkItemHistoryPayload {
+  state: 'done' | 'snoozed';
+  items: WorkItemHistoryItem[];
+  page: number;
+  size: number;
+  total: number;
+  retentionDays: number;
+}
+
+export interface WorkItemActionResult {
+  key: string;
+  state: WorkItemStateView;
+}
+
+export interface WorkItemBatchResult {
+  action: 'snooze' | 'move' | 'restore' | 'done';
+  total: number;
+  succeeded: string[];
+  failed: { key: string; code: string; message: string }[];
+}
