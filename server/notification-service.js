@@ -8,8 +8,8 @@ function imConfigured() {
   return /^https?:\/\//i.test(url);
 }
 
-/** 外发通道重试节奏（I4）：1 分钟、5 分钟、15 分钟后进入死信 */
-const OUTBOX_BACKOFF_MINUTES = [1, 5, 15];
+/** 外发通道重试节奏（P1.5 收尾）：1、5、15、20 分钟后进入死信（共 4 次重试） */
+const OUTBOX_BACKOFF_MINUTES = [1, 5, 15, 20];
 
 function nowIso() {
   return new Date().toISOString();
@@ -114,6 +114,28 @@ function markDeadLetter(row, reason) {
     });
   } catch {
     /* 事件写入失败不影响死信落库 */
+  }
+  // P1.5 收尾：死信同时站内通知管理员，避免静默丢失
+  try {
+    const admins = db
+      .prepare(
+        `SELECT u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+         WHERE u.status = 'active' AND (r.key = 'admin' OR r.permissions LIKE '%system:audit%')`
+      )
+      .all()
+      .map((row) => row.name);
+    for (const name of admins) {
+      notify({
+        kind: 'system_notification_dead_letter',
+        title: `通知投递失败（死信）：${row.templateKey || row.channel}`,
+        body: `收件人 ${row.recipient || '—'}，重试 ${Number(row.attempts || 0)} 次仍失败：${reason}`,
+        recipient: name,
+        sender: '系统',
+        link: '/notifications'
+      });
+    }
+  } catch {
+    /* 管理员通知失败不阻断死信落库 */
   }
 }
 
@@ -314,8 +336,8 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
 }
 
 /**
- * 发件箱扫描（I4）：到期的 pending/failed 行按 1/5/15 分钟重试，
- * 第 3 次仍不可投递则置 dead 并写 notification.dead_letter 事件。
+ * 发件箱扫描（I4）：到期的 pending/failed 行按 1/5/15/20 分钟重试（共 4 次），
+ * 第 4 次仍不可投递则置 dead，写 notification.dead_letter 事件并通知管理员。
  * N1：未接通通道的存量行改为 waiting_channel（不计 attempts、不进死信）；
  * 通道接通后一次性回填为 pending 并立即投递。
  */

@@ -27,7 +27,26 @@ const LAST_USED_THROTTLE_MS = 60 * 1000;
 const AUDIT_RETENTION_DAYS = 180;
 
 /** 令牌作用域：<domain>:read / <domain>:write / *；system 域禁止签发给令牌；审批只读 */
-export const TOKEN_DOMAINS = ['project', 'issue', 'requirement', 'software', 'daily', 'workspace', 'approvals'];
+export const TOKEN_DOMAINS = [
+  'project',
+  'issue',
+  'requirement',
+  'software',
+  'daily',
+  'workspace',
+  'approvals',
+  // P1.5/MCP 扩展域：链接、部门看板、周报
+  'links',
+  'board',
+  'weekly'
+];
+
+/** 扩展域的 RBAC 权限别名（链接/看板/周报跨多个既有权限前缀） */
+const DOMAIN_PERMISSION_ALIASES = {
+  links: ['requirement:', 'project:', 'issue:'],
+  board: ['team:', 'project:viewAll', 'project:'],
+  weekly: ['weekly:', 'daily:']
+};
 const SCOPE_PATTERN = /^[a-z]+:(read|write)$/;
 const READ_ONLY_DOMAINS = new Set(['approvals']);
 
@@ -56,7 +75,11 @@ export function assertScopesAllowed(scopes, permissions = []) {
     if (READ_ONLY_DOMAINS.has(domain) && !scope.endsWith(':read')) {
       throw new Error(`令牌作用域 ${scope} 不允许：审批只开放只读`);
     }
-    if (permissions.length && !READ_ONLY_DOMAINS.has(domain) && !permissions.some((permission) => permission.startsWith(`${domain}:`))) {
+    const aliases = DOMAIN_PERMISSION_ALIASES[domain];
+    const permitted = aliases
+      ? permissions.some((permission) => aliases.some((prefix) => permission.startsWith(prefix)))
+      : permissions.some((permission) => permission.startsWith(`${domain}:`));
+    if (permissions.length && !READ_ONLY_DOMAINS.has(domain) && !permitted) {
       throw new Error(`令牌作用域超出用户权限：${scope}`);
     }
   }
@@ -74,7 +97,8 @@ export function issueToken({
   token: provided = null,
   createdBy = ''
 }) {
-  const token = provided || `${kind === 'service' ? 'pms_svc_' : 'pms_usr_'}${randomToken(32)}`;
+  // 每用户令牌统一 pms_pat_ 前缀（旧 pms_usr_ 仍可按哈希解析）
+  const token = provided || `${kind === 'service' ? 'pms_svc_' : 'pms_pat_'}${randomToken(32)}`;
   const scopeList = assertScopesAllowed(scopes, permissions);
   const created = nowIso();
   const expiry = resolveExpiry(expiresAt);
@@ -308,20 +332,25 @@ export function resolveBearerToken(token) {
  * 只映射契约 §5.7.1 已有的域；workspace 仅保留给 /api/workspaces。
  */
 const PATH_DOMAIN = [
-  [/^\/api\/projects(\/|$|\?)/, 'project'],
-  [/^\/api\/tasks(\/|$|\?)/, 'project'],
-  [/^\/api\/acceptances(\/|$|\?)/, 'project'],
-  [/^\/api\/temp-tasks(\/|$|\?)/, 'project'],
-  [/^\/api\/issues(\/|$|\?)/, 'issue'],
-  [/^\/api\/requirements(\/|$|\?)/, 'requirement'],
-  [/^\/api\/reviews(\/|$|\?)/, 'requirement'],
-  [/^\/api\/software(\/|$|\?)/, 'software'],
-  [/^\/api\/approvals(\/|$|\?)/, 'approvals'],
-  [/^\/api\/approval-delegations(\/|$|\?)/, 'approvals'],
-  [/^\/api\/daily-reports(\/|$|\?)/, 'daily'],
-  [/^\/api\/reports(\/|$|\?)/, 'daily'],
-  [/^\/api\/weekly-reports(\/|$|\?)/, 'daily'],
-  [/^\/api\/workspaces(\/|$|\?)/, 'workspace']
+  [/^\/api\/projects(\/|$|\?)/, ['project']],
+  [/^\/api\/tasks(\/|$|\?)/, ['project']],
+  [/^\/api\/acceptances(\/|$|\?)/, ['project']],
+  [/^\/api\/temp-tasks(\/|$|\?)/, ['project']],
+  [/^\/api\/issues(\/|$|\?)/, ['issue']],
+  [/^\/api\/requirements(\/|$|\?)/, ['requirement']],
+  [/^\/api\/reviews(\/|$|\?)/, ['requirement']],
+  [/^\/api\/software(\/|$|\?)/, ['software']],
+  [/^\/api\/upgrade(\/|$|\?)/, ['software']],
+  [/^\/api\/approvals(\/|$|\?)/, ['approvals']],
+  [/^\/api\/approval-delegations(\/|$|\?)/, ['approvals']],
+  [/^\/api\/daily-reports(\/|$|\?)/, ['daily']],
+  [/^\/api\/reports(\/|$|\?)/, ['daily']],
+  [/^\/api\/weekly-reports(\/|$|\?)/, ['weekly', 'daily']],
+  [/^\/api\/work-items(\/|$|\?)/, ['project', 'workspace']],
+  [/^\/api\/workbench(\/|$|\?)/, ['workspace', 'project']],
+  [/^\/api\/entities(\/|$|\?)/, ['links', 'requirement', 'project', 'issue']],
+  [/^\/api\/board(\/|$|\?)/, ['board', 'project']],
+  [/^\/api\/workspaces(\/|$|\?)/, ['workspace']]
 ];
 
 /** 令牌 scope 与 RBAC 取交集（B2）：Bearer 请求按域读/写收敛，越权 403 TOKEN_SCOPE_FORBIDDEN */
@@ -347,11 +376,17 @@ export function enforceTokenScopes(req, res, next) {
   if (!hit) {
     return next(httpErrorForToken(`路径 ${path} 不在令牌作用域白名单`));
   }
-  const domain = hit[1];
+  const domains = Array.isArray(hit[1]) ? hit[1] : [hit[1]];
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-  const allowed =
-    scopes.includes(`${domain}:write`) || (!write && scopes.includes(`${domain}:read`));
-  if (!allowed) return next(httpErrorForToken(`令牌缺少 ${domain}:${write ? 'write' : 'read'} 作用域`));
+  const allowed = domains.some(
+    (domain) =>
+      scopes.includes(`${domain}:write`) || (!write && scopes.includes(`${domain}:read`))
+  );
+  if (!allowed) {
+    return next(
+      httpErrorForToken(`令牌缺少 ${domains[0]}:${write ? 'write' : 'read'} 作用域`, 'TOKEN_SCOPE_FORBIDDEN')
+    );
+  }
   next();
 }
 
@@ -539,4 +574,11 @@ export function cleanupMcpArtifacts() {
   db.prepare(
     "DELETE FROM apiTokens WHERE revokedAt IS NOT NULL AND revokedAt < ?"
   ).run(new Date(Date.now() - 30 * DAY_MS).toISOString());
+  try {
+    db.prepare('DELETE FROM mcpIdempotency WHERE createdAt < ?').run(
+      new Date(Date.now() - DAY_MS).toISOString()
+    );
+  } catch {
+    /* 表可能尚未迁移 */
+  }
 }

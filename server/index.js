@@ -128,6 +128,7 @@ import {
 } from './issue-service.js';
 import { computeSlaDeadlines, isIssueOverdue, slaView } from './issue-sla.js';
 import { p15Flag, p15Switches } from './p15-flags.js';
+import { mcpContractGuard } from './mcp-tools.js';
 import { periodKeyOfDate } from './weekly-period.js';
 import {
   evaluateAlerts,
@@ -489,6 +490,8 @@ const route = (handler) => (req, res, next) => {
 app.use('/api', mcpCallAudit);
 app.use('/api', authContext);
 app.use('/api', enforceTokenScopes);
+// MCP 工具契约：V2 开关、confirm、幂等、乐观锁与限流
+app.use('/api', mcpContractGuard);
 app.use('/api', requireSession);
 app.use('/api', requireCsrf);
 app.use('/api', requirePasswordChanged);
@@ -7325,6 +7328,131 @@ app.delete(
   })
 );
 
+/** MCP 契约：任务详情（只读） */
+app.get(
+  '/api/tasks/:id',
+  route((req, res) => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(req.params.id));
+    if (!task) throw httpError(404, '任务不存在');
+    requireProjectVisible(req, task.projectId);
+    const project = db
+      .prepare('SELECT id, code, name, status, owner FROM projects WHERE id = ?')
+      .get(task.projectId);
+    res.json({ task: taskView(task), project: project || null });
+  })
+);
+
+/**
+ * MCP 契约：任务进度写入（剩余工作 + 状态），复用 work-progress 的 recompute 服务。
+ * 禁止写入 0 剩余/完成态：完成必须走验收/完成申请，MCP 只做「有变化才更新」。
+ */
+app.patch(
+  '/api/tasks/:id/progress',
+  route((req, res) => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(req.params.id));
+    if (!task) throw httpError(404, '任务不存在');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (!project) throw httpError(404, '项目不存在');
+    requireProjectVisible(req, task.projectId);
+    const ownerScope = isProjectOwner(req, task.projectId);
+    const assigneeScope = isTaskAssignee(task, req.actorName);
+    if (!ownerScope && !assigneeScope) {
+      throw httpError(403, '只有项目负责人或任务责任人可以更新任务进度', {
+        code: 'TASK_PROGRESS_FORBIDDEN'
+      });
+    }
+    assertProjectWritable(project, '更新任务进度');
+    const body = req.body || {};
+    const remainingRaw = body.remainingHours;
+    let remaining = null;
+    if (remainingRaw !== undefined && remainingRaw !== null && String(remainingRaw).trim() !== '') {
+      remaining = Number(remainingRaw);
+      if (!Number.isFinite(remaining) || remaining < 0) {
+        throw httpError(400, '剩余工作必须是大于 0 的数字', { code: 'VALIDATION_ERROR' });
+      }
+      if (remaining <= 0) {
+        throw httpError(400, 'MCP 不能把任务写为 0 剩余/完成，请走完成申请与验收', {
+          code: 'TASK_COMPLETION_FORBIDDEN'
+        });
+      }
+    }
+    const statusInput = text(body.status);
+    if (statusInput && !['todo', 'in_progress', 'blocked'].includes(statusInput)) {
+      throw httpError(400, 'MCP 只能写待开始/进行中/阻塞，完成需走验收', {
+        code: 'TASK_COMPLETION_FORBIDDEN'
+      });
+    }
+    if (remaining === null && !statusInput) {
+      throw httpError(400, '请提供 remainingHours 或 status', { code: 'VALIDATION_ERROR' });
+    }
+    const now = new Date().toISOString();
+    const note = text(body.note).slice(0, 200);
+    const nextStatus = statusInput || (task.status === 'blocked' ? 'in_progress' : task.status || 'in_progress');
+    const blocked = nextStatus === 'blocked' ? 1 : 0;
+    const blocker = blocked ? note : '';
+    db.prepare(
+      `UPDATE tasks SET remainingHours = ?, status = ?, blocked = ?, blocker = ?, blockedAt = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      remaining === null ? task.remainingHours : remaining,
+      nextStatus,
+      blocked,
+      blocker,
+      blocked ? now : null,
+      now,
+      task.id
+    );
+    try {
+      db.prepare(
+        `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'mcp')`
+      ).run(
+        task.id,
+        Number(task.progress) || 0,
+        Number(task.progress) || 0,
+        note || `MCP 更新：剩余 ${remaining ?? task.remainingHours ?? '-'} 小时 / ${nextStatus}`,
+        blocker,
+        req.actorName,
+        now
+      );
+    } catch {
+      /* 流水写入失败不阻断进度更新 */
+    }
+    try {
+      recomputeTask(task.id);
+      recomputeProject(task.projectId);
+    } catch {
+      /* 重算失败由后续日报/看板任务兜底 */
+    }
+    const refreshed = taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id));
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.progress_updated',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        name: task.title,
+        summary: `MCP 更新任务「${task.title}」进度`,
+        remainingHours: remaining ?? task.remainingHours,
+        status: nextStatus,
+        note
+      }
+    });
+    auditWrite({
+      ...contextOf(req),
+      action: 'task_progress_updated',
+      entityType: 'task',
+      entityId: String(task.id),
+      detail: `MCP 更新进度：剩余 ${remaining ?? task.remainingHours ?? '-'} 小时，状态 ${nextStatus}`,
+      before: { remainingHours: task.remainingHours, status: task.status },
+      after: { remainingHours: remaining ?? task.remainingHours, status: nextStatus }
+    });
+    res.json({ task: refreshed, expectedUpdatedAt: refreshed.updatedAt });
+  })
+);
+
 // ---------------- Issues ----------------
 app.get(
   '/api/issues',
@@ -7523,13 +7651,10 @@ app.post(
     // 提出人固定取当前会话用户，作为后续「只有提出人能编辑」的判定依据。
     const reporter = req.actorName;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
-    // P1.5：验证人默认项目 test_lead，无则提出人；SLA 截止按严重度计算
-    const verifierInfo = resolveVerifier({
-      projectId,
-      reporter,
-      owner,
-      explicit: body.verifier
-    });
+    // P1.5：验证人默认项目 test_lead，无则提出人；开关关闭时不强制验证人
+    const verifierInfo = p15Flag('issue')
+      ? resolveVerifier({ projectId, reporter, owner, explicit: body.verifier })
+      : { verifier: text(body.verifier) || reporter, verifierId: null, source: 'disabled' };
     const deadlines = computeSlaDeadlines({ createdAt: now, severity });
     const ownerId =
       db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null;

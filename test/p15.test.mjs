@@ -588,7 +588,7 @@ test('IM 投递：真实 webhook 收到 Issue 事件；失败进入死信', asyn
   });
   assert.ok(sent, '发件箱应记录 sent');
 
-  // 失败重试：把一条 failed 行的 attempts 推到 2 并立即重试 → dead
+  // 失败重试：1/5/15/20 四次，把一条 failed 行的 attempts 推到 3 并立即重试 → dead
   webhookMode = 'fail';
   await execSql(`UPDATE appConfig SET value = '"${WEBHOOK_BASE}/fail"' WHERE key = 'imWebhookUrl';`);
   await withUser('陈晨', async () => {
@@ -612,7 +612,7 @@ test('IM 投递：真实 webhook 收到 Issue 事件；失败进入死信', asyn
   });
   assert.ok(failedRow, '失败 webhook 应留下待重试行');
   await execSql(
-    `UPDATE notificationOutbox SET attempts = 2, nextRetryAt = '${new Date(Date.now() - 1000).toISOString()}' WHERE id = ${Number(failedRow.id)};`
+    `UPDATE notificationOutbox SET attempts = 3, nextRetryAt = '${new Date(Date.now() - 1000).toISOString()}' WHERE id = ${Number(failedRow.id)};`
   );
   const dead = await waitFor(async () => {
     const rows = await querySql(
@@ -630,6 +630,13 @@ test('IM 投递：真实 webhook 收到 Issue 事件；失败进入死信', asyn
     return rows[0] || null;
   });
   assert.ok(event, '死信应写平台事件');
+  const adminNotice = await waitFor(async () => {
+    const rows = await querySql(
+      "SELECT id FROM notifications WHERE kind = 'system_notification_dead_letter' ORDER BY id DESC LIMIT 1"
+    );
+    return rows[0] || null;
+  });
+  assert.ok(adminNotice, '死信应站内通知管理员');
   webhookMode = 'ok';
   await execSql(`UPDATE appConfig SET value = '"${WEBHOOK_BASE}/ok"' WHERE key = 'imWebhookUrl';`);
 });

@@ -221,9 +221,9 @@ export function canPerform(issue, action, actorName, actor) {
           code: 'ISSUE_FORBIDDEN'
         };
       }
-      return facts.isVerifier || facts.isReporter || facts.isTestLead
+      return facts.isVerifier || facts.isReporter || facts.isTestLead || perm('issue:verify')
         ? { allowed: true }
-        : { allowed: false, reason: '只有验证人、提出人或测试负责人可以验证', code: 'ISSUE_FORBIDDEN' };
+        : { allowed: false, reason: '只有验证人、提出人、测试负责人或有验证权限的人可以验证', code: 'ISSUE_FORBIDDEN' };
     case 'close':
       if (issue.status === 'verified') {
         return facts.isVerifier || facts.isReporter || facts.isTestLead || facts.isProjectOwner || perm('issue:close') || facts.isAdmin
@@ -853,7 +853,8 @@ export function slaSummaryOf(rows, now = new Date()) {
     counts,
     response: {
       avgMinutes: avg(responseMinutes),
-      breached: responseBreached + resolveBreached,
+      // 响应逾期只统计“未首次响应”，不混入解决逾期
+      breached: responseBreached,
       rate: active.length ? Math.round(((active.length - responseBreached) / active.length) * 100) / 100 : 1
     },
     resolve: {
@@ -983,7 +984,8 @@ export function scanIssueSla(now = new Date()) {
     const overdueMinutes = issue.resolveDueAt
       ? businessMinutesBetween(new Date(issue.resolveDueAt), now, 'workday')
       : 0;
-    const deptThreshold = issue.severity === 'P0' ? 0 : 540;
+    const deptDays = Number(configNumber('issueSlaEscalateDeptDays', 1)) || 1;
+    const deptThreshold = issue.severity === 'P0' ? 0 : deptDays * 540;
     const adminThreshold = (Number(configNumber('issueSlaEscalateAdminDays', 2)) || 2) * 540;
     if (overdueMinutes >= deptThreshold && !reminderSent(issue.id, 'escalate_dept', day)) {
       markReminder(issue.id, 'escalate_dept', day);
@@ -991,7 +993,7 @@ export function scanIssueSla(now = new Date()) {
       notifyIssue(issue, deptNames.length ? deptNames : [project?.owner], {
         kind: 'issue_sla_escalated',
         title: `SLA 升级：${issue.code} ${issue.title}`,
-        body: `${issue.severity} Issue 已逾期超过 1 个工作日，请部门负责人介入。`,
+        body: `${issue.severity} Issue 已逾期超过 ${deptDays} 个工作日，请部门负责人介入。`,
         sender: '系统'
       });
       activityOf(issue, '系统', 'issue.sla_escalated', {

@@ -1,10 +1,19 @@
+import crypto from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { readConfig } from './config.js';
 import { PmsClient, queryString } from './pmsClient.js';
-import { toToolError, type ToolErrorEnvelope } from './errors.js';
+import { toToolError } from './errors.js';
+
+/**
+ * PMS MCP 工具集（契约 pms-mcp-tools-contract）：
+ * - 共 26 个工具：19 只读 + 7 写；既有 4 个工具名与语义保持兼容；
+ * - 身份只来自进程内每用户 pms_pat_ Bearer，工具参数不能覆盖操作人；
+ * - 只调用 HTTP API，不直连 SQLite；
+ * - 写工具强制 confirm=true、Idempotency-Key 与 expectedUpdatedAt，失败码稳定为 MCP_*。
+ */
 
 const config = readConfig(process.env);
 const pms = new PmsClient(config);
@@ -40,6 +49,10 @@ function asNumber(value: unknown): number | null {
   return null;
 }
 
+function asStringArray(value: unknown): string[] {
+  return asArray(value).map((item) => String(item || '')).filter(Boolean);
+}
+
 function pick(source: JsonRecord, keys: readonly string[]): JsonRecord {
   const result: JsonRecord = {};
   for (const key of keys) {
@@ -48,69 +61,308 @@ function pick(source: JsonRecord, keys: readonly string[]): JsonRecord {
   return result;
 }
 
-function nameList(source: JsonRecord): string[] {
-  return namesOf(source.assignees).length ? namesOf(source.assignees) : namesOf(source.assignee);
-}
-
-function namesOf(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => (typeof item === 'string' ? item.trim() : isRecord(item) ? asString(item.name) : null))
-      .filter((item): item is string => Boolean(item));
-  }
-  if (typeof value === 'string') {
-    return value
-      .split(/[,，、;；]/)
-      .map((item) => item.trim())
-      .filter(Boolean);
+function listFrom(raw: unknown, keys: readonly string[]): JsonRecord[] {
+  if (Array.isArray(raw)) return raw.filter(isRecord);
+  const record = asRecord(raw);
+  for (const key of keys) {
+    const value = record[key];
+    if (Array.isArray(value)) return value.filter(isRecord);
   }
   return [];
 }
 
 function todayLocal(): string {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-function okResult(data: JsonRecord, humanText: string): CallToolResult {
+/* ------------------------------ 错误与身份 ------------------------------ */
+
+type McpErrorKind =
+  | 'validation'
+  | 'auth_required'
+  | 'missing_permission'
+  | 'action_forbidden'
+  | 'conflict'
+  | 'not_found_or_no_access';
+
+class McpToolError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly kind: McpErrorKind;
+
+  constructor(code: string, message: string, status = 400, kind: McpErrorKind = 'validation') {
+    super(message);
+    this.name = 'McpToolError';
+    this.code = code;
+    this.status = status;
+    this.kind = kind;
+  }
+}
+
+interface Identity {
+  name: string;
+  roleLabel: string;
+  dataScope: string;
+  permissions: string[];
+  scopes: string[];
+  mode: string;
+  tokenKind: 'pat' | 'service' | 'legacy';
+}
+
+let identityCache: Identity | null = null;
+
+async function identityOf(): Promise<Identity> {
+  if (identityCache) return identityCache;
+  if (!/^pms_(pat|usr|svc)_/.test(config.token)) {
+    throw new McpToolError(
+      'MCP_TOKEN_INVALID',
+      'MCP 只接受 Bearer 令牌身份，请使用 pms_pat_ 每用户令牌（PMS_MCP_TOKEN）。',
+      401,
+      'auth_required'
+    );
+  }
+  const me = asRecord(await pms.get('/api/auth/me', 'resolve_identity'));
+  const auth = asRecord(me.auth);
+  const user = asRecord(me.user);
+  const actor = asRecord(user.actor);
+  const mode = asString(auth.mode) ?? '';
+  if (mode !== 'token') {
+    throw new McpToolError('MCP_TOKEN_INVALID', '未能以令牌身份访问 PMS，请检查 PMS_MCP_TOKEN 是否有效。', 401, 'auth_required');
+  }
+  identityCache = {
+    name: asString(user.name) ?? asString(actor.name) ?? 'unknown',
+    roleLabel: asString(user.roleLabel) ?? asString(actor.roleLabel) ?? '',
+    dataScope: asString(actor.dataScope) ?? asString(user.dataScope) ?? '',
+    permissions: asStringArray(user.permissions).length ? asStringArray(user.permissions) : asStringArray(actor.permissions),
+    scopes: asStringArray(auth.scopes),
+    mode,
+    tokenKind: config.token.startsWith('pms_pat_') ? 'pat' : config.token.startsWith('pms_svc_') ? 'service' : 'legacy'
+  };
+  return identityCache;
+}
+
+/** 契约作用域 → 既有令牌域名的兼容映射 */
+const SCOPE_MAP: Record<string, string> = {
+  'requirements:read': 'requirement:read',
+  'requirements:write': 'requirement:write',
+  'projects:read': 'project:read',
+  'projects:write': 'project:write',
+  'tasks:read': 'project:read',
+  'tasks:write': 'project:write',
+  'issues:read': 'issue:read',
+  'issues:write': 'issue:write',
+  'versions:read': 'software:read',
+  'versions:write': 'software:write',
+  'links:read': 'links:read',
+  'board:read': 'board:read',
+  'weekly:read': 'weekly:read',
+  'workspace:read': 'workspace:read'
+};
+
+function requireScope(scope: string, identity: Identity): void {
+  const mapped = SCOPE_MAP[scope] ?? scope;
+  const [domain, action] = mapped.split(':');
+  const allowed = identity.scopes.some((item) => {
+    if (item === mapped) return true;
+    if (item === `${domain}:write`) return true;
+    return action === 'read' && item === `${domain}:read`;
+  });
+  if (!allowed) {
+    throw new McpToolError(
+      'MCP_SCOPE_DENIED',
+      `当前令牌缺少 ${scope} 作用域，请在 PMS「个人令牌」中补充后再试。`,
+      403,
+      'missing_permission'
+    );
+  }
+}
+
+/* ------------------------------ 结果封装 ------------------------------ */
+
+const READ_ONLY = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+} as const;
+
+const WRITE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false
+} as const;
+
+interface ToolContext {
+  identity: Identity;
+}
+
+interface ToolOutcome {
+  data: JsonRecord;
+  text: string;
+  meta?: JsonRecord;
+}
+
+function metaOf(tool: string, started: number, extra: JsonRecord = {}): JsonRecord {
   return {
-    content: [{ type: 'text', text: humanText }],
-    structuredContent: { ok: true, ...data }
+    tool,
+    requestId: crypto.randomUUID(),
+    durationMs: Date.now() - started,
+    generatedAt: new Date().toISOString(),
+    ...extra
   };
 }
 
-function errorResult(error: unknown): CallToolResult {
-  const envelope: ToolErrorEnvelope = toToolError(error);
+function errorResult(error: unknown, tool: string, started: number): CallToolResult {
+  if (error instanceof McpToolError) {
+    return {
+      content: [{ type: 'text', text: `操作失败：${error.message}` }],
+      structuredContent: {
+        ok: false,
+        error: {
+          code: error.code,
+          mcpCode: error.code,
+          kind: error.kind,
+          retryable: false,
+          hint: error.message,
+          message: error.message,
+          httpStatus: error.status,
+          businessCode: error.code,
+          upstreamMessage: null
+        },
+        meta: metaOf(tool, started)
+      },
+      isError: true
+    };
+  }
+  const envelope = toToolError(error);
   return {
     content: [{ type: 'text', text: `操作失败：${envelope.error.hint}` }],
-    structuredContent: { ...envelope },
+    structuredContent: {
+      ...envelope,
+      error: { ...envelope.error, code: envelope.error.mcpCode, message: envelope.error.hint },
+      meta: metaOf(tool, started)
+    },
     isError: true
   };
 }
 
-async function guarded(run: () => Promise<CallToolResult>): Promise<CallToolResult> {
-  try {
-    return await run();
-  } catch (error) {
-    return errorResult(error);
+/** 分页信息统一提升到 meta.total / meta.nextPage（契约 §7.2） */
+function withMeta(tool: string, started: number, identity: Identity, outcome: ToolOutcome): JsonRecord {
+  const meta = metaOf(tool, started, outcome.meta);
+  if (identity.dataScope) meta.scope = identity.dataScope;
+  const page = asRecord(outcome.data.page);
+  if (typeof page.total === 'number') {
+    meta.total = page.total;
+    meta.nextPage = page.nextPage ?? null;
   }
+  return meta;
 }
 
-interface PageMeta {
-  total: number;
-  limit: number;
-  offset: number;
-  hasMore: boolean;
-  nextOffset: number | null;
+/** 新契约工具：{ok, data, meta}；legacy 工具另行保持旧结构 */
+function defineTool(
+  tool: string,
+  scope: string | null,
+  handler: (args: JsonRecord, ctx: ToolContext) => Promise<ToolOutcome>
+) {
+  return async (args: JsonRecord): Promise<CallToolResult> => {
+    const started = Date.now();
+    try {
+      const identity = await identityOf();
+      if (scope) requireScope(scope, identity);
+      const outcome = await handler(args, { identity });
+      return {
+        content: [{ type: 'text', text: outcome.text }],
+        structuredContent: {
+          ok: true,
+          data: outcome.data,
+          meta: withMeta(tool, started, identity, outcome)
+        }
+      };
+    } catch (error) {
+      return errorResult(error, tool, started);
+    }
+  };
 }
 
-function pageOf(total: number, limit: number, offset: number): PageMeta {
-  const hasMore = offset + limit < total;
-  return { total, limit, offset, hasMore, nextOffset: hasMore ? offset + limit : null };
+/** 兼容旧工具：structuredContent 仍是 {ok:true, ...字段} */
+function defineLegacyTool(
+  tool: string,
+  scope: string | null,
+  handler: (args: JsonRecord, ctx: ToolContext) => Promise<ToolOutcome>
+) {
+  return async (args: JsonRecord): Promise<CallToolResult> => {
+    const started = Date.now();
+    try {
+      const identity = await identityOf();
+      // V2 关闭时保持旧的零配置可用（不强制 scope）
+      if (scope && config.toolsV2) requireScope(scope, identity);
+      const outcome = await handler(args, { identity });
+      return {
+        content: [{ type: 'text', text: outcome.text }],
+        structuredContent: { ok: true, ...outcome.data, meta: withMeta(tool, started, identity, outcome) }
+      };
+    } catch (error) {
+      return errorResult(error, tool, started);
+    }
+  };
 }
+
+const WRITE_BASE = {
+  // 保持可选：缺失时由 writeRequest 统一返回稳定的 MCP_CONFIRMATION_REQUIRED，而不是 zod 报错
+  confirm: z.boolean().optional().describe('写操作确认位，必须显式传 true'),
+  idempotencyKey: z.string().min(8).max(128).optional().describe('幂等键（24h 内同键回放结果）；缺省自动生成')
+};
+
+/* ------------------------------ 写请求 ------------------------------ */
+
+async function writeRequest(
+  args: JsonRecord,
+  options: {
+    tool: string;
+    scope: string;
+    method: 'POST' | 'PATCH';
+    path: string;
+    body: JsonRecord;
+    requireVersion?: boolean;
+    expectedUpdatedAt?: string;
+  }
+): Promise<unknown> {
+  const identity = await identityOf();
+  requireScope(options.scope, identity);
+  if (!config.writeEnabled) {
+    throw new McpToolError('MCP_ACTION_FORBIDDEN', 'MCP 写工具未启用（PMS_MCP_WRITE=0）', 403, 'missing_permission');
+  }
+  if (identity.tokenKind !== 'pat') {
+    throw new McpToolError(
+      'MCP_ACTION_FORBIDDEN',
+      '写工具只接受 pms_pat_ 每用户令牌；服务令牌仅可只读。',
+      403,
+      'missing_permission'
+    );
+  }
+  if (args.confirm !== true) {
+    throw new McpToolError('MCP_CONFIRMATION_REQUIRED', '写工具必须显式传 confirm=true', 400);
+  }
+  const idempotencyKey =
+    typeof args.idempotencyKey === 'string' && args.idempotencyKey ? args.idempotencyKey : crypto.randomUUID();
+  const payload: JsonRecord = { ...options.body };
+  if (options.requireVersion) {
+    if (!options.expectedUpdatedAt) {
+      throw new McpToolError('MCP_VALIDATION_ERROR', 'update_* 必须提供 expectedUpdatedAt', 400);
+    }
+    payload.expectedUpdatedAt = options.expectedUpdatedAt;
+  }
+  return pms.send(options.method, options.path, payload, {
+    tool: options.tool,
+    confirmed: true,
+    idempotencyKey,
+    requireVersion: Boolean(options.requireVersion)
+  });
+}
+
+/* ------------------------------ 任务聚合（legacy list_my_tasks） ------------------------------ */
 
 interface TaskLite {
   taskId: number | null;
@@ -137,6 +389,25 @@ function flattenTaskTree(value: unknown, output: JsonRecord[]): void {
     output.push(item);
     flattenTaskTree(item.children, output);
   }
+}
+
+function namesOf(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === 'string' ? item.trim() : isRecord(item) ? asString(item.name) : null))
+      .filter((item): item is string => Boolean(item));
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(/[,，、;；]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function nameList(source: JsonRecord): string[] {
+  return namesOf(source.assignees).length ? namesOf(source.assignees) : namesOf(source.assignee);
 }
 
 function toTaskLite(task: JsonRecord, project: JsonRecord, today: string): TaskLite {
@@ -168,212 +439,227 @@ function priorityRank(priority: string | null): number {
   return priority ? (rank[priority] ?? 9) : 9;
 }
 
-interface MyTaskScan {
-  tasks: TaskLite[];
-  projectsScanned: number;
-  projectsSkipped: number;
-  truncated: boolean;
-}
-
-/**
- * 现有后端没有「按责任人聚合任务」的读接口，这里用项目列表 + 项目详情组合。
- * 这是已知缺口：N+1 请求，且受项目数量上限约束，返回里会标注 degraded=true。
- */
-async function scanMyTasks(options: {
-  projectId?: number;
-  maxProjects: number;
-  actor: string;
-  tool: string;
-}): Promise<MyTaskScan> {
-  const listPath = `/api/projects${queryString({ status: 'all' })}`;
-  const listRaw = asRecord(await pms.get(listPath, options.tool));
-  let projects = asArray(listRaw.projects)
-    .filter(isRecord)
-    .sort((left, right) => {
-      const rank: Record<string, number> = { in_progress: 0, planning: 1, on_hold: 2, completed: 3, aborted: 4 };
-      const leftRank = rank[asString(left.status) ?? ''] ?? 9;
-      const rightRank = rank[asString(right.status) ?? ''] ?? 9;
-      return leftRank - rightRank;
-    });
-
-  if (options.projectId !== undefined) {
-    projects = projects.filter((project) => asNumber(project.id) === options.projectId);
-  }
-
-  const truncated = projects.length > options.maxProjects;
-  projects = projects.slice(0, options.maxProjects);
-
-  const today = todayLocal();
-  const tasks: TaskLite[] = [];
-  let projectsSkipped = 0;
-
-  for (let index = 0; index < projects.length; index += 4) {
-    const batch = projects.slice(index, index + 4);
-    await Promise.all(
-      batch.map(async (project) => {
-        const projectId = asNumber(project.id);
-        if (projectId === null) {
-          projectsSkipped += 1;
-          return;
-        }
-        try {
-          const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, options.tool));
-          const detail = asRecord(detailRaw.project);
-          const flattened: JsonRecord[] = [];
-          flattenTaskTree(detail.tasks, flattened);
-          for (const task of flattened) {
-            if (task.isLeaf === false) continue;
-            const assignees = nameList(task);
-            if (!assignees.includes(options.actor)) continue;
-            tasks.push(toTaskLite(task, detail, today));
-          }
-        } catch {
-          projectsSkipped += 1;
-        }
-      })
-    );
-  }
-
-  return { tasks, projectsScanned: projects.length, projectsSkipped, truncated };
-}
-
 function humanTaskLine(task: TaskLite): string {
   const due = task.dueDate ? `，截止 ${task.dueDate}${task.overdue ? '（已逾期）' : ''}` : '';
   return `- #${task.taskId ?? '?'} ${task.title}｜${task.projectName ?? '未知项目'}｜${task.progress}%${due}`;
 }
 
-const READ_ONLY = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false
-} as const;
+interface PageMeta {
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+  nextPage: number | null;
+}
 
-const WRITE = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: false
-} as const;
+/** 分页统一：入参 page 从 1 开始、size 默认 20；返回 meta.total / meta.nextPage。 */
+function pageOf(total: number, size: number, page: number): PageMeta {
+  const hasMore = page * size < total;
+  return { total, page, size, hasMore, nextPage: hasMore ? page + 1 : null };
+}
+
+function pageArgs(args: JsonRecord): { size: number; page: number; offset: number } {
+  const sizeRaw = Number(args.size ?? 20);
+  const pageRaw = Number(args.page ?? 1);
+  const size = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(config.maxPageSize, Math.round(sizeRaw)) : 20;
+  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.round(pageRaw) : 1;
+  return { size, page, offset: (page - 1) * size };
+}
+
+/* ------------------------------ 工具注册 ------------------------------ */
 
 const server = new McpServer(
-  { name: 'pms-mcp-server', version: '0.1.0' },
+  { name: 'pms-mcp-server', version: '0.3.0' },
   {
     instructions:
-      'PMS 项目管理系统工具集。身份由服务端环境绑定，工具参数不能指定操作人；所有读写都复用后端数据范围与权限。审批类操作只会推进当前用户自己的待办节点。'
+      'PMS 项目管理系统工具集。身份由进程内的每用户 pms_pat_ 令牌绑定，工具参数不能指定操作人；' +
+      '只读工具按令牌作用域与数据范围裁剪，写工具必须 confirm=true、expectedUpdatedAt 与 Idempotency-Key。' +
+      '审批、发布、回滚、删除、系统配置与任意 SQL/HTTP 不开放。'
   }
 );
+
+const PAGING = {
+  page: z.number().int().min(1).default(1).describe('页码（从 1 开始）'),
+  size: z.number().int().min(1).max(50).default(20).describe('每页条数（最大 50）')
+};
+
+/* ---------- 1. get_my_workspace（兼容） ---------- */
 
 server.registerTool(
   'get_my_workspace',
   {
     title: '读取我的工作台',
     description:
-      '读取当前身份、角色、数据范围、权限列表，以及「待我处理」的数量摘要（待评审需求/变更/版本、逾期任务、草稿日报）。写入前可用它确认权限。',
+      '读取当前令牌身份、角色、数据范围、令牌作用域与「待我处理」摘要。写入前可用它确认权限与 scope。',
     inputSchema: {},
     annotations: { ...READ_ONLY, title: '读取我的工作台' }
   },
-  async () =>
-    guarded(async () => {
-      const [sessionRaw, inboxRaw] = await Promise.all([
-        pms.get('/api/session', 'get_my_workspace'),
-        pms.get('/api/session/inbox', 'get_my_workspace')
-      ]);
-      const session = asRecord(sessionRaw);
-      const actor = pick(asRecord(session.actor), [
-        'name',
-        'roleKey',
-        'roleLabel',
-        'dataScope',
-        'accountStatus',
-        'permissions',
-        'color'
-      ]);
-      const profile = asRecordOrNull(session.profile);
-      const workspace = asRecordOrNull(session.workspace);
-      const inbox = asRecord(inboxRaw);
-      const todos = asArray(inbox.todos).filter(isRecord).map((todo) => pick(todo, ['key', 'label', 'count']));
-      const data: JsonRecord = {
-        actor,
-        profile,
-        workspace: workspace ? pick(workspace, ['current', 'teams']) : null,
-        inbox: {
-          unread: inbox.unread,
-          total: inbox.total,
-          todos,
-          groups: asArray(inbox.groups).filter(isRecord).map((group) => pick(group, ['key', 'label', 'count']))
-        }
-      };
-      const actorName = asString(actor.name) ?? (await pms.actorName());
-      const roleLabel = asString(actor.roleLabel) ?? '未知角色';
-      const scope = asString(actor.dataScope) ?? 'unknown';
-      const unread = asNumber(inbox.unread) ?? 0;
-      const todoText = todos.map((todo) => `${asString(todo.label) ?? ''} ${String(todo.count ?? 0)}`).join('；');
-      return okResult(
-        data,
-        `当前用户：${actorName}（${roleLabel}，数据范围 ${scope}）。未读消息 ${unread} 条。待办：${todoText || '无'}`
-      );
-    })
+  defineLegacyTool('get_my_workspace', null, async (_args, ctx) => {
+    const [sessionRaw, inboxRaw] = await Promise.all([
+      pms.get('/api/session', 'get_my_workspace'),
+      pms.get('/api/session/inbox', 'get_my_workspace')
+    ]);
+    const session = asRecord(sessionRaw);
+    const actor = pick(asRecord(session.actor), [
+      'name',
+      'roleKey',
+      'roleLabel',
+      'dataScope',
+      'accountStatus',
+      'permissions',
+      'color'
+    ]);
+    const inbox = asRecord(inboxRaw);
+    const todos = asArray(inbox.todos).filter(isRecord).map((todo) => pick(todo, ['key', 'label', 'count']));
+    const data: JsonRecord = {
+      actor,
+      profile: asRecordOrNull(session.profile),
+      workspace: asRecordOrNull(session.workspace)
+        ? pick(asRecord(session.workspace), ['current', 'teams'])
+        : null,
+      scopes: ctx.identity.scopes,
+      tokenKind: ctx.identity.tokenKind,
+      inbox: {
+        unread: inbox.unread,
+        total: inbox.total,
+        todos,
+        groups: asArray(inbox.groups).filter(isRecord).map((group) => pick(group, ['key', 'label', 'count']))
+      }
+    };
+    const actorName = asString(actor.name) ?? ctx.identity.name;
+    const todoText = todos.map((todo) => `${asString(todo.label) ?? ''} ${String(todo.count ?? 0)}`).join('；');
+    return {
+      data,
+      text: `当前用户：${actorName}（${asString(actor.roleLabel) ?? ctx.identity.roleLabel}，数据范围 ${
+        asString(actor.dataScope) ?? ctx.identity.dataScope
+      }）。令牌作用域：${ctx.identity.scopes.join('、') || '无'}。未读 ${asNumber(inbox.unread) ?? 0} 条。待办：${
+        todoText || '无'
+      }`
+    };
+  })
 );
 
-server.registerTool(
-  'list_my_tasks',
+/* ---------- 2-3. 需求 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_requirements',
   {
-    title: '查询我的任务',
-    description:
-      '按当前用户聚合可见项目里的叶子任务，默认只返回未完成项，可按项目、逾期状态过滤。注意：后端缺少「我的任务」聚合接口，本工具通过项目列表+项目详情组合查询，返回 degraded=true。',
+    title: '查询需求列表',
+    description: '按状态、关键字分页查询当前令牌可见的需求（只读）。',
     inputSchema: {
-      projectId: z.number().int().positive().optional().describe('只查某个项目下的任务'),
-      includeCompleted: z.boolean().default(false).describe('是否包含已完成（100%）任务'),
-      overdueOnly: z.boolean().default(false).describe('仅返回已逾期且未完成的任务'),
-      limit: z.number().int().min(1).max(50).default(20).describe('返回条数上限'),
-      offset: z.number().int().min(0).default(0).describe('分页偏移量')
+      status: z.string().max(30).optional().describe('需求状态，如 draft/reviewing/approved/all'),
+      q: z.string().max(100).optional().describe('标题/编号关键字'),
+      ...PAGING
     },
-    annotations: { ...READ_ONLY, title: '查询我的任务' }
+    annotations: { ...READ_ONLY, title: '查询需求列表' }
   },
-  async (args) =>
-    guarded(async () => {
-      const scan = await scanMyTasks({
-        ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
-        maxProjects: 40,
-        actor: await pms.actorName(),
-        tool: 'list_my_tasks'
-      });
-      let tasks = scan.tasks;
-      if (!args.includeCompleted) tasks = tasks.filter((task) => task.status !== 'done');
-      if (args.overdueOnly) tasks = tasks.filter((task) => task.overdue);
-      tasks.sort((left, right) => {
-        const leftDue = left.dueDate ?? '9999-12-31';
-        const rightDue = right.dueDate ?? '9999-12-31';
-        return leftDue.localeCompare(rightDue) || priorityRank(left.priority) - priorityRank(right.priority);
-      });
+  defineTool('list_requirements', 'requirements:read', async (args) => {
+    const raw = await pms.get(
+      `/api/requirements${queryString({ status: asString(args.status) ?? 'all', q: asString(args.q) ?? '' })}`,
+      'list_requirements'
+    );
+    let items = listFrom(raw, ['requirements', 'items']);
+    const { size, page, offset } = pageArgs(args);
+    const total = items.length;
+    items = items.slice(offset, offset + size);
+    const mapped = items.map((item) =>
+      pick(item, ['id', 'code', 'title', 'status', 'priority', 'category', 'proposer', 'reviewer', 'projectId', 'createdAt', 'updatedAt'])
+    );
+    return {
+      data: {
+        items: mapped,
+        page: pageOf(total, size, page),
+        counts: asRecord(raw).counts ?? null
+      },
+      text: mapped.length
+        ? `共 ${total} 条需求，返回 ${mapped.length} 条：\n${mapped
+            .map((item) => `- #${item.id} ${item.code ?? ''} ${item.title ?? ''}（${item.status ?? ''}）`)
+            .join('\n')}`
+        : '没有符合条件的需求。'
+    };
+  })
+);
 
-      const total = tasks.length;
-      const page = pageOf(total, args.limit, args.offset);
-      const items = tasks.slice(args.offset, args.offset + args.limit);
-      const lines = items.map(humanTaskLine);
-      const text =
-        items.length === 0
-          ? '当前没有符合条件的任务。'
-          : `共 ${total} 个任务，返回 ${items.length} 个：\n${lines.join('\n')}`;
+if (config.toolsV2) server.registerTool(
+  'get_requirement',
+  {
+    title: '读取需求详情',
+    description: '读取需求正文、评审状态、关联项目与变更摘要（只读）。',
+    inputSchema: { requirementId: z.number().int().positive().describe('需求 ID') },
+    annotations: { ...READ_ONLY, title: '读取需求详情' }
+  },
+  defineTool('get_requirement', 'requirements:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/requirements/${Number(args.requirementId)}`, 'get_requirement'));
+    const requirement = asRecord(raw.requirement ?? raw);
+    const mapped = pick(requirement, [
+      'id',
+      'code',
+      'title',
+      'description',
+      'category',
+      'priority',
+      'source',
+      'proposer',
+      'businessValue',
+      'acceptanceCriteria',
+      'status',
+      'reviewer',
+      'reviewNote',
+      'reviewedAt',
+      'projectId',
+      'createdAt',
+      'updatedAt'
+    ]);
+    return {
+      data: { requirement: mapped, review: asRecordOrNull(raw.review), links: asRecordOrNull(raw.links) },
+      text: `需求 ${asString(mapped.code) ?? `#${mapped.id}`}「${asString(mapped.title) ?? ''}」状态 ${asString(
+        mapped.status
+      ) ?? '未知'}。`
+    };
+  })
+);
 
-      return okResult(
-        {
-          items,
-          page,
-          degraded: true,
-          source: {
-            strategy: 'projects+project-detail',
-            projectsScanned: scan.projectsScanned,
-            projectsSkipped: scan.projectsSkipped,
-            projectsTruncated: scan.truncated
-          },
-          hint:
-            '建议后端新增 GET /api/me/tasks?status=&projectId=&limit=&offset=，由服务端直接按责任人聚合，避免 MCP 侧 N+1 查询。'
-        },
-        text
+/* ---------- 4-7. 项目 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_projects',
+  {
+    title: '查询项目列表',
+    description: '按状态与关键字分页查询当前令牌可见的项目（只读）。',
+    inputSchema: {
+      status: z.string().max(30).optional().describe('项目状态，如 in_progress/completed/all'),
+      q: z.string().max(100).optional().describe('项目名称/编号关键字'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询项目列表' }
+  },
+  defineTool('list_projects', 'projects:read', async (args) => {
+    const raw = await pms.get(
+      `/api/projects${queryString({ status: asString(args.status) ?? 'all', q: asString(args.q) ?? '' })}`,
+      'list_projects'
+    );
+    let items = listFrom(raw, ['projects', 'items']);
+    const q = (asString(args.q) ?? '').toLowerCase();
+    if (q) {
+      items = items.filter((item) =>
+        [asString(item.name), asString(item.code), asString(item.owner)].filter(Boolean).join(' ').toLowerCase().includes(q)
       );
-    })
+    }
+    const { size, page, offset } = pageArgs(args);
+    const total = items.length;
+    items = items.slice(offset, offset + size);
+    const mapped = items.map((item) =>
+      pick(item, ['id', 'code', 'name', 'status', 'subState', 'progress', 'owner', 'priority', 'startDate', 'endDate', 'departmentId', 'health', 'updatedAt'])
+    );
+    return {
+      data: { items: mapped, page: pageOf(total, size, page) },
+      text: mapped.length
+        ? `共 ${total} 个项目，返回 ${mapped.length} 个：\n${mapped
+            .map((item) => `- #${item.id} ${item.code ?? ''} ${item.name ?? ''}（${item.status ?? ''}，${item.progress ?? 0}%）`)
+            .join('\n')}`
+        : '没有符合条件的项目。'
+    };
+  })
 );
 
 server.registerTool(
@@ -381,7 +667,7 @@ server.registerTool(
   {
     title: '读取项目详情摘要',
     description:
-      '读取项目状态、健康度、进度、任务统计、锁定原因与活动变更，只返回任务预览，避免把整棵任务树塞进上下文。需要完整任务列表时调用 list_project_tasks。',
+      '读取项目状态、健康度、进度、任务统计、锁定原因与审批中变更，只返回任务预览，避免整棵任务树进入上下文。',
     inputSchema: {
       projectId: z.number().int().positive().describe('项目 ID'),
       includeTaskPreview: z.boolean().default(true).describe('是否返回任务预览'),
@@ -389,143 +675,826 @@ server.registerTool(
     },
     annotations: { ...READ_ONLY, title: '读取项目详情摘要' }
   },
-  async (args) =>
-    guarded(async () => {
-      const raw = asRecord(await pms.get(`/api/projects/${args.projectId}?full=1`, 'get_project'));
-      const project = asRecord(raw.project);
-      if (!isRecord(raw.project)) {
-        return okResult({ project: null }, '未找到项目。');
-      }
-
-      const flattened: JsonRecord[] = [];
-      flattenTaskTree(project.tasks, flattened);
-      const today = todayLocal();
-      const preview = flattened
-        .map((task) => toTaskLite(task, project, today))
-        .slice(0, args.taskPreviewLimit);
-
-      const summary = pick(project, [
-        'id',
-        'code',
-        'name',
-        'status',
-        'subState',
-        'subStateLabel',
-        'progress',
-        'taskStats',
-        'owner',
-        'priority',
-        'startDate',
-        'endDate',
-        'daysLeft',
-        'description',
-        'goal',
-        'requirementId',
-        'requirementCode',
-        'requirementTitle',
-        'isLocked',
-        'structureLocked',
-        'lockHint',
-        'nextStatuses',
-        'reviewRequiredStatuses',
-        'updatedAt'
-      ]);
-      const health = asRecord(project.health);
-      summary.healthKey = asString(health.key);
-      summary.healthLabel = asString(health.label);
-
-      const startupSource = asRecordOrNull(raw.startup) ?? asRecordOrNull(project.startup);
-      const startup = startupSource
-        ? pick(startupSource, [
-            'active',
-            'round',
-            'total',
-            'confirmed',
-            'pending',
-            'rejected',
-            'cancelled',
-            'pendingNames',
-            'initiator',
-            'waitingSince',
-            'waitingDays',
-            'myInvite'
-          ])
-        : null;
-      const activeChangeSource = asRecordOrNull(project.activeChange);
-      const activeChange = activeChangeSource
-        ? pick(activeChangeSource, ['id', 'code', 'status', 'applicant', 'createdAt', 'nodeCount', 'decidedCount'])
-        : null;
-      const pendingChanges = asArray(raw.changes)
-        .filter(isRecord)
-        .filter((change) => asString(change.status) === 'reviewing')
-        .map((change) => ({
-          changeId: asNumber(change.id),
-          code: asString(change.code),
-          status: asString(change.status),
-          reason: asString(change.reason),
-          applicant: asString(change.applicant),
-          createdAt: asString(change.createdAt),
-          itemCount: asArray(change.items).length,
-          items: asArray(change.items).filter(isRecord).map((item) => pick(item, ['id', 'type', 'summary'])),
-          nodes: asArray(change.nodes).filter(isRecord).map((node) => ({
-            id: asNumber(node.id),
-            sequence: asNumber(node.sequence),
-            roleKey: asString(node.roleKey),
-            roleLabel: asString(node.roleLabel),
-            reviewers: namesOf(node.reviewers),
-            decision: asString(node.decision),
-            decidedBy: asString(node.decidedBy),
-            decidedAt: asString(node.decidedAt),
-            comment: asString(node.comment)
-          }))
-        }));
-
-      const totalNodes = flattened.length;
-      const previewItems = args.includeTaskPreview ? preview : [];
-      const text =
-        `${asString(summary.name) ?? '项目'}（${asString(summary.code) ?? ''}）` +
-        `状态 ${asString(summary.status) ?? '未知'}，进度 ${String(summary.progress ?? 0)}%，` +
-        `健康度 ${asString(summary.healthLabel) ?? asString(summary.healthKey) ?? '未知'}。` +
-        (summary.isLocked ? `当前锁定：${asString(summary.lockHint) ?? ''}` : '') +
-        (pendingChanges.length ? ` 变更审批中：${pendingChanges.map((change) => change.code ?? '').join('、')}` : '') +
-        (startup && startup.active === true ? ' 处于启动确认流程中。' : '');
-
-      return okResult(
-        {
-          project: summary,
-          taskTree: { totalNodes, previewCount: previewItems.length, truncated: totalNodes > previewItems.length },
-          taskPreview: previewItems,
-          startup,
-          activeChange,
-          pendingChanges,
-          changeRoles: asArray(raw.changeRoles)
-            .filter(isRecord)
-            .map((role) => ({
-              roleKey: asString(role.key),
-              roleLabel: asString(role.label),
-              nodeType: asString(role.nodeType),
-              sequence: asNumber(role.sequence),
-              defaultReviewers: namesOf(role.defaultReviewers),
-              candidateNames: namesOf(role.candidates)
-            })),
-          links: {
-            taskListTool: 'list_project_tasks',
-            issueListTool: 'list_issues',
-            changeDecideTool: 'decide_project_change'
-          },
-          hint: '项目详情不含完整任务树；审批节点 ID 取自 pendingChanges.nodes。'
-        },
-        text
-      );
-    })
+  defineLegacyTool('get_project', 'projects:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/projects/${Number(args.projectId)}?full=1`, 'get_project'));
+    const project = asRecord(raw.project);
+    if (!isRecord(raw.project)) return { data: { project: null }, text: '未找到项目。' };
+    const flattened: JsonRecord[] = [];
+    flattenTaskTree(project.tasks, flattened);
+    const today = todayLocal();
+    const preview = flattened.map((task) => toTaskLite(task, project, today)).slice(0, Number(args.taskPreviewLimit) || 8);
+    const summary = pick(project, [
+      'id',
+      'code',
+      'name',
+      'status',
+      'subState',
+      'subStateLabel',
+      'progress',
+      'taskStats',
+      'owner',
+      'priority',
+      'startDate',
+      'endDate',
+      'daysLeft',
+      'description',
+      'goal',
+      'requirementId',
+      'requirementCode',
+      'isLocked',
+      'structureLocked',
+      'lockHint',
+      'nextStatuses',
+      'updatedAt'
+    ]);
+    const health = asRecord(project.health);
+    summary.healthKey = asString(health.key);
+    summary.healthLabel = asString(health.label);
+    const pendingChanges = asArray(raw.changes)
+      .filter(isRecord)
+      .filter((change) => asString(change.status) === 'reviewing')
+      .map((change) => pick(change, ['id', 'code', 'status', 'reason', 'applicant', 'createdAt']));
+    const totalNodes = flattened.length;
+    return {
+      data: {
+        project: summary,
+        taskTree: { totalNodes, previewCount: args.includeTaskPreview === false ? 0 : preview.length, truncated: totalNodes > preview.length },
+        taskPreview: args.includeTaskPreview === false ? [] : preview,
+        startup: asRecordOrNull(raw.startup) ?? asRecordOrNull(project.startup),
+        activeChange: asRecordOrNull(project.activeChange),
+        pendingChanges
+      },
+      text:
+        `${asString(summary.name) ?? '项目'}（${asString(summary.code) ?? ''}）状态 ${asString(summary.status) ?? '未知'}，` +
+        `进度 ${String(summary.progress ?? 0)}%，健康度 ${asString(summary.healthLabel) ?? asString(summary.healthKey) ?? '未知'}。`
+    };
+  })
 );
 
+if (config.toolsV2) server.registerTool(
+  'get_project_summary',
+  {
+    title: '读取项目概览',
+    description: '读取项目概览页模型：项目头、健康/进度摘要、交付判定、下一步动作与能力开关（只读）。',
+    inputSchema: { projectId: z.number().int().positive().describe('项目 ID') },
+    annotations: { ...READ_ONLY, title: '读取项目概览' }
+  },
+  defineTool('get_project_summary', 'projects:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/projects/${Number(args.projectId)}/overview`, 'get_project_summary'));
+    const project = asRecord(raw.project);
+    return {
+      data: {
+        project: pick(project, ['id', 'code', 'name', 'status', 'progress', 'owner', 'priority', 'startDate', 'endDate', 'updatedAt']),
+        summary: raw.summary ?? null,
+        verdict: raw.verdict ?? null,
+        capabilities: raw.capabilities ?? null
+      },
+      text: `${asString(project.name) ?? '项目'}（${asString(project.code) ?? ''}）状态 ${asString(project.status) ?? '未知'}，进度 ${
+        project.progress ?? 0
+      }%。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_project_next_actions',
+  {
+    title: '读取项目下一步动作',
+    description: '返回项目概览里的 nextActions（含准入条件与链接），用于判断当前可以推进的动作（只读）。',
+    inputSchema: { projectId: z.number().int().positive().describe('项目 ID') },
+    annotations: { ...READ_ONLY, title: '读取项目下一步动作' }
+  },
+  defineTool('get_project_next_actions', 'projects:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/projects/${Number(args.projectId)}/overview`, 'get_project_next_actions'));
+    const actions = asArray(raw.nextActions).filter(isRecord);
+    return {
+      data: { nextActions: actions, capabilities: raw.capabilities ?? null },
+      text: actions.length
+        ? `下一步动作 ${actions.length} 项：\n${actions
+            .map((item) => `- ${asString(item.label) ?? asString(item.title) ?? asString(item.key) ?? ''}`)
+            .join('\n')}`
+        : '当前没有可执行的下一步动作。'
+    };
+  })
+);
+
+/* ---------- 8-9. 任务 ---------- */
+
 server.registerTool(
+  'list_my_tasks',
+  {
+    title: '查询我的任务',
+    description:
+      '按当前用户聚合可见项目里的叶子任务，默认只返回未完成项，可按项目、逾期过滤。后端无「我的任务」聚合接口，返回 degraded=true。',
+    inputSchema: {
+      projectId: z.number().int().positive().optional().describe('只查某个项目下的任务'),
+      includeCompleted: z.boolean().default(false).describe('是否包含已完成（100%）任务'),
+      overdueOnly: z.boolean().default(false).describe('仅返回已逾期且未完成的任务'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询我的任务' }
+  },
+  defineLegacyTool('list_my_tasks', 'tasks:read', async (args, ctx) => {
+    const projectsRaw = asRecord(await pms.get(`/api/projects${queryString({ status: 'all' })}`, 'list_my_tasks'));
+    let projects = listFrom(projectsRaw, ['projects', 'items']);
+    if (args.projectId !== undefined) {
+      projects = projects.filter((project) => asNumber(project.id) === Number(args.projectId));
+    }
+    const truncated = projects.length > 40;
+    projects = projects.slice(0, 40);
+    const today = todayLocal();
+    const tasks: TaskLite[] = [];
+    let projectsSkipped = 0;
+    for (let index = 0; index < projects.length; index += 4) {
+      const batch = projects.slice(index, index + 4);
+      await Promise.all(
+        batch.map(async (project) => {
+          const projectId = asNumber(project.id);
+          if (projectId === null) {
+            projectsSkipped += 1;
+            return;
+          }
+          try {
+            const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, 'list_my_tasks'));
+            const detail = asRecord(detailRaw.project);
+            const flattened: JsonRecord[] = [];
+            flattenTaskTree(detail.tasks, flattened);
+            for (const task of flattened) {
+              if (task.isLeaf === false) continue;
+              if (!nameList(task).includes(ctx.identity.name)) continue;
+              tasks.push(toTaskLite(task, detail, today));
+            }
+          } catch {
+            projectsSkipped += 1;
+          }
+        })
+      );
+    }
+    let filtered = tasks;
+    if (args.includeCompleted !== true) filtered = filtered.filter((task) => task.status !== 'done');
+    if (args.overdueOnly === true) filtered = filtered.filter((task) => task.overdue);
+    filtered.sort((left, right) => {
+      const leftDue = left.dueDate ?? '9999-12-31';
+      const rightDue = right.dueDate ?? '9999-12-31';
+      return leftDue.localeCompare(rightDue) || priorityRank(left.priority) - priorityRank(right.priority);
+    });
+    const { size, page, offset } = pageArgs(args);
+    const total = filtered.length;
+    const items = filtered.slice(offset, offset + size);
+    return {
+      data: {
+        items,
+        page: pageOf(total, size, page),
+        degraded: true,
+        source: { strategy: 'projects+project-detail', projectsScanned: projects.length, projectsSkipped, projectsTruncated: truncated }
+      },
+      text: items.length ? `共 ${total} 个任务，返回 ${items.length} 个：\n${items.map(humanTaskLine).join('\n')}` : '当前没有符合条件的任务。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_task',
+  {
+    title: '读取任务详情',
+    description: '读取任务字段、剩余工作、责任人、阻塞与所属项目摘要（只读）。',
+    inputSchema: { taskId: z.number().int().positive().describe('任务 ID') },
+    annotations: { ...READ_ONLY, title: '读取任务详情' }
+  },
+  defineTool('get_task', 'tasks:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'get_task'));
+    const task = asRecord(raw.task);
+    return {
+      data: {
+        task: pick(task, [
+          'id',
+          'projectId',
+          'title',
+          'description',
+          'status',
+          'progress',
+          'remainingHours',
+          'estimateDays',
+          'bacHours',
+          'assignee',
+          'assignees',
+          'priority',
+          'startDate',
+          'dueDate',
+          'blocked',
+          'blocker',
+          'parentId',
+          'updatedAt'
+        ]),
+        project: asRecordOrNull(raw.project)
+      },
+      text: `任务 #${task.id ?? args.taskId}「${asString(task.title) ?? ''}」进度 ${task.progress ?? 0}%，剩余 ${
+        task.remainingHours ?? '-'
+      } 小时。`
+    };
+  })
+);
+
+/* ---------- 10-11. Issue ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_issues',
+  {
+    title: '查询 Issue 列表',
+    description: '按状态、严重度、项目分页查询当前令牌可见的 Issue（只读）。',
+    inputSchema: {
+      status: z.string().max(30).optional().describe('状态：open/in_progress/resolved/verified/closed/reopened/active/pendingVerify'),
+      severity: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('严重度'),
+      projectId: z.number().int().positive().optional().describe('项目 ID'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询 Issue 列表' }
+  },
+  defineTool('list_issues', 'issues:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/issues${queryString({
+          status: asString(args.status) ?? 'all',
+          projectId: args.projectId === undefined ? undefined : Number(args.projectId)
+        })}`,
+        'list_issues'
+      )
+    );
+    let items = listFrom(raw, ['issues', 'items']);
+    if (args.severity) items = items.filter((item) => asString(item.severity) === args.severity);
+    const { size, page, offset } = pageArgs(args);
+    const total = items.length;
+    items = items.slice(offset, offset + size);
+    const mapped = items.map((item) =>
+      pick(item, ['id', 'code', 'title', 'type', 'severity', 'status', 'owner', 'reporter', 'verifier', 'dueDate', 'slaStatus', 'isOverdue', 'projectId', 'evidenceCount', 'updatedAt'])
+    );
+    return {
+      data: { items: mapped, page: pageOf(total, size, page), counts: raw.counts ?? null },
+      text: mapped.length
+        ? `共 ${total} 个 Issue，返回 ${mapped.length} 个：\n${mapped
+            .map((item) => `- ${item.code ?? ''} ${item.title ?? ''}（${item.severity ?? ''}/${item.status ?? ''}）`)
+            .join('\n')}`
+        : '没有符合条件的 Issue。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_issue',
+  {
+    title: '读取 Issue 详情',
+    description: '读取 Issue 字段、SLA、验证人、证据列表、可执行动作与链路（只读）。',
+    inputSchema: { issueId: z.number().int().positive().describe('Issue ID') },
+    annotations: { ...READ_ONLY, title: '读取 Issue 详情' }
+  },
+  defineTool('get_issue', 'issues:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/issues/${Number(args.issueId)}`, 'get_issue'));
+    const issue = asRecord(raw.issue);
+    return {
+      data: {
+        issue: pick(issue, [
+          'id',
+          'code',
+          'title',
+          'description',
+          'type',
+          'severity',
+          'status',
+          'owner',
+          'reporter',
+          'verifier',
+          'dueDate',
+          'resolution',
+          'slaStatus',
+          'slaLabel',
+          'isOverdue',
+          'responseDueAt',
+          'resolveDueAt',
+          'evidenceCount',
+          'reopenCount',
+          'projectId',
+          'requirementId',
+          'taskId',
+          'softwareVersionId',
+          'createdAt',
+          'updatedAt'
+        ]),
+        sla: raw.sla ?? null,
+        actions: raw.actions ?? [],
+        evidences: asArray(raw.evidences).filter(isRecord).map((item) => pick(item, ['id', 'kind', 'fileName', 'sizeBytes', 'uploadedBy', 'createdAt'])),
+        links: asRecordOrNull(raw.links)
+      },
+      text: `Issue ${asString(issue.code) ?? ''}「${asString(issue.title) ?? ''}」状态 ${asString(issue.status) ?? '未知'}，严重度 ${
+        asString(issue.severity) ?? ''
+      }，验证人 ${asString(issue.verifier) ?? '未指定'}。`
+    };
+  })
+);
+
+/* ---------- 12-13. 上位机版本 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_software_versions',
+  {
+    title: '查询上位机版本',
+    description: '按上位机或项目分页查询版本台账（只读）；不传 softwareId 时会扫描可见上位机并标注 degraded。',
+    inputSchema: {
+      softwareId: z.number().int().positive().optional().describe('上位机 ID'),
+      projectId: z.number().int().positive().optional().describe('仅返回该项目交付产生的版本'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询上位机版本' }
+  },
+  defineTool('list_software_versions', 'versions:read', async (args) => {
+    const versions: JsonRecord[] = [];
+    let degraded = false;
+    if (args.softwareId !== undefined) {
+      const raw = asRecord(await pms.get(`/api/software/${Number(args.softwareId)}`, 'list_software_versions'));
+      const software = asRecord(raw.software);
+      for (const version of asArray(software.versions)) {
+        if (isRecord(version)) versions.push({ ...version, softwareId: software.id, softwareName: software.name });
+      }
+    } else {
+      const list = asRecord(await pms.get('/api/software', 'list_software_versions'));
+      const softwareList = listFrom(list, ['software', 'items']).slice(0, 20);
+      degraded = listFrom(list, ['software', 'items']).length > softwareList.length;
+      for (const software of softwareList) {
+        const id = asNumber(software.id);
+        if (!id) continue;
+        try {
+          const detail = asRecord(await pms.get(`/api/software/${id}`, 'list_software_versions'));
+          const item = asRecord(detail.software);
+          for (const version of asArray(item.versions)) {
+            if (isRecord(version)) versions.push({ ...version, softwareId: id, softwareName: item.name ?? software.name });
+          }
+        } catch {
+          degraded = true;
+        }
+      }
+    }
+    let filtered = versions;
+    if (args.projectId !== undefined) {
+      filtered = filtered.filter((version) => asNumber(version.projectId) === Number(args.projectId));
+    }
+    const { size, page, offset } = pageArgs(args);
+    const total = filtered.length;
+    const items = filtered.slice(offset, offset + size).map((item) =>
+      pick(item, ['id', 'softwareId', 'softwareName', 'version', 'status', 'reviewStatus', 'projectId', 'notes', 'releasedAt', 'createdAt', 'updatedAt'])
+    );
+    return {
+      data: { items, page: pageOf(total, size, page), degraded },
+      text: items.length
+        ? `共 ${total} 个版本，返回 ${items.length} 个：\n${items
+            .map((item) => `- ${item.softwareName ?? ''} ${item.version ?? ''}（${item.status ?? ''}）`)
+            .join('\n')}`
+        : '没有符合条件的版本。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_software_version',
+  {
+    title: '读取上位机版本详情',
+    description: '读取指定上位机版本的字段、评审状态与制品摘要（只读）。',
+    inputSchema: {
+      softwareId: z.number().int().positive().describe('上位机 ID'),
+      versionId: z.number().int().positive().optional().describe('版本 ID'),
+      version: z.string().max(60).optional().describe('版本号（与 versionId 二选一）')
+    },
+    annotations: { ...READ_ONLY, title: '读取上位机版本详情' }
+  },
+  defineTool('get_software_version', 'versions:read', async (args) => {
+    if (args.versionId === undefined && !args.version) {
+      throw new McpToolError('MCP_VALIDATION_ERROR', '请提供 versionId 或 version', 400);
+    }
+    const raw = asRecord(await pms.get(`/api/software/${Number(args.softwareId)}`, 'get_software_version'));
+    const software = asRecord(raw.software);
+    const version = asArray(software.versions)
+      .filter(isRecord)
+      .find(
+        (item) =>
+          (args.versionId !== undefined && asNumber(item.id) === Number(args.versionId)) ||
+          (args.version !== undefined && asString(item.version) === args.version)
+      );
+    if (!version) throw new McpToolError('MCP_NOT_FOUND', '版本不存在或不可见', 404, 'not_found_or_no_access');
+    return {
+      data: {
+        version: pick(version, ['id', 'version', 'status', 'reviewStatus', 'notes', 'projectId', 'releasedAt', 'createdAt', 'updatedAt']),
+        software: pick(software, ['id', 'code', 'name', 'category', 'status', 'owner'])
+      },
+      text: `${asString(software.name) ?? ''} ${asString(version.version) ?? ''} 状态 ${asString(version.status) ?? '未知'}。`
+    };
+  })
+);
+
+/* ---------- 14-15. 升级发布 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_upgrade_releases',
+  {
+    title: '查询升级发布单',
+    description: '按上位机、状态分页查询升级发布单与通道指针（只读）。',
+    inputSchema: {
+      softwareId: z.number().int().positive().optional().describe('上位机 ID'),
+      status: z.string().max(30).optional().describe('发布状态，如 draft/running/completed/withdrawn'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询升级发布单' }
+  },
+  defineTool('list_upgrade_releases', 'versions:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/upgrade/releases${queryString({
+          softwareId: args.softwareId === undefined ? undefined : Number(args.softwareId),
+          status: asString(args.status) ?? undefined
+        })}`,
+        'list_upgrade_releases'
+      )
+    );
+    let items = listFrom(raw, ['releases', 'items']);
+    if (args.status) items = items.filter((item) => asString(item.status) === args.status);
+    const { size, page, offset } = pageArgs(args);
+    const total = items.length;
+    items = items.slice(offset, offset + size);
+    const mapped = items.map((item) =>
+      pick(item, ['id', 'softwareId', 'softwareName', 'version', 'status', 'channel', 'rolloutPercent', 'plannedAt', 'submittedAt', 'completedAt', 'createdAt'])
+    );
+    return {
+      data: { items: mapped, page: pageOf(total, size, page), channels: raw.channels ?? null },
+      text: mapped.length
+        ? `共 ${total} 个发布单，返回 ${mapped.length} 个：\n${mapped
+            .map((item) => `- #${item.id} ${item.softwareName ?? ''} ${item.version ?? ''}（${item.status ?? ''}）`)
+            .join('\n')}`
+        : '没有符合条件的发布单。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_upgrade_release',
+  {
+    title: '读取升级发布单详情',
+    description: '读取发布单状态、灰度、审批实例、制品与设备覆盖摘要（只读）。',
+    inputSchema: { releaseId: z.number().int().positive().describe('发布单 ID') },
+    annotations: { ...READ_ONLY, title: '读取升级发布单详情' }
+  },
+  defineTool('get_upgrade_release', 'versions:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/upgrade/releases/${Number(args.releaseId)}`, 'get_upgrade_release'));
+    const release = asRecord(raw.release);
+    return {
+      data: {
+        release: pick(release, ['id', 'softwareId', 'softwareName', 'version', 'status', 'channel', 'rolloutPercent', 'plannedAt', 'submittedAt', 'completedAt', 'updatedAt']),
+        approval: raw.approval ?? null,
+        artifact: raw.artifact ?? null,
+        coverage: raw.coverage ?? null
+      },
+      text: `发布单 #${release.id ?? args.releaseId} ${asString(release.softwareName) ?? ''} ${asString(release.version) ?? ''} 状态 ${
+        asString(release.status) ?? '未知'
+      }。`
+    };
+  })
+);
+
+/* ---------- 16. 链路 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'get_entity_links',
+  {
+    title: '读取实体链路',
+    description: '读取需求/项目/问题/版本等实体之间的关联链路，用于从任一实体下钻（只读）。',
+    inputSchema: {
+      entityType: z.enum(['requirement', 'project', 'issue', 'software', 'software_version', 'task']).describe('实体类型'),
+      entityId: z.number().int().positive().describe('实体 ID')
+    },
+    annotations: { ...READ_ONLY, title: '读取实体链路' }
+  },
+  defineTool('get_entity_links', 'links:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(`/api/entities/${args.entityType}/${Number(args.entityId)}/links`, 'get_entity_links')
+    );
+    const links = asArray(raw.links ?? raw.items).filter(isRecord);
+    return {
+      data: { links, entity: asRecordOrNull(raw.entity) },
+      text: links.length
+        ? `关联链路 ${links.length} 条：\n${links
+            .map((item) => `- ${asString(item.type) ?? asString(item.entityType) ?? ''} #${item.id ?? item.entityId ?? ''}`)
+            .join('\n')}`
+        : '该实体暂无关联链路。'
+    };
+  })
+);
+
+/* ---------- 17. 部门看板 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'get_department_board',
+  {
+    title: '读取部门看板',
+    description: '读取部门项目看板与问题构成（活跃/待验证/已验证/逾期）；仅令牌数据范围覆盖的部门可见（只读）。',
+    inputSchema: {
+      departmentId: z.number().int().positive().optional().describe('部门 ID；缺省取当前用户可见的第一个部门')
+    },
+    annotations: { ...READ_ONLY, title: '读取部门看板' }
+  },
+  defineTool('get_department_board', 'board:read', async (args) => {
+    let departmentId = args.departmentId === undefined ? null : Number(args.departmentId);
+    if (!departmentId) {
+      const raw = asRecord(await pms.get('/api/departments', 'get_department_board'));
+      const departments = asArray(raw.departments ?? raw.items).filter(isRecord);
+      const first = departments[0];
+      departmentId = asNumber(first?.id);
+    }
+    if (!departmentId) throw new McpToolError('MCP_NOT_FOUND', '没有可见的部门', 404, 'not_found_or_no_access');
+    const raw = asRecord(await pms.get(`/api/board/departments/${departmentId}`, 'get_department_board'));
+    return {
+      data: {
+        departmentId,
+        metrics: raw.metrics ?? null,
+        projects: asArray(raw.projects).filter(isRecord).map((item) =>
+          pick(item, ['id', 'code', 'name', 'status', 'progress', 'health', 'issue'])
+        )
+      },
+      text: `部门 #${departmentId} 看板：项目 ${asArray(raw.projects).length} 个。`
+    };
+  })
+);
+
+/* ---------- 18-19. 周报 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'list_weekly_reports',
+  {
+    title: '查询项目周报',
+    description: '按项目与周期分页查询周报/双周报状态（只读）。',
+    inputSchema: {
+      projectId: z.number().int().positive().optional().describe('项目 ID'),
+      ...PAGING
+    },
+    annotations: { ...READ_ONLY, title: '查询项目周报' }
+  },
+  defineTool('list_weekly_reports', 'weekly:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/weekly-reports${queryString({ projectId: args.projectId === undefined ? undefined : Number(args.projectId) })}`,
+        'list_weekly_reports'
+      )
+    );
+    let items = listFrom(raw, ['reports', 'items', 'weeklyReports']);
+    const { size, page, offset } = pageArgs(args);
+    const total = items.length;
+    items = items.slice(offset, offset + size);
+    const mapped = items.map((item) =>
+      pick(item, ['id', 'projectId', 'projectName', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
+    );
+    return {
+      data: { items: mapped, page: pageOf(total, size, page) },
+      text: mapped.length
+        ? `共 ${total} 份周报，返回 ${mapped.length} 份：\n${mapped
+            .map((item) => `- #${item.id} ${item.projectName ?? ''} ${item.periodStart ?? ''}~${item.periodEnd ?? ''}（${item.status ?? ''}）`)
+            .join('\n')}`
+        : '没有符合条件的周报。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_weekly_report',
+  {
+    title: '读取周报详情',
+    description: '读取周报分节内容、确认状态与异议（只读）。',
+    inputSchema: { reportId: z.number().int().positive().describe('周报 ID') },
+    annotations: { ...READ_ONLY, title: '读取周报详情' }
+  },
+  defineTool('get_weekly_report', 'weekly:read', async (args) => {
+    const raw = asRecord(await pms.get(`/api/weekly-reports/${Number(args.reportId)}`, 'get_weekly_report'));
+    const report = asRecord(raw.report ?? raw);
+    return {
+      data: {
+        report: pick(report, ['id', 'projectId', 'periodStart', 'periodEnd', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
+        sections: raw.sections ?? null,
+        objections: raw.objections ?? null,
+        confirmations: raw.confirmations ?? null
+      },
+      text: `周报 #${report.id ?? args.reportId} 状态 ${asString(report.status) ?? '未知'}。`
+    };
+  })
+);
+
+/* ---------- 20-26. 写工具 ---------- */
+
+if (config.toolsV2) server.registerTool(
+  'create_requirement_draft',
+  {
+    title: '创建需求草稿',
+    description: '以当前用户为提出人创建需求草稿（不提交评审）。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      title: z.string().min(2).max(120).describe('需求标题'),
+      description: z.string().max(4000).default('').describe('需求描述'),
+      category: z.string().max(30).optional().describe('需求类别'),
+      priority: z.enum(['P0', 'P1', 'P2', 'P3']).default('P2').describe('优先级'),
+      expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
+      businessValue: z.string().max(2000).optional().describe('业务价值'),
+      acceptanceCriteria: z.string().max(2000).optional().describe('验收标准'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '创建需求草稿' }
+  },
+  defineTool('create_requirement_draft', 'requirements:write', async (args) => {
+    // draft:true 只暂存草稿，不发起评审（服务端据此跳过评审链与完整性校验）
+    const body: JsonRecord = {
+      title: args.title,
+      description: args.description ?? '',
+      priority: args.priority,
+      draft: true
+    };
+    for (const key of ['category', 'expectedDate', 'businessValue', 'acceptanceCriteria']) {
+      if (args[key] !== undefined) body[key] = args[key];
+    }
+    const raw = asRecord(
+      await writeRequest(args, { tool: 'create_requirement_draft', scope: 'requirements:write', method: 'POST', path: '/api/requirements', body })
+    );
+    const requirement = asRecord(raw.requirement);
+    return {
+      data: { requirement: pick(requirement, ['id', 'code', 'title', 'status', 'priority', 'proposer', 'createdAt', 'updatedAt']) },
+      text: `已创建需求草稿 ${asString(requirement.code) ?? ''}「${asString(requirement.title) ?? args.title}」。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'update_requirement_draft',
+  {
+    title: '更新需求草稿',
+    description: '仅更新 draft 状态的需求正文；需 confirm=true、expectedUpdatedAt 与 Idempotency-Key。',
+    inputSchema: {
+      requirementId: z.number().int().positive().describe('需求 ID'),
+      title: z.string().min(2).max(120).optional().describe('标题'),
+      description: z.string().max(4000).optional().describe('描述'),
+      category: z.string().max(30).optional().describe('类别'),
+      priority: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('优先级'),
+      expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
+      businessValue: z.string().max(2000).optional().describe('业务价值'),
+      acceptanceCriteria: z.string().max(2000).optional().describe('验收标准'),
+      expectedUpdatedAt: z
+        .string()
+        .min(10)
+        .optional()
+        .describe('读取到的 updatedAt（乐观锁，必填；缺失返回 MCP_VALIDATION_ERROR）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '更新需求草稿' }
+  },
+  defineTool('update_requirement_draft', 'requirements:write', async (args) => {
+    const current = asRecord(
+      await pms.get(`/api/requirements/${Number(args.requirementId)}`, 'update_requirement_draft')
+    );
+    const requirement = asRecord(current.requirement ?? current);
+    if (asString(requirement.status) !== 'draft') {
+      throw new McpToolError('MCP_CONFLICT', '只能更新草稿状态的需求；已提交评审的需求请走变更流程', 409, 'conflict');
+    }
+    const changed = ['title', 'description', 'category', 'priority', 'businessValue', 'acceptanceCriteria', 'expectedDate'].filter(
+      (key) => args[key] !== undefined
+    );
+    if (!changed.length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
+    // PATCH /api/requirements/:id 要求提交完整字段，这里以当前草稿为底再覆盖改动项
+    const body: JsonRecord = {
+      title: asString(requirement.title) ?? '',
+      description: asString(requirement.description) ?? '',
+      category: asString(requirement.category) ?? '',
+      priority: asString(requirement.priority) ?? 'P2',
+      businessValue: asString(requirement.businessValue) ?? '',
+      acceptanceCriteria: asString(requirement.acceptanceCriteria) ?? ''
+    };
+    if (asString(requirement.expectedDate)) body.expectedDate = asString(requirement.expectedDate);
+    for (const key of changed) body[key] = args[key];
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'update_requirement_draft',
+        scope: 'requirements:write',
+        method: 'PATCH',
+        path: `/api/requirements/${Number(args.requirementId)}`,
+        body,
+        requireVersion: true,
+        expectedUpdatedAt: asString(args.expectedUpdatedAt) ?? ''
+      })
+    );
+    const updated = asRecord(raw.requirement ?? raw);
+    return {
+      data: { requirement: pick(updated, ['id', 'code', 'title', 'status', 'updatedAt']), expectedUpdatedAt: updated.updatedAt ?? null },
+      text: `需求草稿 ${asString(updated.code) ?? `#${args.requirementId}`} 已更新。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'update_task_progress',
+  {
+    title: '更新任务进度',
+    description:
+      '写任务剩余工作与状态（待开始/进行中/阻塞），复用服务端进度重算；不能写 0 剩余或完成态。需 confirm=true、expectedUpdatedAt 与 Idempotency-Key。',
+    inputSchema: {
+      taskId: z.number().int().positive().describe('任务 ID'),
+      remainingHours: z.number().min(0).max(10000).optional().describe('剩余工作小时，必须 > 0（0 会被拒绝）'),
+      status: z.enum(['todo', 'in_progress', 'blocked', 'done']).optional().describe('任务状态（done 会被拒绝，完成需走验收）'),
+      note: z.string().max(200).optional().describe('备注/阻塞原因'),
+      expectedUpdatedAt: z
+        .string()
+        .min(10)
+        .optional()
+        .describe('读取到的 updatedAt（乐观锁，必填；缺失返回 MCP_VALIDATION_ERROR）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '更新任务进度' }
+  },
+  defineTool('update_task_progress', 'tasks:write', async (args) => {
+    if (args.status === 'done') {
+      throw new McpToolError('MCP_ACTION_FORBIDDEN', 'MCP 不能把任务写为完成，请走完成申请与验收', 400, 'action_forbidden');
+    }
+    if (args.remainingHours !== undefined && Number(args.remainingHours) <= 0) {
+      throw new McpToolError('MCP_ACTION_FORBIDDEN', 'MCP 不能把任务写为 0 剩余，请走完成申请与验收', 400, 'action_forbidden');
+    }
+    const current = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'update_task_progress'));
+    const task = asRecord(current.task);
+    const body: JsonRecord = {};
+    if (args.remainingHours !== undefined) body.remainingHours = args.remainingHours;
+    if (args.status !== undefined) body.status = args.status;
+    if (args.note !== undefined) body.note = args.note;
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'update_task_progress',
+        scope: 'tasks:write',
+        method: 'PATCH',
+        path: `/api/tasks/${Number(args.taskId)}/progress`,
+        body,
+        requireVersion: true,
+        expectedUpdatedAt: asString(args.expectedUpdatedAt) ?? ''
+      })
+    );
+    const updated = asRecord(raw.task);
+    return {
+      data: { task: pick(updated, ['id', 'title', 'status', 'progress', 'remainingHours', 'blocked', 'updatedAt']) },
+      text: `任务「${asString(task.title) ?? `#${args.taskId}`}」已更新：剩余 ${updated.remainingHours ?? '-'} 小时，状态 ${
+        asString(updated.status) ?? '-'
+      }。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
   'create_issue',
   {
     title: '登记 Issue',
     description:
-      '在当前用户可见的项目下登记风险/缺陷/阻塞/外部依赖。提出人固定为当前用户，负责人默认也是当前用户。',
+      '在当前用户可见项目下登记风险/缺陷/阻塞/依赖。提出人固定为当前用户；负责人默认当前用户。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      title: z.string().min(2).max(120).describe('Issue 标题'),
+      description: z.string().min(1).max(2000).describe('问题描述与影响'),
+      type: z.enum(['risk', 'bug', 'blocker', 'dependency']).default('risk').describe('Issue 类型'),
+      severity: z.enum(['P0', 'P1', 'P2', 'P3']).default('P1').describe('优先级'),
+      projectId: z.number().int().positive().optional().describe('关联项目 ID'),
+      owner: z.string().min(1).optional().describe('负责人姓名，默认当前用户'),
+      verifier: z.string().min(1).optional().describe('验证人姓名，默认项目测试负责人'),
+      requirementId: z.number().int().positive().optional().describe('关联需求 ID'),
+      taskId: z.number().int().positive().optional().describe('关联任务 ID'),
+      softwareVersionId: z.number().int().positive().optional().describe('关联上位机版本 ID'),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('目标解决日期 YYYY-MM-DD'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '登记 Issue' }
+  },
+  defineTool('create_issue', 'issues:write', async (args) => {
+    const body: JsonRecord = {
+      title: args.title,
+      description: args.description,
+      type: args.type,
+      severity: args.severity
+    };
+    for (const key of ['projectId', 'owner', 'verifier', 'requirementId', 'taskId', 'softwareVersionId', 'dueDate']) {
+      if (args[key] !== undefined) body[key] = args[key];
+    }
+    const raw = asRecord(
+      await writeRequest(args, { tool: 'create_issue', scope: 'issues:write', method: 'POST', path: '/api/issues', body })
+    );
+    const issue = asRecord(raw.issue);
+    return {
+      data: {
+        issue: pick(issue, ['id', 'code', 'title', 'type', 'severity', 'status', 'owner', 'reporter', 'verifier', 'projectId', 'dueDate', 'createdAt', 'updatedAt'])
+      },
+      text: `已登记 Issue ${asString(issue.code) ?? ''}「${asString(issue.title) ?? args.title}」，当前状态 ${asString(issue.status) ?? 'open'}。`
+    };
+  })
+);
+
+/*
+ * V2 关闭时保留 create_issue 的旧行为：不要求 confirm/幂等，响应仍是 {ok:true, issue}。
+ * 这样 PMS_MCP_TOOLS_V2=0 可整体回滚到 4 工具，不影响既有 Agent。
+ */
+if (!config.toolsV2) server.registerTool(
+  'create_issue',
+  {
+    title: '登记 Issue',
+    description: '在当前用户可见的项目下登记风险/缺陷/阻塞/外部依赖。提出人固定为当前用户，负责人默认也是当前用户。',
     inputSchema: {
       title: z.string().min(2).max(120).describe('Issue 标题'),
       description: z.string().max(2000).default('').describe('问题描述与影响'),
@@ -533,55 +1502,163 @@ server.registerTool(
       severity: z.enum(['P0', 'P1', 'P2', 'P3']).default('P1').describe('优先级'),
       projectId: z.number().int().positive().optional().describe('关联项目 ID（可选）'),
       owner: z.string().min(1).optional().describe('负责人姓名，默认当前用户'),
-      dueDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional()
-        .describe('目标解决日期 YYYY-MM-DD')
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('目标解决日期 YYYY-MM-DD')
     },
     annotations: { ...WRITE, title: '登记 Issue' }
   },
-  async (args) =>
-    guarded(async () => {
-      const body: JsonRecord = {
-        title: args.title,
-        description: args.description,
-        type: args.type,
-        severity: args.severity
-      };
-      if (args.projectId !== undefined) body.projectId = args.projectId;
-      if (args.owner !== undefined) body.owner = args.owner;
-      if (args.dueDate !== undefined) body.dueDate = args.dueDate;
-
-      const raw = asRecord(await pms.post('/api/issues', body, 'create_issue'));
-      const issue = asRecord(raw.issue);
-      const data: JsonRecord = {
-        issue: pick(issue, [
-          'id',
-          'code',
-          'title',
-          'type',
-          'severity',
-          'status',
-          'owner',
-          'reporter',
-          'projectId',
-          'projectName',
-          'dueDate',
-          'createdAt'
-        ])
-      };
-      const code = asString(issue.code) ?? '';
-      const title = asString(issue.title) ?? args.title;
-      const status = asString(issue.status) ?? 'open';
-      return okResult(data, `已登记 Issue ${code}「${title}」，当前状态 ${status}。`);
-    })
+  defineLegacyTool('create_issue', null, async (args) => {
+    const body: JsonRecord = {
+      title: args.title,
+      description: args.description,
+      type: args.type,
+      severity: args.severity
+    };
+    if (args.projectId !== undefined) body.projectId = args.projectId;
+    if (args.owner !== undefined) body.owner = args.owner;
+    if (args.dueDate !== undefined) body.dueDate = args.dueDate;
+    const raw = asRecord(await pms.post('/api/issues', body, 'create_issue'));
+    const issue = asRecord(raw.issue);
+    return {
+      data: {
+        issue: pick(issue, ['id', 'code', 'title', 'type', 'severity', 'status', 'owner', 'reporter', 'projectId', 'projectName', 'dueDate', 'createdAt'])
+      },
+      text: `已登记 Issue ${asString(issue.code) ?? ''}「${asString(issue.title) ?? args.title}」，当前状态 ${
+        asString(issue.status) ?? 'open'
+      }。`
+    };
+  })
 );
+
+if (config.toolsV2) server.registerTool(
+  'update_issue',
+  {
+    title: '更新 Issue 信息',
+    description:
+      '只更新 Issue 标题/描述/类型/严重度/负责人/目标日期，不能修改状态。需 confirm=true、expectedUpdatedAt 与 Idempotency-Key。',
+    inputSchema: {
+      issueId: z.number().int().positive().describe('Issue ID'),
+      title: z.string().min(2).max(120).optional().describe('标题'),
+      description: z.string().max(2000).optional().describe('描述'),
+      type: z.enum(['risk', 'bug', 'blocker', 'dependency']).optional().describe('类型'),
+      severity: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('严重度'),
+      owner: z.string().min(1).optional().describe('负责人'),
+      verifier: z.string().min(1).optional().describe('验证人'),
+      requirementId: z.number().int().positive().optional().describe('关联需求 ID'),
+      taskId: z.number().int().positive().optional().describe('关联任务 ID'),
+      softwareVersionId: z.number().int().positive().optional().describe('关联上位机版本 ID'),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('目标解决日期'),
+      expectedUpdatedAt: z
+        .string()
+        .min(10)
+        .optional()
+        .describe('读取到的 updatedAt（乐观锁，必填；缺失返回 MCP_VALIDATION_ERROR）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '更新 Issue 信息' }
+  },
+  defineTool('update_issue', 'issues:write', async (args) => {
+    const body: JsonRecord = {};
+    for (const key of ['title', 'description', 'type', 'severity', 'owner', 'verifier', 'requirementId', 'taskId', 'softwareVersionId', 'dueDate']) {
+      if (args[key] !== undefined) body[key] = args[key];
+    }
+    if (!Object.keys(body).length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'update_issue',
+        scope: 'issues:write',
+        method: 'PATCH',
+        path: `/api/issues/${Number(args.issueId)}`,
+        body,
+        requireVersion: true,
+        expectedUpdatedAt: asString(args.expectedUpdatedAt) ?? ''
+      })
+    );
+    const issue = asRecord(raw.issue);
+    return {
+      data: { issue: pick(issue, ['id', 'code', 'title', 'type', 'severity', 'status', 'owner', 'verifier', 'dueDate', 'updatedAt']) },
+      text: `Issue ${asString(issue.code) ?? `#${args.issueId}`} 信息已更新（状态保持 ${asString(issue.status) ?? '-'}）。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'comment_issue',
+  {
+    title: '评论 Issue',
+    description: '在 Issue 下追加评论（@ 提及由后端解析），不能改状态。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      issueId: z.number().int().positive().describe('Issue ID'),
+      content: z.string().min(1).max(500).describe('评论正文（1–500 字）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '评论 Issue' }
+  },
+  defineTool('comment_issue', 'issues:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'comment_issue',
+        scope: 'issues:write',
+        method: 'POST',
+        path: `/api/issues/${Number(args.issueId)}/notes`,
+        body: { content: args.content }
+      })
+    );
+    return {
+      data: { note: asRecordOrNull(raw.note), issueId: args.issueId },
+      text: `已在 Issue #${args.issueId} 下追加评论。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'verify_issue',
+  {
+    title: '验证 Issue',
+    description:
+      '以当前令牌身份对 resolved Issue 执行验证通过（不能验证自己负责的 Issue）。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      issueId: z.number().int().positive().describe('Issue ID'),
+      note: z.string().max(500).optional().describe('验证说明'),
+      expectedStatus: z.literal('resolved').default('resolved').describe('乐观校验：必须仍为 resolved'),
+      expectedUpdatedAt: z
+        .string()
+        .min(10)
+        .optional()
+        .describe('读取到的 updatedAt（乐观锁，必填；缺失返回 MCP_VALIDATION_ERROR）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '验证 Issue' }
+  },
+  defineTool('verify_issue', 'issues:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'verify_issue',
+        scope: 'issues:write',
+        method: 'POST',
+        path: `/api/issues/${Number(args.issueId)}/transition`,
+        body: { action: 'verify', expectedStatus: 'resolved', note: args.note ?? '' },
+        requireVersion: true,
+        expectedUpdatedAt: asString(args.expectedUpdatedAt) ?? ''
+      })
+    );
+    const issue = asRecord(raw.issue);
+    return {
+      data: { issue: pick(issue, ['id', 'code', 'status', 'verifiedAt', 'verifiedBy', 'updatedAt']), applied: raw.applied ?? null, actions: raw.actions ?? [] },
+      text: `Issue ${asString(issue.code) ?? `#${args.issueId}`} 验证结果：${asString(issue.status) ?? '已验证'}。`
+    };
+  })
+);
+
+/* ------------------------------ 启动 ------------------------------ */
 
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error(`[pms-mcp] 已启动：baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms，令牌已加载`);
+  console.error(
+    `[pms-mcp] 已启动：baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms，工具契约=${config.toolsV2 ? 'v2(26)' : 'legacy(4)'}，写工具=${
+      config.writeEnabled ? '开' : '关'
+    }`
+  );
 }
 
 main().catch((error: unknown) => {

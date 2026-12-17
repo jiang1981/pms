@@ -318,8 +318,26 @@ function backfillIssues() {
     let verifier = String(issue.verifier || '');
     if (!verifier) {
       const lead = testLeadsOf(issue.projectId).find((name) => name !== issue.owner);
-      verifier = lead || issue.reporter || '';
+      // 架构复评：提出人=负责人时不再回填成负责人，避免自证卡死
+      const reporterUsable = issue.reporter && issue.reporter !== issue.owner ? issue.reporter : '';
+      verifier = lead || reporterUsable || '';
       if (verifier) report.verifier += 1;
+      else report.noVerifier = (report.noVerifier || 0) + 1;
+    }
+    if (!verifier && ['resolved', 'verified'].includes(issue.status)) {
+      // 历史已解决/已验证但无可用验证人：留改派提示（幂等：不重复写）
+      const hinted = db
+        .prepare(
+          "SELECT 1 FROM issueEvents WHERE issueId = ? AND action = 'verifier' AND detail LIKE '%请改派验证人%'"
+        )
+        .get(Number(issue.id));
+      if (!hinted) {
+        db.prepare(
+          `INSERT INTO issueEvents (issueId, actor, action, field, fromValue, toValue, detail, createdAt)
+           VALUES (?, '系统', 'verifier', 'verifier', '', '', '缺少可用验证人（负责人不能自证），请改派验证人', ?)`
+        ).run(Number(issue.id), nowIso());
+        report.reassignHint = (report.reassignHint || 0) + 1;
+      }
     }
     const verifierId = issue.verifierId ?? users.get(verifier) ?? null;
     if (!issue.verifierId && verifierId) report.verifierId += 1;

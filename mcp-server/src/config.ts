@@ -7,6 +7,11 @@ export interface PmsRuntimeConfig {
   baseUrl: string;
   token: string;
   timeoutMs: number;
+  /** MCP 工具契约 v2（26 工具）；关闭时只注册既有 4 个工具 */
+  toolsV2: boolean;
+  /** 写工具总开关；关闭时写工具返回 MCP_ACTION_FORBIDDEN */
+  writeEnabled: boolean;
+  maxPageSize: number;
 }
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +40,7 @@ function readTokenFile(env: NodeJS.ProcessEnv): string {
 /**
  * 身份只来自进程环境的 Bearer 令牌，工具参数不能指定/覆盖操作人。
  * - PMS_MCP_TOKEN：每用户令牌（推荐，权限与本人完全一致）
- * - PMS_SERVICE_TOKEN：服务令牌（自动化/CI，审计身份为 mcp-service）
+ * - PMS_SERVICE_TOKEN：服务令牌（自动化/CI，只读，审计身份为 mcp-service）
  * - 都没配时读 data/mcp-service-token（后端首次启动自动生成，零配置可用）
  */
 export function readConfig(env: NodeJS.ProcessEnv): PmsRuntimeConfig {
@@ -51,5 +56,17 @@ export function readConfig(env: NodeJS.ProcessEnv): PmsRuntimeConfig {
     );
   }
 
-  return { baseUrl, token, timeoutMs };
+  const flagOff = (value: string | undefined) =>
+    value !== undefined && ['0', 'false', 'off', 'no'].includes(value.trim().toLowerCase());
+  const pageRaw = Number(env.PMS_MCP_MAX_PAGE_SIZE || 50);
+  const maxPageSize = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.min(100, Math.round(pageRaw)) : 50;
+
+  return {
+    baseUrl,
+    token,
+    timeoutMs,
+    toolsV2: !flagOff(env.PMS_MCP_TOOLS_V2),
+    writeEnabled: !flagOff(env.PMS_MCP_WRITE),
+    maxPageSize
+  };
 }

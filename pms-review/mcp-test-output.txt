@@ -1,0 +1,108 @@
+TAP version 13
+# (node:34695) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 工具目录：26 个工具（19 只读 + 7 写），既有 4 个工具保持
+ok 1 - 工具目录：26 个工具（19 只读 + 7 写），既有 4 个工具保持
+  ---
+  duration_ms: 3963.830269
+  type: 'test'
+  ...
+# Subtest: 身份与工作台：legacy 结构与令牌身份一致
+ok 2 - 身份与工作台：legacy 结构与令牌身份一致
+  ---
+  duration_ms: 60.572734
+  type: 'test'
+  ...
+# Subtest: 只读工具：分页统一为 page/size，meta 返回 total/nextPage
+ok 3 - 只读工具：分页统一为 page/size，meta 返回 total/nextPage
+  ---
+  duration_ms: 175.781426
+  type: 'test'
+  ...
+# Subtest: scope 裁剪：令牌缺少域直接 403 MCP_SCOPE_DENIED
+ok 4 - scope 裁剪：令牌缺少域直接 403 MCP_SCOPE_DENIED
+  ---
+  duration_ms: 43.962748
+  type: 'test'
+  ...
+# Subtest: 数据范围裁剪：不可见项目/他人草稿统一 404 MCP_NOT_FOUND
+ok 5 - 数据范围裁剪：不可见项目/他人草稿统一 404 MCP_NOT_FOUND
+  ---
+  duration_ms: 10.030133
+  type: 'test'
+  ...
+# Subtest: 写确认：缺 confirm、缺 expectedUpdatedAt 返回稳定错误码
+ok 6 - 写确认：缺 confirm、缺 expectedUpdatedAt 返回稳定错误码
+  ---
+  duration_ms: 7.578441
+  type: 'test'
+  ...
+# Subtest: 任务进度：100%/done 拒绝，乐观锁冲突 409
+ok 7 - 任务进度：100%/done 拒绝，乐观锁冲突 409
+  ---
+  duration_ms: 50.383092
+  type: 'test'
+  ...
+# Subtest: 任务进度服务端兜底：0 剩余直接 HTTP 返回 TASK_COMPLETION_FORBIDDEN
+ok 8 - 任务进度服务端兜底：0 剩余直接 HTTP 返回 TASK_COMPLETION_FORBIDDEN
+  ---
+  duration_ms: 7.487584
+  type: 'test'
+  ...
+# Subtest: 需求草稿：创建/更新只走 draft，分页与乐观锁生效
+ok 9 - 需求草稿：创建/更新只走 draft，分页与乐观锁生效
+  ---
+  duration_ms: 35.234034
+  type: 'test'
+  ...
+# Subtest: Issue 写入：提出人固定为令牌用户，update_issue 不能改状态
+ok 10 - Issue 写入：提出人固定为令牌用户，update_issue 不能改状态
+  ---
+  duration_ms: 82.269038
+  type: 'test'
+  ...
+# Subtest: Issue 验证：验证人可验证 resolved，乐观锁生效
+ok 11 - Issue 验证：验证人可验证 resolved，乐观锁生效
+  ---
+  duration_ms: 57.385465
+  type: 'test'
+  ...
+# Subtest: 审计 fail-closed：mcpToolCalls 不可写时写操作被拒绝
+ok 12 - 审计 fail-closed：mcpToolCalls 不可写时写操作被拒绝
+  ---
+  duration_ms: 414.843103
+  type: 'test'
+  ...
+# Subtest: 服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN
+ok 13 - 服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN
+  ---
+  duration_ms: 347.608102
+  type: 'test'
+  ...
+# Subtest: 开关回滚：PMS_MCP_TOOLS_V2=0 只注册 4 个工具
+ok 14 - 开关回滚：PMS_MCP_TOOLS_V2=0 只注册 4 个工具
+  ---
+  duration_ms: 336.4176
+  type: 'test'
+  ...
+# Subtest: 开关回滚：PMS_MCP_WRITE=0 时写工具返回 MCP_ACTION_FORBIDDEN
+ok 15 - 开关回滚：PMS_MCP_WRITE=0 时写工具返回 MCP_ACTION_FORBIDDEN
+  ---
+  duration_ms: 323.058638
+  type: 'test'
+  ...
+# Subtest: 服务端开关：V2=0 时新工具 404 MCP_FEATURE_DISABLED，legacy 工具可用
+ok 16 - 服务端开关：V2=0 时新工具 404 MCP_FEATURE_DISABLED，legacy 工具可用
+  ---
+  duration_ms: 1151.67619
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7289.551563

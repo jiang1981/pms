@@ -141,7 +141,10 @@ const TOKEN_SCOPES = [
   { key: 'daily:read', label: '日报只读', hint: '读取日报与汇总' },
   { key: 'daily:write', label: '日报读写', hint: '编写并提交日报' },
   { key: 'workspace:create', label: '工作区创建', hint: '创建个人工作区' },
-  { key: 'approvals:read', label: '审批只读', hint: '只读审批实例与待办，不能做审批决策' }
+  { key: 'approvals:read', label: '审批只读', hint: '只读审批实例与待办，不能做审批决策' },
+  { key: 'links:read', label: '链路只读', hint: '读取需求/项目/问题/版本之间的关联链路' },
+  { key: 'board:read', label: '部门看板只读', hint: '读取本部门项目看板与问题统计' },
+  { key: 'weekly:read', label: '周报只读', hint: '读取项目周报与待确认事项' }
 ];
 
 const TOKEN_SCOPE_KEYS = TOKEN_SCOPES.map((scope) => scope.key);
@@ -162,7 +165,10 @@ const TOKEN_SCOPE_REQUIRED_PERMISSIONS = {
   'daily:read': ['daily:write', 'daily:viewAll', 'project:checkin'],
   'daily:write': ['daily:write'],
   'workspace:create': ['project:task', 'project:checkin', 'daily:write'],
-  'approvals:read': []
+  'approvals:read': [],
+  'links:read': ['requirement:create', 'project:task', 'project:settings', 'issue:create', 'issue:update'],
+  'board:read': ['team:view', 'project:viewAll', 'team:manage'],
+  'weekly:read': ['weekly:view', 'daily:viewAll', 'daily:write']
 };
 
 const NOTIFICATION_KINDS = [

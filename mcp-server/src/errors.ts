@@ -15,6 +15,8 @@ export type ToolErrorKind =
   | 'upstream_unavailable';
 
 export interface ToolErrorBody {
+  /** 契约稳定错误码（MCP_*），agent 只依赖该字段做分支 */
+  mcpCode?: string;
   kind: ToolErrorKind;
   retryable: boolean;
   hint: string;
@@ -94,7 +96,7 @@ function classifyValidation(message: string): string {
   return 'VALIDATION_FAILED';
 }
 
-export function toToolError(error: unknown): ToolErrorEnvelope {
+function classifyToolError(error: unknown): ToolErrorEnvelope {
   if (error instanceof PmsConfigError) {
     return {
       ok: false,
@@ -264,4 +266,41 @@ export function toToolError(error: unknown): ToolErrorEnvelope {
       upstreamMessage: upstream
     }
   };
+}
+
+
+/** 契约错误码映射：优先透传服务端 MCP_*，其次按 HTTP 状态归一。 */
+function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
+  if (error instanceof PmsHttpError) {
+    const payload = (error.payload || {}) as Record<string, unknown>;
+    const code = typeof payload.code === 'string' ? payload.code : '';
+    if (code.startsWith('MCP_')) return code;
+    if (code === 'TOKEN_SCOPE_FORBIDDEN' || code === 'SCOPE_FORBIDDEN') return 'MCP_SCOPE_DENIED';
+    if (code === 'TOKEN_EXPIRED') return 'MCP_TOKEN_EXPIRED';
+    if (code === 'TOKEN_REVOKED') return 'MCP_TOKEN_REVOKED';
+    if (code === 'TOKEN_USER_DISABLED' || code === 'ACCOUNT_DISABLED') return 'MCP_USER_DISABLED';
+    if (code === 'TOKEN_INVALID' || code === 'UNAUTHENTICATED') return 'MCP_TOKEN_INVALID';
+    if (code === 'AUDIT_UNAVAILABLE') return 'MCP_AUDIT_UNAVAILABLE';
+    if (code === 'ISSUE_STATUS_CONFLICT' || code === 'ISSUE_SELF_VERIFY') return 'MCP_CONFLICT';
+    // 功能开关关闭（RELEASE_DISABLED / WEEKLY_DISABLED / UPGRADE_DISABLED 等）
+    if (/_DISABLED$/.test(code) && !code.startsWith('TOKEN_') && code !== 'ACCOUNT_DISABLED') {
+      return 'MCP_FEATURE_DISABLED';
+    }
+    if (error.status === 401) return 'MCP_TOKEN_INVALID';
+    if (error.status === 403) return 'MCP_SCOPE_DENIED';
+    if (error.status === 404) return 'MCP_NOT_FOUND';
+    if (error.status === 409) return 'MCP_CONFLICT';
+    if (error.status === 429) return 'MCP_RATE_LIMITED';
+    if (error.status === 400 || error.status === 413 || error.status === 422) return 'MCP_VALIDATION_ERROR';
+    if (error.status >= 500) return 'MCP_UPSTREAM_ERROR';
+  }
+  if (error instanceof PmsUnreachableError) return 'MCP_UPSTREAM_ERROR';
+  if (error instanceof PmsConfigError) return 'MCP_CONFIG_INVALID';
+  return envelope.error.mcpCode || 'MCP_INTERNAL_ERROR';
+}
+
+export function toToolError(error: unknown): ToolErrorEnvelope {
+  const envelope = classifyToolError(error);
+  envelope.error.mcpCode = mcpCodeOf(error, envelope);
+  return envelope;
 }

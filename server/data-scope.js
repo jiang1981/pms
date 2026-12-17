@@ -275,17 +275,28 @@ function projectLinkedRequirementIds(actorName, scope = DEFAULT_DATA_SCOPE) {
   return ids;
 }
 
+/**
+ * 不可见实体的错误：MCP 令牌统一 404，避免通过 403/404 差异探测实体是否存在；
+ * 浏览器会话保持原有 403 语义。
+ */
+function invisible(req, message) {
+  if (req?.authMode === 'token') {
+    throw httpError(404, '目标不存在或不在你的数据范围内', { code: 'MCP_NOT_FOUND' });
+  }
+  throw httpError(403, message);
+}
+
 export function assertRequirementVisible(req, requirementId) {
   const id = Number(requirementId);
   const row = db.prepare('SELECT status, proposer FROM requirements WHERE id = ?').get(id);
   if (hasGlobalScope(req)) {
     if (!row || row.status !== 'draft' || row.proposer === req.actorName) return;
-    throw httpError(403, '这条需求还在他人草稿中，无法查看');
+    invisible(req, '这条需求还在他人草稿中，无法查看');
   }
   const scope = dataScopeOf(req);
   if (relatedRequirementMap(req.actorName, scope).has(id)) return;
   if (projectLinkedRequirementIds(req.actorName, scope).has(id)) return;
-  throw httpError(403, '这条需求不在你的数据范围内，无法查看');
+  invisible(req, '这条需求不在你的数据范围内，无法查看');
 }
 
 /**
@@ -323,7 +334,7 @@ export function scopeIssues(req, issues) {
 export function assertIssueVisible(req, issueId) {
   if (hasGlobalScope(req)) return;
   if (relatedIssueIds(req.actorName, dataScopeOf(req)).has(Number(issueId))) return;
-  throw httpError(403, '这个 Issue 不在你的数据范围内，无法查看');
+  invisible(req, '这个 Issue 不在你的数据范围内，无法查看');
 }
 
 /**
@@ -368,7 +379,7 @@ export function scopeSoftware(req, items) {
 export function assertSoftwareVisible(req, softwareId) {
   if (hasGlobalScope(req)) return;
   if (relatedSoftwareIds(req.actorName, dataScopeOf(req)).has(Number(softwareId))) return;
-  throw httpError(403, '这套工控软件不在你的数据范围内，无法查看');
+  invisible(req, '这套工控软件不在你的数据范围内，无法查看');
 }
 
 /** 变更可见性：self 只看我发起的；owned / involved 沿用「我发起 + 我审批」 */
