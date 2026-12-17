@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * P0 冒烟测试：启动真实 Node 服务（临时数据目录 + 独立端口），覆盖
- * 登录/首登改密、权限与令牌作用域、列表、详情；验收与周报为下一阶段占位。
+ * 登录/首登改密、权限与令牌作用域、列表、详情；验收为下一阶段占位。
  */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -473,4 +473,14 @@ test('12. B6：审计不可用时写请求 500 且业务不落库', async () => 
 
 test('5. 验收流程', { skip: 'P2 里程碑与验收契约落地后补齐' }, async () => {});
 
-test('6. 周报生成与确认', { skip: 'P3 周报契约落地后补齐' }, async () => {});
+test('6. 周报生成与确认：接口与权限骨架', async () => {
+  const list = await api('/api/weekly-reports');
+  assert.equal(list.status, 200);
+  assert.ok(Array.isArray(list.json.items));
+  const inbox = await api('/api/weekly-reports/pending-confirmations');
+  assert.equal(inbox.status, 200);
+  assert.equal(typeof inbox.json.summary.pending, 'number');
+  const missing = await api('/api/weekly-reports/99999999');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.json.code, 'WEEKLY_NOT_FOUND');
+});
