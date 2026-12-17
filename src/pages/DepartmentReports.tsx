@@ -44,8 +44,12 @@ export default function DepartmentReports() {
   const [exporting, setExporting] = useState(false);
   const [weeklyExporting, setWeeklyExporting] = useState<number | null>(null);
 
-  const canDeptDaily = can('daily:viewDept') && features?.deptDaily !== false;
-  const canDeptWeekly = can('weekly:viewDept') && features?.weekly !== false;
+  const deptDailyEnabled = features?.deptDaily !== false;
+  const deptWeeklyEnabled = features?.weekly !== false;
+  const canDeptDaily = can('daily:viewDept') && deptDailyEnabled;
+  const canDeptWeekly = can('weekly:viewDept') && deptWeeklyEnabled;
+  // 两个开关都关时属于「功能未启用」，不能误报成角色没有权限
+  const deptViewDisabled = !deptDailyEnabled && !deptWeeklyEnabled;
   // 只有部门周报权限时默认落到周报页签，避免先请求一个 403 的日报汇总
   const view: View =
     searchParams.get('view') === 'weekly' && canDeptWeekly ? 'weekly' : canDeptDaily ? 'daily' : 'weekly';
@@ -124,8 +128,12 @@ export default function DepartmentReports() {
         <div className="panel">
           <EmptyState
             icon={ShieldOff}
-            title="当前角色没有部门视图权限"
-            description="部门日报需要 daily:viewDept，部门周报需要 weekly:viewDept；请联系系统管理员在角色设置中开放。"
+            title={deptViewDisabled ? '部门视图未启用' : '当前角色没有部门视图权限'}
+            description={
+              deptViewDisabled
+                ? '当前环境关闭了 PMS_P3_WEEKLY 与 PMS_P3_DEPT_DAILY；数据仍保留，管理员开启任一开关后可继续查看。'
+                : '部门日报需要 daily:viewDept，部门周报需要 weekly:viewDept；请联系系统管理员在角色设置中开放。'
+            }
             action={<Link to="/daily-reports" className="btn btn-secondary btn-sm">返回我的日报</Link>}
           />
         </div>

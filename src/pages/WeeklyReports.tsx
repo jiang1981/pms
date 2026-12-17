@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -650,34 +650,48 @@ function PendingPanel({ data, navigate }: { data: WeeklyPendingPayload | null; n
         <span>异议</span>
         <span className="text-right">操作</span>
       </div>
-      {data.items.map((item) => (
-        <div
-          className="grid grid-cols-[minmax(0,1fr)_110px_112px_86px_92px] items-center gap-3 border-b border-[var(--line)] px-[18px] py-[13px] last:border-b-0 hover:bg-[var(--surface-hover)] max-[901px]:grid-cols-1 max-[901px]:gap-[6px]"
-          key={item.id}
-        >
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-[7px]">
-              <strong className="truncate text-[12.5px] font-semibold text-[color:var(--ink-900)]">{item.projectName}</strong>
-              {item.confirmStatus === 'objected' ? <Badge tone="warning">已提异议</Badge> : null}
-              {item.overdue ? <Badge tone="danger">逾期</Badge> : null}
+      {[
+        // 有异议的需要先处理，置顶分组，避免混在普通待确认里被忽略
+        { key: 'objected', label: '有异议 · 需先处理', rows: data.items.filter((item) => item.confirmStatus === 'objected') },
+        { key: 'pending', label: '待确认', rows: data.items.filter((item) => item.confirmStatus !== 'objected') }
+      ]
+        .filter((group) => group.rows.length > 0)
+        .map((group) => (
+          <Fragment key={group.key}>
+            <div className="flex items-center gap-[6px] border-b border-[var(--line)] bg-[var(--surface-soft)] px-[18px] py-[7px] text-[11px] font-semibold tracking-[0.03em] text-[color:var(--ink-500)]">
+              {group.label}
+              <span className="font-normal text-[color:var(--ink-400)]">{group.rows.length} 份</span>
             </div>
-            <span className="mt-[3px] block text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
-              {item.projectCode || '—'} · {item.periodKey}
-            </span>
-          </div>
-          <span className="text-[11.5px] text-[color:var(--ink-600)]">{item.deadline ? formatDateTime(item.deadline) : '—'}</span>
-          <span className="text-[11.5px] font-semibold text-[color:var(--ink-800)]">{item.remainingConfirmers} 人</span>
-          <span className={item.objections ? 'text-[11.5px] text-[color:var(--danger-600)]' : 'text-[11.5px] text-[color:var(--ink-400)]'}>
-            {item.objections}
-          </span>
-          <div className="flex justify-end max-[901px]:justify-start">
-            <Button size="sm" onClick={() => navigate(item.href)}>
-              去确认
-              <ArrowRight size={13} />
-            </Button>
-          </div>
-        </div>
-      ))}
+            {group.rows.map((item) => (
+              <div
+                className="grid grid-cols-[minmax(0,1fr)_110px_112px_86px_92px] items-center gap-3 border-b border-[var(--line)] px-[18px] py-[13px] last:border-b-0 hover:bg-[var(--surface-hover)] max-[901px]:grid-cols-1 max-[901px]:gap-[6px]"
+                key={item.id}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-[7px]">
+                    <strong className="truncate text-[12.5px] font-semibold text-[color:var(--ink-900)]">{item.projectName}</strong>
+                    {item.confirmStatus === 'objected' ? <Badge tone="warning">已提异议</Badge> : null}
+                    {item.overdue ? <Badge tone="danger">逾期</Badge> : null}
+                  </div>
+                  <span className="mt-[3px] block text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
+                    {item.projectCode || '—'} · {item.periodKey}
+                  </span>
+                </div>
+                <span className="text-[11.5px] text-[color:var(--ink-600)]">{item.deadline ? formatDateTime(item.deadline) : '—'}</span>
+                <span className="text-[11.5px] font-semibold text-[color:var(--ink-800)]">{item.remainingConfirmers} 人</span>
+                <span className={item.objections ? 'text-[11.5px] text-[color:var(--danger-600)]' : 'text-[11.5px] text-[color:var(--ink-400)]'}>
+                  {item.objections}
+                </span>
+                <div className="flex justify-end max-[901px]:justify-start">
+                  <Button size="sm" onClick={() => navigate(item.href)}>
+                    去确认
+                    <ArrowRight size={13} />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </Fragment>
+        ))}
       <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--surface-soft)] px-[20px] py-[12px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
         <span>共 {data.items.length} 份待处理 · 逾期 {data.summary.overdue} 份</span>
         <span>确认后进度即时更新；全部确认后等待锁定</span>

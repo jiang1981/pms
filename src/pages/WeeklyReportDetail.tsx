@@ -46,11 +46,13 @@ type ActionKind = 'regenerate' | 'reopen' | 'lock' | 'confirm' | 'object' | 'res
 const GENERATED_BY_LABEL: Record<string, string> = {
   system: '系统定时生成',
   manual: '人工生成',
-  manual_backfill: '人工补生成'
+  manual_backfill: '人工补生成',
+  reopen: '重开后生成'
 };
 
 function generatedByLabel(value: string): string {
-  return GENERATED_BY_LABEL[value] || value || '—';
+  // 未知枚举不再直接暴露英文，统一落到可读兜底
+  return GENERATED_BY_LABEL[value] || '其他方式';
 }
 
 const backLinkClass =
@@ -281,11 +283,23 @@ export default function WeeklyReportDetail() {
             icon={ShieldOff}
             title={errorCode === 'WEEKLY_NOT_FOUND' ? '周报不存在或不可见' : '周报加载失败'}
             description={
-              errorCode
-                ? error || '请稍后重试，或联系项目负责人确认数据范围。'
-                : '无法连接服务，请检查网络后重试。'
+              errorCode === 'WEEKLY_NOT_FOUND'
+                ? '该周报可能已重开为新版本或已删除；返回列表查看当前版本。'
+                : errorCode
+                  ? error || '请稍后重试，或联系项目负责人确认数据范围。'
+                  : '无法连接服务，请检查网络后重试。'
             }
-            action={<Button size="sm" variant="secondary" onClick={reload}>重新加载</Button>}
+            action={
+              errorCode === 'WEEKLY_NOT_FOUND' ? (
+                <Link to="/reports/weekly" className="btn btn-secondary btn-sm">
+                  返回周报列表
+                </Link>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={reload}>
+                  重新加载
+                </Button>
+              )
+            }
           />
         </div>
       </div>
