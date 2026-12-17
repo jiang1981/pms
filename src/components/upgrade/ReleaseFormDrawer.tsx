@@ -176,25 +176,28 @@ export default function ReleaseFormDrawer({
     onClose();
   };
 
+  // footer 的「取消」与 Esc/遮罩走同一条脏态拦截
+  const requestClose = () => {
+    if (dirty) {
+      setDiscardOpen(true);
+      return false;
+    }
+    return true;
+  };
+
   return (
     <>
       <Drawer
         open={open}
         onClose={close}
-        onBeforeClose={() => {
-          if (dirty) {
-            setDiscardOpen(true);
-            return false;
-          }
-          return true;
-        }}
+        onBeforeClose={requestClose}
         title="新建升级发布"
         width={560}
         footer={
           <div className="flex w-full items-center justify-between gap-3">
             <span className="up-muted">草稿创建后仍需提交审批，审批通过才能部署。</span>
             <div className="up-actions">
-              <Button variant="ghost" onClick={close}>
+              <Button variant="ghost" onClick={() => requestClose() && close()}>
                 取消
               </Button>
               <Button variant="primary" onClick={submit} disabled={busy}>

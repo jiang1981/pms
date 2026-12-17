@@ -115,8 +115,69 @@ export function releaseCanRollout(status: string): boolean {
   return status === 'deploying' || status === 'paused';
 }
 
+/** 门禁/结项检查里会原样回传后端枚举与错误码，统一转中文后再展示。 */
+export const GATE_CODE_LABEL: Record<string, string> = {
+  SOFTWARE_RETIRED: '软件已停用',
+  VERSION_NOT_APPROVED: '版本未通过评审',
+  ARTIFACT_NOT_READY: '制品未就绪',
+  ARTIFACT_MISMATCH: '制品不匹配',
+  ARTIFACT_SIGNATURE_REQUIRED: '缺少制品签名',
+  CHANNEL_BUSY: '通道已有在途发布',
+  PROJECT_MISSING: '无项目归属',
+  PROJECT_ABORTED: '项目已中止',
+  PROJECT_NOT_COMPLETED: '项目未完成',
+  ACCEPTANCE_PENDING: '验收未完成',
+  CLOSE_CHECK_FAILED: '结项检查未通过',
+  P0_ISSUES_OPEN: 'P0 Issue 未闭环',
+  TASK_UNFINISHED: '任务未完成',
+  APPROVAL_IN_PROGRESS: '审批在途',
+  CHANGE_IN_PROGRESS: '变更有在途审批',
+  STARTUP_IN_PROGRESS: '启动确认未完成',
+  ISSUE_BLOCKING: '阻塞 Issue',
+  MILESTONE_UNMET: '里程碑未达成',
+  NO_LEAF_TASK: '缺少叶子任务',
+  LAUNCH_CHECK_FAILED: '启动检查未通过'
+};
+
+const ENUM_TEXT: Record<string, string> = {
+  todo: '待开始',
+  in_progress: '进行中',
+  on_hold: '已挂起',
+  done: '已完成',
+  completed: '已完成',
+  planning: '规划中',
+  aborted: '已中止',
+  draft: '草稿',
+  pending: '待处理',
+  running: '审批中',
+  approved: '已通过',
+  rejected: '已驳回',
+  withdrawn: '已撤回',
+  cancelled: '已取消',
+  expired: '已过期',
+  paused: '已暂停',
+  deploying: '灰度中',
+  rolled_back: '已回滚',
+  superseded: '已替换',
+  active: '生效中',
+  ready: '就绪',
+  uploading: '上传中',
+  quarantined: '已隔离',
+  scanning: '校验中'
+};
+
+/** 把文本中夹带的 snake_case 枚举逐词替换为中文，未知词保持原样。 */
+export function localizeEnums(text: string): string {
+  if (!text) return '';
+  return text.replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*\b/g, (token) => ENUM_TEXT[token] || token);
+}
+
+export function gateCodeLabel(code: string): string {
+  return GATE_CODE_LABEL[code] || code;
+}
+
 export function gateIssueText(issue: { code: string; message?: string; label?: string }): string {
-  return issue.message || issue.label || issue.code;
+  return localizeEnums(issue.message || issue.label || gateCodeLabel(issue.code));
 }
 
 /** 允许 override 的典型原因提示，避免提交少于 5 字被后端拒绝。 */
