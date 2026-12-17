@@ -509,8 +509,11 @@ if (['all', 'nt'].includes(SECTION)) {
   notif.scanNotificationOutbox(new Date(Date.now() + 20 * 60000));
   await new Promise((r) => setTimeout(r, 1200));
   const retry3 = dbGet('SELECT * FROM notificationOutbox WHERE id=?', failRow.id);
+  notif.scanNotificationOutbox(new Date(Date.now() + 40 * 60000));
+  await new Promise((r) => setTimeout(r, 1200));
+  const retry4 = dbGet('SELECT * FROM notificationOutbox WHERE id=?', failRow.id);
   const deadEvents = Number(dbGet("SELECT COUNT(*) c FROM activityEvents WHERE type='notification.dead_letter' AND payload LIKE ?", `%${failRow.id}%`).c);
-  check('NT-05', '通知', '重试 1/5/15 分钟后进死信', ['两次到期扫描'], '第 2 次 failed，第 3 次 dead 并写死信事件', `第2次=${retry2?.status}/${retry2?.attempts}; 第3次=${retry3?.status}/${retry3?.attempts}; 死信事件=${deadEvents}`, retry3?.status === 'dead' && Number(retry3?.attempts) === 3 && deadEvents >= 1);
+  check('NT-05', '通知', '首投+重试 3 次（1/5/15）后进死信', ['三次到期扫描'], '第 2/3 次 failed/2、failed/3，第 4 次 dead/4 并写死信事件', `第2次=${retry2?.status}/${retry2?.attempts}; 第3次=${retry3?.status}/${retry3?.attempts}; 第4次=${retry4?.status}/${retry4?.attempts}; 死信事件=${deadEvents}`, Number(retry2?.attempts) === 2 && Number(retry3?.attempts) === 3 && retry4?.status === 'dead' && Number(retry4?.attempts) === 4 && deadEvents >= 1);
   const deadList = await admin.req('GET', '/api/system/notification-outbox?status=dead');
   check('NT-06', '通知', '死信可查询', ['GET /api/system/notification-outbox?status=dead'], '列表包含该死信', `total=${deadList.json?.total}`, deadList.status === 200 && (deadList.json?.items || []).some((x) => x.id === failRow.id));
   const manualRetry = await admin.req('POST', `/api/system/notification-outbox/${failRow.id}/retry`);

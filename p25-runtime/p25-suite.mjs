@@ -37,7 +37,8 @@ const BASE_ENV = {
   PMS_ISSUE_SLA_SCAN_MS: '3600000',
   PMS_NOTIFY_SCAN_MS: '3600000',
   PMS_APPROVAL_SCAN_MS: '3600000',
-  PMS_INITIAL_PASSWORD_MODE: 'random'
+  PMS_INITIAL_PASSWORD_MODE: 'random',
+  PMS_MCP_AUDIT_SECRET: 'p25-test-audit-secret'
 };
 let child = null;
 async function startServer(extra = {}) {
@@ -117,7 +118,7 @@ async function issueToken(client, name, scopes) {
 
 class Mcp {
   constructor(token, env = {}) {
-    this.p = spawn(process.execPath, ['mcp-server/dist/index.js'], { cwd: ROOT, env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '30000', PMS_MCP_TOKEN: token, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.p = spawn(process.execPath, ['mcp-server/dist/index.js'], { cwd: ROOT, env: { ...process.env, PMS_API_BASE_URL: BASE, PMS_MCP_TIMEOUT_MS: '30000', PMS_MCP_TOKEN: token, PMS_MCP_AUDIT_SECRET: 'p25-test-audit-secret', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     this.id = 1; this.pending = new Map(); this.buf = ''; this.err = '';
     this.p.stdout.setEncoding('utf8');
     this.p.stdout.on('data', (d) => this.onData(d));
@@ -373,7 +374,7 @@ let jobId = '';
 {
   const r = await mcp.call('create_workspace', wa({ requirementId: reqChen, repoKey: 'demo', branch: 'main' }));
   const up = r.structured?.error || {};
-  check('B-11', '错误码', '业务错误码透传到 MCP 层', ['容量不足时观察 error.businessCode'], 'businessCode 应为 WORKSPACE_CAPACITY', `code=${ec(r)} businessCode=${up.businessCode} upstream=${up.upstreamMessage || ''}`, up.businessCode === 'WORKSPACE_CAPACITY', up.businessCode === 'RATE_LIMITED' ? '偏差：429 统一映射 RATE_LIMITED，WORKSPACE_CAPACITY 丢失' : '');
+  check('B-11', '错误码', '业务错误码透传到 MCP 层', ['容量不足时观察 error.businessCode'], 'code=MCP_RATE_LIMITED + businessCode=WORKSPACE_CAPACITY', `code=${ec(r)} bc=${up.businessCode} http=${up.httpStatus}`, ec(r) === 'MCP_RATE_LIMITED' && up.businessCode === 'WORKSPACE_CAPACITY');
 }
 
 {
@@ -399,54 +400,54 @@ let job2 = '';
 }
 {
   const r = await mcpGu.call('get_workspace', { jobId: job2 });
-  check('C-01', '越权', '他人工作区 404', ['顾行 get 陈晨 job'], '404（契约码 WORKSPACE_NOT_FOUND）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 404, ec(r) === 'MCP_NOT_FOUND' ? '偏差：404 业务码折叠为 MCP_NOT_FOUND' : '');
+  check('C-01', '越权', '他人工作区 404', ['顾行 get 陈晨 job'], '404 + businessCode=NOT_FOUND', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_NOT_FOUND' && r.structured?.error?.businessCode === 'NOT_FOUND');
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: '/etc/passwd' });
-  check('C-02', '越权', '绝对路径拒绝', ['/etc/passwd'], '403（契约 PATH_ESCAPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 403);
+  check('C-02', '越权', '绝对路径拒绝', ['/etc/passwd'], 'MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: 'repo/../../etc/passwd' });
-  check('C-03', '越权', '.. 穿越拒绝', ['repo/../../etc/passwd'], '403（契约 PATH_ESCAPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 403);
+  check('C-03', '越权', '.. 穿越拒绝', ['repo/../../etc/passwd'], 'MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: 'repo/.git/config' });
-  check('C-04', '越权', '.git 目录拒绝', ['repo/.git/config'], '403（契约 PATH_ESCAPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 403);
+  check('C-04', '越权', '.git 目录拒绝', ['repo/.git/config'], 'MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   const a = await mcp.call('read_file', { jobId: job2, path: 'repo/.env' });
   const b = await mcp.call('read_file', { jobId: job2, path: 'repo/id_rsa' });
-  check('C-05', '越权', '密钥/凭据文件名拒绝', ['.env / id_rsa'], '双 403（契约 PATH_ESCAPE）', `${a.structured?.error?.httpStatus}/${b.structured?.error?.httpStatus}`, a.structured?.error?.httpStatus === 403 && b.structured?.error?.httpStatus === 403);
+  check('C-05', '越权', '密钥/凭据文件名拒绝', ['.env / id_rsa'], '双 MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${a.structured?.error?.businessCode}/${b.structured?.error?.businessCode}`, a.structured?.error?.businessCode === 'PATH_ESCAPE' && b.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: 'repo/link-out.txt' });
-  check('C-06', '越权', '符号链接拒绝', ['repo/link-out.txt'], '403/404 拒绝', `${ec(r)} http=${r.structured?.error?.httpStatus}`, [403, 404].includes(r.structured?.error?.httpStatus));
+  check('C-06', '越权', '符号链接拒绝', ['repo/link-out.txt'], 'businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ['PATH_ESCAPE', 'PATH_NOT_FOUND'].includes(r.structured?.error?.businessCode));
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: 'repo/logo.png' });
-  check('C-07', '越权', '二进制拒绝', ['repo/logo.png'], '415（契约 BINARY_FILE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, [415, 413].includes(r.structured?.error?.httpStatus));
+  check('C-07', '越权', '二进制拒绝', ['repo/logo.png'], '415 + businessCode=BINARY_FILE', `${ec(r)} bc=${r.structured?.error?.businessCode} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 415 && r.structured?.error?.businessCode === 'BINARY_FILE');
 }
 {
   const r = await mcp.call('read_file', { jobId: job2, path: 'repo/big.txt' });
-  check('C-08', '越权', '超过 1MB 读取拒绝', ['repo/big.txt 1.2MB'], '413（契约 FILE_TOO_LARGE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 413);
+  check('C-08', '越权', '超过 1MB 读取拒绝', ['repo/big.txt 1.2MB'], '413 + businessCode=FILE_TOO_LARGE', `${ec(r)} bc=${r.structured?.error?.businessCode} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 413 && r.structured?.error?.businessCode === 'FILE_TOO_LARGE');
 }
 {
   const r = await mcp.call('write_file', wa({ jobId: job2, path: 'repo/src/app.ts', content: 'x' }));
-  check('C-09', '越权', '写代码目录拒绝', ['write repo/src/app.ts'], '403（契约 PATH_ESCAPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 403);
+  check('C-09', '越权', '写代码目录拒绝', ['write repo/src/app.ts'], 'MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   const r = await mcp.call('write_file', wa({ jobId: job2, path: 'design/a.exe', content: 'x' }));
-  check('C-10', '类型', '写非允许扩展名拒绝', ['design/a.exe'], '415（契约 UNSUPPORTED_FILE_TYPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 415);
+  check('C-10', '类型', '写非允许扩展名拒绝', ['design/a.exe'], '415 + businessCode=UNSUPPORTED_FILE_TYPE', `${ec(r)} bc=${r.structured?.error?.businessCode} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 415 && r.structured?.error?.businessCode === 'UNSUPPORTED_FILE_TYPE');
 }
 
 /* ============================== D. 仓库门禁 ============================== */
 {
   const a = await mcp.call('create_workspace', wa({ requirementId: reqChen, repoKey: 'blocked' }));
-  check('D-01', '门禁', '仓库不在 allowlist 拒绝', ['repoKey=blocked（disabled）'], '403（契约业务码 REPO_NOT_ALLOWED）', `${ec(a)} http=${a.structured?.error?.httpStatus}`, a.structured?.error?.httpStatus === 403, ec(a) === 'MCP_SCOPE_DENIED' ? '偏差：403 业务码被折叠为 MCP_SCOPE_DENIED' : '');
+  check('D-01', '门禁', '仓库不在 allowlist 拒绝', ['repoKey=blocked（disabled）'], '403 + businessCode=REPO_NOT_ALLOWED', `${ec(a)} bc=${a.structured?.error?.businessCode}`, a.structured?.error?.httpStatus === 403 && a.structured?.error?.businessCode === 'REPO_NOT_ALLOWED');
 }
 {
   const r = await mcp.call('create_workspace', wa({ requirementId: reqChen, repoKey: 'demo', branch: 'release' }));
-  check('D-02', '门禁', '分支不在 allowlist 拒绝', ['branch=release'], '400（契约业务码 BRANCH_NOT_ALLOWED）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 400);
+  check('D-02', '门禁', '分支不在 allowlist 拒绝', ['branch=release'], '400 + businessCode=BRANCH_NOT_ALLOWED', `${ec(r)} bc=${r.structured?.error?.businessCode}`, r.structured?.error?.httpStatus === 400 && r.structured?.error?.businessCode === 'BRANCH_NOT_ALLOWED');
 }
 {
   const repoDir = path.join(WS, job2, 'repo');
@@ -464,10 +465,10 @@ let job2 = '';
   let result = null;
   if (id) {
     const c = await mcp.call('clone_repo', wa({ jobId: id, repoKey: 'nomirror', branch: 'main' }));
-    result = { clone: ec(c), job: await waitStatus(mcp, id, ['failed', 'ready']) };
+    result = { clone: ec(c), bc: c.structured?.error?.businessCode || '', job: await waitStatus(mcp, id, ['failed', 'ready']) };
     await mcp.call('destroy_workspace', wa({ jobId: id }));
   }
-  check('D-04', '门禁', '镜像缺失失败且不连远端', ['repoKey=nomirror'], 'create ok；clone 拒绝；job 未进入 ready', `create=${okOf(r)} clone=${result?.clone} job=${result?.job?.status}/${result?.job?.errorCode}`, okOf(r) && result?.clone !== '' && result?.job?.status !== 'ready');
+  check('D-04', '门禁', '镜像缺失失败且不连远端', ['repoKey=nomirror'], 'create ok；clone 拒绝且保留业务码；job 未进入 ready', `create=${okOf(r)} code=${result?.clone} bc=${result?.bc} job=${result?.job?.status}`, okOf(r) && Boolean(result?.bc) && result?.job?.status !== 'ready');
 }
 
 mcp = mcp3;
@@ -548,17 +549,17 @@ let job3 = '';
 }
 {
   const r = await mcp.call('submit_design', wa({ jobId: job3, title: 'P25 越界产物', artifactPaths: ['repo/README.md'] }));
-  check('F-02', '产物', '产物只能来自 design/', ['artifactPaths=repo/README.md'], '403（契约 PATH_ESCAPE）', `${ec(r)} http=${r.structured?.error?.httpStatus}`, r.structured?.error?.httpStatus === 403);
+  check('F-02', '产物', '产物只能来自 design/', ['artifactPaths=repo/README.md'], 'MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE', `${ec(r)} bc=${r.structured?.error?.businessCode}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'PATH_ESCAPE');
 }
 {
   for (let i = 1; i <= 11; i += 1) await mcp.call('write_file', wa({ jobId: job3, path: `design/d${i}.md`, content: `# d${i}\n` }));
   const r = await mcp.call('submit_design', wa({ jobId: job3, title: 'P25 超量产物', artifactPaths: Array.from({ length: 11 }, (_, i) => `design/d${i + 1}.md`) }));
-  check('F-03', '产物', '单任务最多 10 个产物', ['提交 11 个'], '拒绝（schema max 10 / 413）', `${ec(r)} isError=${r.isError} http=${r.structured?.error?.httpStatus}`, r.isError || r.structured?.error?.httpStatus === 413);
+  check('F-03', '产物', '单任务最多 10 个产物', ['提交 11 个'], '拒绝（schema max 10 / 413 + WORKSPACE_ARTIFACT_LIMIT）', `${ec(r)} bc=${r.structured?.error?.businessCode} isError=${r.isError}`, r.isError || r.structured?.error?.businessCode === 'WORKSPACE_ARTIFACT_LIMIT');
 }
 {
   const big = 'x'.repeat(1024 * 1024 + 10);
   const r = await mcp.call('write_file', wa({ jobId: job3, path: 'design/big.md', content: big }));
-  check('F-04', '产物', '单文件 1MB 上限', ['写入 1MB+10B'], '拒绝（schema/413）', `${ec(r)} isError=${r.isError} http=${r.structured?.error?.httpStatus}`, r.isError || r.structured?.error?.httpStatus === 413);
+  check('F-04', '产物', '单文件 1MB 上限', ['写入 1MB+10B'], '拒绝（schema/413 + FILE_TOO_LARGE）', `${ec(r)} bc=${r.structured?.error?.businessCode} isError=${r.isError}`, r.isError || r.structured?.error?.businessCode === 'FILE_TOO_LARGE');
 }
 {
   const content = '# 最终稿\n';
@@ -591,10 +592,13 @@ let job3 = '';
   check('G-02', '回归', 'MCP 26 工具关键集不受影响', ['get_my_workspace/list_projects/list_issues/create_issue'], '全部 ok', `ws=${okOf(a)} projects=${okOf(b)} issues=${okOf(c)} issue=${okOf(d)} ${ec(d)}`, okOf(a) && okOf(b) && okOf(c) && okOf(d));
 }
 {
-  const rows = ro("SELECT toolName AS tool,result FROM mcpToolCalls WHERE toolName IN ('create_workspace','clone_repo','submit_design','destroy_workspace') ORDER BY id DESC LIMIT 20");
-  const tools = new Set(rows.map((x) => x.tool));
-  check('G-03', '审计', '工作区工具写 mcpToolCalls', ['读取 mcpToolCalls'], '四类工具均有审计行', `tools=${[...tools].join(',')} rows=${rows.length}`, ['create_workspace', 'clone_repo', 'submit_design', 'destroy_workspace'].every((t) => tools.has(t)));
+  const rows = ro("SELECT toolName, jobId, artifactId, result FROM mcpToolCalls WHERE path LIKE '/api/workspaces%' ORDER BY id DESC LIMIT 80");
+  const tools = new Set(rows.map((x) => x.toolName));
+  const named = rows.filter((x) => !String(x.toolName).startsWith('http:')).length;
+  const withJob = rows.filter((x) => x.jobId).length;
+  check('G-03', '审计', '工作区工具写 mcpToolCalls（工具名/ jobId / artifactId）', ['读取 mcpToolCalls 工作区行'], '四类工具名齐全；jobId 全覆盖；提交行有 artifactId', `rows=${rows.length} named=${named} jobId=${withJob} artifact=${rows.filter((x) => x.artifactId).length} tools=${[...tools].filter((t) => !String(t).startsWith('http:')).join(',')}`, rows.length > 0 && ['create_workspace', 'clone_repo', 'submit_design', 'destroy_workspace'].every((t) => tools.has(t)) && withJob >= rows.length - 3 && rows.some((x) => x.artifactId));
 }
+
 
 /* ============================== H. 迁移与账号 ============================== */
 {

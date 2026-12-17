@@ -6,11 +6,11 @@
 - 校验：两个 SHA-256 与要求一致；增量文件全部包含于全量补丁
 - 工作树：`/workspace/pms-28ibeemc/mcp-test`（分支 `mcp-test`，基线 + 全量补丁，未改产品代码）
 - 环境：Node v22.23.4；PMS 服务 `PORT=3321`；`mcp-server` 依赖单独安装后运行
-- 单元基线：`npm test` **183 条 / 182 pass / 1 skip / 0 fail**（未在 `mcp-server/` 执行 `npm install` 时会因缺少 SDK 报 16 条失败，属环境前置）
+- 单元基线：新补丁 `npm test` **201 条 / 200 pass / 1 skip / 0 fail**（首轮旧补丁为 183/182/1）
 
-## 结论：**需修复**
+## 结论：**仍需修复（1 项 P1.5 兼容性回归）**
 
-26 工具全量调用、权限矩阵、写安全（confirm/乐观锁/幂等/审计回滚）、边界拒绝、旧工具兼容与开关、真实 stdio 客户端均按契约工作；发现 **2 项 MCP 契约偏差**（非安全越权）与 **2 项 P1.5 回归口径偏差**，建议修复后复核。
+第二轮新补丁（`pms-mcp.patch` `ee602ef2…786c` / 全量 `fe3726e3…2436`）复验：上轮 2 项 MCP 缺陷与通知死信计数问题均已修复并验证（见「十、复验」）；新发现 1 项 **P1.5 契约回归**——`PATCH /api/issues/:id` 的 `status` 兼容映射被移除，改为 400 `ISSUE_STATUS_VIA_TRANSITION`，与 P1.5 契约「旧 PATCH 的 status 保留一版映射」冲突。其余 77 条 MCP 用例、12 条 SLA 用例、201 条 `npm test` 全部通过。
 
 ## 用例统计
 
@@ -119,3 +119,26 @@
 - `r2-npm-test.txt` → `npm test` 183/182/1
 - 脚本：`mcp-suite.mjs`、`p15-api-mcp.mjs`、`p15-unit-mcp.mjs`、`probe-tools.mjs`
 - 夹具：项目 4、隐藏项目（部门 2，无成员）、任务（进行中/已完/待验收）、Issue（open/resolved/负责人自证）、需求草稿、升级发布、W50 周报
+
+## 十、复验（2026-12-17，新补丁）
+
+- 补丁：`pms-mcp.patch` SHA-256 `ee602ef237bbdad42d8587721ff8c7c006f08c04b8853b0fc27b1b495943786c`（19 文件）；全量 `pms-p3-mcp-p25-full.patch` SHA-256 `fe3726e30f920ed8309fbb084008662f913215043ac8fe85fecf85e1dd7e2436`（190 文件）。本仓无 `e1e363b/4e0193f/9343b39` 对象，按 P2 完成态等价基线 `ccc5519` 以 `git apply --3way` 应用，成功 137 文件（另排除 10 个 uiux 截图删除项，均为文档）。
+- `npm test`：**201 条 / 200 pass / 1 skip / 0 fail**。
+- MCP 套件：**77 条 / 77 pass / 0 fail**（新增 7 条契约细节用例）。
+
+| 复验点 | 实测 |
+|---|---|
+| 1 负责人自证 | 403 `MCP_ACTION_FORBIDDEN`，`businessCode=ISSUE_FORBIDDEN`，状态保持 resolved |
+| 2 pending 验收下改进度 | 409 `MCP_CONFLICT`，`businessCode=TASK_ACCEPTANCE_PENDING`，`remainingHours` 不变 |
+| 3 工作区错误透传 | 429 → `MCP_RATE_LIMITED` + `businessCode=WORKSPACE_CAPACITY`；403 `PATH_ESCAPE` → `MCP_ACTION_FORBIDDEN` + `PATH_ESCAPE`；413 → `businessCode=FILE_TOO_LARGE`；415 → `businessCode=BINARY_FILE/UNSUPPORTED_FILE_TYPE`（详见 P2.5 报告） |
+| 4 死信计数 | 首投 1 + 重试 3（1/5/15）= 4 次：第 2/3 次 `failed/2`、`failed/3`，第 4 次 `dead/4` 并写 `notification.dead_letter`；死信列表可查（NT-05/06 通过） |
+| 5 契约细节 | `list_my_tasks` 返回工作项口径（taskId/status/progress/assignees/overdue）；`get_software_version` 含 `artifacts`；详情工具默认截断 500（`data.truncated=true`）、`includeFullText=true` 返回 1200 字且 `truncated=false`；`list_weekly_reports` 含 `confirmProgress/objections/overdue`；`update_task_progress` schema 仅 todo/in_progress/blocked（无 done） |
+
+### 新缺陷（1 项）
+
+**MCP-2 旧 PATCH `status` 兼容映射被移除 — 中**
+
+- 用例 SM-07/SM-08：`PATCH /api/issues/:id {status}` 返回 400 `ISSUE_STATUS_VIA_TRANSITION`，5 次迁移均被拒，Issue 保持 open。
+- 契约：P1.5 §D1/§94/§I4/§380 明确「旧 PATCH 的 status 字段保留一版：映射到对应动作；非法迁移 409 `ISSUE_STATUS_CONFLICT`」。
+- 影响：按旧接口对接的前端/脚本一版兼容被破坏；P1.5 回归 69/71。
+- 建议：恢复一版映射（或经产品确认后同步修订 P1.5 契约并在发布说明标注 breaking change）。

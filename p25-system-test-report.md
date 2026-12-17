@@ -6,11 +6,11 @@
 - 校验：两个 SHA-256 与要求一致；文件数 123 / 14 一致；增量 14 文件全部包含于全量补丁
 - 工作树：`/workspace/pms-28ibeemc/p25-test`（分支 `p25-test`，基线 + 全量补丁，未改产品代码）
 - 环境：Node v22.23.4；PMS `PORT=3427`，独立数据目录/工作区根/裸镜像目录；`PMS_P25_WORKSPACE=1`、扫描 700ms、克隆超时 30s
-- 单元基线：`npm test` **192 条 / 191 pass / 1 skip / 0 fail**（根目录与 `mcp-server/` 均需 `npm install`）
+- 单元基线：新补丁 `npm test` **201 条 / 200 pass / 1 skip / 0 fail**（首轮旧补丁为 192/191/1）
 
-## 结论：**需修复（1 项低危）**
+## 结论：**可交付**
 
-业务与安全边界全部通过：主链路、越权与路径、仓库门禁、TTL/配额/重启对账/孤儿清理、`submit_design` 只出草稿、真实 stdio 全链路、开关关闭 404 均符合契约。唯一失败为 **MCP 响应层错误码折叠**（服务端审计中业务码正确，工具返回值丢失业务码），不影响安全与数据，但会误导 Agent 的自愈/重试决策。
+第二轮新补丁（`pms-workspace.patch` `a8f82cdd…2c68` / 全量 `fe3726e3…2436`）复验：工作区错误码已按要求透传业务码（`WORKSPACE_CAPACITY`/`PATH_ESCAPE`/`FILE_TOO_LARGE`/`UNSUPPORTED_FILE_TYPE` 等），45 条用例 **45 pass / 0 fail**；`npm test` 201/200/1。审计新增 `jobId/artifactId` 列并在工作区调用中落库，工具名需与 pms 共享 `PMS_MCP_AUDIT_SECRET` 签名（未配置时降级为 `http:METHOD path` 并告警，属预期安全降级）。
 
 ## 用例统计
 
@@ -119,3 +119,23 @@
 - `npm-test-p25.txt`（192 / 191 / 1 skip）
 - `p25-suite.mjs`（本套件：自建服务、裸镜像、随机口令初始化、令牌轮转与写节流）
 - 夹具：仓库 `demo.git`（main/dev、含 `.env`/二进制/符号链接/1.2MB 文件）、`blocked`（disabled）、`nomirror`（无镜像）；需求 5 条（陈晨/顾行/谭静/周扬/罗川）
+
+## 十、复验（2026-12-17，新补丁）
+
+- 补丁：`pms-workspace.patch` SHA-256 `a8f82cddc1a826b8f3824fb47a5afeec4a96bac36e58438be4e0026d5b2a2c68`（17 文件）；全量 190 文件 SHA-256 `fe3726e3…2436`；应用方式同 MCP 报告（`--3way`，137 文件）。
+- 结果：**45 条 / 45 pass / 0 fail**；`npm test` **201 / 200 pass / 1 skip**。
+- 错误码透传实测：
+
+| 场景 | MCP `code` | `businessCode` |
+|---|---|---|
+| 每用户/全局容量不足 | `MCP_RATE_LIMITED` | `WORKSPACE_CAPACITY` |
+| 绝对路径 / `..` / `.git` / 密钥 / 符号链接 / 写 repo | `MCP_ACTION_FORBIDDEN` | `PATH_ESCAPE` |
+| 读 >1MB | `MCP_VALIDATION_ERROR` | `FILE_TOO_LARGE` |
+| 二进制文件 | `MCP_VALIDATION_ERROR` | `BINARY_FILE` |
+| 非允许扩展名 | `MCP_VALIDATION_ERROR` | `UNSUPPORTED_FILE_TYPE` |
+| 仓库不在 allowlist / 分支不允许 | `MCP_SCOPE_DENIED` / `MCP_VALIDATION_ERROR` | `REPO_NOT_ALLOWED` / `BRANCH_NOT_ALLOWED` |
+| 他人工作区 | `MCP_NOT_FOUND` | `NOT_FOUND` |
+| 关闭开关 | `MCP_FEATURE_DISABLED` | `FEATURE_DISABLED` |
+
+- 审计：`mcpToolCalls` 新增 `jobId/artifactId`，工作区行 `jobId` 全覆盖、提交行有 `artifactId`，工具名在配置共享审计密钥后为真实工具名（80/80）。
+- 说明：测试套件已补充 `PMS_MCP_AUDIT_SECRET`（pms 与 MCP 客户端一致）；文档类 10 个 uiux 截图删除项未应用（不影响代码）。

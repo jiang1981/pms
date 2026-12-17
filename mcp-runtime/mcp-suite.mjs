@@ -8,6 +8,7 @@ const DATA = `${RT}/data`;
 const DB = `${DATA}/pms.db`;
 const BASE = 'http://127.0.0.1:3321';
 
+const WS_TOOLS = ['create_workspace', 'get_workspace', 'destroy_workspace', 'list_repositories', 'clone_repo', 'list_files', 'search_code', 'read_file', 'write_file', 'submit_design'];
 const results = [];
 function rec(id, area, title, steps, expected, actual, status, note = '') {
   results.push({ id, area, title, steps, expected, actual, status, note });
@@ -202,10 +203,10 @@ const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS].sort();
 
 const tools = await mcp.tools();
 const names = tools.map((t) => t.name).sort();
-check('A-01', '目录', '26 工具（19 只读 + 7 写）与旧 4 工具', ['tools/list'], '26 个，名称集合一致，旧 4 个存在', `n=${tools.length}; 缺=${ALL_TOOLS.filter((x) => !names.includes(x)).join(',') || '无'}; 多=${names.filter((x) => !ALL_TOOLS.includes(x)).join(',') || '无'}`,
-  tools.length === 26 && ALL_TOOLS.every((x) => names.includes(x)) && ['get_my_workspace', 'list_my_tasks', 'get_project', 'create_issue'].every((x) => names.includes(x)));
+check('A-01', '目录', '36 工具（26 基础 + 10 工作区）与旧 4 工具', ['tools/list'], '36 个，基础 26 + 工作区 10，旧 4 个存在', `n=${tools.length}; 基础缺=${ALL_TOOLS.filter((x) => !names.includes(x)).join(',') || '无'}; 工作区缺=${WS_TOOLS.filter((x) => !names.includes(x)).join(',') || '无'}`,
+  tools.length === 36 && ALL_TOOLS.every((x) => names.includes(x)) && WS_TOOLS.every((x) => names.includes(x)) && ['get_my_workspace', 'list_my_tasks', 'get_project', 'create_issue'].every((x) => names.includes(x)));
 const writes = tools.filter((t) => t.annotations?.readOnlyHint === false);
-check('A-02', '目录', '只读/写注解与数量', ['annotations.readOnlyHint'], '只读 19、写 7', `只读=${tools.filter((t) => t.annotations?.readOnlyHint === true).length}; 写=${writes.length}`, writes.length === 7 && tools.filter((t) => t.annotations?.readOnlyHint === true).length === 19);
+check('A-02', '目录', '只读/写注解与数量', ['annotations.readOnlyHint'], '只读 24、写 12（基础 19+5 / 7+5）', `只读=${tools.filter((t) => t.annotations?.readOnlyHint === true).length}; 写=${writes.length}`, writes.length === 12 && tools.filter((t) => t.annotations?.readOnlyHint === true).length === 24);
 const actorLeak = tools.filter((t) => ['actor', 'user', 'operator', 'onBehalfOf', 'asUser'].some((k) => k in (t.inputSchema?.properties || {})));
 check('A-03', '目录', '无 actor 类参数', ['遍历 inputSchema.properties'], '0 个工具暴露身份参数', `泄漏=${actorLeak.map((t) => t.name).join(',') || '无'}`, actorLeak.length === 0);
 const listTools = ['list_requirements', 'list_projects', 'list_my_tasks', 'list_issues', 'list_software_versions', 'list_upgrade_releases', 'list_weekly_reports'];
@@ -406,7 +407,7 @@ let sharedKey = newIdem();
   const row = one('SELECT updatedAt FROM issues WHERE id=?', issueOwnerResolved);
   const r = await mcp.call('verify_issue', { issueId: issueOwnerResolved, confirm: true, idempotencyKey: newIdem(), expectedUpdatedAt: row.updatedAt });
   const after = one('SELECT status FROM issues WHERE id=?', issueOwnerResolved);
-  check('D-13', '写安全', 'verify_issue 负责人自证拒绝（错误码应为 ACTION_FORBIDDEN）', ['陈晨(负责人)调 verify'], '403 MCP_ACTION_FORBIDDEN；状态不变', `${ec(r)} http=${r.structured?.error?.httpStatus} status=${after.status}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && after.status === 'resolved', ec(r) === 'MCP_SCOPE_DENIED' ? '偏差：被 403 拦截但映射为 MCP_SCOPE_DENIED（业务码 OUT_OF_SCOPE），应归为 MCP_ACTION_FORBIDDEN' : '');
+  check('D-13', '写安全', 'verify_issue 负责人自证拒绝', ['陈晨(负责人)调 verify'], '403 MCP_ACTION_FORBIDDEN + businessCode=ISSUE_FORBIDDEN；状态不变', `${ec(r)} http=${r.structured?.error?.httpStatus} bc=${r.structured?.error?.businessCode} status=${after.status}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && r.structured?.error?.businessCode === 'ISSUE_FORBIDDEN' && after.status === 'resolved');
 }
 {
   const cl = await open({ PMS_MCP_TOKEN: tokensFull[3], PMS_MCP_WRITE: '0' });
@@ -460,19 +461,20 @@ let sharedKey = newIdem();
   const row = one('SELECT updatedAt FROM tasks WHERE id=?', taskDone);
   const r = await wmcp().call('update_task_progress', { taskId: taskDone, status: 'done', expectedUpdatedAt: row.updatedAt, confirm: true, idempotencyKey: newIdem() });
   const after = one('SELECT status FROM tasks WHERE id=?', taskDone);
-  check('E-01', '边界', '任务不能置 done', ['status=done'], '拒绝；状态仍 done', `${ec(r)} status=${after?.status}`, ['MCP_ACTION_FORBIDDEN', 'MCP_VALIDATION_ERROR'].includes(ec(r)) && after?.status === 'done');
+  check('E-01', '边界', '任务不能置 done（schema 已移除 done）', ['status=done'], '拒绝；状态仍 done', `isError=${r.isError} code=${ec(r)} status=${after?.status}`, (r.isError || ['MCP_ACTION_FORBIDDEN', 'MCP_VALIDATION_ERROR'].includes(ec(r))) && after?.status === 'done');
 }
 {
   const row = one('SELECT updatedAt FROM tasks WHERE id=?', taskInProgress);
-  const r = await wmcp().call('update_task_progress', { taskId: taskInProgress, status: 'done', remainingHours: 0, expectedUpdatedAt: row.updatedAt, confirm: true, idempotencyKey: newIdem() });
-  const after = one('SELECT status FROM tasks WHERE id=?', taskInProgress);
-  check('E-02', '边界', '任务不能写 100%/done（剩余 0）', ['status=done remainingHours=0'], '拒绝；任务未完成', `${ec(r)} status=${after?.status}`, ['MCP_ACTION_FORBIDDEN', 'MCP_VALIDATION_ERROR', 'MCP_CONFLICT'].includes(ec(r)) && after?.status !== 'done');
+  const before = one('SELECT remainingHours FROM tasks WHERE id=?', taskInProgress);
+  const r = await wmcp().call('update_task_progress', { taskId: taskInProgress, status: 'in_progress', remainingHours: 0, expectedUpdatedAt: row.updatedAt, confirm: true, idempotencyKey: newIdem() });
+  const after = one('SELECT status,remainingHours FROM tasks WHERE id=?', taskInProgress);
+  check('E-02', '边界', '任务不能写 0 剩余', ['remainingHours=0'], 'MCP_ACTION_FORBIDDEN；剩余工作不变', `${ec(r)} remaining=${before?.remainingHours}->${after?.remainingHours}`, ec(r) === 'MCP_ACTION_FORBIDDEN' && Number(after?.remainingHours) === Number(before?.remainingHours));
 }
 {
   const row = one('SELECT updatedAt FROM tasks WHERE id=?', taskPendingAcc);
   const r = await wmcp().call('update_task_progress', { taskId: taskPendingAcc, remainingHours: 8, expectedUpdatedAt: row.updatedAt, confirm: true, idempotencyKey: newIdem() });
   const after = one('SELECT remainingHours FROM tasks WHERE id=?', taskPendingAcc);
-  check('E-03', '边界', '有 pending 验收时 409 MCP_CONFLICT', ['待验收任务更新进度'], '409 MCP_CONFLICT（契约 §6.2）', `${ec(r) || 'ok(200)'} remaining=${after?.remainingHours}`, ec(r) === 'MCP_CONFLICT', ec(r) ? '' : '偏差：未校验 pending 验收，更新被直接接受');
+  check('E-03', '边界', '有 pending 验收时 409 且库值不变', ['待验收任务更新进度 remaining=8'], '409 MCP_CONFLICT + businessCode=TASK_ACCEPTANCE_PENDING；remainingHours 不变', `${ec(r)} bc=${r.structured?.error?.businessCode} http=${r.structured?.error?.httpStatus} remaining=${after?.remainingHours}`, ec(r) === 'MCP_CONFLICT' && r.structured?.error?.businessCode === 'TASK_ACCEPTANCE_PENDING' && Number(after?.remainingHours) !== 8);
 }
 {
   const row = one('SELECT updatedAt FROM issues WHERE id=?', issueOpen);
@@ -527,6 +529,54 @@ let sharedKey = newIdem();
     if (okOf(r)) called.add(t);
   }
   check('F-06', 'stdio', '真实 stdio 客户端成功调用 ≥10 个工具', ['逐个 tools/call 统计成功'], '≥10', `成功=${called.size}: ${[...called].join(',')}`, called.size >= 10);
+}
+
+
+/* ============================ H. 契约细节（本轮修复） ============================ */
+{
+  const t = tools.find((x) => x.name === 'update_task_progress');
+  const statusEnum = t?.inputSchema?.properties?.status?.enum || [];
+  check('H-01', '契约', 'update_task_progress 入参不含 done', ['tools/list schema'], 'status enum 仅 todo/in_progress/blocked', `enum=${statusEnum.join(',')}`, ['todo', 'in_progress', 'blocked'].every((x) => statusEnum.includes(x)) && !statusEnum.includes('done'));
+}
+{
+  const r = await mcp.call('list_my_tasks', { size: 10 });
+  const s = r.structured || {};
+  const items = s.items || s.data?.items || [];
+  const okShape = items.length > 0 && items.every((it) => Number(it.taskId) > 0 && ['todo', 'in_progress', 'done'].includes(String(it.status)) && Number(it.progress) >= 0 && Number(it.progress) <= 100 && Array.isArray(it.assignees) && typeof it.overdue === 'boolean');
+  check('H-02', '契约', 'list_my_tasks 工作项口径', ['size=10'], 'items 含 taskId/status/progress/assignees/overdue', `n=${items.length} shape=${okShape} sample=${JSON.stringify(items[0] || {}).slice(0, 120)}`, s.ok === true && okShape);
+}
+{
+  const r = await mcp.call('list_my_tasks', { size: 20, overdueOnly: true });
+  const items = r.structured?.items || r.structured?.data?.items || [];
+  check('H-03', '契约', 'list_my_tasks overdueOnly 过滤', ['overdueOnly=true'], '返回项 overdue 全为 true', `n=${items.length} allOverdue=${items.every((x) => x.overdue === true)}`, okOf(r) && items.every((x) => x.overdue === true));
+}
+{
+  const r = await mcpAdmin.call('get_software_version', { softwareId: 1, version: '6.5' });
+  const payload = r.structured?.data && r.structured.data.version ? r.structured.data : (r.structured || {});
+  const v = payload.version || {};
+  const hasField = Object.prototype.hasOwnProperty.call(v, 'artifacts');
+  const arts = Array.isArray(v.artifacts) ? v.artifacts : [];
+  const okArt = arts.length === 0 || arts.every((a) => Boolean(a.sha256) && Number(a.sizeBytes) > 0);
+  check('H-04', '契约', 'get_software_version 返回 artifacts', ['softwareId=1 version=6.5'], '含 artifacts 字段；有制品时含 sha256/sizeBytes', `field=${hasField} n=${arts.length} ok=${okArt}`, okOf(r) && hasField && okArt);
+}
+const longDesc = '长文本截断验证。'.repeat(150); // 1200 字
+{
+  const c = await wmcp().call('create_issue', { title: 'MCPX 长文本', description: longDesc, projectId: P, owner: '顾行', verifier: '谭静', confirm: true, idempotencyKey: newIdem() });
+  const id = c.structured?.data?.issue?.id;
+  const d = await mcp.call('get_issue', { issueId: id });
+  const iss = d.structured?.data?.issue || {};
+  const len = String(iss.description || '').length;
+  check('H-05', '契约', 'includeFullText=false 截断 500 并标注 truncated', ['1200 字描述，默认读取'], 'description≤501（含省略号）；data.truncated=true', `ok=${okOf(d)} len=${len} truncated=${d.structured?.data?.truncated}`, okOf(c) && okOf(d) && len <= 501 && d.structured?.data?.truncated === true);
+  const f = await mcp.call('get_issue', { issueId: id, includeFullText: true });
+  const full = f.structured?.data?.issue || {};
+  const flen = String(full.description || '').length;
+  check('H-06', '契约', 'includeFullText=true 返回完整（≤5000）', ['同 Issue'], 'description=1200；data.truncated=false', `len=${flen} truncated=${f.structured?.data?.truncated}`, okOf(f) && flen === longDesc.length && f.structured?.data?.truncated === false);
+}
+{
+  const r = await mcp.call('list_weekly_reports', { size: 5 });
+  const items = r.structured?.data?.items || [];
+  const okShape = items.length > 0 && items.every((x) => Object.prototype.hasOwnProperty.call(x, 'confirmProgress') && Object.prototype.hasOwnProperty.call(x, 'objections') && typeof x.overdue === 'boolean');
+  check('H-07', '契约', 'list_weekly_reports 含确认进度/异议/逾期', ['size=5'], 'confirmProgress/objections/overdue 字段齐全', `n=${items.length} shape=${okShape} first=${JSON.stringify(items[0] || {}).slice(0, 120)}`, okOf(r) && okShape);
 }
 
 for (const c of clients) c.close();

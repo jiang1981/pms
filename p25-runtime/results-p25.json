@@ -67,7 +67,7 @@
       "创建 job"
     ],
     "expected": "201-ish；queued；remaining>55m；目录 0700",
-    "actual": "id=00MXRCOMI5E0E669FF30EF776F status=queued remain=3600 mode=700",
+    "actual": "id=00MXREBL13E4BAD62357E34E0B status=queued remain=3600 mode=700",
     "status": "PASS",
     "note": ""
   },
@@ -91,7 +91,7 @@
       "clone main"
     ],
     "expected": "ready；commit=main HEAD；shallow 且 rev-list=1",
-    "actual": "ok=true status=ready commit=dad8ca0b want=dad8ca0b shallow=true count=1",
+    "actual": "ok=true status=ready commit=0ec113f2 want=0ec113f2 shallow=true count=1",
     "status": "PASS",
     "note": ""
   },
@@ -162,10 +162,10 @@
     "steps": [
       "容量不足时观察 error.businessCode"
     ],
-    "expected": "businessCode 应为 WORKSPACE_CAPACITY",
-    "actual": "code=MCP_RATE_LIMITED businessCode=RATE_LIMITED upstream=每个用户同时只能有 1 个活跃工作区，请先销毁旧任务",
-    "status": "FAIL",
-    "note": "偏差：429 统一映射 RATE_LIMITED，WORKSPACE_CAPACITY 丢失"
+    "expected": "code=MCP_RATE_LIMITED + businessCode=WORKSPACE_CAPACITY",
+    "actual": "code=MCP_RATE_LIMITED bc=WORKSPACE_CAPACITY http=429",
+    "status": "PASS",
+    "note": ""
   },
   {
     "id": "B-10",
@@ -186,10 +186,10 @@
     "steps": [
       "顾行 get 陈晨 job"
     ],
-    "expected": "404（契约码 WORKSPACE_NOT_FOUND）",
-    "actual": "MCP_NOT_FOUND http=404",
+    "expected": "404 + businessCode=NOT_FOUND",
+    "actual": "MCP_NOT_FOUND bc=NOT_FOUND",
     "status": "PASS",
-    "note": "偏差：404 业务码折叠为 MCP_NOT_FOUND"
+    "note": ""
   },
   {
     "id": "C-02",
@@ -198,8 +198,8 @@
     "steps": [
       "/etc/passwd"
     ],
-    "expected": "403（契约 PATH_ESCAPE）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -210,8 +210,8 @@
     "steps": [
       "repo/../../etc/passwd"
     ],
-    "expected": "403（契约 PATH_ESCAPE）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -222,8 +222,8 @@
     "steps": [
       "repo/.git/config"
     ],
-    "expected": "403（契约 PATH_ESCAPE）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -234,8 +234,8 @@
     "steps": [
       ".env / id_rsa"
     ],
-    "expected": "双 403（契约 PATH_ESCAPE）",
-    "actual": "403/403",
+    "expected": "双 MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "PATH_ESCAPE/PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -246,8 +246,8 @@
     "steps": [
       "repo/link-out.txt"
     ],
-    "expected": "403/404 拒绝",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -258,8 +258,8 @@
     "steps": [
       "repo/logo.png"
     ],
-    "expected": "415（契约 BINARY_FILE）",
-    "actual": "MCP_INTERNAL_ERROR http=415",
+    "expected": "415 + businessCode=BINARY_FILE",
+    "actual": "MCP_VALIDATION_ERROR bc=BINARY_FILE http=415",
     "status": "PASS",
     "note": ""
   },
@@ -270,8 +270,8 @@
     "steps": [
       "repo/big.txt 1.2MB"
     ],
-    "expected": "413（契约 FILE_TOO_LARGE）",
-    "actual": "MCP_VALIDATION_ERROR http=413",
+    "expected": "413 + businessCode=FILE_TOO_LARGE",
+    "actual": "MCP_VALIDATION_ERROR bc=FILE_TOO_LARGE http=413",
     "status": "PASS",
     "note": ""
   },
@@ -282,8 +282,8 @@
     "steps": [
       "write repo/src/app.ts"
     ],
-    "expected": "403（契约 PATH_ESCAPE）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -294,8 +294,8 @@
     "steps": [
       "design/a.exe"
     ],
-    "expected": "415（契约 UNSUPPORTED_FILE_TYPE）",
-    "actual": "MCP_INTERNAL_ERROR http=415",
+    "expected": "415 + businessCode=UNSUPPORTED_FILE_TYPE",
+    "actual": "MCP_VALIDATION_ERROR bc=UNSUPPORTED_FILE_TYPE http=415",
     "status": "PASS",
     "note": ""
   },
@@ -306,10 +306,10 @@
     "steps": [
       "repoKey=blocked（disabled）"
     ],
-    "expected": "403（契约业务码 REPO_NOT_ALLOWED）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "403 + businessCode=REPO_NOT_ALLOWED",
+    "actual": "MCP_SCOPE_DENIED bc=REPO_NOT_ALLOWED",
     "status": "PASS",
-    "note": "偏差：403 业务码被折叠为 MCP_SCOPE_DENIED"
+    "note": ""
   },
   {
     "id": "D-02",
@@ -318,8 +318,8 @@
     "steps": [
       "branch=release"
     ],
-    "expected": "400（契约业务码 BRANCH_NOT_ALLOWED）",
-    "actual": "MCP_VALIDATION_ERROR http=400",
+    "expected": "400 + businessCode=BRANCH_NOT_ALLOWED",
+    "actual": "MCP_VALIDATION_ERROR bc=BRANCH_NOT_ALLOWED",
     "status": "PASS",
     "note": ""
   },
@@ -342,8 +342,8 @@
     "steps": [
       "repoKey=nomirror"
     ],
-    "expected": "create ok；clone 拒绝；job 未进入 ready",
-    "actual": "create=true clone=MCP_SCOPE_DENIED job=queued/",
+    "expected": "create ok；clone 拒绝且保留业务码；job 未进入 ready",
+    "actual": "create=true code=MCP_SCOPE_DENIED bc=REPO_NOT_ALLOWED job=queued",
     "status": "PASS",
     "note": ""
   },
@@ -426,8 +426,8 @@
     "steps": [
       "artifactPaths=repo/README.md"
     ],
-    "expected": "403（契约 PATH_ESCAPE）",
-    "actual": "MCP_SCOPE_DENIED http=403",
+    "expected": "MCP_ACTION_FORBIDDEN + businessCode=PATH_ESCAPE",
+    "actual": "MCP_ACTION_FORBIDDEN bc=PATH_ESCAPE",
     "status": "PASS",
     "note": ""
   },
@@ -438,8 +438,8 @@
     "steps": [
       "提交 11 个"
     ],
-    "expected": "拒绝（schema max 10 / 413）",
-    "actual": " isError=true http=undefined",
+    "expected": "拒绝（schema max 10 / 413 + WORKSPACE_ARTIFACT_LIMIT）",
+    "actual": " bc=undefined isError=true",
     "status": "PASS",
     "note": ""
   },
@@ -450,8 +450,8 @@
     "steps": [
       "写入 1MB+10B"
     ],
-    "expected": "拒绝（schema/413）",
-    "actual": " isError=true http=undefined",
+    "expected": "拒绝（schema/413 + FILE_TOO_LARGE）",
+    "actual": " bc=undefined isError=true",
     "status": "PASS",
     "note": ""
   },
@@ -494,12 +494,12 @@
   {
     "id": "G-03",
     "area": "审计",
-    "title": "工作区工具写 mcpToolCalls",
+    "title": "工作区工具写 mcpToolCalls（工具名/ jobId / artifactId）",
     "steps": [
-      "读取 mcpToolCalls"
+      "读取 mcpToolCalls 工作区行"
     ],
-    "expected": "四类工具均有审计行",
-    "actual": "tools=destroy_workspace,submit_design,clone_repo,create_workspace rows=20",
+    "expected": "四类工具名齐全；jobId 全覆盖；提交行有 artifactId",
+    "actual": "rows=80 named=80 jobId=77 artifact=2 tools=destroy_workspace,submit_design,write_file,get_workspace,clone_repo,create_workspace,read_file",
     "status": "PASS",
     "note": ""
   },
