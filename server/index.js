@@ -8891,6 +8891,9 @@ app.get(
     const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
       ? String(req.query.scope)
       : 'mine';
+    if (scope === 'department' && !p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
     const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
     const canViewDept =
       p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
@@ -8968,7 +8971,9 @@ app.get(
 app.get(
   '/api/daily-reports/department-summary',
   route((req, res) => {
-    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
     assertPermission(req, 'daily:viewDept');
     if (!canViewDepartmentDaily(req.actor, req)) {
       throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
@@ -8987,7 +8992,9 @@ app.get(
 app.get(
   '/api/daily-reports/export',
   route((req, res) => {
-    if (!p3Flag('dept_daily')) throw httpError(404, '部门日报视图未启用');
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
     assertPermission(req, 'daily:viewDept');
     assertPermission(req, 'daily:export');
     if (!canViewDepartmentDaily(req.actor, req)) {

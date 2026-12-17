@@ -616,6 +616,17 @@ test('P3-W2：确认 quorum、异议阻断、解决后重新确认、锁定与�
   assert.equal(locked.status, 200, JSON.stringify(locked.json));
   assert.equal(locked.json.report.status, 'locked');
 
+  // D1：手动锁定必须发 weekly.locked 通知（收件人=确认人+负责人）
+  const lockNotices = await querySql(
+    `SELECT recipient, body FROM notifications
+     WHERE kind = 'weekly.locked' AND link = '/reports/weekly/${weekly.reportId}'`
+  );
+  assert.ok(lockNotices.length >= 2, `手动锁定应通知确认人与负责人，实际 ${lockNotices.length}`);
+  const lockRecipients = new Set(lockNotices.map((row) => row.recipient));
+  assert.ok(lockRecipients.has('陈晨'));
+  assert.ok(lockRecipients.has('顾行'));
+  assert.ok(lockNotices.every((row) => /已锁定/.test(row.body)));
+
   // 锁定后写入一律拒绝
   const lockedEdit = await withUser('陈晨', async () =>
     api(`/api/weekly-reports/${weekly.reportId}`, { method: 'PATCH', body: { summary: '锁定后修改' } })
@@ -728,6 +739,14 @@ test('P3-F1：PMS_P3_WEEKLY/DEPT_DAILY=0 时入口 404', async () => {
   assert.equal(weeklyList.status, 404);
   const deptSummary = await api(`/api/daily-reports/department-summary?departmentId=${departmentId}`);
   assert.equal(deptSummary.status, 404);
+  assert.equal(deptSummary.json.code, 'DAILY_DEPT_DISABLED');
+  // D2：部门列表/导出与汇总统一 404 + DAILY_DEPT_DISABLED，不能退化成 403
+  const deptList = await api('/api/daily-reports?scope=department');
+  assert.equal(deptList.status, 404);
+  assert.equal(deptList.json.code, 'DAILY_DEPT_DISABLED');
+  const deptExport = await api(`/api/daily-reports/export?departmentId=${departmentId}`);
+  assert.equal(deptExport.status, 404);
+  assert.equal(deptExport.json.code, 'DAILY_DEPT_DISABLED');
 
   await restartServer();
   await loginAs('admin', adminCredentials.password);

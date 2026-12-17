@@ -1590,6 +1590,19 @@ export function resolveWeeklyObjection(id, objectionId, { status = 'accepted', r
   };
 }
 
+/** D1：手动/自动锁定共用同一通知，收件人=确认人+项目负责人 */
+function notifyWeeklyLocked(report, { auto = false } = {}) {
+  const project = projectRow(report.projectId);
+  const recipients = confirmationRows(report.id, report.revision).map((row) => row.userName);
+  const unique = [...new Set([...recipients, project?.owner].filter(Boolean))];
+  notifyRecipients(unique, {
+    kind: 'weekly.locked',
+    title: `周报已锁定：${project?.name || ''} ${report.periodKey}`,
+    body: auto ? '周报已自动锁定，内容不再变更。' : '周报已锁定，内容不再变更。',
+    link: `/reports/weekly/${report.id}`
+  });
+}
+
 export function lockWeeklyReport(id, { expectedRevision, req = null } = {}) {
   const { report, actor } = requireReportForManage(id, req);
   if (report.status === 'locked') return { result: 'already', report: reportView(report) };
@@ -1619,6 +1632,7 @@ export function lockWeeklyReport(id, { expectedRevision, req = null } = {}) {
     payload: { reportId: report.id, periodKey: report.periodKey }
   });
   auditOf(req, 'weekly_lock', report.id, `锁定 ${report.periodKey}`, report, fresh);
+  notifyWeeklyLocked(fresh);
   return { result: 'locked', report: reportView(fresh) };
 }
 
@@ -1983,14 +1997,7 @@ export function runWeeklyAutoLock(now = new Date()) {
       before: report,
       after: db.prepare('SELECT * FROM weeklyReports WHERE id = ?').get(report.id)
     });
-    const project = projectRow(report.projectId);
-    const recipients = confirmationRows(report.id, report.revision).map((row) => row.userName);
-    notifyRecipients([...recipients, project?.owner], {
-      kind: 'weekly.locked',
-      title: `周报已锁定：${project?.name || ''} ${report.periodKey}`,
-      body: '周报已自动锁定，内容不再变更。',
-      link: `/reports/weekly/${report.id}`
-    });
+    notifyWeeklyLocked(report, { auto: true });
     locked += 1;
   }
   return { locked };
