@@ -96,8 +96,8 @@
       "reopened+reason"
     ],
     "expected": "逐步映射成功，最终 reopened",
-    "actual": "400 ISSUE_STATUS_VIA_TRANSITION/400 ISSUE_STATUS_VIA_TRANSITION/400 ISSUE_STATUS_VIA_TRANSITION/400 ISSUE_STATUS_VIA_TRANSITION/400 ISSUE_STATUS_VIA_TRANSITION; 最终=open",
-    "status": "FAIL",
+    "actual": "200/200/200/200/200; 最终=reopened",
+    "status": "PASS",
     "note": ""
   },
   {
@@ -108,8 +108,8 @@
       "open 直接 status=resolved"
     ],
     "expected": "409 ISSUE_STATUS_CONFLICT",
-    "actual": "400 ISSUE_STATUS_VIA_TRANSITION",
-    "status": "FAIL",
+    "actual": "409 ISSUE_STATUS_CONFLICT",
+    "status": "PASS",
     "note": ""
   },
   {
@@ -402,7 +402,7 @@
       "GET evidence.url"
     ],
     "expected": "200 且 SHA 一致",
-    "actual": "/api/uploads/issue-evidence-151-1797501615819-030eca.png -> 200; shaOk=true",
+    "actual": "/api/uploads/issue-evidence-29-1797503209971-009ff0.png -> 200; shaOk=true",
     "status": "PASS",
     "note": ""
   },
@@ -477,7 +477,7 @@
     "expected": "slaStatus=at_risk，reminder 1 条，站内通知 2 人",
     "actual": "status=at_risk; reminder=true; 通知=2",
     "status": "PASS",
-    "note": "scan={\"enabled\":true,\"scanned\":33,\"reminded\":1,\"escalated\":0,\"breached\":4,\"atRisk\":1}"
+    "note": "scan={\"enabled\":true,\"scanned\":26,\"reminded\":1,\"escalated\":0,\"breached\":4,\"atRisk\":1}"
   },
   {
     "id": "SL-06",
@@ -525,7 +525,7 @@
       "scanIssueSla"
     ],
     "expected": "escalate_dept 1 条，escalate_admin 尚未触发",
-    "actual": "due=2026-12-16T09:30:15.897Z; dept=true; admin=false",
+    "actual": "due=2026-12-16T09:26:50.041Z; dept=true; admin=false",
     "status": "PASS",
     "note": ""
   },
@@ -609,7 +609,7 @@
       "GET /api/issues/sla/summary?projectId"
     ],
     "expected": "counts.active/pendingVerify/verified 与列表一致；含 response/resolve/bySeverity/topOverdue",
-    "actual": "{\"counts\":{\"all\":31,\"open\":14,\"in_progress\":7,\"resolved\":5,\"verified\":2,\"closed\":0,\"reopened\":3,\"active\":24,\"pendingVerify\":5,\"verifiedPendingClose\":2,\"critical\":5,\"p0p1\":8,\"overdue\":4,\"breached\":3,\"resolvedThisWeek\":9,\"verifiedThisWeek\":2,\"closedThisWeek\":0},\"expectedCounts\":{\"active\":24,\"pendingVerify\":5,\"verified\":2},\"keys\":[\"counts\",\"response\",\"resolve\",\"bySeverity\",\"topOverdue\",\"switches\"]}",
+    "actual": "{\"counts\":{\"all\":31,\"open\":13,\"in_progress\":7,\"resolved\":5,\"verified\":2,\"closed\":0,\"reopened\":4,\"active\":24,\"pendingVerify\":5,\"verifiedPendingClose\":2,\"critical\":5,\"p0p1\":8,\"overdue\":4,\"breached\":3,\"resolvedThisWeek\":10,\"verifiedThisWeek\":2,\"closedThisWeek\":0},\"expectedCounts\":{\"active\":24,\"pendingVerify\":5,\"verified\":2},\"keys\":[\"counts\",\"response\",\"resolve\",\"bySeverity\",\"topOverdue\",\"switches\"]}",
     "status": "PASS",
     "note": ""
   },
@@ -633,7 +633,7 @@
       "配置 webhook 后 start"
     ],
     "expected": "webhook 收到 app/event/issue；outbox=sent",
-    "actual": "hit=true app=pms; event=issue_status_changed; issue=ISS-2026-111; outbox=sent",
+    "actual": "hit=true app=pms; event=issue_status_changed; issue=ISS-2026-044; outbox=sent",
     "status": "PASS",
     "note": ""
   },
@@ -645,7 +645,7 @@
       "imWebhookSecret 配置后投递"
     ],
     "expected": "X-PMS-Signature=sha256=<正确 HMAC>",
-    "actual": "sig=sha256=a05fc7e9b9d34… ok=true",
+    "actual": "sig=sha256=33bcb0dd070e8… ok=true",
     "status": "PASS",
     "note": ""
   },
@@ -681,7 +681,7 @@
       "GET /api/system/notification-outbox?status=dead"
     ],
     "expected": "列表包含该死信",
-    "actual": "total=6",
+    "actual": "total=3",
     "status": "PASS",
     "note": ""
   },
@@ -717,7 +717,7 @@
       "关闭 IM 后 start"
     ],
     "expected": "IM 队列不增，站内仍有",
-    "actual": "im 12→12; 站内=3",
+    "actual": "im 6→6; 站内=3",
     "status": "PASS",
     "note": ""
   },
@@ -730,7 +730,7 @@
       "status=active/pendingVerify/verified"
     ],
     "expected": "active=open+in_progress+reopened；resolved 不计已关闭；筛选数量与 counts 一致",
-    "actual": "{\"all\":53,\"open\":26,\"in_progress\":13,\"resolved\":7,\"verified\":3,\"closed\":1,\"reopened\":3,\"active\":42,\"pendingVerify\":7,\"verifiedPendingClose\":3,\"critical\":6,\"p0p1\":17,\"overdue\":9,\"breached\":7,\"resolvedThisWeek\":12,\"verifiedThisWeek\":3,\"closedThisWeek\":0}",
+    "actual": "{\"all\":45,\"open\":19,\"in_progress\":13,\"resolved\":6,\"verified\":2,\"closed\":1,\"reopened\":4,\"active\":36,\"pendingVerify\":6,\"verifiedPendingClose\":2,\"critical\":6,\"p0p1\":12,\"overdue\":9,\"breached\":7,\"resolvedThisWeek\":11,\"verifiedThisWeek\":2,\"closedThisWeek\":0}",
     "status": "PASS",
     "note": ""
   },
@@ -780,7 +780,7 @@
       "项目详情 summary.issueStats"
     ],
     "expected": "active/pendingVerify/verified 与库内一致，resolved 不计关闭",
-    "actual": "看板={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; 下钻={\"active\":29,\"open\":15,\"in_progress\":11,\"reopened\":3,\"pendingVerify\":5,\"verified\":4,\"closed\":0,\"p0p1\":8,\"overdue\":4,\"breached\":3}; 项目卡={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; DB={\"active\":29,\"pendingVerify\":5,\"verified\":4}",
+    "actual": "看板={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; 下钻={\"active\":29,\"open\":14,\"in_progress\":11,\"reopened\":4,\"pendingVerify\":5,\"verified\":4,\"closed\":0,\"p0p1\":8,\"overdue\":4,\"breached\":3}; 项目卡={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; DB={\"active\":29,\"pendingVerify\":5,\"verified\":4}",
     "status": "PASS",
     "note": ""
   },
@@ -792,7 +792,7 @@
       "构造 W50 五类 Issue 并生成周报"
     ],
     "expected": "五类事件均在 items；结转 active/pendingVerify；resolved 不计已关闭",
-    "actual": "生成=200; 条目=ISS-2026-109 已逾期|open / ISS-2026-121 已重开|reopened / ISS-2026-120 已关闭|closed / ISS-2026-119 已验证|verified / ISS-2026-118 已解决|resolved / ISS-2026-119 已解决|resolved / ISS-2026-120 已解决|resolved / ISS-2026-120 已验证|verified / ISS-2026-117 P15T-44-周报-新增|open / ISS-2026-118 P15T-45-周报-解决|resolved / ISS-2026-119 P15T-46-周报-验证|verified / ISS-2026-120 P15T-47-周报-关闭|closed; 结转={\"active\":31,\"pendingVerify\":6}",
+    "actual": "生成=200; 条目=ISS-2026-042 已逾期|open / ISS-2026-054 已重开|reopened / ISS-2026-053 已关闭|closed / ISS-2026-052 已验证|verified / ISS-2026-051 已解决|resolved / ISS-2026-052 已解决|resolved / ISS-2026-053 已解决|resolved / ISS-2026-053 已验证|verified / ISS-2026-050 P15T-44-周报-新增|open / ISS-2026-051 P15T-45-周报-解决|resolved / ISS-2026-052 P15T-46-周报-验证|verified / ISS-2026-053 P15T-47-周报-关闭|closed; 结转={\"active\":31,\"pendingVerify\":6}",
     "status": "PASS",
     "note": ""
   },
@@ -819,7 +819,7 @@
       "按 link.type 直达实体"
     ],
     "expected": "link.type=project/issue 且 link.id 非空；目标接口 200",
-    "actual": "link={\"type\":\"project\",\"id\":\"17\",\"label\":\"结转：活跃 31 · 待验证 6\"}; 跳转=/api/projects/17 -> 200",
+    "actual": "link={\"type\":\"project\",\"id\":\"5\",\"label\":\"结转：活跃 31 · 待验证 6\"}; 跳转=/api/projects/5 -> 200",
     "status": "PASS",
     "note": ""
   },
@@ -833,7 +833,7 @@
       "查 workAuditLogs"
     ],
     "expected": "200；回读一致；审计落库",
-    "actual": "PUT=200; 回读一致=true; 审计=20",
+    "actual": "PUT=200; 回读一致=true; 审计=6",
     "status": "PASS",
     "note": ""
   },
@@ -869,7 +869,7 @@
       "P0 响应 240m 下分别用 24x7 与 workday 创建问题并读 responseDueAt"
     ],
     "expected": "24x7 ≈240 分钟；workday 明显更长（当前时段跨下班）",
-    "actual": "24x7=240m; workday=1140m",
+    "actual": "24x7=240m; workday=1113m",
     "status": "PASS",
     "note": ""
   },

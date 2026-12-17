@@ -91,7 +91,7 @@
       "page=1 size=5"
     ],
     "expected": "ok，items + meta.total",
-    "actual": "ok {\"items\":[{\"id\":27,\"code\":\"MCPX-REQ-1797501607516\",\"title\":\"MCPX 需求基线\",\"status\":\"draft\",\"priority\":\"P2\",\"categ",
+    "actual": "ok {\"items\":[{\"id\":7,\"code\":\"MCPX-REQ-1797503218193\",\"title\":\"MCPX 需求基线\",\"status\":\"draft\",\"priority\":\"P2\",\"catego",
     "status": "PASS",
     "note": ""
   },
@@ -103,7 +103,7 @@
       "requirementId 夹具"
     ],
     "expected": "ok，id 匹配",
-    "actual": "ok {\"requirement\":{\"id\":27,\"code\":\"MCPX-REQ-1797501607516\",\"title\":\"MCPX 需求基线\",\"description\":\"MCP 系统测试需求正文\",\"cate",
+    "actual": "ok {\"requirement\":{\"id\":7,\"code\":\"MCPX-REQ-1797503218193\",\"title\":\"MCPX 需求基线\",\"description\":\"MCP 系统测试需求正文\",\"categ",
     "status": "PASS",
     "note": ""
   },
@@ -163,7 +163,7 @@
       "page/size"
     ],
     "expected": "ok，任务数组",
-    "actual": "ok {\"ok\":true,\"items\":[{\"taskId\":45,\"projectId\":4,\"projectCode\":\"PM-2026-004\",\"projectName\":\"审批中心消息聚合 2.0\",\"title",
+    "actual": "ok {\"ok\":true,\"items\":[{\"taskId\":29,\"projectId\":4,\"projectCode\":\"PM-2026-004\",\"projectName\":\"审批中心消息聚合 2.0\",\"title",
     "status": "PASS",
     "note": ""
   },
@@ -175,7 +175,7 @@
       "taskId 夹具"
     ],
     "expected": "ok，id 匹配",
-    "actual": "ok {\"task\":{\"id\":45,\"projectId\":4,\"title\":\"MCPX 联调任务\",\"description\":\"\",\"status\":\"in_progress\",\"progress\":30,\"rema",
+    "actual": "ok {\"task\":{\"id\":29,\"projectId\":4,\"title\":\"MCPX 联调任务\",\"description\":\"\",\"status\":\"in_progress\",\"progress\":30,\"rema",
     "status": "PASS",
     "note": ""
   },
@@ -199,7 +199,7 @@
       "issueId 夹具"
     ],
     "expected": "ok，含 sla/verifier",
-    "actual": "ok {\"issue\":{\"id\":122,\"code\":\"ISS-2026-067\",\"title\":\"MCPX 开放问题\",\"description\":\"MCP 系统测试夹具\",\"type\":\"bug\",\"severity",
+    "actual": "ok {\"issue\":{\"id\":60,\"code\":\"ISS-2026-059\",\"title\":\"MCPX 开放问题\",\"description\":\"MCP 系统测试夹具\",\"type\":\"bug\",\"severity\"",
     "status": "PASS",
     "note": ""
   },
@@ -235,7 +235,7 @@
       "page/size"
     ],
     "expected": "ok，items（含夹具）",
-    "actual": "ok {\"items\":[{\"id\":9,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"stab",
+    "actual": "ok {\"items\":[{\"id\":1,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"stab",
     "status": "PASS",
     "note": ""
   },
@@ -247,7 +247,7 @@
       "releaseId 夹具"
     ],
     "expected": "ok，id 匹配",
-    "actual": "ok {\"release\":{\"id\":9,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"sta",
+    "actual": "ok {\"release\":{\"id\":1,\"softwareId\":1,\"softwareName\":\"iFIX 组态监控平台\",\"version\":\"6.5\",\"status\":\"draft\",\"channel\":\"sta",
     "status": "PASS",
     "note": ""
   },
@@ -283,7 +283,7 @@
       "projectId=4"
     ],
     "expected": "ok，items",
-    "actual": "ok {\"items\":[{\"id\":10,\"projectId\":4,\"projectName\":\"审批中心消息聚合 2.0\",\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07",
+    "actual": "ok {\"items\":[{\"id\":2,\"projectId\":4,\"projectName\":\"审批中心消息聚合 2.0\",\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07\"",
     "status": "PASS",
     "note": ""
   },
@@ -295,7 +295,7 @@
       "reportId 夹具"
     ],
     "expected": "ok，条目/确认进度",
-    "actual": "ok {\"report\":{\"id\":10,\"projectId\":4,\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-12-13\",\"r",
+    "actual": "ok {\"report\":{\"id\":2,\"projectId\":4,\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-12-13\",\"re",
     "status": "PASS",
     "note": ""
   },
@@ -376,7 +376,7 @@
     "area": "权限",
     "title": "不可见项目 404 MCP_NOT_FOUND",
     "steps": [
-      "get_project(16) 跨部门非成员"
+      "get_project(8) 跨部门非成员"
     ],
     "expected": "404 MCP_NOT_FOUND",
     "actual": "MCP_NOT_FOUND http=404",
@@ -403,7 +403,7 @@
       "get_issue 隐藏项目内 Issue"
     ],
     "expected": "404 MCP_NOT_FOUND",
-    "actual": "issue=121 code=MCP_NOT_FOUND",
+    "actual": "issue=59 code=MCP_NOT_FOUND",
     "status": "PASS",
     "note": ""
   },
@@ -535,7 +535,7 @@
       "同 key 同参调用两次"
     ],
     "expected": "两次同一 id；库中 1 条",
-    "actual": "a=28 b=28 count=1",
+    "actual": "a=8 b=8 count=1",
     "status": "PASS",
     "note": ""
   },
@@ -572,7 +572,7 @@
       "统计站内通知"
     ],
     "expected": "ok 且 ≥1 条通知，收件人含顾行/谭静",
-    "actual": "ok=true 通知=7 收件人=顾行",
+    "actual": "ok=true 通知=1 收件人=顾行",
     "status": "PASS",
     "note": ""
   },
@@ -812,7 +812,7 @@
       "confirm + key 调用"
     ],
     "expected": "ok；Issue 落库",
-    "actual": "ok=true id=128",
+    "actual": "ok=true id=66",
     "status": "PASS",
     "note": ""
   },
@@ -860,7 +860,7 @@
       "size=10"
     ],
     "expected": "items 含 taskId/status/progress/assignees/overdue",
-    "actual": "n=1 shape=true sample={\"taskId\":45,\"projectId\":4,\"projectCode\":\"PM-2026-004\",\"projectName\":\"审批中心消息聚合 2.0\",\"title\":\"MCPX 联调任务\",\"status\":\"todo\",",
+    "actual": "n=1 shape=true sample={\"taskId\":29,\"projectId\":4,\"projectCode\":\"PM-2026-004\",\"projectName\":\"审批中心消息聚合 2.0\",\"title\":\"MCPX 联调任务\",\"status\":\"todo\",",
     "status": "PASS",
     "note": ""
   },
@@ -920,7 +920,7 @@
       "size=5"
     ],
     "expected": "confirmProgress/objections/overdue 字段齐全",
-    "actual": "n=2 shape=true first={\"id\":10,\"projectId\":4,\"projectName\":\"审批中心消息聚合 2.0\",\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-",
+    "actual": "n=2 shape=true first={\"id\":2,\"projectId\":4,\"projectName\":\"审批中心消息聚合 2.0\",\"periodKey\":\"2026-W50\",\"periodStart\":\"2026-12-07\",\"periodEnd\":\"2026-1",
     "status": "PASS",
     "note": ""
   }

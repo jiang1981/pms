@@ -67,7 +67,7 @@
       "创建 job"
     ],
     "expected": "201-ish；queued；remaining>55m；目录 0700",
-    "actual": "id=00MXREBL13E4BAD62357E34E0B status=queued remain=3600 mode=700",
+    "actual": "id=00MXRF0JS81843B8344281C6DD status=queued remain=3600 mode=700",
     "status": "PASS",
     "note": ""
   },
@@ -91,7 +91,7 @@
       "clone main"
     ],
     "expected": "ready；commit=main HEAD；shallow 且 rev-list=1",
-    "actual": "ok=true status=ready commit=0ec113f2 want=0ec113f2 shallow=true count=1",
+    "actual": "ok=true status=ready commit=25a3f1ac want=25a3f1ac shallow=true count=1",
     "status": "PASS",
     "note": ""
   },

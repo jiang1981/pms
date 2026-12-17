@@ -2,15 +2,15 @@
 
 - 日期：2026-12-17
 - 基线提交：`ccc5519`
-- 被测补丁：`pms-p3-mcp-full.patch`（SHA-256 `94d880cd…5a58c`，114 文件含文档）+ 增量 `pms-mcp.patch`（SHA-256 `56e56763…6194c`，16 文件）
-- 校验：两个 SHA-256 与要求一致；增量文件全部包含于全量补丁
+- 最终被测补丁：全量 `pms-p3-mcp-p25-full.patch`（SHA-256 `afddb13d07846ef1ce5aed1d5469a0661bfa86694e89b24c9272340537d01d16`，190 文件）+ 增量 `pms-mcp.patch`（SHA-256 `9f19b6e3e2b0565c0bcd81f68749662599a90e9736ff293ad6c08cdad3a51f19`，19 文件）
+- 校验：三个补丁 SHA-256 与要求一致；增量文件全部包含于全量补丁（首轮补丁信息见文末历史段落）
 - 工作树：`/workspace/pms-28ibeemc/mcp-test`（分支 `mcp-test`，基线 + 全量补丁，未改产品代码）
 - 环境：Node v22.23.4；PMS 服务 `PORT=3321`；`mcp-server` 依赖单独安装后运行
 - 单元基线：新补丁 `npm test` **201 条 / 200 pass / 1 skip / 0 fail**（首轮旧补丁为 183/182/1）
 
-## 结论：**仍需修复（1 项 P1.5 兼容性回归）**
+## 结论：**可交付**
 
-第二轮新补丁（`pms-mcp.patch` `ee602ef2…786c` / 全量 `fe3726e3…2436`）复验：上轮 2 项 MCP 缺陷与通知死信计数问题均已修复并验证（见「十、复验」）；新发现 1 项 **P1.5 契约回归**——`PATCH /api/issues/:id` 的 `status` 兼容映射被移除，改为 400 `ISSUE_STATUS_VIA_TRANSITION`，与 P1.5 契约「旧 PATCH 的 status 保留一版映射」冲突。其余 77 条 MCP 用例、12 条 SLA 用例、201 条 `npm test` 全部通过。
+第三轮（最终补丁）复验：旧 PATCH `status` 兼容映射已按契约恢复，P1.5 全量 71/71 通过；MCP 77/77、P2.5 45/45、SLA 单元 12/12、`npm test` 201/200/1 全绿。第二轮遗留的 MCP-2 已关闭，无新增回归。
 
 ## 用例统计
 
@@ -142,3 +142,31 @@
 - 契约：P1.5 §D1/§94/§I4/§380 明确「旧 PATCH 的 status 字段保留一版：映射到对应动作；非法迁移 409 `ISSUE_STATUS_CONFLICT`」。
 - 影响：按旧接口对接的前端/脚本一版兼容被破坏；P1.5 回归 69/71。
 - 建议：恢复一版映射（或经产品确认后同步修订 P1.5 契约并在发布说明标注 breaking change）。
+
+## 十一、最终复验（第三轮，最终补丁）
+
+- 补丁：`pms-mcp.patch` `9f19b6e3e2b0565c0bcd81f68749662599a90e9736ff293ad6c08cdad3a51f19`（19 文件）；`pms-workspace.patch` `902e82dde54968638afe984a2675217cc0ed795756adde44823be0fe035db4d5`（17 文件）；全量 `pms-p3-mcp-p25-full.patch` `afddb13d07846ef1ce5aed1d5469a0661bfa86694e89b24c9272340537d01d16`（190 文件）。应用方式：从等价 P2 完成态 `ccc5519` 以 `git apply --3way` 应用（137 文件，排除 10 个纯文档 uiux 截图删除项）。
+- `npm test`：**201 / 200 pass / 1 skip / 0 fail**。
+
+| 套件 | 用例 | PASS | FAIL | BLOCKED |
+|---|---|---:|---:|---:|
+| P1.5 全量回归 `p15-api`（含 SM-07/08） | 71 | **71** | 0 | 0 |
+| P1.5 SLA 纯函数 `p15-unit` | 12 | 12 | 0 | 0 |
+| MCP 聚焦套件 | 77 | **77** | 0 | 0 |
+| P2.5 工作区聚焦套件 | 45 | **45** | 0 | 0 |
+
+### SM-07 / SM-08 复验
+
+| 用例 | 场景 | 实测 |
+|---|---|---|
+| SM-07 | `PATCH {status}` 逐级映射 start→resolve→verify→close→reopen | 5 次均 **200**，最终 `reopened`，动作/事件/SLA/通知与 transition 一致 |
+| SM-08 | `PATCH {status}` 非法迁移 | **409 `ISSUE_STATUS_CONFLICT`** |
+| 同值 | `PATCH {status}` 与当前相同 | `applied=false`，不重复写事件（SM-05 通过） |
+| 开关 | `PMS_P15_ISSUE=0` 旧四态直改 | 通过（MG/FL 段） |
+| DELETE | 删除 Issue | 405 保持（E-08 通过） |
+
+### 最终验收口径
+
+- **MCP 可交付**：26 基础工具 + 10 工作区工具全部按契约履职；权限矩阵、写安全（confirm/乐观锁/幂等/审计回滚）、边界拒绝、错误码（`code` + `businessCode`）、审计（工具名签名 + jobId/artifactId）均达标。
+- 遗留可接受项（不阻断）：`list_files` 会列出 `.env` 文件名（读取仍 403，契约允许）；审计工具名需 pms 与 MCP 共享 `PMS_MCP_AUDIT_SECRET`，未配置时按 `http:METHOD path` 降级并告警（安全降级，预期行为）。
+- 验收补丁 SHA：见本节首行。

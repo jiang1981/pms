@@ -2,7 +2,7 @@
 
 - 日期：2026-12-17
 - 基线提交：`ccc5519`
-- 被测补丁：`pms-p3-mcp-p25-full.patch`（SHA-256 `b8b7fb66…3282d`，123 文件）+ 增量 `pms-workspace.patch`（SHA-256 `e421f184…8edbe`，14 文件）
+- 最终被测补丁：全量 `pms-p3-mcp-p25-full.patch`（SHA-256 `afddb13d07846ef1ce5aed1d5469a0661bfa86694e89b24c9272340537d01d16`，190 文件）+ 增量 `pms-workspace.patch`（SHA-256 `902e82dde54968638afe984a2675217cc0ed795756adde44823be0fe035db4d5`，17 文件）
 - 校验：两个 SHA-256 与要求一致；文件数 123 / 14 一致；增量 14 文件全部包含于全量补丁
 - 工作树：`/workspace/pms-28ibeemc/p25-test`（分支 `p25-test`，基线 + 全量补丁，未改产品代码）
 - 环境：Node v22.23.4；PMS `PORT=3427`，独立数据目录/工作区根/裸镜像目录；`PMS_P25_WORKSPACE=1`、扫描 700ms、克隆超时 30s
@@ -139,3 +139,11 @@
 
 - 审计：`mcpToolCalls` 新增 `jobId/artifactId`，工作区行 `jobId` 全覆盖、提交行有 `artifactId`，工具名在配置共享审计密钥后为真实工具名（80/80）。
 - 说明：测试套件已补充 `PMS_MCP_AUDIT_SECRET`（pms 与 MCP 客户端一致）；文档类 10 个 uiux 截图删除项未应用（不影响代码）。
+
+## 十一、最终复验（第三轮，最终补丁）
+
+- 补丁 SHA：`pms-workspace.patch` `902e82dd…b4d5`；`pms-mcp.patch` `9f19b6e3…1f19`；全量 `afddb13d…1d16`。
+- 结果：**45 条 / 45 pass / 0 fail**；`npm test` **201 / 200 pass / 1 skip / 0 fail**。
+- 工作区错误码透传、审计 `jobId/artifactId`、共享审计密钥签名工具名均保持通过，未受旧 PATCH 兼容恢复影响。
+- 最终结论：**P2.5 可交付**。
+- 验收补丁 SHA：见本节首行。
