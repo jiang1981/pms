@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { PmsHttpError, PmsUnreachableError } from './errors.js';
 import type { PmsRuntimeConfig } from './config.js';
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface PmsRequestOptions {
   tool?: string;

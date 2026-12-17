@@ -129,6 +129,8 @@ import {
 import { computeSlaDeadlines, isIssueOverdue, slaView } from './issue-sla.js';
 import { p15Flag, p15Switches } from './p15-flags.js';
 import { mcpContractGuard } from './mcp-tools.js';
+import { createWorkspaceRouter } from './workspace-routes.js';
+import { startWorkspaceScheduler } from './workspace-service.js';
 import { periodKeyOfDate } from './weekly-period.js';
 import {
   evaluateAlerts,
@@ -498,6 +500,8 @@ app.use('/api', requirePasswordChanged);
 // P1：审计上下文只 enrich 不落库；旧审批链写完后投影到统一实例
 app.use('/api', auditContext);
 app.use('/api', legacyApprovalBridge);
+// P2.5：临时工作区（只接受 Bearer 令牌；总开关关闭时统一 404）
+app.use('/api/workspaces', createWorkspaceRouter());
 
 /**
  * P0b：所有 `/api/projects/:id/**` 子资源统一走项目可见性。
@@ -12121,6 +12125,8 @@ startWeeklyScheduler();
 startP5RetentionScheduler();
 startIssueSlaScheduler();
 ensureServiceToken();
+// P2.5：临时工作区启动对账 + 定时清理（开关关闭时只打日志，不建目录）
+startWorkspaceScheduler();
 
 if (p5Flag('upgrade')) {
   const deviceSweepTimer = setInterval(() => {

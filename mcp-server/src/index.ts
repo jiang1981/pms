@@ -157,7 +157,8 @@ const SCOPE_MAP: Record<string, string> = {
   'links:read': 'links:read',
   'board:read': 'board:read',
   'weekly:read': 'weekly:read',
-  'workspace:read': 'workspace:read'
+  'workspace:read': 'workspace:read',
+  'workspace:write': 'workspace:write'
 };
 
 function requireScope(scope: string, identity: Identity): void {
@@ -322,7 +323,7 @@ async function writeRequest(
   options: {
     tool: string;
     scope: string;
-    method: 'POST' | 'PATCH';
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
     path: string;
     body: JsonRecord;
     requireVersion?: boolean;
@@ -1649,13 +1650,362 @@ if (config.toolsV2) server.registerTool(
   })
 );
 
+/* ------------------------------ P2.5 临时工作区（10） ------------------------------ */
+
+const JOB_ID = z.string().min(1).max(80).describe('临时工作区任务 ID（create_workspace 返回）');
+const WORKSPACE_REPO_KEY = z.string().min(1).max(64).describe('仓库 allowlist key（list_repositories 返回）');
+
+if (config.toolsV2) server.registerTool(
+  'create_workspace',
+  {
+    title: '创建临时工作区',
+    description:
+      '为可见需求创建低权限临时工作区：一任务一目录、TTL 15–60 分钟不可续期、每用户 1 个/全局 4 个。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      requirementId: z.number().int().positive().describe('需求 ID（当前身份可见且为提出人或项目成员）'),
+      repoKey: WORKSPACE_REPO_KEY,
+      branch: z.string().min(1).max(120).optional().describe('分支；缺省用仓库默认分支，必须在 allowlist 内'),
+      ttlMinutes: z.number().int().min(15).max(60).optional().describe('TTL 分钟（15–60，缺省 60，不可续期）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '创建临时工作区' }
+  },
+  defineTool('create_workspace', 'workspace:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'create_workspace',
+        scope: 'workspace:write',
+        method: 'POST',
+        path: '/api/workspaces',
+        body: {
+          requirementId: Number(args.requirementId),
+          repoKey: asString(args.repoKey) ?? '',
+          branch: asString(args.branch) ?? undefined,
+          ttlMinutes: asNumber(args.ttlMinutes) ?? undefined
+        }
+      })
+    );
+    const job = asRecord(raw.job);
+    return {
+      data: { job },
+      text: `已创建临时工作区 ${asString(job.jobId) ?? '?'}（仓库 ${asString(asRecord(job.repo).key) ?? '-'}，分支 ${
+        asString(job.branch) ?? '-'
+      }，到期 ${asString(job.expiresAt) ?? '-'}）。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'get_workspace',
+  {
+    title: '查看临时工作区',
+    description: '查看工作区状态、剩余秒数、commit、磁盘与文件数配额（只读）。',
+    inputSchema: { jobId: JOB_ID },
+    annotations: { ...READ_ONLY, title: '查看临时工作区' }
+  },
+  defineTool('get_workspace', 'workspace:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(`/api/workspaces/${encodeURIComponent(String(args.jobId))}`, 'get_workspace')
+    );
+    const job = asRecord(raw.job);
+    return {
+      data: { job },
+      text: `工作区 ${asString(job.jobId) ?? args.jobId}：状态 ${asString(job.status) ?? '-'}，剩余 ${
+        asNumber(job.remainingSeconds) ?? 0
+      } 秒，${asNumber(job.fileCount) ?? 0} 个文件 / ${asNumber(job.diskKb) ?? 0}KB。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'destroy_workspace',
+  {
+    title: '销毁临时工作区',
+    description: '主动销毁工作区：终止克隆进程、删除目录并写审计（不可恢复）。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: { jobId: JOB_ID, ...WRITE_BASE },
+    annotations: { ...WRITE, title: '销毁临时工作区' }
+  },
+  defineTool('destroy_workspace', 'workspace:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'destroy_workspace',
+        scope: 'workspace:write',
+        method: 'DELETE',
+        path: `/api/workspaces/${encodeURIComponent(String(args.jobId))}`,
+        body: {}
+      })
+    );
+    return {
+      data: { destroyed: raw.destroyed === true, jobId: asString(raw.jobId) ?? args.jobId, status: raw.status ?? 'destroyed' },
+      text: `工作区 ${asString(raw.jobId) ?? args.jobId} 已销毁并清理目录。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'list_repositories',
+  {
+    title: '列出可用仓库',
+    description: '列出仓库 allowlist（key、默认分支与允许分支）；不在列表内的仓库不能克隆。',
+    inputSchema: {},
+    annotations: { ...READ_ONLY, title: '列出可用仓库' }
+  },
+  defineTool('list_repositories', 'workspace:read', async () => {
+    const raw = await pms.get('/api/workspaces/repositories', 'list_repositories');
+    const repositories = listFrom(raw, ['repositories']).map((item) =>
+      pick(item, ['key', 'name', 'defaultBranch', 'branches', 'authMode', 'enabled', 'maxSizeMb'])
+    );
+    return {
+      data: { repositories, total: repositories.length },
+      text: repositories.length
+        ? `可用仓库 ${repositories.length} 个：${repositories
+            .map((item) => `${asString(item.key) ?? '?'}（${asString(item.defaultBranch) ?? '-'}）`)
+            .join('；')}`
+        : '当前没有配置可用的仓库 allowlist。'
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'clone_repo',
+  {
+    title: '浅克隆仓库',
+    description:
+      '在工作区内浅克隆 allowlist 仓库的固定分支（无子模块/LFS/hooks，不执行任何构建）。同一工作区只允许成功克隆一次。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      jobId: JOB_ID,
+      repoKey: WORKSPACE_REPO_KEY,
+      branch: z.string().min(1).max(120).optional().describe('分支；缺省用工作区绑定的分支'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '浅克隆仓库' }
+  },
+  defineTool('clone_repo', 'workspace:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'clone_repo',
+        scope: 'workspace:write',
+        method: 'POST',
+        path: `/api/workspaces/${encodeURIComponent(String(args.jobId))}/clone`,
+        body: { repoKey: asString(args.repoKey) ?? '', branch: asString(args.branch) ?? undefined }
+      })
+    );
+    return {
+      data: { commit: raw.commit ?? '', fileCount: raw.fileCount ?? 0, diskKb: raw.diskKb ?? 0 },
+      text: `已浅克隆 ${asString(args.repoKey) ?? '仓库'}：commit ${String(raw.commit ?? '').slice(0, 12)}，${
+        asNumber(raw.fileCount) ?? 0
+      } 个文件 / ${asNumber(raw.diskKb) ?? 0}KB。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'list_files',
+  {
+    title: '浏览工作区文件',
+    description: '浏览 repo/ 或 design/ 目录（默认深度 2、最多 500 条；跳过 .git、依赖目录与二进制）。',
+    inputSchema: {
+      jobId: JOB_ID,
+      path: z.string().max(512).optional().describe('相对目录，如 repo/src；缺省列出 repo/ 与 design/'),
+      depth: z.number().int().min(1).max(20).optional().describe('遍历深度（默认 2）'),
+      limit: z.number().int().min(1).max(500).optional().describe('最多返回条数（默认 500）')
+    },
+    annotations: { ...READ_ONLY, title: '浏览工作区文件' }
+  },
+  defineTool('list_files', 'workspace:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/workspaces/${encodeURIComponent(String(args.jobId))}/files${queryString({
+          path: asString(args.path) ?? '',
+          depth: asNumber(args.depth) ?? undefined,
+          limit: asNumber(args.limit) ?? undefined
+        })}`,
+        'list_files'
+      )
+    );
+    return {
+      data: {
+        path: raw.path ?? '',
+        depth: raw.depth ?? 2,
+        total: raw.total ?? 0,
+        truncated: raw.truncated === true,
+        entries: asArray(raw.entries).filter(isRecord).map((item) => pick(item, ['path', 'type', 'size', 'modifiedAt']))
+      },
+      text: `目录 ${asString(raw.path) ?? '/'} 共 ${asNumber(raw.total) ?? 0} 项${
+        raw.truncated ? '（已截断）' : ''
+      }。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'search_code',
+  {
+    title: '检索代码关键词',
+    description: '在工作区 repo/ 与 design/ 中按字面检索（不支持正则），返回文件、行号与 3 行片段。',
+    inputSchema: {
+      jobId: JOB_ID,
+      query: z.string().min(2).max(100).describe('检索词（2–100 字，按字面匹配）'),
+      glob: z.string().max(200).optional().describe('可选文件模式，如 *.ts 或 repo/src/*'),
+      maxResults: z.number().int().min(1).max(200).optional().describe('最多匹配数（默认 50，最大 200）')
+    },
+    annotations: { ...READ_ONLY, title: '检索代码关键词' }
+  },
+  defineTool('search_code', 'workspace:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/workspaces/${encodeURIComponent(String(args.jobId))}/search${queryString({
+          query: asString(args.query) ?? '',
+          glob: asString(args.glob) ?? '',
+          maxResults: asNumber(args.maxResults) ?? undefined
+        })}`,
+        'search_code'
+      )
+    );
+    const matches = asArray(raw.matches).filter(isRecord).map((item) => pick(item, ['path', 'line', 'text', 'snippet']));
+    return {
+      data: { query: raw.query ?? args.query, total: raw.total ?? matches.length, truncated: raw.truncated === true, matches },
+      text: matches.length
+        ? `命中 ${matches.length} 处：${matches
+            .slice(0, 5)
+            .map((item) => `${asString(item.path) ?? '?'}:${asNumber(item.line) ?? 0}`)
+            .join('；')}`
+        : `没有找到「${asString(args.query) ?? ''}」的匹配。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'read_file',
+  {
+    title: '读取工作区文本文件',
+    description: '读取 repo/ 或 design/ 下的文本文件（默认 256KB、最大 1MB；拒绝 .git、密钥与二进制）。',
+    inputSchema: {
+      jobId: JOB_ID,
+      path: z.string().min(1).max(512).describe('相对路径，如 repo/src/app.ts 或 design/design.md'),
+      maxBytes: z.number().int().min(1).max(1048576).optional().describe('最多读取字节数（默认 262144）')
+    },
+    annotations: { ...READ_ONLY, title: '读取工作区文本文件' }
+  },
+  defineTool('read_file', 'workspace:read', async (args) => {
+    const raw = asRecord(
+      await pms.get(
+        `/api/workspaces/${encodeURIComponent(String(args.jobId))}/file${queryString({
+          path: asString(args.path) ?? '',
+          maxBytes: asNumber(args.maxBytes) ?? undefined
+        })}`,
+        'read_file'
+      )
+    );
+    return {
+      data: {
+        path: raw.path ?? args.path,
+        encoding: raw.encoding ?? 'utf-8',
+        size: raw.size ?? 0,
+        truncated: raw.truncated === true,
+        content: raw.content ?? ''
+      },
+      text: `已读取 ${asString(raw.path) ?? args.path}（${asNumber(raw.size) ?? 0} 字节${
+        raw.truncated ? '，已截断' : ''
+      }）。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'write_file',
+  {
+    title: '写设计文档',
+    description:
+      '只写 design/ 下的 md/txt/json/yaml（单文件 ≤1MB）；默认 create，存在返回 409，覆盖需显式 mode=overwrite。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      jobId: JOB_ID,
+      path: z.string().min(1).max(512).describe('design/ 下的相对路径，如 design/design.md'),
+      content: z.string().max(1048576).describe('UTF-8 文本内容'),
+      mode: z.enum(['create', 'overwrite']).optional().describe('默认 create；覆盖需显式 overwrite'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '写设计文档' }
+  },
+  defineTool('write_file', 'workspace:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'write_file',
+        scope: 'workspace:write',
+        method: 'PUT',
+        path: `/api/workspaces/${encodeURIComponent(String(args.jobId))}/file`,
+        body: {
+          path: asString(args.path) ?? '',
+          content: typeof args.content === 'string' ? args.content : '',
+          mode: asString(args.mode) ?? undefined
+        }
+      })
+    );
+    return {
+      data: { path: raw.path ?? args.path, size: raw.size ?? 0, sha256: raw.sha256 ?? '' },
+      text: `已写入 ${asString(raw.path) ?? args.path}（${asNumber(raw.size) ?? 0} 字节，SHA-256 ${String(
+        raw.sha256 ?? ''
+      ).slice(0, 16)}…）。`
+    };
+  })
+);
+
+if (config.toolsV2) server.registerTool(
+  'submit_design',
+  {
+    title: '回传设计稿草稿',
+    description:
+      '把 design/ 下的设计稿作为附件回传到需求草稿（不提交评审、不改负责人，需人工确认后才能提交评审）。需 confirm=true 与 Idempotency-Key。',
+    inputSchema: {
+      jobId: JOB_ID,
+      title: z.string().min(2).max(120).describe('设计稿标题/需求草稿标题'),
+      summary: z.string().max(500).optional().describe('设计摘要（最多 500 字）'),
+      artifactPaths: z
+        .array(z.string().min(1).max(512))
+        .min(1)
+        .max(10)
+        .describe('design/ 下的设计稿路径（最多 10 个）'),
+      ...WRITE_BASE
+    },
+    annotations: { ...WRITE, title: '回传设计稿草稿' }
+  },
+  defineTool('submit_design', 'workspace:write', async (args) => {
+    const raw = asRecord(
+      await writeRequest(args, {
+        tool: 'submit_design',
+        scope: 'workspace:write',
+        method: 'POST',
+        path: `/api/workspaces/${encodeURIComponent(String(args.jobId))}/submit-design`,
+        body: {
+          title: asString(args.title) ?? '',
+          summary: asString(args.summary) ?? '',
+          artifactPaths: asStringArray(args.artifactPaths)
+        }
+      })
+    );
+    const attachments = asArray(raw.attachments).filter(isRecord).map((item) =>
+      pick(item, ['name', 'sizeBytes', 'sha256', 'mimeType', 'attachmentId'])
+    );
+    return {
+      data: {
+        requirementId: raw.requirementId ?? null,
+        draft: raw.draft === true,
+        created: raw.created === true,
+        noteId: raw.noteId ?? null,
+        attachments
+      },
+      text: `已生成需求草稿 #${raw.requirementId ?? '?'} 的 ${attachments.length} 个附件；需人工确认后才能提交评审。`
+    };
+  })
+);
+
 /* ------------------------------ 启动 ------------------------------ */
 
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(
-    `[pms-mcp] 已启动：baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms，工具契约=${config.toolsV2 ? 'v2(26)' : 'legacy(4)'}，写工具=${
+    `[pms-mcp] 已启动：baseUrl=${config.baseUrl}，timeout=${config.timeoutMs}ms，工具契约=${config.toolsV2 ? 'v2(36)' : 'legacy(4)'}，写工具=${
       config.writeEnabled ? '开' : '关'
     }`
   );

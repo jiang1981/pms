@@ -40,6 +40,7 @@ import { P4_SCHEMA_VERSIONS, runP4Migrations } from './p4-migration.js';
 import { P5_SCHEMA_VERSIONS, runP5Migrations } from './p5-migration.js';
 import { P15_SCHEMA_VERSIONS, runP15Migrations } from './p15-migration.js';
 import { MCP_TOOLS_SCHEMA_VERSIONS, runMcpToolsMigrations } from './mcp-tools-migration.js';
+import { P25_SCHEMA_VERSIONS, runP25Migrations } from './p25-migration.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -3199,7 +3200,8 @@ const P0_SCHEMA_VERSIONS = {
   ...P4_SCHEMA_VERSIONS,
   ...P5_SCHEMA_VERSIONS,
   ...P15_SCHEMA_VERSIONS,
-  ...MCP_TOOLS_SCHEMA_VERSIONS
+  ...MCP_TOOLS_SCHEMA_VERSIONS,
+  ...P25_SCHEMA_VERSIONS
 };
 
 /** 返回尚未达到目标版本的 schema 键；空数组表示本次启动没有 schema 升级 */
@@ -3315,6 +3317,8 @@ function runP0Migrations() {
     runP15Migrations();
     // MCP 工具契约：写工具幂等表（只增表，幂等）
     runMcpToolsMigrations();
+    // P2.5：临时工作区仓库 allowlist、任务与设计稿产物（只增表/账号，幂等）
+    runP25Migrations();
     db.exec('COMMIT');
   } catch (error) {
     try {

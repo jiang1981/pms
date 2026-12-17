@@ -94,6 +94,14 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'workspace',
+    label: '临时工作区',
+    hint: 'Agent 只读拉取代码与回传设计稿草稿',
+    permissions: [
+      { key: 'workspace:use', label: '使用临时工作区', hint: '创建临时工作区、只读浏览代码并提交设计稿草稿（不能执行、构建或提交代码）' }
+    ]
+  },
+  {
     key: 'team',
     label: '团队管理',
     hint: '部门驾驶舱与团队成员维护',

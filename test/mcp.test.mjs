@@ -46,7 +46,18 @@ const EXPECTED_TOOLS = [
   'create_issue',
   'update_issue',
   'comment_issue',
-  'verify_issue'
+  'verify_issue',
+  // P2.5 临时工作区
+  'create_workspace',
+  'get_workspace',
+  'destroy_workspace',
+  'list_repositories',
+  'clone_repo',
+  'list_files',
+  'search_code',
+  'read_file',
+  'write_file',
+  'submit_design'
 ].sort();
 
 let child = null;
@@ -481,17 +492,17 @@ test.after(async () => {
 
 /* ------------------------------ 测试 ------------------------------ */
 
-test('工具目录：26 个工具（19 只读 + 7 写），既有 4 个工具保持', async () => {
+test('工具目录：36 个工具（24 只读 + 12 写），既有 4 个工具保持', async () => {
   const tools = await mcpFull.listTools();
   const names = tools.map((tool) => tool.name).sort();
   assert.deepEqual(names, EXPECTED_TOOLS);
-  assert.equal(tools.length, 26);
+  assert.equal(tools.length, 36);
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   for (const legacy of ['get_my_workspace', 'list_my_tasks', 'get_project', 'create_issue']) {
     assert.ok(byName.has(legacy), `缺少兼容工具 ${legacy}`);
   }
   const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false);
-  assert.equal(writes.length, 7, '写工具应为 7 个');
+  assert.equal(writes.length, 12, '写工具应为 12 个');
   for (const tool of tools) {
     const properties = tool.inputSchema?.properties || {};
     for (const forbidden of ['actor', 'user', 'operator', 'onBehalfOf']) {
