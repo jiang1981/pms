@@ -842,7 +842,7 @@ export default function Layout() {
               aria-label={unread ? `消息中心，${unread} 条未读` : '消息中心'}
             >
               <Bell size={18} />
-              {unread > 0 && <span className="inbox-badge border-[#10231d]">{unread > 99 ? '99+' : unread}</span>}
+              {unread > 0 && <span className="inbox-badge border-[color:var(--ink-950)]">{unread > 99 ? '99+' : unread}</span>}
             </Link>
           )}
           <button

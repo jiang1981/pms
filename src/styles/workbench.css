@@ -390,6 +390,12 @@
   text-align: left;
 }
 
+/* 只读或不可拖拽时保留与复选框同宽的占位，避免标题左右跳动 */
+.wb-card-lead {
+  width: 18px;
+  height: 1px;
+}
+
 .wb-card-title {
   display: flex;
   align-items: center;

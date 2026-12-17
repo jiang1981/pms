@@ -178,7 +178,11 @@ export function workbenchErrorText(code: string | null | undefined, message?: st
     case 'FORBIDDEN':
       return '当前账号没有执行该操作的权限。';
     default:
-      return message || '操作失败，请稍后重试。';
+      // 不把浏览器原始的 Failed to fetch 之类英文抛给用户
+      if (!message || /failed to fetch|networkerror|load failed|fetch failed/i.test(message)) {
+        return '网络异常，请检查连接后重试。';
+      }
+      return message;
   }
 }
 

@@ -114,7 +114,7 @@ export default function WorkItemDrawer({
                     </Badge>
                   ))
                 ) : (
-                  <span className="text-[11.5px] text-[var(--ink-400)]">按来源与截止时间自动评分。</span>
+                  <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">按来源与截止时间自动评分。</span>
                 )}
               </div>
             </section>
@@ -166,7 +166,7 @@ export default function WorkItemDrawer({
               </section>
             ) : null}
 
-            {!stateEnabled && (
+            {!readOnly && !stateEnabled && (
               <div className="wb-hint">
                 <AlertTriangle size={14} />
                 <span>状态操作已停用（PMS_P4_STATE=0），当前只能查看四象限与来源。</span>

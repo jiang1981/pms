@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -51,7 +52,6 @@ import {
   sourceIcon,
   sourceLabel,
   sourceStatusText,
-  sourceTone,
   workbenchErrorText,
   type SnoozePreset
 } from '../lib/workbench';
@@ -86,6 +86,13 @@ function maxSnoozeDate() {
 
 function notifyWorkbenchChanged() {
   window.dispatchEvent(new Event('pms:workbench-changed'));
+}
+
+/** 撤销只清个人状态，不回滚来源动作；三类动作分别说明，避免误解 */
+function undoHint(kind: 'snooze' | 'done' | 'move') {
+  if (kind === 'done') return '只清除完成标记，不回滚来源动作';
+  if (kind === 'move') return '恢复原象限与顺序';
+  return '会重新回到四象限';
 }
 
 /** 窄屏（≤600px）只读清单：手机端不提供拖拽、稍后、完成 */
@@ -429,7 +436,7 @@ export default function Workbench() {
           payload: { clear: undo.kind === 'done' ? 'done' : 'snooze' }
         });
       }
-      toast('已撤销');
+      toast(undo.kind === 'done' ? '已清除完成标记，来源动作不会回滚' : undo.kind === 'move' ? '已恢复原象限与顺序' : '已恢复待办');
       setUndo(null);
       await refreshAll(true);
       notifyWorkbenchChanged();
@@ -628,7 +635,11 @@ export default function Workbench() {
       <PageHeader
         eyebrow={`我的工作 · ${todayLabel()}`}
         title="我的工作"
-        description="先做重要的，再做紧急的；计数、象限与来源筛选都读同一份服务端聚合。快捷键：1–4 移动、S 稍后、D 完成、Enter 打开、/ 搜索。"
+        description={
+          readOnly
+            ? `按来源与截止自动评分；${scopeReadOnly ? '管理者视图为只读，' : '移动端为只读清单，'}只能查看与打开来源，稍后、完成与拖拽已停用。`
+            : '先做重要的，再做紧急的；计数、象限与来源筛选都读同一份服务端聚合。快捷键：1–4 移动、S 稍后、D 完成、Enter 打开、/ 搜索。'
+        }
         actions={
           <div className="wb-toolbar">
             {managerEnabled && (
@@ -653,6 +664,7 @@ export default function Workbench() {
               <button
                 type="button"
                 className={view === 'quadrants' ? 'active' : undefined}
+                aria-pressed={view === 'quadrants'}
                 onClick={() => {
                   setView('quadrants');
                   setTab('active');
@@ -663,6 +675,7 @@ export default function Workbench() {
               <button
                 type="button"
                 className={view === 'list' ? 'active' : undefined}
+                aria-pressed={view === 'list'}
                 onClick={() => setView('list')}
               >
                 列表
@@ -680,6 +693,15 @@ export default function Workbench() {
         <div className="wb-mobile-note">
           <ShieldOff size={14} />
           <span>移动端提供只读清单：可以查看与打开来源，稍后、完成与拖拽请在桌面端操作。</span>
+        </div>
+      )}
+
+      {scopeReadOnly && (
+        <div className="wb-hint mb-3">
+          <ShieldOff size={14} />
+          <span>
+            管理者视图 · 只读：可以查看「{board?.scope.label || '团队'}」范围内的待办，但不能代替成员稍后、完成或移动。
+          </span>
         </div>
       )}
 
@@ -721,7 +743,7 @@ export default function Workbench() {
                   group={board?.quadrants?.find((entry) => entry.key === quadrant.key)}
                   selected={selected}
                   focusedKey={focusedKey}
-                  selectable={!readOnly}
+                  selectable={!readOnly && stateEnabled}
                   draggable={stateEnabled}
                   exiting={exiting}
                   dropTarget={dropQuadrant === quadrant.key}
@@ -820,46 +842,52 @@ export default function Workbench() {
         />
       )}
 
-      {selectedItems.length > 0 && !readOnly && (
-        <div className="wb-batch-bar" role="region" aria-label="批量操作">
-          <SquareCheckBig size={16} />
-          <strong>已选 {selectedItems.length} 条</strong>
-          <em>批量操作会上报审计</em>
-          <Button size="sm" variant="secondary" onClick={() => setSnoozeTargets(selectedItems)}>
-            稍后
-          </Button>
-          <Button
-            size="sm"
-            variant="soft"
-            disabled={!selectedItems.every((item) => canDone(item))}
-            title={
-              selectedItems.every((item) => canDone(item))
-                ? '批量完成'
-                : '含审批/验收/问题等来源，需要打开详情逐条处理'
-            }
-            onClick={() => setDoneTargets(selectedItems)}
-          >
-            完成
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-            取消选择
-          </Button>
-        </div>
-      )}
+      {selectedItems.length > 0 &&
+        !readOnly &&
+        stateEnabled &&
+        createPortal(
+          <div className="wb-batch-bar" role="region" aria-label="批量操作">
+            <SquareCheckBig size={16} />
+            <strong>已选 {selectedItems.length} 条</strong>
+            <em>批量操作会上报审计</em>
+            <Button size="sm" variant="secondary" onClick={() => setSnoozeTargets(selectedItems)}>
+              稍后
+            </Button>
+            <Button
+              size="sm"
+              variant="soft"
+              disabled={!selectedItems.every((item) => canDone(item))}
+              title={
+                selectedItems.every((item) => canDone(item))
+                  ? '批量完成'
+                  : '含审批/验收/问题等来源，需要打开详情逐条处理'
+              }
+              onClick={() => setDoneTargets(selectedItems)}
+            >
+              完成
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              取消选择
+            </Button>
+          </div>,
+          document.body
+        )}
 
-      {undo && (
-        <div className="wb-undo-bar" role="status">
-          <CheckCircle2 size={15} />
-          <strong>{undo.label}</strong>
-          <em>来源动作不会回滚</em>
-          <Button size="sm" variant="secondary" onClick={undoLast}>
-            撤销
-          </Button>
-          <button className="wb-icon-btn" aria-label="关闭撤销提示" onClick={() => setUndo(null)}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {undo &&
+        createPortal(
+          <div className="wb-undo-bar" role="status">
+            <CheckCircle2 size={15} />
+            <strong>{undo.label}</strong>
+            <em>{undoHint(undo.kind)}</em>
+            <Button size="sm" variant="secondary" onClick={undoLast}>
+              撤销
+            </Button>
+            <button className="wb-icon-btn" aria-label="关闭撤销提示" onClick={() => setUndo(null)}>
+              <X size={14} />
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -1125,7 +1153,7 @@ function QuadrantColumn({
         {(group?.count ?? 0) > items.length && (
           <button
             type="button"
-            className="mt-1 inline-flex items-center justify-center gap-1 rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-2 py-[6px] text-[11px] font-semibold text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-800)]"
+            className="mt-1 inline-flex items-center justify-center gap-1 rounded-[8px] border border-[var(--line)] bg-[var(--surface-soft)] px-2 py-[6px] text-[length:var(--text-meta)] font-semibold text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-800)]"
             onClick={onViewAll}
           >
             查看全部 {group?.count} 条
@@ -1133,7 +1161,7 @@ function QuadrantColumn({
         )}
       </div>
       {!readOnly && items.length > 0 && (
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--line-soft)] px-3 py-1.5 text-[11px] text-[var(--ink-400)]">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--line-soft)] px-3 py-1.5 text-[length:var(--text-meta)] text-[var(--ink-400)]">
           <GripVertical size={12} />
           拖拽或按 1–4 移动
         </div>
@@ -1227,6 +1255,7 @@ function ListPanel({
               key={entry.key}
               type="button"
               className={tab === entry.key ? 'active' : undefined}
+              aria-pressed={tab === entry.key}
               onClick={() => onTab(entry.key)}
             >
               {entry.label}
@@ -1273,7 +1302,7 @@ function ListPanel({
             <X size={12} />
           </button>
         )}
-        <span className="ml-auto text-[11px] text-[var(--ink-500)]">
+        <span className="ml-auto text-[length:var(--text-meta)] text-[var(--ink-500)]">
           共 {total} 条{truncated ? ' · 仅展示前 200 条，可用来源/象限筛选' : ''}
         </span>
       </div>
@@ -1366,7 +1395,7 @@ function ActiveRow({
 }) {
   return (
     <div className={cn('wb-row', selected && 'is-selected')}>
-      {readOnly ? (
+      {readOnly || !stateEnabled ? (
         <span className="w-[18px]" />
       ) : (
         <button
@@ -1391,7 +1420,7 @@ function ActiveRow({
         </span>
       </button>
       <div className="wb-row-meta">
-        <Badge tone={sourceTone(item.source)}>{QUADRANT_LABEL[item.quadrant]}</Badge>
+        <Badge tone="neutral">{QUADRANT_LABEL[item.quadrant]}</Badge>
         {item.project && (
           <span>
             {item.project.name}（{healthText(item.project.health)}）
@@ -1596,12 +1625,12 @@ function SnoozeDialog({
           />
         </label>
         {targets.length > 1 && (
-          <p className="m-0 text-[11.5px] text-[var(--ink-500)]">
+          <p className="m-0 text-[length:var(--text-meta)] text-[var(--ink-500)]">
             批量稍后：{targets.slice(0, 3).map((item) => item.title).join('、')}
             {targets.length > 3 ? ` 等 ${targets.length} 条` : ''}
           </p>
         )}
-        {error && <p className="m-0 text-[11.5px] text-[var(--danger-700)]">{error}</p>}
+        {error && <p className="m-0 text-[length:var(--text-meta)] text-[var(--danger-700)]">{error}</p>}
       </div>
     </Modal>
     <ConfirmDialog
@@ -1768,12 +1797,12 @@ function DoneDialog({
         </label>
 
         {targets.length > 1 && (
-          <p className="m-0 text-[11.5px] text-[var(--ink-500)]">
+          <p className="m-0 text-[length:var(--text-meta)] text-[var(--ink-500)]">
             批量完成：{targets.slice(0, 3).map((item) => item.title).join('、')}
             {targets.length > 3 ? ` 等 ${targets.length} 条` : ''}
           </p>
         )}
-        {error && <p className="m-0 text-[11.5px] text-[var(--danger-700)]">{error}</p>}
+        {error && <p className="m-0 text-[length:var(--text-meta)] text-[var(--danger-700)]">{error}</p>}
       </div>
     </Modal>
     <ConfirmDialog

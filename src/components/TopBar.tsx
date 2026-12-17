@@ -104,8 +104,13 @@ export default function TopBar() {
     const matched = flat
       .filter((node) => node.path && location.pathname.startsWith(node.path))
       .sort((a, b) => (b.path?.length || 0) - (a.path?.length || 0))[0];
-    return matched?.label || '我的工作';
-  }, [menus, location.pathname]);
+    if (matched?.label) return matched.label;
+    // 菜单未下发（例如合并收件箱后消息入口隐藏）时按路由兜底，未知路由回退到工作空间
+    if (location.pathname === '/notifications') return '通知中心';
+    if (location.pathname === '/workbench') return '我的工作';
+    if (location.pathname === '/') return features?.workbench === false ? '工作台' : '我的工作';
+    return '工作空间';
+  }, [menus, location.pathname, features?.workbench]);
 
   const openNotification = async (notification: AppNotification) => {
     if (!notification.read) {
@@ -136,9 +141,15 @@ export default function TopBar() {
   return (
     <div className="app-topbar">
       <div className="app-topbar-title">
-        <span>工作空间</span>
-        <span aria-hidden="true">/</span>
-        <strong>{title}</strong>
+        {title === '工作空间' ? (
+          <strong>工作空间</strong>
+        ) : (
+          <>
+            <span>工作空间</span>
+            <span aria-hidden="true">/</span>
+            <strong>{title}</strong>
+          </>
+        )}
       </div>
       <div className="app-topbar-actions">
         {workbenchEnabled && (
@@ -170,7 +181,7 @@ export default function TopBar() {
                   <strong>收件箱</strong>
                   <p>消息与待办分开计数，未读不等于要做。</p>
                 </div>
-                {loading && <span className="ml-auto text-[11px] text-[var(--ink-400)]">刷新中…</span>}
+                {loading && <span className="ml-auto text-[length:var(--text-meta)] text-[var(--ink-400)]">刷新中…</span>}
               </header>
               <div className="inbox-stats">
                 <div className="inbox-stat">
@@ -200,7 +211,7 @@ export default function TopBar() {
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 px-[14px] py-3 text-[11.5px] leading-[1.7] text-[var(--ink-500)]">
+                <p className="m-0 px-[14px] py-3 text-[length:var(--text-meta)] leading-[1.7] text-[var(--ink-500)]">
                   还没有消息。审批、验收、Issue 与点检通知会出现在这里。
                 </p>
               )}
@@ -216,7 +227,7 @@ export default function TopBar() {
                   </button>
                 )}
                 <span className="spacer" />
-                {inbox && <span className="text-[11px] text-[var(--ink-400)]">共 {inbox.total} 条</span>}
+                {inbox && <span className="text-[length:var(--text-meta)] text-[var(--ink-400)]">共 {inbox.total} 条</span>}
               </footer>
             </div>
           )}

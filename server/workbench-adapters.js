@@ -343,6 +343,7 @@ function loadWeekly(ctx) {
       actorRole: 'confirmer',
       dueAt: isoDate(row.confirmDeadlineAt),
       confirmDeadlineAt: row.confirmDeadlineAt,
+      overdueDays: overdueDaysOf(isoDate(row.confirmDeadlineAt), ctx.today),
       actions: objected ? ['open', 'snooze'] : ['open', 'snooze', 'done'],
       href: `/reports/weekly/${row.id}`,
       sourceVersion: `${row.revision}|${row.status}|${row.confirmDeadlineAt}|${row.confirmStatus}`,

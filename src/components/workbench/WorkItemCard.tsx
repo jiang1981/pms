@@ -101,8 +101,10 @@ export default function WorkItemCard({
         >
           <Check size={12} strokeWidth={3} />
         </button>
-      ) : (
+      ) : draggable ? (
         <GripVertical size={14} className="wb-drag-handle" aria-hidden="true" />
+      ) : (
+        <span className="wb-card-lead" aria-hidden="true" />
       )}
 
       <button
@@ -128,7 +130,10 @@ export default function WorkItemCard({
           <strong>{item.title}</strong>
         </span>
         <span className="wb-card-sub">
-          <span>{item.subtitle || sourceLabel(item.source)}</span>
+          <span>
+            {item.subtitle || sourceLabel(item.source)}
+            {item.member ? ` · ${item.member.name}` : ''}
+          </span>
           <i className={cn('not-italic', item.overdueDays > 0 && 'is-overdue')}>{dueText(item)}</i>
         </span>
       </button>

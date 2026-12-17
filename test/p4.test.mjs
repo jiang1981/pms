@@ -849,6 +849,26 @@ test('P4-I8a：从未点检的里程碑按计划开始/创建日计算，不取�
   });
 });
 
+test('P4-I8b：周报确认截止已过时按逾期计算', async () => {
+  // weekly1 已在完成动作测试中确认，这里用仍待确认的 weekly2
+  const pastDeadline = `${toDateStr(addDays(TODAY, -2))}T09:00:00+08:00`;
+  await execSql(`UPDATE weeklyReports SET confirmDeadlineAt = '${pastDeadline}' WHERE id = ${ids.weekly2}`);
+  try {
+    await withUser('陈晨', async () => {
+      const result = await api('/api/work-items?state=active&size=200');
+      assert.equal(result.status, 200, JSON.stringify(result.json));
+      const weekly = result.json.items.find((item) => item.key === `weekly:${ids.weekly2}`);
+      assert.ok(weekly, '待确认周报应出现在待办里');
+      assert.equal(weekly.overdueDays, 2, '应按确认截止计算逾期天数');
+      assert.ok(result.json.counts.overdue >= 1, '逾期计数应包含已过确认截止的周报');
+    });
+  } finally {
+    await execSql(
+      `UPDATE weeklyReports SET confirmDeadlineAt = '${TODAY}T09:00:00+08:00' WHERE id = ${ids.weekly2}`
+    );
+  }
+});
+
 test('P4-I8：部门双周点检来源（部门负责人）', async () => {
   // 点检锚点默认在 2027-01-04；先前移锚点，保证当前周期已开始
   await execSql("UPDATE appConfig SET value = '2026-11-02' WHERE key = 'managementCheckinAnchorDate'");
