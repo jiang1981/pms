@@ -27,6 +27,7 @@ import {
   formatBytes,
   friendlyError,
   gateIssueText,
+  gateCodeLabel,
   pointerStatusLabel,
   projectStatusLabel,
   releaseStatus,
@@ -110,8 +111,7 @@ export default function UpgradeReleaseDetail() {
   const editable = ['draft', 'rejected', 'withdrawn'].includes(release.status);
   const flags = {
     release: features?.upgradeRelease !== false,
-    rollback: features?.upgradeRollback !== false,
-    range: features?.upgradeRange !== false
+    rollback: features?.upgradeRollback !== false
   };
   // 服务端 capabilities 优先；旧响应按状态兜底
   const fallbackCaps = {
@@ -429,7 +429,7 @@ export default function UpgradeReleaseDetail() {
                     <div className="up-gate-item mb-[6px]" data-tone="danger" key={`${issue.code}-${issue.message}`}>
                       <AlertTriangle size={14} />
                       <span>
-                        <b>{issue.code}</b> · {gateIssueText(issue)}
+                        <b>{gateCodeLabel(issue.code)}</b> · {gateIssueText(issue)}
                         {issue.overridable ? '（可申请门禁例外）' : ''}
                       </span>
                     </div>
@@ -541,19 +541,18 @@ export default function UpgradeReleaseDetail() {
               <div className="up-meter" data-tone={rolloutDraft >= release.approvedMaxPercent ? 'warning' : undefined}>
                 <span style={{ width: `${Math.min(100, rolloutDraft)}%` }} />
               </div>
-              {flags.range ? (
-                <input
-                  type="range"
-                  className="up-range mt-[12px]"
-                  min={release.rolloutPercent}
-                  max={Math.max(release.rolloutPercent, release.approvedMaxPercent)}
-                  value={rolloutDraft}
-                  disabled={!allow('rollout') || !canRelease}
-                  onChange={(event) => setRolloutDraft(Number(event.target.value))}
-                />
-              ) : (
-                <p className="up-muted mt-[12px]">连续滑块已关闭（PMS_P5_RANGE=0），仅支持预设值。</p>
-              )}
+              <input
+                type="range"
+                className="up-range mt-[12px]"
+                min={release.rolloutPercent}
+                max={Math.max(release.rolloutPercent, release.approvedMaxPercent)}
+                step={1}
+                value={rolloutDraft}
+                aria-label="灰度比例"
+                disabled={!allow('rollout') || !canRelease}
+                onChange={(event) => setRolloutDraft(Number(event.target.value))}
+              />
+              <p className="up-muted mt-[8px]">按 1% 粒度调整，不可超过审批上限，也不能低于当前灰度。</p>
               <div className="up-presets mt-[10px]">
                 {[5, 25, 50, 100].map((preset) => (
                   <Button

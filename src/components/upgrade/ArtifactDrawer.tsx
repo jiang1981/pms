@@ -116,6 +116,15 @@ export default function ArtifactDrawer({
     onClose();
   };
 
+  // footer 的「关闭」与 Esc/遮罩走同一条脏态拦截
+  const requestClose = () => {
+    if (dirty) {
+      setDiscardOpen(true);
+      return false;
+    }
+    return true;
+  };
+
   const upload = async () => {
     if (!version || !file) return;
     setUploading(true);
@@ -172,13 +181,7 @@ export default function ArtifactDrawer({
       <Drawer
         open={open}
         onClose={close}
-        onBeforeClose={() => {
-          if (dirty) {
-            setDiscardOpen(true);
-            return false;
-          }
-          return true;
-        }}
+        onBeforeClose={requestClose}
         title={version ? `版本 v${version.version} · 制品` : '版本制品'}
         width={560}
         footer={
@@ -186,7 +189,7 @@ export default function ArtifactDrawer({
             <span className="up-muted">
               {data ? `签名模式：${signatureModeLabel(data.signatureMode)}` : '—'}
             </span>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" onClick={() => requestClose() && close()}>
               关闭
             </Button>
           </div>
