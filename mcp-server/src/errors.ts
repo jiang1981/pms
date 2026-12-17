@@ -62,6 +62,13 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
+/** 服务端业务码：响应层必须透传，不能折叠成通用 HTTP 语义。 */
+function upstreamCodeOf(error: unknown): string {
+  if (!(error instanceof PmsHttpError)) return '';
+  const payload = (error.payload || {}) as Record<string, unknown>;
+  return typeof payload.code === 'string' ? payload.code : '';
+}
+
 /** 基于后端中文提示推导稳定的业务码。后端目前只返回 message，没有 code 字段。 */
 function classifyConflict(message: string): { code: string; hint: string } {
   if (/尚未启动|未启动/.test(message)) {
@@ -157,6 +164,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
   }
 
   if (status === 403) {
+    const code = upstreamCodeOf(error);
     // 权限缺失：后端提示包含「没有「xx」权限」；数据范围：提示包含「不在你的数据范围」。
     if (/没有「.+」权限/.test(upstream)) {
       return {
@@ -166,7 +174,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
           retryable: false,
           hint: '当前用户角色不具备该操作权限，请让有权限的同事执行，或在系统中调整角色权限。',
           httpStatus: 403,
-          businessCode: 'MISSING_PERMISSION',
+          businessCode: code || 'MISSING_PERMISSION',
           upstreamMessage: upstream
         }
       };
@@ -178,7 +186,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
         retryable: false,
         hint: '目标不存在或不在你的数据范围内。',
         httpStatus: 403,
-        businessCode: 'OUT_OF_SCOPE',
+        businessCode: code || 'OUT_OF_SCOPE',
         upstreamMessage: null
       }
     };
@@ -207,7 +215,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
         retryable: false,
         hint: conflict.hint,
         httpStatus: 409,
-        businessCode: conflict.code,
+        businessCode: upstreamCodeOf(error) || conflict.code,
         upstreamMessage: upstream
       }
     };
@@ -219,15 +227,16 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
       error: {
         kind: 'rate_limited',
         retryable: true,
-        hint: '操作过于频繁，请稍后再试。',
+        hint: '操作过于频繁或工作区容量已满，请稍后再试。',
         httpStatus: 429,
-        businessCode: 'RATE_LIMITED',
+        businessCode: upstreamCodeOf(error) || 'RATE_LIMITED',
         upstreamMessage: upstream
       }
     };
   }
 
-  if (status === 400 || status === 422) {
+  if (status === 400 || status === 413 || status === 415 || status === 422) {
+    const code = upstreamCodeOf(error);
     return {
       ok: false,
       error: {
@@ -235,7 +244,8 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
         retryable: false,
         hint: upstream || '请求参数校验失败，请修正后重试。',
         httpStatus: status,
-        businessCode: classifyValidation(upstream),
+        businessCode:
+          code || (status === 413 ? 'PAYLOAD_TOO_LARGE' : status === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : classifyValidation(upstream)),
         upstreamMessage: upstream
       }
     };
@@ -249,7 +259,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
         retryable: true,
         hint: 'PMS 服务内部错误，可稍后重试；若持续失败请联系管理员。',
         httpStatus: status,
-        businessCode: 'UPSTREAM_SERVER_ERROR',
+        businessCode: upstreamCodeOf(error) || 'UPSTREAM_SERVER_ERROR',
         upstreamMessage: upstream
       }
     };
@@ -276,16 +286,21 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
     const code = typeof payload.code === 'string' ? payload.code : '';
     if (code.startsWith('MCP_')) return code;
     if (code === 'TOKEN_SCOPE_FORBIDDEN' || code === 'SCOPE_FORBIDDEN') return 'MCP_SCOPE_DENIED';
+    if (code === 'ISSUE_FORBIDDEN' || code === 'ISSUE_SELF_VERIFY' || code === 'PATH_ESCAPE') return 'MCP_ACTION_FORBIDDEN';
     if (code === 'TOKEN_READONLY') return 'MCP_ACTION_FORBIDDEN';
     if (code === 'ISSUE_DELETE_DISABLED') return 'MCP_ACTION_FORBIDDEN';
     if (code === 'ISSUE_STATUS_VIA_TRANSITION') return 'MCP_VALIDATION_ERROR';
     if (code === 'TASK_ACCEPTANCE_PENDING') return 'MCP_CONFLICT';
+    if (code === 'WORKSPACE_QUOTA_EXCEEDED' || code === 'WORKSPACE_FILE_TOO_LARGE' || code === 'UNSUPPORTED_FILE_TYPE') {
+      return 'MCP_VALIDATION_ERROR';
+    }
+    if (code === 'WORKSPACE_CAPACITY') return 'MCP_RATE_LIMITED';
     if (code === 'TOKEN_EXPIRED') return 'MCP_TOKEN_EXPIRED';
     if (code === 'TOKEN_REVOKED') return 'MCP_TOKEN_REVOKED';
     if (code === 'TOKEN_USER_DISABLED' || code === 'ACCOUNT_DISABLED') return 'MCP_USER_DISABLED';
     if (code === 'TOKEN_INVALID' || code === 'UNAUTHENTICATED') return 'MCP_TOKEN_INVALID';
     if (code === 'AUDIT_UNAVAILABLE') return 'MCP_AUDIT_UNAVAILABLE';
-    if (code === 'ISSUE_STATUS_CONFLICT' || code === 'ISSUE_SELF_VERIFY') return 'MCP_CONFLICT';
+    if (code === 'ISSUE_STATUS_CONFLICT') return 'MCP_CONFLICT';
     // 功能开关关闭（RELEASE_DISABLED / WEEKLY_DISABLED / UPGRADE_DISABLED 等）
     if (/_DISABLED$/.test(code) && !code.startsWith('TOKEN_') && code !== 'ACCOUNT_DISABLED') {
       return 'MCP_FEATURE_DISABLED';
@@ -295,7 +310,7 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
     if (error.status === 404) return 'MCP_NOT_FOUND';
     if (error.status === 409) return 'MCP_CONFLICT';
     if (error.status === 429) return 'MCP_RATE_LIMITED';
-    if (error.status === 400 || error.status === 413 || error.status === 422) return 'MCP_VALIDATION_ERROR';
+    if (error.status === 400 || error.status === 413 || error.status === 415 || error.status === 422) return 'MCP_VALIDATION_ERROR';
     if (error.status >= 500) return 'MCP_UPSTREAM_ERROR';
   }
   if (error instanceof PmsUnreachableError) return 'MCP_UPSTREAM_ERROR';

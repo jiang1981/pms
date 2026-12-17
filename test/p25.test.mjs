@@ -632,7 +632,8 @@ test('写设计稿 → submit_design → 需求草稿可见', async () => {
     writeArgs({ jobId, path: 'repo/hack.md', content: '不该写进仓库' })
   );
   assert.equal(escapedWrite.isError, true);
-  assert.equal(toolErrorCode(escapedWrite), 'MCP_SCOPE_DENIED');
+  assert.equal(toolErrorCode(escapedWrite), 'MCP_ACTION_FORBIDDEN');
+  assert.equal(escapedWrite.structured.error.businessCode, 'PATH_ESCAPE');
 
   const submitted = await mcpChen.call(
     'submit_design',
@@ -788,6 +789,12 @@ test('越权、路径穿越、密钥/二进制/符号链接与任务归属', asy
   );
   assert.equal(binary.status, 415);
   assert.equal(binary.json.code, 'BINARY_FILE');
+
+  const binaryTool = await mcpChen.call('read_file', { jobId, path: 'repo/logo.png' });
+  assert.equal(binaryTool.isError, true, binaryTool.text);
+  assert.equal(toolErrorCode(binaryTool), 'MCP_VALIDATION_ERROR');
+  assert.equal(binaryTool.structured.error.businessCode, 'BINARY_FILE');
+  assert.equal(binaryTool.structured.error.httpStatus, 415);
 
   const badRepo = await tokenApi('/api/workspaces', {
     method: 'POST',

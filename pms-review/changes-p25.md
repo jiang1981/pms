@@ -154,3 +154,28 @@ MCP 侧（`mcp-server/src`）：
 - `npm run build`、`cd mcp-server && npm run build` 通过。
 - 全量 `npm test`：198 项，197 通过，0 失败，1 跳过。
 - `test/p25.test.mjs`：10 项全部通过（含 B1/B3 新用例）。
+
+## 9. 系统测试复验（2026-12-17 第二轮）
+
+- **响应层错误码透传**：工作区服务端审计与响应已保留 `WORKSPACE_CAPACITY`、`PATH_ESCAPE`、`WORKSPACE_QUOTA_EXCEEDED`、`BINARY_FILE` 等业务码；MCP 响应层 `errors.ts` 统一把服务端 `code` 写入 `businessCode`，不再折叠为通用码。
+- **415 分支**：新增 4xx 415 处理，`read_file` 命中二进制返回 `MCP_VALIDATION_ERROR` + `businessCode=BINARY_FILE` + `httpStatus=415`。
+- **403 路径越界**：`PATH_ESCAPE` 映射为 `MCP_ACTION_FORBIDDEN`（仍保留 403），不再误报 scope 不足。
+- 新增 `p25.test.mjs` 断言：MCP `write_file` 越界与 `read_file` 二进制响应码；`test/p25.test.mjs` 10 项全部通过。
+
+## 10. 补丁基线与应用顺序
+
+| 补丁 | 基线 | 说明 |
+| --- | --- | --- |
+| `pms-mcp.patch` | P3 完成态 `4e0193f` | P3 基线 → 当前，含 MCP 扩展与两轮复评修复；仅 MCP/后端相关文件 |
+| `pms-workspace.patch` | MCP 提交 `9343b39` | MCP 完成态 → 当前，含 P2.5 全部文件与两轮复评修复 |
+| `pms-p3-mcp-p25-full.patch` | P2 完成态 `e1e363b` | **全量**：P2 → P1.5 → P3 → MCP → P2.5；只能在 P2 完成态干净应用 |
+
+应用顺序：
+
+1. 全新环境从 P2 完成态 `e1e363b` 开始，直接应用 `pms-p3-mcp-p25-full.patch`（全量，包含后续所有阶段）。
+2. 若已有 P3 完成态（`4e0193f`），先应用 `pms-mcp.patch`，再应用 `pms-workspace.patch`。
+3. `10b32a8` 是 P2 之后的阶段提交，**不能再应用全量补丁**，否则会因重复变更冲突；请回到 `e1e363b` 或使用对应阶段的增量补丁。
+
+全量补丁校验：在 `e1e363b` 的干净树上 `git apply --binary` 后与当前工作树逐文件一致（排除 `.git/node_modules/data/dist/pms-review/.uploads`）。
+
+当前测试口径：全量 `npm test` **201 项，200 通过，0 失败，1 跳过**；其中 `test/mcp.test.mjs` 24 项、`test/p25.test.mjs` 10 项。相较之前 198 项，新增 3 项复验断言（负责人自证、待验收锁进度、`list_my_tasks` 工作项口径）。

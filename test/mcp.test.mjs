@@ -382,6 +382,7 @@ async function openClient(env) {
 let mcpFull = null;
 let mcpRead = null;
 let mcpGu = null;
+let mcpZhou = null;
 let mcpAdmin = null;
 let mcpApi = null;
 
@@ -432,24 +433,38 @@ test.before(async () => {
     INSERT INTO tasks (projectId, title, description, assignee, assignees, priority, estimateDays,
       startDate, dueDate, progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
     VALUES (${ids.project}, 'MCP 联动联调', '', '陈晨', '["陈晨"]', 'P1', 2, '2026-12-01', '2026-12-31', 0, 'in_progress', 0, '', 0, '${now}', '${now}');
+    INSERT INTO tasks (projectId, title, description, assignee, assignees, priority, estimateDays,
+      startDate, dueDate, progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+    VALUES (${ids.project}, 'MCP 待验收任务', '', '陈晨', '["陈晨"]', 'P2', 1, '2026-12-01', '2026-12-31', 0, 'in_progress', 0, '', 1, '${now}', '${now}');
     INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
       resolution, resolvedAt, createdAt, updatedAt)
     VALUES ('MCP-ISS-1', ${ids.project}, 'MCP 可编辑 Issue', '联调问题', 'bug', 'P2', 'open', '周扬', '陈晨', '2026-12-30', '', NULL, '${now}', '${now}');
     INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
       resolution, resolvedAt, createdAt, updatedAt, verifier)
     VALUES ('MCP-ISS-2', ${ids.project}, 'MCP 待验证 Issue', '联调问题', 'bug', 'P2', 'resolved', '周扬', '顾行', '2026-12-30', '已修复', '${now}', '${now}', '${now}', '顾行');
+    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+      resolution, resolvedAt, createdAt, updatedAt, verifier)
+    VALUES ('MCP-ISS-3', ${ids.project}, 'MCP 负责人自证 Issue', '联调问题', 'bug', 'P2', 'resolved', '周扬', '陈晨', '2026-12-30', '已修复', '${now}', '${now}', '${now}', '顾行');
     INSERT INTO requirements (code, title, description, category, priority, source, proposer,
       businessValue, acceptanceCriteria, status, createdAt, updatedAt)
     VALUES ('REQ-MCP-HIDDEN', '他人草稿需求', '', '业务需求', 'P2', '内部提出', '苏禾', '', '', 'draft', '${now}', '${now}');
   `);
   const task = (await querySql("SELECT id FROM tasks WHERE title = 'MCP 联动联调'"))[0];
+  const pendingTask = (await querySql("SELECT id FROM tasks WHERE title = 'MCP 待验收任务'"))[0];
   const openIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-1'"))[0];
   const resolvedIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-2'"))[0];
+  const selfVerifyIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-3'"))[0];
   const hiddenRequirement = (await querySql("SELECT id FROM requirements WHERE code = 'REQ-MCP-HIDDEN'"))[0];
   ids.task = Number(task.id);
+  ids.pendingTask = Number(pendingTask.id);
   ids.openIssue = Number(openIssue.id);
   ids.resolvedIssue = Number(resolvedIssue.id);
+  ids.selfVerifyIssue = Number(selfVerifyIssue.id);
   ids.hiddenRequirement = Number(hiddenRequirement.id);
+  await execSql(`
+    INSERT INTO taskAcceptances (taskId, applicant, result, reason, appliedAt, evidence)
+    VALUES (${ids.pendingTask}, '陈晨', 'pending', '', '${now}', '[]');
+  `);
 
   tokens.chen = await issueToken('陈晨', 'mcp-chen-full', [
     'requirement:read',
@@ -464,6 +479,7 @@ test.before(async () => {
   tokens.chenRead = await issueToken('陈晨', 'mcp-chen-read', ['project:read']);
   tokens.chenApi = await issueToken('陈晨', 'mcp-chen-api', ['project:read', 'project:write', 'issue:read', 'issue:write']);
   tokens.gu = await issueToken('顾行', 'mcp-gu-issue', ['project:read', 'issue:read', 'issue:write']);
+  tokens.zhou = await issueToken('周扬', 'mcp-zhou-verify', ['project:read', 'issue:read', 'issue:write']);
   tokens.admin = await issueToken('林一', 'mcp-admin-read', [
     'project:read',
     'requirement:read',
@@ -478,6 +494,7 @@ test.before(async () => {
   mcpApi = await openClient({ PMS_MCP_TOKEN: tokens.chenApi });
   mcpRead = await openClient({ PMS_MCP_TOKEN: tokens.chenRead });
   mcpGu = await openClient({ PMS_MCP_TOKEN: tokens.gu });
+  mcpZhou = await openClient({ PMS_MCP_TOKEN: tokens.zhou });
   mcpAdmin = await openClient({ PMS_MCP_TOKEN: tokens.admin });
 });
 
@@ -521,6 +538,15 @@ test('身份与工作台：legacy 结构与令牌身份一致', async () => {
   assert.equal(result.structured.actor.name, '陈晨');
   assert.equal(result.structured.tokenKind, 'pat');
   assert.ok(result.structured.scopes.includes('project:read'));
+});
+
+test('list_my_tasks：P4 工作项口径，不再返回 degraded', async () => {
+  const result = await mcpFull.call('list_my_tasks', { page: 1, size: 10 });
+  assert.equal(result.isError, false, result.text);
+  assert.equal(result.structured.source.strategy, 'work-items');
+  assert.ok(!('degraded' in result.structured));
+  assert.ok(result.structured.items.some((item) => item.taskId === ids.task));
+  assert.ok(!result.structured.items.some((item) => item.taskId === ids.pendingTask), '待验收任务不应出现在工作项');
 });
 
 test('只读工具：分页统一为 page/size，meta 返回 total/nextPage', async () => {
@@ -705,6 +731,22 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
   assert.equal(mismatch.structured.error.httpStatus, 409);
 });
 
+test('任务进度：存在待验收时返回 409 MCP_CONFLICT（TASK_ACCEPTANCE_PENDING）', async () => {
+  const rows = await querySql('SELECT updatedAt FROM tasks WHERE id = ?', ids.pendingTask);
+  const result = await mcpFull.call('update_task_progress', {
+    taskId: ids.pendingTask,
+    remainingHours: 6,
+    status: 'in_progress',
+    confirm: true,
+    expectedUpdatedAt: rows[0].updatedAt,
+    idempotencyKey: 'task-pending-acceptance-1'
+  });
+  assert.equal(result.isError, true, result.text);
+  assert.equal(errorCode(result), 'MCP_CONFLICT');
+  assert.equal(result.structured.error.httpStatus, 409);
+  assert.equal(result.structured.error.businessCode, 'TASK_ACCEPTANCE_PENDING');
+});
+
 test('任务进度服务端兜底：0 剩余直接 HTTP 返回 TASK_COMPLETION_FORBIDDEN', async () => {
   const response = await tokenApi(`/api/tasks/${ids.task}/progress`, {
     method: 'PATCH',
@@ -829,6 +871,21 @@ test('Issue 验证：验证人可验证 resolved，乐观锁生效', async () =>
   });
   assert.equal(verified.isError, false, verified.text);
   assert.equal(verified.structured.data.issue.status, 'verified');
+});
+
+test('Issue 验证：负责人自证返回 403 MCP_ACTION_FORBIDDEN，不折叠成 scope 错误', async () => {
+  const rows = await querySql('SELECT updatedAt FROM issues WHERE id = ?', ids.selfVerifyIssue);
+  const selfVerified = await mcpZhou.call('verify_issue', {
+    issueId: ids.selfVerifyIssue,
+    note: '负责人自证',
+    expectedUpdatedAt: rows[0].updatedAt,
+    confirm: true,
+    idempotencyKey: 'issue-self-verify-1'
+  });
+  assert.equal(selfVerified.isError, true, selfVerified.text);
+  assert.equal(errorCode(selfVerified), 'MCP_ACTION_FORBIDDEN');
+  assert.equal(selfVerified.structured.error.httpStatus, 403);
+  assert.equal(selfVerified.structured.error.businessCode, 'ISSUE_FORBIDDEN');
 });
 
 test('审计 fail-closed：mcpToolCalls 不可写时写操作被拒绝', async () => {

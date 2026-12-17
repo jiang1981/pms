@@ -112,3 +112,28 @@ scope 映射（客户端换算为既有令牌域）：
 - `test/smoke.test.mjs`：审计 fail-closed 改用每用户 PAT（服务令牌已只读），并断言服务令牌写 403 `TOKEN_READONLY`。
 - `test/p15.test.mjs`：旧 PATCH status 改为断言 400，改验证人改由 test_lead 执行。
 - 串行执行：`npm run build`、`cd mcp-server && npm run build` 通过；全量 `npm test` 198 项，197 通过，0 失败，1 跳过。
+
+## 9. 系统测试复验收口（2026-12-17 第二轮）
+
+### MCP 行为修正
+
+- **`verify_issue` 负责人自证**：服务端仍返回 403（`ISSUE_FORBIDDEN`）；`errors.ts` 将 `ISSUE_FORBIDDEN/ISSUE_SELF_VERIFY` 映射为 `MCP_ACTION_FORBIDDEN`，不再落到 `MCP_SCOPE_DENIED`，`businessCode` 保留服务端码。
+- **`update_task_progress` 待验收**：写前读取 `/api/tasks/:id` 的 `acceptance`，存在 `result=pending`（或任务 `acceptanceStatus=pending`）直接返回 409 `MCP_CONFLICT`，`businessCode=TASK_ACCEPTANCE_PENDING`；HTTP 侧 `TASK_ACCEPTANCE_PENDING` 映射保持不变。
+- **工作区错误码透传**：`errors.ts` 统一提取服务端 `code` 写入 `businessCode`；新增 413/415 分支（415 → `MCP_VALIDATION_ERROR`）。`PATH_ESCAPE` → `MCP_ACTION_FORBIDDEN`，`WORKSPACE_QUOTA_EXCEEDED/WORKSPACE_FILE_TOO_LARGE/UNSUPPORTED_FILE_TYPE` → `MCP_VALIDATION_ERROR`，`WORKSPACE_CAPACITY` 保持 `MCP_RATE_LIMITED`，`businessCode` 不再被通用码覆盖。
+
+### 契约细节
+
+- `list_my_tasks` 改读 `/api/work-items?state=active&source=task`，输出 `source.strategy=work-items`，移除 `degraded`；待验收任务由工作项适配器自然排除。
+- `get_software_version` 返回 `version.artifacts`（制品数量/签名数/字节数/缺失标记）。
+- `get_requirement/get_task/get_issue/get_weekly_report` 增加 `includeFullText`：默认长文本截断 500 字、最多 5000 字，返回 `truncated`。
+- `list_weekly_reports` 增加 `confirmProgress/objections/overdue`。
+- `update_task_progress` schema 仅 `todo/in_progress/blocked`，`done` 不可入参；完成只能走验收。
+
+### 通知重试口径（不改代码）
+
+- P1.5 契约“重试 3 次”= 首投 1 次 + 重试 3 次，间隔 1m/5m/15m，共 4 次尝试；当前实现与死信管理员通知符合该口径，记录备查。
+
+### 测试
+
+- 新增：负责人自证 403 `MCP_ACTION_FORBIDDEN`、待验收 409 `MCP_CONFLICT` + `TASK_ACCEPTANCE_PENDING`、`list_my_tasks` 工作项口径、工作区 `PATH_ESCAPE`/415 `businessCode` 透传。
+- `test/mcp.test.mjs` 24 项、`test/p25.test.mjs` 10 项；全量 `npm test` **201 项，200 通过，0 失败，1 跳过**（较上轮新增 3 项复验断言），详见 `p25-full-test-output.txt`。

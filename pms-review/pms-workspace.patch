@@ -49,22 +49,131 @@ index d331d55..078277c 100644
      writeEnabled: !flagOff(env.PMS_MCP_WRITE),
      maxPageSize
 diff --git a/mcp-server/src/errors.ts b/mcp-server/src/errors.ts
-index 20fb103..c019021 100644
+index 20fb103..cad1580 100644
 --- a/mcp-server/src/errors.ts
 +++ b/mcp-server/src/errors.ts
-@@ -276,6 +276,10 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
+@@ -62,6 +62,13 @@ function messageOf(error: unknown): string {
+   return String(error);
+ }
+ 
++/** 服务端业务码：响应层必须透传，不能折叠成通用 HTTP 语义。 */
++function upstreamCodeOf(error: unknown): string {
++  if (!(error instanceof PmsHttpError)) return '';
++  const payload = (error.payload || {}) as Record<string, unknown>;
++  return typeof payload.code === 'string' ? payload.code : '';
++}
++
+ /** 基于后端中文提示推导稳定的业务码。后端目前只返回 message，没有 code 字段。 */
+ function classifyConflict(message: string): { code: string; hint: string } {
+   if (/尚未启动|未启动/.test(message)) {
+@@ -157,6 +164,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+   }
+ 
+   if (status === 403) {
++    const code = upstreamCodeOf(error);
+     // 权限缺失：后端提示包含「没有「xx」权限」；数据范围：提示包含「不在你的数据范围」。
+     if (/没有「.+」权限/.test(upstream)) {
+       return {
+@@ -166,7 +174,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+           retryable: false,
+           hint: '当前用户角色不具备该操作权限，请让有权限的同事执行，或在系统中调整角色权限。',
+           httpStatus: 403,
+-          businessCode: 'MISSING_PERMISSION',
++          businessCode: code || 'MISSING_PERMISSION',
+           upstreamMessage: upstream
+         }
+       };
+@@ -178,7 +186,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+         retryable: false,
+         hint: '目标不存在或不在你的数据范围内。',
+         httpStatus: 403,
+-        businessCode: 'OUT_OF_SCOPE',
++        businessCode: code || 'OUT_OF_SCOPE',
+         upstreamMessage: null
+       }
+     };
+@@ -207,7 +215,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+         retryable: false,
+         hint: conflict.hint,
+         httpStatus: 409,
+-        businessCode: conflict.code,
++        businessCode: upstreamCodeOf(error) || conflict.code,
+         upstreamMessage: upstream
+       }
+     };
+@@ -219,15 +227,16 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+       error: {
+         kind: 'rate_limited',
+         retryable: true,
+-        hint: '操作过于频繁，请稍后再试。',
++        hint: '操作过于频繁或工作区容量已满，请稍后再试。',
+         httpStatus: 429,
+-        businessCode: 'RATE_LIMITED',
++        businessCode: upstreamCodeOf(error) || 'RATE_LIMITED',
+         upstreamMessage: upstream
+       }
+     };
+   }
+ 
+-  if (status === 400 || status === 422) {
++  if (status === 400 || status === 413 || status === 415 || status === 422) {
++    const code = upstreamCodeOf(error);
+     return {
+       ok: false,
+       error: {
+@@ -235,7 +244,8 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+         retryable: false,
+         hint: upstream || '请求参数校验失败，请修正后重试。',
+         httpStatus: status,
+-        businessCode: classifyValidation(upstream),
++        businessCode:
++          code || (status === 413 ? 'PAYLOAD_TOO_LARGE' : status === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : classifyValidation(upstream)),
+         upstreamMessage: upstream
+       }
+     };
+@@ -249,7 +259,7 @@ function classifyToolError(error: unknown): ToolErrorEnvelope {
+         retryable: true,
+         hint: 'PMS 服务内部错误，可稍后重试；若持续失败请联系管理员。',
+         httpStatus: status,
+-        businessCode: 'UPSTREAM_SERVER_ERROR',
++        businessCode: upstreamCodeOf(error) || 'UPSTREAM_SERVER_ERROR',
+         upstreamMessage: upstream
+       }
+     };
+@@ -276,12 +286,21 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
      const code = typeof payload.code === 'string' ? payload.code : '';
      if (code.startsWith('MCP_')) return code;
      if (code === 'TOKEN_SCOPE_FORBIDDEN' || code === 'SCOPE_FORBIDDEN') return 'MCP_SCOPE_DENIED';
++    if (code === 'ISSUE_FORBIDDEN' || code === 'ISSUE_SELF_VERIFY' || code === 'PATH_ESCAPE') return 'MCP_ACTION_FORBIDDEN';
 +    if (code === 'TOKEN_READONLY') return 'MCP_ACTION_FORBIDDEN';
 +    if (code === 'ISSUE_DELETE_DISABLED') return 'MCP_ACTION_FORBIDDEN';
 +    if (code === 'ISSUE_STATUS_VIA_TRANSITION') return 'MCP_VALIDATION_ERROR';
 +    if (code === 'TASK_ACCEPTANCE_PENDING') return 'MCP_CONFLICT';
++    if (code === 'WORKSPACE_QUOTA_EXCEEDED' || code === 'WORKSPACE_FILE_TOO_LARGE' || code === 'UNSUPPORTED_FILE_TYPE') {
++      return 'MCP_VALIDATION_ERROR';
++    }
++    if (code === 'WORKSPACE_CAPACITY') return 'MCP_RATE_LIMITED';
      if (code === 'TOKEN_EXPIRED') return 'MCP_TOKEN_EXPIRED';
      if (code === 'TOKEN_REVOKED') return 'MCP_TOKEN_REVOKED';
      if (code === 'TOKEN_USER_DISABLED' || code === 'ACCOUNT_DISABLED') return 'MCP_USER_DISABLED';
+     if (code === 'TOKEN_INVALID' || code === 'UNAUTHENTICATED') return 'MCP_TOKEN_INVALID';
+     if (code === 'AUDIT_UNAVAILABLE') return 'MCP_AUDIT_UNAVAILABLE';
+-    if (code === 'ISSUE_STATUS_CONFLICT' || code === 'ISSUE_SELF_VERIFY') return 'MCP_CONFLICT';
++    if (code === 'ISSUE_STATUS_CONFLICT') return 'MCP_CONFLICT';
+     // 功能开关关闭（RELEASE_DISABLED / WEEKLY_DISABLED / UPGRADE_DISABLED 等）
+     if (/_DISABLED$/.test(code) && !code.startsWith('TOKEN_') && code !== 'ACCOUNT_DISABLED') {
+       return 'MCP_FEATURE_DISABLED';
+@@ -291,7 +310,7 @@ function mcpCodeOf(error: unknown, envelope: ToolErrorEnvelope): string {
+     if (error.status === 404) return 'MCP_NOT_FOUND';
+     if (error.status === 409) return 'MCP_CONFLICT';
+     if (error.status === 429) return 'MCP_RATE_LIMITED';
+-    if (error.status === 400 || error.status === 413 || error.status === 422) return 'MCP_VALIDATION_ERROR';
++    if (error.status === 400 || error.status === 413 || error.status === 415 || error.status === 422) return 'MCP_VALIDATION_ERROR';
+     if (error.status >= 500) return 'MCP_UPSTREAM_ERROR';
+   }
+   if (error instanceof PmsUnreachableError) return 'MCP_UPSTREAM_ERROR';
 diff --git a/mcp-server/src/index.ts b/mcp-server/src/index.ts
-index 020a7fc..a0c3166 100644
+index 020a7fc..9d1400d 100644
 --- a/mcp-server/src/index.ts
 +++ b/mcp-server/src/index.ts
 @@ -5,7 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -76,7 +185,52 @@ index 020a7fc..a0c3166 100644
  
  /**
   * PMS MCP 工具集（契约 pms-mcp-tools-contract）：
-@@ -157,7 +157,8 @@ const SCOPE_MAP: Record<string, string> = {
+@@ -61,6 +61,27 @@ function pick(source: JsonRecord, keys: readonly string[]): JsonRecord {
+   return result;
+ }
+ 
++const TEXT_CLIP_DEFAULT = 500;
++const TEXT_CLIP_FULL = 5000;
++
++/** 契约 §7.3：长文本默认 500 字，includeFullText 最多 5000 字，并标注 truncated。 */
++function clipTextFields(
++  source: JsonRecord,
++  fields: readonly string[],
++  includeFullText = false
++): { value: JsonRecord; truncated: boolean } {
++  const limit = includeFullText ? TEXT_CLIP_FULL : TEXT_CLIP_DEFAULT;
++  const value: JsonRecord = { ...source };
++  let truncated = false;
++  for (const field of fields) {
++    const text = value[field];
++    if (typeof text !== 'string' || text.length <= limit) continue;
++    value[field] = `${text.slice(0, limit)}…`;
++    truncated = true;
++  }
++  return { value, truncated };
++}
++
+ function listFrom(raw: unknown, keys: readonly string[]): JsonRecord[] {
+   if (Array.isArray(raw)) return raw.filter(isRecord);
+   const record = asRecord(raw);
+@@ -90,13 +111,15 @@ class McpToolError extends Error {
+   readonly code: string;
+   readonly status: number;
+   readonly kind: McpErrorKind;
++  readonly businessCode: string;
+ 
+-  constructor(code: string, message: string, status = 400, kind: McpErrorKind = 'validation') {
++  constructor(code: string, message: string, status = 400, kind: McpErrorKind = 'validation', businessCode = code) {
+     super(message);
+     this.name = 'McpToolError';
+     this.code = code;
+     this.status = status;
+     this.kind = kind;
++    this.businessCode = businessCode;
+   }
+ }
+ 
+@@ -157,7 +180,8 @@ const SCOPE_MAP: Record<string, string> = {
    'links:read': 'links:read',
    'board:read': 'board:read',
    'weekly:read': 'weekly:read',
@@ -86,7 +240,16 @@ index 020a7fc..a0c3166 100644
  };
  
  function requireScope(scope: string, identity: Identity): void {
-@@ -322,7 +323,7 @@ async function writeRequest(
+@@ -228,7 +252,7 @@ function errorResult(error: unknown, tool: string, started: number): CallToolRes
+           hint: error.message,
+           message: error.message,
+           httpStatus: error.status,
+-          businessCode: error.code,
++          businessCode: error.businessCode,
+           upstreamMessage: null
+         },
+         meta: metaOf(tool, started)
+@@ -322,7 +346,7 @@ async function writeRequest(
    options: {
      tool: string;
      scope: string;
@@ -95,7 +258,7 @@ index 020a7fc..a0c3166 100644
      path: string;
      body: JsonRecord;
      requireVersion?: boolean;
-@@ -548,14 +549,16 @@ if (config.toolsV2) server.registerTool(
+@@ -548,14 +572,16 @@ if (config.toolsV2) server.registerTool(
      description: '按状态、关键字分页查询当前令牌可见的需求（只读）。',
      inputSchema: {
        status: z.string().max(30).optional().describe('需求状态，如 draft/reviewing/approved/all'),
@@ -114,7 +277,7 @@ index 020a7fc..a0c3166 100644
        'list_requirements'
      );
      let items = listFrom(raw, ['requirements', 'items']);
-@@ -563,7 +566,7 @@ if (config.toolsV2) server.registerTool(
+@@ -563,7 +589,7 @@ if (config.toolsV2) server.registerTool(
      const total = items.length;
      items = items.slice(offset, offset + size);
      const mapped = items.map((item) =>
@@ -123,7 +286,35 @@ index 020a7fc..a0c3166 100644
      );
      return {
        data: {
-@@ -628,26 +631,30 @@ if (config.toolsV2) server.registerTool(
+@@ -585,7 +611,10 @@ if (config.toolsV2) server.registerTool(
+   {
+     title: '读取需求详情',
+     description: '读取需求正文、评审状态、关联项目与变更摘要（只读）。',
+-    inputSchema: { requirementId: z.number().int().positive().describe('需求 ID') },
++    inputSchema: {
++      requirementId: z.number().int().positive().describe('需求 ID'),
++      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
++    },
+     annotations: { ...READ_ONLY, title: '读取需求详情' }
+   },
+   defineTool('get_requirement', 'requirements:read', async (args) => {
+@@ -610,8 +639,14 @@ if (config.toolsV2) server.registerTool(
+       'createdAt',
+       'updatedAt'
+     ]);
++    const clipped = clipTextFields(mapped, ['description', 'businessValue', 'acceptanceCriteria', 'reviewNote'], args.includeFullText === true);
+     return {
+-      data: { requirement: mapped, review: asRecordOrNull(raw.review), links: asRecordOrNull(raw.links) },
++      data: {
++        requirement: clipped.value,
++        truncated: clipped.truncated,
++        review: asRecordOrNull(raw.review),
++        links: asRecordOrNull(raw.links)
++      },
+       text: `需求 ${asString(mapped.code) ?? `#${mapped.id}`}「${asString(mapped.title) ?? ''}」状态 ${asString(
+         mapped.status
+       ) ?? '未知'}。`
+@@ -628,26 +663,30 @@ if (config.toolsV2) server.registerTool(
      description: '按状态与关键字分页查询当前令牌可见的项目（只读）。',
      inputSchema: {
        status: z.string().max(30).optional().describe('项目状态，如 in_progress/completed/all'),
@@ -166,7 +357,7 @@ index 020a7fc..a0c3166 100644
      const mapped = items.map((item) =>
        pick(item, ['id', 'code', 'name', 'status', 'subState', 'progress', 'owner', 'priority', 'startDate', 'endDate', 'departmentId', 'health', 'updatedAt'])
      );
-@@ -785,7 +792,7 @@ server.registerTool(
+@@ -785,7 +824,7 @@ server.registerTool(
    {
      title: '查询我的任务',
      description:
@@ -175,23 +366,175 @@ index 020a7fc..a0c3166 100644
      inputSchema: {
        projectId: z.number().int().positive().optional().describe('只查某个项目下的任务'),
        includeCompleted: z.boolean().default(false).describe('是否包含已完成（100%）任务'),
-@@ -845,7 +852,6 @@ server.registerTool(
+@@ -795,58 +834,66 @@ server.registerTool(
+     annotations: { ...READ_ONLY, title: '查询我的任务' }
+   },
+   defineLegacyTool('list_my_tasks', 'tasks:read', async (args, ctx) => {
+-    const projectsRaw = asRecord(await pms.get(`/api/projects${queryString({ status: 'all' })}`, 'list_my_tasks'));
+-    let projects = listFrom(projectsRaw, ['projects', 'items']);
+-    if (args.projectId !== undefined) {
+-      projects = projects.filter((project) => asNumber(project.id) === Number(args.projectId));
+-    }
+-    const truncated = projects.length > 40;
+-    projects = projects.slice(0, 40);
++    // P4 后统一走工作项口径：叶子任务、未完成、无待验收由服务端适配器保证。
++    const raw = asRecord(
++      await pms.get(
++        `/api/work-items${queryString({ state: 'active', source: 'task', page: 1, size: 200 })}`,
++        'list_my_tasks'
++      )
++    );
+     const today = todayLocal();
+-    const tasks: TaskLite[] = [];
+-    let projectsSkipped = 0;
+-    for (let index = 0; index < projects.length; index += 4) {
+-      const batch = projects.slice(index, index + 4);
+-      await Promise.all(
+-        batch.map(async (project) => {
+-          const projectId = asNumber(project.id);
+-          if (projectId === null) {
+-            projectsSkipped += 1;
+-            return;
+-          }
+-          try {
+-            const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, 'list_my_tasks'));
+-            const detail = asRecord(detailRaw.project);
+-            const flattened: JsonRecord[] = [];
+-            flattenTaskTree(detail.tasks, flattened);
+-            for (const task of flattened) {
+-              if (task.isLeaf === false) continue;
+-              if (!nameList(task).includes(ctx.identity.name)) continue;
+-              tasks.push(toTaskLite(task, detail, today));
+-            }
+-          } catch {
+-            projectsSkipped += 1;
+-          }
+-        })
+-      );
++    let tasks: TaskLite[] = listFrom(raw, ['items'])
++      .filter((item) => asString(item.source) === 'task')
++      .map((item) => {
++        const meta = asRecord(item.meta);
++        const project = asRecord(item.project);
++        const subtitle = asString(item.subtitle) ?? '';
++        const progressMatch = /进度\s*(\d+)%/.exec(subtitle);
++        const progress = progressMatch ? Math.min(100, Math.max(0, Number(progressMatch[1]))) : 0;
++        const dueDate = asString(item.dueAt);
++        const priority = (asString(item.priority) ?? '').toUpperCase() || null;
++        return {
++          taskId: asNumber(meta.taskId) ?? asNumber(item.sourceId),
++          projectId: asNumber(meta.projectId) ?? asNumber(project.id),
++          projectCode: asString(project.code),
++          projectName: asString(project.name),
++          title: asString(item.title) ?? '(未命名任务)',
++          status: progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo',
++          progress,
++          assignees: asString(item.owner) ? [asString(item.owner) as string] : [ctx.identity.name],
++          startDate: null,
++          dueDate,
++          priority,
++          blocked: Boolean(item.blocked),
++          blocker: null,
++          overdue: Number(item.overdueDays ?? 0) > 0 || Boolean(dueDate && dueDate < today),
++          parentId: null,
++          isLeaf: true
++        } satisfies TaskLite;
++      });
++    if (args.projectId !== undefined) {
++      tasks = tasks.filter((task) => task.projectId === Number(args.projectId));
+     }
+-    let filtered = tasks;
+-    if (args.includeCompleted !== true) filtered = filtered.filter((task) => task.status !== 'done');
+-    if (args.overdueOnly === true) filtered = filtered.filter((task) => task.overdue);
+-    filtered.sort((left, right) => {
++    if (args.includeCompleted !== true) tasks = tasks.filter((task) => task.status !== 'done');
++    if (args.overdueOnly === true) tasks = tasks.filter((task) => task.overdue);
++    tasks.sort((left, right) => {
+       const leftDue = left.dueDate ?? '9999-12-31';
+       const rightDue = right.dueDate ?? '9999-12-31';
+       return leftDue.localeCompare(rightDue) || priorityRank(left.priority) - priorityRank(right.priority);
+     });
+     const { size, page, offset } = pageArgs(args);
+-    const total = filtered.length;
+-    const items = filtered.slice(offset, offset + size);
++    const total = tasks.length;
++    const items = tasks.slice(offset, offset + size);
++    const counts = asRecord(raw.counts);
+     return {
        data: {
          items,
          page: pageOf(total, size, page),
 -        degraded: true,
-         source: { strategy: 'projects+project-detail', projectsScanned: projects.length, projectsSkipped, projectsTruncated: truncated }
+-        source: { strategy: 'projects+project-detail', projectsScanned: projects.length, projectsSkipped, projectsTruncated: truncated }
++        source: {
++          strategy: 'work-items',
++          activeCount: Number(raw.total ?? listFrom(raw, ['items']).length),
++          bySource: counts.bySource ?? null
++        }
        },
        text: items.length ? `共 ${total} 个任务，返回 ${items.length} 个：\n${items.map(humanTaskLine).join('\n')}` : '当前没有符合条件的任务。'
-@@ -883,10 +889,18 @@ if (config.toolsV2) server.registerTool(
-           'dueDate',
-           'blocked',
-           'blocker',
-+          'acceptanceStatus',
-           'parentId',
-           'updatedAt'
-         ]),
+     };
+@@ -858,35 +905,49 @@ if (config.toolsV2) server.registerTool(
+   {
+     title: '读取任务详情',
+     description: '读取任务字段、剩余工作、责任人、阻塞与所属项目摘要（只读）。',
+-    inputSchema: { taskId: z.number().int().positive().describe('任务 ID') },
++    inputSchema: {
++      taskId: z.number().int().positive().describe('任务 ID'),
++      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
++    },
+     annotations: { ...READ_ONLY, title: '读取任务详情' }
+   },
+   defineTool('get_task', 'tasks:read', async (args) => {
+     const raw = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'get_task'));
+     const task = asRecord(raw.task);
++    const mapped = pick(task, [
++      'id',
++      'projectId',
++      'title',
++      'description',
++      'status',
++      'progress',
++      'remainingHours',
++      'estimateDays',
++      'bacHours',
++      'assignee',
++      'assignees',
++      'priority',
++      'startDate',
++      'dueDate',
++      'blocked',
++      'blocker',
++      'acceptanceStatus',
++      'parentId',
++      'updatedAt'
++    ]);
++    const clipped = clipTextFields(mapped, ['description', 'blocker'], args.includeFullText === true);
+     return {
+       data: {
+-        task: pick(task, [
+-          'id',
+-          'projectId',
+-          'title',
+-          'description',
+-          'status',
+-          'progress',
+-          'remainingHours',
+-          'estimateDays',
+-          'bacHours',
+-          'assignee',
+-          'assignees',
+-          'priority',
+-          'startDate',
+-          'dueDate',
+-          'blocked',
+-          'blocker',
+-          'parentId',
+-          'updatedAt'
+-        ]),
 -        project: asRecordOrNull(raw.project)
++        task: clipped.value,
++        truncated: clipped.truncated,
 +        project: asRecordOrNull(raw.project),
 +        milestones: asArray(raw.milestones).filter(isRecord).map((item) =>
 +          pick(item, ['id', 'name', 'status', 'dueDate', 'progress', 'derivedTaskId', 'nextAction'])
@@ -203,7 +546,7 @@ index 020a7fc..a0c3166 100644
        },
        text: `任务 #${task.id ?? args.taskId}「${asString(task.title) ?? ''}」进度 ${task.progress ?? 0}%，剩余 ${
          task.remainingHours ?? '-'
-@@ -894,7 +908,6 @@ if (config.toolsV2) server.registerTool(
+@@ -894,7 +955,6 @@ if (config.toolsV2) server.registerTool(
      };
    })
  );
@@ -211,7 +554,7 @@ index 020a7fc..a0c3166 100644
  /* ---------- 10-11. Issue ---------- */
  
  if (config.toolsV2) server.registerTool(
-@@ -906,6 +919,7 @@ if (config.toolsV2) server.registerTool(
+@@ -906,6 +966,7 @@ if (config.toolsV2) server.registerTool(
        status: z.string().max(30).optional().describe('状态：open/in_progress/resolved/verified/closed/reopened/active/pendingVerify'),
        severity: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('严重度'),
        projectId: z.number().int().positive().optional().describe('项目 ID'),
@@ -219,7 +562,7 @@ index 020a7fc..a0c3166 100644
        ...PAGING
      },
      annotations: { ...READ_ONLY, title: '查询 Issue 列表' }
-@@ -915,13 +929,15 @@ if (config.toolsV2) server.registerTool(
+@@ -915,13 +976,15 @@ if (config.toolsV2) server.registerTool(
        await pms.get(
          `/api/issues${queryString({
            status: asString(args.status) ?? 'all',
@@ -236,8 +579,79 @@ index 020a7fc..a0c3166 100644
      const { size, page, offset } = pageArgs(args);
      const total = items.length;
      items = items.slice(offset, offset + size);
-@@ -981,6 +997,9 @@ if (config.toolsV2) server.registerTool(
-         ]),
+@@ -944,43 +1007,52 @@ if (config.toolsV2) server.registerTool(
+   {
+     title: '读取 Issue 详情',
+     description: '读取 Issue 字段、SLA、验证人、证据列表、可执行动作与链路（只读）。',
+-    inputSchema: { issueId: z.number().int().positive().describe('Issue ID') },
++    inputSchema: {
++      issueId: z.number().int().positive().describe('Issue ID'),
++      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
++    },
+     annotations: { ...READ_ONLY, title: '读取 Issue 详情' }
+   },
+   defineTool('get_issue', 'issues:read', async (args) => {
+     const raw = asRecord(await pms.get(`/api/issues/${Number(args.issueId)}`, 'get_issue'));
+     const issue = asRecord(raw.issue);
++    const mapped = pick(issue, [
++      'id',
++      'code',
++      'title',
++      'description',
++      'type',
++      'severity',
++      'status',
++      'owner',
++      'reporter',
++      'verifier',
++      'dueDate',
++      'resolution',
++      'slaStatus',
++      'slaLabel',
++      'isOverdue',
++      'responseDueAt',
++      'resolveDueAt',
++      'evidenceCount',
++      'reopenCount',
++      'projectId',
++      'requirementId',
++      'taskId',
++      'softwareVersionId',
++      'createdAt',
++      'updatedAt'
++    ]);
++    const clipped = clipTextFields(mapped, ['description', 'resolution'], args.includeFullText === true);
+     return {
+       data: {
+-        issue: pick(issue, [
+-          'id',
+-          'code',
+-          'title',
+-          'description',
+-          'type',
+-          'severity',
+-          'status',
+-          'owner',
+-          'reporter',
+-          'verifier',
+-          'dueDate',
+-          'resolution',
+-          'slaStatus',
+-          'slaLabel',
+-          'isOverdue',
+-          'responseDueAt',
+-          'resolveDueAt',
+-          'evidenceCount',
+-          'reopenCount',
+-          'projectId',
+-          'requirementId',
+-          'taskId',
+-          'softwareVersionId',
+-          'createdAt',
+-          'updatedAt'
+-        ]),
++        issue: clipped.value,
++        truncated: clipped.truncated,
          sla: raw.sla ?? null,
          actions: raw.actions ?? [],
 +        events: asArray(raw.events)
@@ -246,7 +660,7 @@ index 020a7fc..a0c3166 100644
          evidences: asArray(raw.evidences).filter(isRecord).map((item) => pick(item, ['id', 'kind', 'fileName', 'sizeBytes', 'uploadedBy', 'createdAt'])),
          links: asRecordOrNull(raw.links)
        },
-@@ -1001,6 +1020,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1001,6 +1073,7 @@ if (config.toolsV2) server.registerTool(
      inputSchema: {
        softwareId: z.number().int().positive().optional().describe('上位机 ID'),
        projectId: z.number().int().positive().optional().describe('仅返回该项目交付产生的版本'),
@@ -254,7 +668,7 @@ index 020a7fc..a0c3166 100644
        ...PAGING
      },
      annotations: { ...READ_ONLY, title: '查询上位机版本' }
-@@ -1036,6 +1056,9 @@ if (config.toolsV2) server.registerTool(
+@@ -1036,6 +1109,9 @@ if (config.toolsV2) server.registerTool(
      if (args.projectId !== undefined) {
        filtered = filtered.filter((version) => asNumber(version.projectId) === Number(args.projectId));
      }
@@ -264,7 +678,7 @@ index 020a7fc..a0c3166 100644
      const { size, page, offset } = pageArgs(args);
      const total = filtered.length;
      const items = filtered.slice(offset, offset + size).map((item) =>
-@@ -1058,7 +1081,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1058,7 +1134,7 @@ if (config.toolsV2) server.registerTool(
      title: '读取上位机版本详情',
      description: '读取指定上位机版本的字段、评审状态与制品摘要（只读）。',
      inputSchema: {
@@ -273,7 +687,7 @@ index 020a7fc..a0c3166 100644
        versionId: z.number().int().positive().optional().describe('版本 ID'),
        version: z.string().max(60).optional().describe('版本号（与 versionId 二选一）')
      },
-@@ -1068,15 +1091,31 @@ if (config.toolsV2) server.registerTool(
+@@ -1068,19 +1144,38 @@ if (config.toolsV2) server.registerTool(
      if (args.versionId === undefined && !args.version) {
        throw new McpToolError('MCP_VALIDATION_ERROR', '请提供 versionId 或 version', 400);
      }
@@ -314,7 +728,15 @@ index 020a7fc..a0c3166 100644
      if (!version) throw new McpToolError('MCP_NOT_FOUND', '版本不存在或不可见', 404, 'not_found_or_no_access');
      return {
        data: {
-@@ -1097,24 +1136,38 @@ if (config.toolsV2) server.registerTool(
+-        version: pick(version, ['id', 'version', 'status', 'reviewStatus', 'notes', 'projectId', 'releasedAt', 'createdAt', 'updatedAt']),
++        version: {
++          ...pick(version, ['id', 'version', 'status', 'reviewStatus', 'notes', 'projectId', 'releasedAt', 'createdAt', 'updatedAt']),
++          artifacts: version.artifacts ?? null
++        },
+         software: pick(software, ['id', 'code', 'name', 'category', 'status', 'owner'])
+       },
+       text: `${asString(software.name) ?? ''} ${asString(version.version) ?? ''} 状态 ${asString(version.status) ?? '未知'}。`
+@@ -1097,24 +1192,38 @@ if (config.toolsV2) server.registerTool(
      description: '按上位机、状态分页查询升级发布单与通道指针（只读）。',
      inputSchema: {
        softwareId: z.number().int().positive().optional().describe('上位机 ID'),
@@ -363,7 +785,7 @@ index 020a7fc..a0c3166 100644
      const total = items.length;
      items = items.slice(offset, offset + size);
      const mapped = items.map((item) =>
-@@ -1164,20 +1217,51 @@ if (config.toolsV2) server.registerTool(
+@@ -1164,20 +1273,51 @@ if (config.toolsV2) server.registerTool(
      title: '读取实体链路',
      description: '读取需求/项目/问题/版本等实体之间的关联链路，用于从任一实体下钻（只读）。',
      inputSchema: {
@@ -422,7 +844,7 @@ index 020a7fc..a0c3166 100644
              .map((item) => `- ${asString(item.type) ?? asString(item.entityType) ?? ''} #${item.id ?? item.entityId ?? ''}`)
              .join('\n')}`
          : '该实体暂无关联链路。'
-@@ -1193,7 +1277,9 @@ if (config.toolsV2) server.registerTool(
+@@ -1193,7 +1333,9 @@ if (config.toolsV2) server.registerTool(
      title: '读取部门看板',
      description: '读取部门项目看板与问题构成（活跃/待验证/已验证/逾期）；仅令牌数据范围覆盖的部门可见（只读）。',
      inputSchema: {
@@ -433,7 +855,7 @@ index 020a7fc..a0c3166 100644
      },
      annotations: { ...READ_ONLY, title: '读取部门看板' }
    },
-@@ -1206,16 +1292,22 @@ if (config.toolsV2) server.registerTool(
+@@ -1206,16 +1348,22 @@ if (config.toolsV2) server.registerTool(
        departmentId = asNumber(first?.id);
      }
      if (!departmentId) throw new McpToolError('MCP_NOT_FOUND', '没有可见的部门', 404, 'not_found_or_no_access');
@@ -461,7 +883,7 @@ index 020a7fc..a0c3166 100644
      };
    })
  );
-@@ -1229,6 +1321,8 @@ if (config.toolsV2) server.registerTool(
+@@ -1229,6 +1377,8 @@ if (config.toolsV2) server.registerTool(
      description: '按项目与周期分页查询周报/双周报状态（只读）。',
      inputSchema: {
        projectId: z.number().int().positive().optional().describe('项目 ID'),
@@ -470,7 +892,7 @@ index 020a7fc..a0c3166 100644
        ...PAGING
      },
      annotations: { ...READ_ONLY, title: '查询项目周报' }
-@@ -1236,7 +1330,11 @@ if (config.toolsV2) server.registerTool(
+@@ -1236,7 +1386,11 @@ if (config.toolsV2) server.registerTool(
    defineTool('list_weekly_reports', 'weekly:read', async (args) => {
      const raw = asRecord(
        await pms.get(
@@ -483,23 +905,42 @@ index 020a7fc..a0c3166 100644
          'list_weekly_reports'
        )
      );
-@@ -1245,7 +1343,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1244,8 +1398,24 @@ if (config.toolsV2) server.registerTool(
+     const { size, page, offset } = pageArgs(args);
      const total = items.length;
      items = items.slice(offset, offset + size);
-     const mapped = items.map((item) =>
+-    const mapped = items.map((item) =>
 -      pick(item, ['id', 'projectId', 'projectName', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
-+      pick(item, ['id', 'projectId', 'projectName', 'periodKey', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
++    const mapped = items.map(
++      (item): JsonRecord => ({
++        ...pick(item, [
++          'id',
++          'projectId',
++          'projectName',
++          'periodKey',
++          'periodStart',
++          'periodEnd',
++          'status',
++          'confirmedAt',
++          'publishedAt',
++          'updatedAt'
++        ]),
++        confirmProgress: item.confirmProgress ?? null,
++        objections: Number(item.objections ?? 0),
++        overdue: Boolean(item.overdue)
++      })
      );
      return {
        data: { items: mapped, page: pageOf(total, size, page) },
-@@ -1263,15 +1361,23 @@ if (config.toolsV2) server.registerTool(
+@@ -1263,15 +1433,27 @@ if (config.toolsV2) server.registerTool(
    {
      title: '读取周报详情',
      description: '读取周报分节内容、确认状态与异议（只读）。',
 -    inputSchema: { reportId: z.number().int().positive().describe('周报 ID') },
 +    inputSchema: {
 +      reportId: z.number().int().positive().describe('周报 ID'),
-+      revision: z.number().int().min(1).optional().describe('周报修订版本号')
++      revision: z.number().int().min(1).optional().describe('周报修订版本号'),
++      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
 +    },
      annotations: { ...READ_ONLY, title: '读取周报详情' }
    },
@@ -512,14 +953,17 @@ index 020a7fc..a0c3166 100644
 +      )
 +    );
      const report = asRecord(raw.report ?? raw);
++    const mapped = pick(report, ['id', 'projectId', 'periodKey', 'periodStart', 'periodEnd', 'revision', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']);
++    const clipped = clipTextFields(mapped, ['narrative'], args.includeFullText === true);
      return {
        data: {
 -        report: pick(report, ['id', 'projectId', 'periodStart', 'periodEnd', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
-+        report: pick(report, ['id', 'projectId', 'periodKey', 'periodStart', 'periodEnd', 'revision', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
++        report: clipped.value,
++        truncated: clipped.truncated,
          sections: raw.sections ?? null,
          objections: raw.objections ?? null,
          confirmations: raw.confirmations ?? null
-@@ -1294,6 +1400,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1294,6 +1476,7 @@ if (config.toolsV2) server.registerTool(
        category: z.string().max(30).optional().describe('需求类别'),
        priority: z.enum(['P0', 'P1', 'P2', 'P3']).default('P2').describe('优先级'),
        expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
@@ -527,7 +971,7 @@ index 020a7fc..a0c3166 100644
        businessValue: z.string().max(2000).optional().describe('业务价值'),
        acceptanceCriteria: z.string().max(2000).optional().describe('验收标准'),
        ...WRITE_BASE
-@@ -1308,7 +1415,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1308,7 +1491,7 @@ if (config.toolsV2) server.registerTool(
        priority: args.priority,
        draft: true
      };
@@ -536,7 +980,7 @@ index 020a7fc..a0c3166 100644
        if (args[key] !== undefined) body[key] = args[key];
      }
      const raw = asRecord(
-@@ -1334,8 +1441,22 @@ if (config.toolsV2) server.registerTool(
+@@ -1334,8 +1517,22 @@ if (config.toolsV2) server.registerTool(
        category: z.string().max(30).optional().describe('类别'),
        priority: z.enum(['P0', 'P1', 'P2', 'P3']).optional().describe('优先级'),
        expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('期望完成日期 YYYY-MM-DD'),
@@ -559,7 +1003,7 @@ index 020a7fc..a0c3166 100644
        expectedUpdatedAt: z
          .string()
          .min(10)
-@@ -1353,8 +1474,12 @@ if (config.toolsV2) server.registerTool(
+@@ -1353,8 +1550,12 @@ if (config.toolsV2) server.registerTool(
      if (asString(requirement.status) !== 'draft') {
        throw new McpToolError('MCP_CONFLICT', '只能更新草稿状态的需求；已提交评审的需求请走变更流程', 409, 'conflict');
      }
@@ -574,7 +1018,7 @@ index 020a7fc..a0c3166 100644
      );
      if (!changed.length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
      // PATCH /api/requirements/:id 要求提交完整字段，这里以当前草稿为底再覆盖改动项
-@@ -1367,7 +1492,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1367,7 +1568,7 @@ if (config.toolsV2) server.registerTool(
        acceptanceCriteria: asString(requirement.acceptanceCriteria) ?? ''
      };
      if (asString(requirement.expectedDate)) body.expectedDate = asString(requirement.expectedDate);
@@ -583,7 +1027,7 @@ index 020a7fc..a0c3166 100644
      const raw = asRecord(
        await writeRequest(args, {
          tool: 'update_requirement_draft',
-@@ -1396,7 +1521,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1396,7 +1597,7 @@ if (config.toolsV2) server.registerTool(
      inputSchema: {
        taskId: z.number().int().positive().describe('任务 ID'),
        remainingHours: z.number().min(0).max(10000).optional().describe('剩余工作小时，必须 > 0（0 会被拒绝）'),
@@ -592,7 +1036,24 @@ index 020a7fc..a0c3166 100644
        note: z.string().max(200).optional().describe('备注/阻塞原因'),
        expectedUpdatedAt: z
          .string()
-@@ -1534,7 +1659,7 @@ if (config.toolsV2) server.registerTool(
+@@ -1416,6 +1617,16 @@ if (config.toolsV2) server.registerTool(
+     }
+     const current = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'update_task_progress'));
+     const task = asRecord(current.task);
++    const acceptance = asRecord(current.acceptance);
++    if (asString(task.acceptanceStatus) === 'pending' || asString(acceptance.result) === 'pending') {
++      throw new McpToolError(
++        'MCP_CONFLICT',
++        '任务存在待处理验收，验收完成前不能更新进度',
++        409,
++        'conflict',
++        'TASK_ACCEPTANCE_PENDING'
++      );
++    }
+     const body: JsonRecord = {};
+     if (args.remainingHours !== undefined) body.remainingHours = args.remainingHours;
+     if (args.status !== undefined) body.status = args.status;
+@@ -1534,7 +1745,7 @@ if (config.toolsV2) server.registerTool(
    {
      title: '更新 Issue 信息',
      description:
@@ -601,7 +1062,7 @@ index 020a7fc..a0c3166 100644
      inputSchema: {
        issueId: z.number().int().positive().describe('Issue ID'),
        title: z.string().min(2).max(120).optional().describe('标题'),
-@@ -1547,6 +1672,21 @@ if (config.toolsV2) server.registerTool(
+@@ -1547,6 +1758,21 @@ if (config.toolsV2) server.registerTool(
        taskId: z.number().int().positive().optional().describe('关联任务 ID'),
        softwareVersionId: z.number().int().positive().optional().describe('关联上位机版本 ID'),
        dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('目标解决日期'),
@@ -623,7 +1084,7 @@ index 020a7fc..a0c3166 100644
        expectedUpdatedAt: z
          .string()
          .min(10)
-@@ -1557,9 +1697,11 @@ if (config.toolsV2) server.registerTool(
+@@ -1557,9 +1783,11 @@ if (config.toolsV2) server.registerTool(
      annotations: { ...WRITE, title: '更新 Issue 信息' }
    },
    defineTool('update_issue', 'issues:write', async (args) => {
@@ -636,7 +1097,7 @@ index 020a7fc..a0c3166 100644
      }
      if (!Object.keys(body).length) throw new McpToolError('MCP_VALIDATION_ERROR', '至少提供一个待更新字段', 400);
      const raw = asRecord(
-@@ -1649,13 +1791,362 @@ if (config.toolsV2) server.registerTool(
+@@ -1649,13 +1877,362 @@ if (config.toolsV2) server.registerTool(
    })
  );
  
@@ -3805,7 +4266,7 @@ index 0000000..a38ce15
 +  };
 +}
 diff --git a/test/mcp.test.mjs b/test/mcp.test.mjs
-index e1b7037..f080f06 100644
+index e1b7037..3de7e55 100644
 --- a/test/mcp.test.mjs
 +++ b/test/mcp.test.mjs
 @@ -46,7 +46,18 @@ const EXPECTED_TOOLS = [
@@ -3837,7 +4298,70 @@ index e1b7037..f080f06 100644
        stdio: ['pipe', 'pipe', 'pipe']
      });
      this.nextId = 1;
-@@ -481,17 +492,20 @@ test.after(async () => {
+@@ -371,6 +382,7 @@ async function openClient(env) {
+ let mcpFull = null;
+ let mcpRead = null;
+ let mcpGu = null;
++let mcpZhou = null;
+ let mcpAdmin = null;
+ let mcpApi = null;
+ 
+@@ -421,24 +433,38 @@ test.before(async () => {
+     INSERT INTO tasks (projectId, title, description, assignee, assignees, priority, estimateDays,
+       startDate, dueDate, progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+     VALUES (${ids.project}, 'MCP 联动联调', '', '陈晨', '["陈晨"]', 'P1', 2, '2026-12-01', '2026-12-31', 0, 'in_progress', 0, '', 0, '${now}', '${now}');
++    INSERT INTO tasks (projectId, title, description, assignee, assignees, priority, estimateDays,
++      startDate, dueDate, progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
++    VALUES (${ids.project}, 'MCP 待验收任务', '', '陈晨', '["陈晨"]', 'P2', 1, '2026-12-01', '2026-12-31', 0, 'in_progress', 0, '', 1, '${now}', '${now}');
+     INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+       resolution, resolvedAt, createdAt, updatedAt)
+     VALUES ('MCP-ISS-1', ${ids.project}, 'MCP 可编辑 Issue', '联调问题', 'bug', 'P2', 'open', '周扬', '陈晨', '2026-12-30', '', NULL, '${now}', '${now}');
+     INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
+       resolution, resolvedAt, createdAt, updatedAt, verifier)
+     VALUES ('MCP-ISS-2', ${ids.project}, 'MCP 待验证 Issue', '联调问题', 'bug', 'P2', 'resolved', '周扬', '顾行', '2026-12-30', '已修复', '${now}', '${now}', '${now}', '顾行');
++    INSERT INTO issues (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
++      resolution, resolvedAt, createdAt, updatedAt, verifier)
++    VALUES ('MCP-ISS-3', ${ids.project}, 'MCP 负责人自证 Issue', '联调问题', 'bug', 'P2', 'resolved', '周扬', '陈晨', '2026-12-30', '已修复', '${now}', '${now}', '${now}', '顾行');
+     INSERT INTO requirements (code, title, description, category, priority, source, proposer,
+       businessValue, acceptanceCriteria, status, createdAt, updatedAt)
+     VALUES ('REQ-MCP-HIDDEN', '他人草稿需求', '', '业务需求', 'P2', '内部提出', '苏禾', '', '', 'draft', '${now}', '${now}');
+   `);
+   const task = (await querySql("SELECT id FROM tasks WHERE title = 'MCP 联动联调'"))[0];
++  const pendingTask = (await querySql("SELECT id FROM tasks WHERE title = 'MCP 待验收任务'"))[0];
+   const openIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-1'"))[0];
+   const resolvedIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-2'"))[0];
++  const selfVerifyIssue = (await querySql("SELECT id FROM issues WHERE code = 'MCP-ISS-3'"))[0];
+   const hiddenRequirement = (await querySql("SELECT id FROM requirements WHERE code = 'REQ-MCP-HIDDEN'"))[0];
+   ids.task = Number(task.id);
++  ids.pendingTask = Number(pendingTask.id);
+   ids.openIssue = Number(openIssue.id);
+   ids.resolvedIssue = Number(resolvedIssue.id);
++  ids.selfVerifyIssue = Number(selfVerifyIssue.id);
+   ids.hiddenRequirement = Number(hiddenRequirement.id);
++  await execSql(`
++    INSERT INTO taskAcceptances (taskId, applicant, result, reason, appliedAt, evidence)
++    VALUES (${ids.pendingTask}, '陈晨', 'pending', '', '${now}', '[]');
++  `);
+ 
+   tokens.chen = await issueToken('陈晨', 'mcp-chen-full', [
+     'requirement:read',
+@@ -453,6 +479,7 @@ test.before(async () => {
+   tokens.chenRead = await issueToken('陈晨', 'mcp-chen-read', ['project:read']);
+   tokens.chenApi = await issueToken('陈晨', 'mcp-chen-api', ['project:read', 'project:write', 'issue:read', 'issue:write']);
+   tokens.gu = await issueToken('顾行', 'mcp-gu-issue', ['project:read', 'issue:read', 'issue:write']);
++  tokens.zhou = await issueToken('周扬', 'mcp-zhou-verify', ['project:read', 'issue:read', 'issue:write']);
+   tokens.admin = await issueToken('林一', 'mcp-admin-read', [
+     'project:read',
+     'requirement:read',
+@@ -467,6 +494,7 @@ test.before(async () => {
+   mcpApi = await openClient({ PMS_MCP_TOKEN: tokens.chenApi });
+   mcpRead = await openClient({ PMS_MCP_TOKEN: tokens.chenRead });
+   mcpGu = await openClient({ PMS_MCP_TOKEN: tokens.gu });
++  mcpZhou = await openClient({ PMS_MCP_TOKEN: tokens.zhou });
+   mcpAdmin = await openClient({ PMS_MCP_TOKEN: tokens.admin });
+ });
+ 
+@@ -481,17 +509,20 @@ test.after(async () => {
  
  /* ------------------------------ 测试 ------------------------------ */
  
@@ -3861,7 +4385,23 @@ index e1b7037..f080f06 100644
    for (const tool of tools) {
      const properties = tool.inputSchema?.properties || {};
      for (const forbidden of ['actor', 'user', 'operator', 'onBehalfOf']) {
-@@ -621,6 +635,7 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
+@@ -509,6 +540,15 @@ test('身份与工作台：legacy 结构与令牌身份一致', async () => {
+   assert.ok(result.structured.scopes.includes('project:read'));
+ });
+ 
++test('list_my_tasks：P4 工作项口径，不再返回 degraded', async () => {
++  const result = await mcpFull.call('list_my_tasks', { page: 1, size: 10 });
++  assert.equal(result.isError, false, result.text);
++  assert.equal(result.structured.source.strategy, 'work-items');
++  assert.ok(!('degraded' in result.structured));
++  assert.ok(result.structured.items.some((item) => item.taskId === ids.task));
++  assert.ok(!result.structured.items.some((item) => item.taskId === ids.pendingTask), '待验收任务不应出现在工作项');
++});
++
+ test('只读工具：分页统一为 page/size，meta 返回 total/nextPage', async () => {
+   const first = await mcpFull.call('list_projects', { page: 1, size: 1 });
+   assert.equal(first.isError, false, first.text);
+@@ -621,6 +661,7 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
    assert.equal(errorCode(done), 'MCP_ACTION_FORBIDDEN');
    assert.equal(done.structured.error.httpStatus, 400);
  
@@ -3869,7 +4409,7 @@ index e1b7037..f080f06 100644
    const doneStatus = await mcpFull.call('update_task_progress', {
      taskId: ids.task,
      status: 'done',
-@@ -628,7 +643,10 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
+@@ -628,7 +669,10 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
      expectedUpdatedAt: '2026-12-17T00:00:00.000Z'
    });
    assert.equal(doneStatus.isError, true);
@@ -3881,7 +4421,52 @@ index e1b7037..f080f06 100644
  
    const current = await mcpFull.call('get_task', { taskId: ids.task });
    assert.equal(current.isError, false, current.text);
-@@ -861,6 +879,145 @@ test('服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN', async (
+@@ -687,6 +731,22 @@ test('任务进度：100%/done 拒绝，乐观锁冲突 409', async () => {
+   assert.equal(mismatch.structured.error.httpStatus, 409);
+ });
+ 
++test('任务进度：存在待验收时返回 409 MCP_CONFLICT（TASK_ACCEPTANCE_PENDING）', async () => {
++  const rows = await querySql('SELECT updatedAt FROM tasks WHERE id = ?', ids.pendingTask);
++  const result = await mcpFull.call('update_task_progress', {
++    taskId: ids.pendingTask,
++    remainingHours: 6,
++    status: 'in_progress',
++    confirm: true,
++    expectedUpdatedAt: rows[0].updatedAt,
++    idempotencyKey: 'task-pending-acceptance-1'
++  });
++  assert.equal(result.isError, true, result.text);
++  assert.equal(errorCode(result), 'MCP_CONFLICT');
++  assert.equal(result.structured.error.httpStatus, 409);
++  assert.equal(result.structured.error.businessCode, 'TASK_ACCEPTANCE_PENDING');
++});
++
+ test('任务进度服务端兜底：0 剩余直接 HTTP 返回 TASK_COMPLETION_FORBIDDEN', async () => {
+   const response = await tokenApi(`/api/tasks/${ids.task}/progress`, {
+     method: 'PATCH',
+@@ -813,6 +873,21 @@ test('Issue 验证：验证人可验证 resolved，乐观锁生效', async () =>
+   assert.equal(verified.structured.data.issue.status, 'verified');
+ });
+ 
++test('Issue 验证：负责人自证返回 403 MCP_ACTION_FORBIDDEN，不折叠成 scope 错误', async () => {
++  const rows = await querySql('SELECT updatedAt FROM issues WHERE id = ?', ids.selfVerifyIssue);
++  const selfVerified = await mcpZhou.call('verify_issue', {
++    issueId: ids.selfVerifyIssue,
++    note: '负责人自证',
++    expectedUpdatedAt: rows[0].updatedAt,
++    confirm: true,
++    idempotencyKey: 'issue-self-verify-1'
++  });
++  assert.equal(selfVerified.isError, true, selfVerified.text);
++  assert.equal(errorCode(selfVerified), 'MCP_ACTION_FORBIDDEN');
++  assert.equal(selfVerified.structured.error.httpStatus, 403);
++  assert.equal(selfVerified.structured.error.businessCode, 'ISSUE_FORBIDDEN');
++});
++
+ test('审计 fail-closed：mcpToolCalls 不可写时写操作被拒绝', async () => {
+   await execSql('ALTER TABLE mcpToolCalls RENAME TO mcpToolCallsBak');
+   try {
+@@ -861,6 +936,145 @@ test('服务令牌：只读可用，写工具 403 MCP_ACTION_FORBIDDEN', async (
    }
  });
  
@@ -4029,10 +4614,10 @@ index e1b7037..f080f06 100644
    try {
 diff --git a/test/p25.test.mjs b/test/p25.test.mjs
 new file mode 100644
-index 0000000..d157e4e
+index 0000000..33619e7
 --- /dev/null
 +++ b/test/p25.test.mjs
-@@ -0,0 +1,989 @@
+@@ -0,0 +1,996 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import crypto from 'node:crypto';
@@ -4667,7 +5252,8 @@ index 0000000..d157e4e
 +    writeArgs({ jobId, path: 'repo/hack.md', content: '不该写进仓库' })
 +  );
 +  assert.equal(escapedWrite.isError, true);
-+  assert.equal(toolErrorCode(escapedWrite), 'MCP_SCOPE_DENIED');
++  assert.equal(toolErrorCode(escapedWrite), 'MCP_ACTION_FORBIDDEN');
++  assert.equal(escapedWrite.structured.error.businessCode, 'PATH_ESCAPE');
 +
 +  const submitted = await mcpChen.call(
 +    'submit_design',
@@ -4823,6 +5409,12 @@ index 0000000..d157e4e
 +  );
 +  assert.equal(binary.status, 415);
 +  assert.equal(binary.json.code, 'BINARY_FILE');
++
++  const binaryTool = await mcpChen.call('read_file', { jobId, path: 'repo/logo.png' });
++  assert.equal(binaryTool.isError, true, binaryTool.text);
++  assert.equal(toolErrorCode(binaryTool), 'MCP_VALIDATION_ERROR');
++  assert.equal(binaryTool.structured.error.businessCode, 'BINARY_FILE');
++  assert.equal(binaryTool.structured.error.httpStatus, 415);
 +
 +  const badRepo = await tokenApi('/api/workspaces', {
 +    method: 'POST',

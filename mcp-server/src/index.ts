@@ -61,6 +61,27 @@ function pick(source: JsonRecord, keys: readonly string[]): JsonRecord {
   return result;
 }
 
+const TEXT_CLIP_DEFAULT = 500;
+const TEXT_CLIP_FULL = 5000;
+
+/** 契约 §7.3：长文本默认 500 字，includeFullText 最多 5000 字，并标注 truncated。 */
+function clipTextFields(
+  source: JsonRecord,
+  fields: readonly string[],
+  includeFullText = false
+): { value: JsonRecord; truncated: boolean } {
+  const limit = includeFullText ? TEXT_CLIP_FULL : TEXT_CLIP_DEFAULT;
+  const value: JsonRecord = { ...source };
+  let truncated = false;
+  for (const field of fields) {
+    const text = value[field];
+    if (typeof text !== 'string' || text.length <= limit) continue;
+    value[field] = `${text.slice(0, limit)}…`;
+    truncated = true;
+  }
+  return { value, truncated };
+}
+
 function listFrom(raw: unknown, keys: readonly string[]): JsonRecord[] {
   if (Array.isArray(raw)) return raw.filter(isRecord);
   const record = asRecord(raw);
@@ -90,13 +111,15 @@ class McpToolError extends Error {
   readonly code: string;
   readonly status: number;
   readonly kind: McpErrorKind;
+  readonly businessCode: string;
 
-  constructor(code: string, message: string, status = 400, kind: McpErrorKind = 'validation') {
+  constructor(code: string, message: string, status = 400, kind: McpErrorKind = 'validation', businessCode = code) {
     super(message);
     this.name = 'McpToolError';
     this.code = code;
     this.status = status;
     this.kind = kind;
+    this.businessCode = businessCode;
   }
 }
 
@@ -229,7 +252,7 @@ function errorResult(error: unknown, tool: string, started: number): CallToolRes
           hint: error.message,
           message: error.message,
           httpStatus: error.status,
-          businessCode: error.code,
+          businessCode: error.businessCode,
           upstreamMessage: null
         },
         meta: metaOf(tool, started)
@@ -588,7 +611,10 @@ if (config.toolsV2) server.registerTool(
   {
     title: '读取需求详情',
     description: '读取需求正文、评审状态、关联项目与变更摘要（只读）。',
-    inputSchema: { requirementId: z.number().int().positive().describe('需求 ID') },
+    inputSchema: {
+      requirementId: z.number().int().positive().describe('需求 ID'),
+      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
+    },
     annotations: { ...READ_ONLY, title: '读取需求详情' }
   },
   defineTool('get_requirement', 'requirements:read', async (args) => {
@@ -613,8 +639,14 @@ if (config.toolsV2) server.registerTool(
       'createdAt',
       'updatedAt'
     ]);
+    const clipped = clipTextFields(mapped, ['description', 'businessValue', 'acceptanceCriteria', 'reviewNote'], args.includeFullText === true);
     return {
-      data: { requirement: mapped, review: asRecordOrNull(raw.review), links: asRecordOrNull(raw.links) },
+      data: {
+        requirement: clipped.value,
+        truncated: clipped.truncated,
+        review: asRecordOrNull(raw.review),
+        links: asRecordOrNull(raw.links)
+      },
       text: `需求 ${asString(mapped.code) ?? `#${mapped.id}`}「${asString(mapped.title) ?? ''}」状态 ${asString(
         mapped.status
       ) ?? '未知'}。`
@@ -802,57 +834,66 @@ server.registerTool(
     annotations: { ...READ_ONLY, title: '查询我的任务' }
   },
   defineLegacyTool('list_my_tasks', 'tasks:read', async (args, ctx) => {
-    const projectsRaw = asRecord(await pms.get(`/api/projects${queryString({ status: 'all' })}`, 'list_my_tasks'));
-    let projects = listFrom(projectsRaw, ['projects', 'items']);
-    if (args.projectId !== undefined) {
-      projects = projects.filter((project) => asNumber(project.id) === Number(args.projectId));
-    }
-    const truncated = projects.length > 40;
-    projects = projects.slice(0, 40);
+    // P4 后统一走工作项口径：叶子任务、未完成、无待验收由服务端适配器保证。
+    const raw = asRecord(
+      await pms.get(
+        `/api/work-items${queryString({ state: 'active', source: 'task', page: 1, size: 200 })}`,
+        'list_my_tasks'
+      )
+    );
     const today = todayLocal();
-    const tasks: TaskLite[] = [];
-    let projectsSkipped = 0;
-    for (let index = 0; index < projects.length; index += 4) {
-      const batch = projects.slice(index, index + 4);
-      await Promise.all(
-        batch.map(async (project) => {
-          const projectId = asNumber(project.id);
-          if (projectId === null) {
-            projectsSkipped += 1;
-            return;
-          }
-          try {
-            const detailRaw = asRecord(await pms.get(`/api/projects/${projectId}?full=1`, 'list_my_tasks'));
-            const detail = asRecord(detailRaw.project);
-            const flattened: JsonRecord[] = [];
-            flattenTaskTree(detail.tasks, flattened);
-            for (const task of flattened) {
-              if (task.isLeaf === false) continue;
-              if (!nameList(task).includes(ctx.identity.name)) continue;
-              tasks.push(toTaskLite(task, detail, today));
-            }
-          } catch {
-            projectsSkipped += 1;
-          }
-        })
-      );
+    let tasks: TaskLite[] = listFrom(raw, ['items'])
+      .filter((item) => asString(item.source) === 'task')
+      .map((item) => {
+        const meta = asRecord(item.meta);
+        const project = asRecord(item.project);
+        const subtitle = asString(item.subtitle) ?? '';
+        const progressMatch = /进度\s*(\d+)%/.exec(subtitle);
+        const progress = progressMatch ? Math.min(100, Math.max(0, Number(progressMatch[1]))) : 0;
+        const dueDate = asString(item.dueAt);
+        const priority = (asString(item.priority) ?? '').toUpperCase() || null;
+        return {
+          taskId: asNumber(meta.taskId) ?? asNumber(item.sourceId),
+          projectId: asNumber(meta.projectId) ?? asNumber(project.id),
+          projectCode: asString(project.code),
+          projectName: asString(project.name),
+          title: asString(item.title) ?? '(未命名任务)',
+          status: progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo',
+          progress,
+          assignees: asString(item.owner) ? [asString(item.owner) as string] : [ctx.identity.name],
+          startDate: null,
+          dueDate,
+          priority,
+          blocked: Boolean(item.blocked),
+          blocker: null,
+          overdue: Number(item.overdueDays ?? 0) > 0 || Boolean(dueDate && dueDate < today),
+          parentId: null,
+          isLeaf: true
+        } satisfies TaskLite;
+      });
+    if (args.projectId !== undefined) {
+      tasks = tasks.filter((task) => task.projectId === Number(args.projectId));
     }
-    let filtered = tasks;
-    if (args.includeCompleted !== true) filtered = filtered.filter((task) => task.status !== 'done');
-    if (args.overdueOnly === true) filtered = filtered.filter((task) => task.overdue);
-    filtered.sort((left, right) => {
+    if (args.includeCompleted !== true) tasks = tasks.filter((task) => task.status !== 'done');
+    if (args.overdueOnly === true) tasks = tasks.filter((task) => task.overdue);
+    tasks.sort((left, right) => {
       const leftDue = left.dueDate ?? '9999-12-31';
       const rightDue = right.dueDate ?? '9999-12-31';
       return leftDue.localeCompare(rightDue) || priorityRank(left.priority) - priorityRank(right.priority);
     });
     const { size, page, offset } = pageArgs(args);
-    const total = filtered.length;
-    const items = filtered.slice(offset, offset + size);
+    const total = tasks.length;
+    const items = tasks.slice(offset, offset + size);
+    const counts = asRecord(raw.counts);
     return {
       data: {
         items,
         page: pageOf(total, size, page),
-        source: { strategy: 'projects+project-detail', projectsScanned: projects.length, projectsSkipped, projectsTruncated: truncated }
+        source: {
+          strategy: 'work-items',
+          activeCount: Number(raw.total ?? listFrom(raw, ['items']).length),
+          bySource: counts.bySource ?? null
+        }
       },
       text: items.length ? `共 ${total} 个任务，返回 ${items.length} 个：\n${items.map(humanTaskLine).join('\n')}` : '当前没有符合条件的任务。'
     };
@@ -864,35 +905,41 @@ if (config.toolsV2) server.registerTool(
   {
     title: '读取任务详情',
     description: '读取任务字段、剩余工作、责任人、阻塞与所属项目摘要（只读）。',
-    inputSchema: { taskId: z.number().int().positive().describe('任务 ID') },
+    inputSchema: {
+      taskId: z.number().int().positive().describe('任务 ID'),
+      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
+    },
     annotations: { ...READ_ONLY, title: '读取任务详情' }
   },
   defineTool('get_task', 'tasks:read', async (args) => {
     const raw = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'get_task'));
     const task = asRecord(raw.task);
+    const mapped = pick(task, [
+      'id',
+      'projectId',
+      'title',
+      'description',
+      'status',
+      'progress',
+      'remainingHours',
+      'estimateDays',
+      'bacHours',
+      'assignee',
+      'assignees',
+      'priority',
+      'startDate',
+      'dueDate',
+      'blocked',
+      'blocker',
+      'acceptanceStatus',
+      'parentId',
+      'updatedAt'
+    ]);
+    const clipped = clipTextFields(mapped, ['description', 'blocker'], args.includeFullText === true);
     return {
       data: {
-        task: pick(task, [
-          'id',
-          'projectId',
-          'title',
-          'description',
-          'status',
-          'progress',
-          'remainingHours',
-          'estimateDays',
-          'bacHours',
-          'assignee',
-          'assignees',
-          'priority',
-          'startDate',
-          'dueDate',
-          'blocked',
-          'blocker',
-          'acceptanceStatus',
-          'parentId',
-          'updatedAt'
-        ]),
+        task: clipped.value,
+        truncated: clipped.truncated,
         project: asRecordOrNull(raw.project),
         milestones: asArray(raw.milestones).filter(isRecord).map((item) =>
           pick(item, ['id', 'name', 'status', 'dueDate', 'progress', 'derivedTaskId', 'nextAction'])
@@ -960,41 +1007,47 @@ if (config.toolsV2) server.registerTool(
   {
     title: '读取 Issue 详情',
     description: '读取 Issue 字段、SLA、验证人、证据列表、可执行动作与链路（只读）。',
-    inputSchema: { issueId: z.number().int().positive().describe('Issue ID') },
+    inputSchema: {
+      issueId: z.number().int().positive().describe('Issue ID'),
+      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
+    },
     annotations: { ...READ_ONLY, title: '读取 Issue 详情' }
   },
   defineTool('get_issue', 'issues:read', async (args) => {
     const raw = asRecord(await pms.get(`/api/issues/${Number(args.issueId)}`, 'get_issue'));
     const issue = asRecord(raw.issue);
+    const mapped = pick(issue, [
+      'id',
+      'code',
+      'title',
+      'description',
+      'type',
+      'severity',
+      'status',
+      'owner',
+      'reporter',
+      'verifier',
+      'dueDate',
+      'resolution',
+      'slaStatus',
+      'slaLabel',
+      'isOverdue',
+      'responseDueAt',
+      'resolveDueAt',
+      'evidenceCount',
+      'reopenCount',
+      'projectId',
+      'requirementId',
+      'taskId',
+      'softwareVersionId',
+      'createdAt',
+      'updatedAt'
+    ]);
+    const clipped = clipTextFields(mapped, ['description', 'resolution'], args.includeFullText === true);
     return {
       data: {
-        issue: pick(issue, [
-          'id',
-          'code',
-          'title',
-          'description',
-          'type',
-          'severity',
-          'status',
-          'owner',
-          'reporter',
-          'verifier',
-          'dueDate',
-          'resolution',
-          'slaStatus',
-          'slaLabel',
-          'isOverdue',
-          'responseDueAt',
-          'resolveDueAt',
-          'evidenceCount',
-          'reopenCount',
-          'projectId',
-          'requirementId',
-          'taskId',
-          'softwareVersionId',
-          'createdAt',
-          'updatedAt'
-        ]),
+        issue: clipped.value,
+        truncated: clipped.truncated,
         sla: raw.sla ?? null,
         actions: raw.actions ?? [],
         events: asArray(raw.events)
@@ -1119,7 +1172,10 @@ if (config.toolsV2) server.registerTool(
     if (!version) throw new McpToolError('MCP_NOT_FOUND', '版本不存在或不可见', 404, 'not_found_or_no_access');
     return {
       data: {
-        version: pick(version, ['id', 'version', 'status', 'reviewStatus', 'notes', 'projectId', 'releasedAt', 'createdAt', 'updatedAt']),
+        version: {
+          ...pick(version, ['id', 'version', 'status', 'reviewStatus', 'notes', 'projectId', 'releasedAt', 'createdAt', 'updatedAt']),
+          artifacts: version.artifacts ?? null
+        },
         software: pick(software, ['id', 'code', 'name', 'category', 'status', 'owner'])
       },
       text: `${asString(software.name) ?? ''} ${asString(version.version) ?? ''} 状态 ${asString(version.status) ?? '未知'}。`
@@ -1342,8 +1398,24 @@ if (config.toolsV2) server.registerTool(
     const { size, page, offset } = pageArgs(args);
     const total = items.length;
     items = items.slice(offset, offset + size);
-    const mapped = items.map((item) =>
-      pick(item, ['id', 'projectId', 'projectName', 'periodKey', 'periodStart', 'periodEnd', 'status', 'confirmedAt', 'publishedAt', 'updatedAt'])
+    const mapped = items.map(
+      (item): JsonRecord => ({
+        ...pick(item, [
+          'id',
+          'projectId',
+          'projectName',
+          'periodKey',
+          'periodStart',
+          'periodEnd',
+          'status',
+          'confirmedAt',
+          'publishedAt',
+          'updatedAt'
+        ]),
+        confirmProgress: item.confirmProgress ?? null,
+        objections: Number(item.objections ?? 0),
+        overdue: Boolean(item.overdue)
+      })
     );
     return {
       data: { items: mapped, page: pageOf(total, size, page) },
@@ -1363,7 +1435,8 @@ if (config.toolsV2) server.registerTool(
     description: '读取周报分节内容、确认状态与异议（只读）。',
     inputSchema: {
       reportId: z.number().int().positive().describe('周报 ID'),
-      revision: z.number().int().min(1).optional().describe('周报修订版本号')
+      revision: z.number().int().min(1).optional().describe('周报修订版本号'),
+      includeFullText: z.boolean().default(false).describe('返回完整长文本（最多 5000 字）')
     },
     annotations: { ...READ_ONLY, title: '读取周报详情' }
   },
@@ -1375,9 +1448,12 @@ if (config.toolsV2) server.registerTool(
       )
     );
     const report = asRecord(raw.report ?? raw);
+    const mapped = pick(report, ['id', 'projectId', 'periodKey', 'periodStart', 'periodEnd', 'revision', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']);
+    const clipped = clipTextFields(mapped, ['narrative'], args.includeFullText === true);
     return {
       data: {
-        report: pick(report, ['id', 'projectId', 'periodKey', 'periodStart', 'periodEnd', 'revision', 'status', 'narrative', 'confirmedAt', 'publishedAt', 'updatedAt']),
+        report: clipped.value,
+        truncated: clipped.truncated,
         sections: raw.sections ?? null,
         objections: raw.objections ?? null,
         confirmations: raw.confirmations ?? null
@@ -1541,6 +1617,16 @@ if (config.toolsV2) server.registerTool(
     }
     const current = asRecord(await pms.get(`/api/tasks/${Number(args.taskId)}`, 'update_task_progress'));
     const task = asRecord(current.task);
+    const acceptance = asRecord(current.acceptance);
+    if (asString(task.acceptanceStatus) === 'pending' || asString(acceptance.result) === 'pending') {
+      throw new McpToolError(
+        'MCP_CONFLICT',
+        '任务存在待处理验收，验收完成前不能更新进度',
+        409,
+        'conflict',
+        'TASK_ACCEPTANCE_PENDING'
+      );
+    }
     const body: JsonRecord = {};
     if (args.remainingHours !== undefined) body.remainingHours = args.remainingHours;
     if (args.status !== undefined) body.status = args.status;
