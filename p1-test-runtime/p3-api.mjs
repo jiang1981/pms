@@ -33,6 +33,10 @@ const login = async (u, p = 'Passw0rd@2026') => { const c = new C(); const r = a
 
 /* ---------------- 夹具：让项目 4 的 W50 覆盖 8 类章节 ---------------- */
 const marker = 'P3T';
+// 全新库无里程碑：先补 1 号里程碑，供点检/置信度用例使用
+if (!dbGet('SELECT id FROM projectMilestones WHERE id=1')) {
+  dbRun("INSERT INTO projectMilestones (id, projectId, name, description, dueDate, status, source, owner, confidence, sortOrder, createdAt, updatedAt) VALUES (1,4,'基线里程碑','P3T','2026-12-10','on_track','manual','陈晨','medium',1,'2026-12-01T00:00:00.000Z','2026-12-01T00:00:00.000Z')");
+}
 dbRun("DELETE FROM weeklyReportObjections WHERE reportId IN (SELECT id FROM weeklyReports WHERE projectId=4 AND periodKey IN ('2026-W50','2026-W49','2026-W48','2026-W47'))");
 dbRun("DELETE FROM weeklyReportConfirmations WHERE reportId IN (SELECT id FROM weeklyReports WHERE projectId=4 AND periodKey IN ('2026-W50','2026-W49','2026-W48','2026-W47'))");
 dbRun("DELETE FROM weeklyReportItems WHERE reportId IN (SELECT id FROM weeklyReports WHERE projectId=4 AND periodKey IN ('2026-W50','2026-W49','2026-W48','2026-W47'))");

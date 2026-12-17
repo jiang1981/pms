@@ -1,0 +1,9 @@
+PMS P1 迁移报告 2026-12-17T02:14:00.096Z
+
+新增流程定义：7
+旧实例投影：{"requirement":0,"requirementChange":0,"projectChange":0,"softwareVersion":1,"taskAcceptance":0}
+启动对账：检查 1 条，修复 0 条
+项目 owner 成员行：4
+dataScope 归一角色数：3
+
+说明：旧表与旧列全部保留；PMS_APPROVAL_ENGINE=legacy 可回滚读写。

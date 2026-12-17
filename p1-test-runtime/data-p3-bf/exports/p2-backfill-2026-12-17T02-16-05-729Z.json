@@ -1,13 +1,13 @@
 {
-  "at": "2026-12-17T01:43:53.712Z",
+  "at": "2026-12-17T02:16:05.729Z",
   "projects": 4,
-  "primaryInserted": 1,
+  "primaryInserted": 0,
   "mergedInserted": 0,
-  "skipped": 0,
+  "skipped": 1,
   "orphans": 0,
   "conflicts": 0,
   "promoted": 0,
-  "issueBackfilled": 2,
+  "issueBackfilled": 3,
   "reconciliation": {
     "projects": 4,
     "mismatched": 0,

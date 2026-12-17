@@ -5,10 +5,11 @@
     "title": "默认全开基线",
     "steps": [
       "启动默认环境",
-      "weekly/daily dept"
+      "weekly/daily dept",
+      "无权限账号三入口"
     ],
-    "expected": "weekly 与部门日报均 200",
-    "actual": "weekly=200; dept=200; runs=2",
+    "expected": "weekly 与部门日报均 200；无权限 403",
+    "actual": "weekly=200; dept=200; runs=2; gu=403/DAILY_DEPT_FORBIDDEN,403/,403/",
     "status": "PASS",
     "note": ""
   },
@@ -32,12 +33,13 @@
     "title": "PMS_P3_DEPT_DAILY=0",
     "steps": [
       "关闭部门日报",
-      "GET dept list/summary",
+      "GET dept list/summary/export",
+      "无权限账号三入口",
       "weekly"
     ],
-    "expected": "部门视图 404 DAILY_DEPT_DISABLED；weekly 200",
-    "actual": "list=403 DAILY_DEPT_FORBIDDEN; summary=404 ; weekly=200",
-    "status": "FAIL",
+    "expected": "三个入口统一 404 DAILY_DEPT_DISABLED；weekly 200",
+    "actual": "list=404 DAILY_DEPT_DISABLED; summary=404 DAILY_DEPT_DISABLED; export=404 DAILY_DEPT_DISABLED; gu=404/DAILY_DEPT_DISABLED,404/DAILY_DEPT_DISABLED,404/DAILY_DEPT_DISABLED; weekly=200",
+    "status": "PASS",
     "note": ""
   },
   {

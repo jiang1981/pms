@@ -127,7 +127,7 @@
       "抽查 create_user 审计行"
     ],
     "expected": "含 actorId/actorType/entityType/entityId/requestId/ip/beforeJson/afterJson",
-    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=216b5877-1abb-4716-a42c-5d565fc5ff86 ip=::ffff:127.0.0.1",
+    "actual": "actor=林一 actorId=2 actorType=user entityId=21 requestId=2db642ba-cd70-44bd-a68f-85c82118b127 ip=::ffff:127.0.0.1",
     "status": "PASS",
     "evidence": [],
     "note": ""

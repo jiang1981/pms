@@ -53,8 +53,13 @@ let luo = await login(base, 'luochuan', 'Passw0rd@2026');
 const onWeekly = await get(base, admin.cookie, '/api/weekly-reports');
 const onDept = await get(base, luo.cookie, '/api/daily-reports?scope=department');
 const onRun = dbGet(FDB, 'SELECT COUNT(*) c FROM weeklyReportRuns').c;
+// 开关打开时权限不足仍 403（三个部门日报入口）
+const gu = await login(base, 'guxing', 'Passw0rd@2026');
+const guList = await get(base, gu.cookie, '/api/daily-reports?scope=department');
+const guSummary = await get(base, gu.cookie, '/api/daily-reports/department-summary?departmentId=1');
+const guExport = await get(base, gu.cookie, '/api/daily-reports/export?departmentId=1');
 await stop(child);
-rec('P3-F01', '开关', '默认全开基线', ['启动默认环境', 'weekly/daily dept'], 'weekly 与部门日报均 200', `weekly=${onWeekly.status}; dept=${onDept.status}; runs=${onRun}`, onWeekly.status === 200 && onDept.status === 200 ? 'PASS' : 'FAIL');
+rec('P3-F01', '开关', '默认全开基线', ['启动默认环境', 'weekly/daily dept', '无权限账号三入口'], 'weekly 与部门日报均 200；无权限 403', `weekly=${onWeekly.status}; dept=${onDept.status}; runs=${onRun}; gu=${guList.status}/${guList.code},${guSummary.status}/${guSummary.code},${guExport.status}/${guExport.code}`, onWeekly.status === 200 && onDept.status === 200 && [guList, guSummary, guExport].every((r) => r.status === 403) ? 'PASS' : 'FAIL');
 
 child = await start(3422, `${RT}/data-p3-flags`, { PMS_P3_WEEKLY: '0' });
 base = 'http://127.0.0.1:3422';
@@ -72,9 +77,16 @@ admin = await login(base, 'admin', 'Admin@12345');
 luo = await login(base, 'luochuan', 'Passw0rd@2026');
 const dList = await get(base, luo.cookie, '/api/daily-reports?scope=department');
 const dSummary = await get(base, luo.cookie, '/api/daily-reports/department-summary?departmentId=1');
+const dExport = await get(base, luo.cookie, '/api/daily-reports/export?departmentId=1');
+// 开关关闭优先于权限：无权限账号三入口同样 404
+const guOff = await login(base, 'guxing', 'Passw0rd@2026');
+const gList = await get(base, guOff.cookie, '/api/daily-reports?scope=department');
+const gSummary = await get(base, guOff.cookie, '/api/daily-reports/department-summary?departmentId=1');
+const gExport = await get(base, guOff.cookie, '/api/daily-reports/export?departmentId=1');
 const wList = await get(base, admin.cookie, '/api/weekly-reports');
 await stop(child);
-rec('P3-F03', '开关', 'PMS_P3_DEPT_DAILY=0', ['关闭部门日报', 'GET dept list/summary', 'weekly'], '部门视图 404 DAILY_DEPT_DISABLED；weekly 200', `list=${dList.status} ${dList.code}; summary=${dSummary.status} ${dSummary.code}; weekly=${wList.status}`, dList.status === 404 && dList.code === 'DAILY_DEPT_DISABLED' && dSummary.status === 404 && wList.status === 200 ? 'PASS' : 'FAIL');
+const offAll404 = [dList, dSummary, dExport, gList, gSummary, gExport].every((r) => r.status === 404 && r.code === 'DAILY_DEPT_DISABLED');
+rec('P3-F03', '开关', 'PMS_P3_DEPT_DAILY=0', ['关闭部门日报', 'GET dept list/summary/export', '无权限账号三入口', 'weekly'], '三个入口统一 404 DAILY_DEPT_DISABLED；weekly 200', `list=${dList.status} ${dList.code}; summary=${dSummary.status} ${dSummary.code}; export=${dExport.status} ${dExport.code}; gu=${gList.status}/${gList.code},${gSummary.status}/${gSummary.code},${gExport.status}/${gExport.code}; weekly=${wList.status}`, offAll404 && wList.status === 200 ? 'PASS' : 'FAIL');
 
 child = await start(3424, `${RT}/data-p3-flags`, { PMS_P3_SCHEDULER: '0' });
 base = 'http://127.0.0.1:3424';
