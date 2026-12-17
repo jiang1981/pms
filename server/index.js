@@ -9120,8 +9120,9 @@ app.get(
     const deptReadable = (() => {
       if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
       if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
-      const departmentIds = visibleDepartmentIds(req.actor, req, report.departmentId);
-      return departmentIds.includes(Number(report.departmentId));
+      // B2：必须校验访问者归属，department 档不能凭被访问报表的部门Id越权
+      assertDepartmentAllowed(req, report.departmentId);
+      return true;
     })();
     if (
       report.author !== req.actorName &&

@@ -312,6 +312,7 @@ export function departmentDailyCsv({ departmentId, from, to, departmentIds = nul
                 WHERE dp.reportId = r.id) AS projectNames
        FROM dailyReports r
        WHERE r.departmentId IN (${placeholders}) AND r.reportDate BETWEEN ? AND ?
+         AND r.status IN ('submitted', 'reviewed', 'locked')
        ORDER BY r.reportDate DESC, r.author`
     )
     .all(...ids, from, to);

@@ -86,6 +86,14 @@ async function request(pathname, { method = 'GET', body, csrf = true, headers: e
 
 const api = (pathname, options) => request(pathname, options);
 
+/** 非 JSON 响应（CSV/导出）用原始文本读取，沿用当前会话 Cookie */
+async function requestText(pathname) {
+  const headers = {};
+  if (cookies.size) headers.cookie = cookieHeader();
+  const response = await fetch(`${BASE}${pathname}`, { headers });
+  return { status: response.status, text: await response.text() };
+}
+
 function parseAdminPassword(file) {
   const content = fs.readFileSync(file, 'utf8');
   const matched = content.match(/初始密码[：:]\s*(\S+)/);
@@ -552,7 +560,12 @@ test('P3-W1：生成幂等、发布后部门视图可见、草稿不可见', asy
   assert.equal(published.json.confirmers.length, 2);
 
   const deptList = await withUser('罗川', async () => api('/api/weekly-reports?scope=department'));
-  assert.ok(deptList.json.items.some((row) => row.id === weekly.reportId));
+  const deptItem = deptList.json.items.find((row) => row.id === weekly.reportId);
+  assert.ok(deptItem);
+  // B1：列表只保留摘要，完整叙事与统计快照只在详情返回
+  for (const field of ['summary', 'nextPlan', 'risksNarrative', 'statsSnapshot']) {
+    assert.equal(field in deptItem, false, `列表不应下发 ${field}`);
+  }
 
   // 补交提示随周报状态变化
   const detail = await withUser('陈晨', async () => api(`/api/daily-reports/${dailyReportId}`));
@@ -740,4 +753,62 @@ test('P3-F2：重启迁移幂等，周报与确认记录不重复', async () => 
   assert.deepEqual(after[0], before[0]);
   const backups = fs.readdirSync(path.join(DATA_DIR, 'backups')).filter((file) => file.startsWith('pms-pre-p0-'));
   assert.ok(backups.length >= 1);
+});
+
+/* ------------------------------ 评审负向用例 ------------------------------ */
+
+test('P3-N1：周报列表 scope 白名单，跨部门 department 不泄露', async () => {
+  // B1：任意/越权 scope 不再原样透传
+  for (const scope of ['all', 'bogus', '']) {
+    const invalid = await withUser('邵宁', async () => api(`/api/weekly-reports?scope=${scope}`));
+    if (scope === '') {
+      // 空值回落到默认 mine，仍应 200 且只返回本人范围
+      assert.equal(invalid.status, 200, JSON.stringify(invalid.json));
+    } else {
+      assert.equal(invalid.status, 400, `scope=${scope} 应拒绝`);
+      assert.equal(invalid.json.code, 'WEEKLY_SCOPE_INVALID');
+    }
+  }
+
+  // 邵宁（综合管理室）看 department，不应出现工控软件室的项目周报
+  const other = await withUser('邵宁', async () => api('/api/weekly-reports?scope=department'));
+  assert.equal(other.status, 200, JSON.stringify(other.json));
+  assert.equal(
+    other.json.items.some((row) => Number(row.projectId) === Number(projectId)),
+    false,
+    '跨部门部门视图不应包含工控软件室周报'
+  );
+});
+
+test('P3-N2：跨部门日报详情 403', async () => {
+  const denied = await withUser('邵宁', async () => api(`/api/daily-reports/${dailyReportId}`));
+  assert.equal(denied.status, 403, JSON.stringify(denied.json));
+  assert.ok(!denied.json?.report, '拒绝时不应返回日报正文');
+});
+
+test('P3-N3：部门日报 CSV 不含他人草稿', async () => {
+  const draftDate = addDays(period.periodEnd, -1);
+  const draft = await withUser('陈晨', async () =>
+    api('/api/daily-reports', {
+      method: 'POST',
+      body: {
+        reportDate: draftDate,
+        projectIds: [projectId],
+        summary: 'P3 草稿不应出现在部门导出',
+        items: []
+      }
+    })
+  );
+  assert.equal(draft.status, 201, JSON.stringify(draft.json));
+  assert.equal(draft.json.report.status, 'draft');
+
+  const csv = await withUser('罗川', async () =>
+    requestText(
+      `/api/daily-reports/export?departmentId=${departmentId}&from=${addDays(period.periodEnd, -7)}&to=${period.periodEnd}`
+    )
+  );
+  assert.equal(csv.status, 200);
+  assert.ok(csv.text.includes('submitted'), '已提交日报应出现在导出中');
+  assert.ok(!csv.text.includes(draftDate), '草稿日期不应出现在导出中');
+  assert.ok(!csv.text.includes(',draft,'), '草稿状态不应出现在导出中');
 });

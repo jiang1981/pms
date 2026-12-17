@@ -6,7 +6,7 @@ import {
   runWeeklyReminders,
   startupCatchup
 } from './weekly-report.js';
-import { shanghaiClock } from './weekly-period.js';
+import { shanghaiClock, shanghaiDateStr } from './weekly-period.js';
 
 /**
  * P3 周报调度（契约 §6）：
@@ -21,9 +21,10 @@ let timer = null;
 let running = false;
 const lastFired = new Map();
 
-function dueOnce(key, clock, target) {
+function dueOnce(key, clock, target, now) {
   if (clock < target) return false;
-  const dayKey = `${key}:${clock.slice(0, 2)}`;
+  // I1：按上海自然日去重，避免同一小时后每小时重复整批生成/提醒
+  const dayKey = `${key}:${shanghaiDateStr(now)}`;
   if (lastFired.get(key) === dayKey) return false;
   lastFired.set(key, dayKey);
   return true;
@@ -36,35 +37,35 @@ function tick() {
     const now = new Date();
     const clock = shanghaiClock(now);
     // 02:00 之后首次心跳触发生成，避免非整点启动错过窗口
-    if (dueOnce('generate', clock, '02:00')) {
+    if (dueOnce('generate', clock, '02:00', now)) {
       try {
         startupCatchup(now);
       } catch (error) {
         console.error('[weekly] 生成失败：', error.message);
       }
     }
-    if (dueOnce('confirm-todo', clock, '02:05')) {
+    if (dueOnce('confirm-todo', clock, '02:05', now)) {
       try {
         runWeeklyReminders(now, { stage: 'deadline' });
       } catch (error) {
         console.error('[weekly] 待确认提醒失败：', error.message);
       }
     }
-    if (dueOnce('deadline', clock, '09:00')) {
+    if (dueOnce('deadline', clock, '09:00', now)) {
       try {
         runWeeklyReminders(now, { stage: 'deadline' });
       } catch (error) {
         console.error('[weekly] 截止提醒失败：', error.message);
       }
     }
-    if (dueOnce('overdue-morning', clock, '09:05')) {
+    if (dueOnce('overdue-morning', clock, '09:05', now)) {
       try {
         runWeeklyReminders(now, { stage: 'overdue' });
       } catch (error) {
         console.error('[weekly] 逾期提醒失败：', error.message);
       }
     }
-    if (dueOnce('overdue-afternoon', clock, '14:00')) {
+    if (dueOnce('overdue-afternoon', clock, '14:00', now)) {
       try {
         runWeeklyReminders(now, { stage: 'overdue' });
       } catch (error) {

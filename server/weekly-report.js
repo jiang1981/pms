@@ -307,6 +307,10 @@ export function weeklyReportDetail(id, { revision = null, req = null } = {}) {
 /** 列表：mine / project / department，分页；部门视图只给非草稿 */
 export function listWeeklyReports(actor, params = {}) {
   const scope = String(params.scope || 'mine');
+  // B1：scope 白名单，避免非法值绕过 mine/department 的范围过滤
+  if (!['mine', 'project', 'department'].includes(scope)) {
+    throw httpError(400, 'scope 仅支持 mine/project/department', { code: 'WEEKLY_SCOPE_INVALID', field: 'scope' });
+  }
   const page = Math.max(1, Number(params.page) || 1);
   const size = Math.min(Math.max(Number(params.size) || 20, 1), 100);
   const where = ['r.isCurrent = 1'];
@@ -359,8 +363,10 @@ export function listWeeklyReports(actor, params = {}) {
     items: rows.map((row) => {
       const stats = confirmationStats(row.id, row.revision);
       const objections = openObjections(row.id, row.revision).length;
+      // B1：列表只下发摘要字段，裁剪完整叙事与统计快照，详情再取
+      const { summary, nextPlan, risksNarrative, statsSnapshot, ...listView } = reportView(row);
       return {
-        ...reportView(row),
+        ...listView,
         confirmProgress: stats,
         objections,
         overdue:
