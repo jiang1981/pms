@@ -9,10 +9,16 @@ import type {
   FlowView,
   FlowNodeType,
   Issue,
+  IssueAction,
+  IssueCloseReason,
   IssueCounts,
   IssueEvent,
+  IssueEvidence,
+  IssueEvidenceKind,
   IssueNote,
   IssueNoteReply,
+  IssueSlaView,
+  IssueStatus,
   LaunchCheck,
   NotifyChannelResult,
   OverviewData,
@@ -1161,21 +1167,125 @@ export const api = {
     ),
 
   getIssues: (
-    params: { status?: string; q?: string; projectId?: number | string } = {}
+    params: {
+      status?: string;
+      q?: string;
+      projectId?: number | string;
+      departmentId?: number;
+      verifier?: string;
+      slaStatus?: string;
+      overdue?: boolean;
+    } = {}
   ) => {
     const query = new URLSearchParams();
     if (params.status && params.status !== 'all') query.set('status', params.status);
     if (params.q) query.set('q', params.q);
     if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.verifier) query.set('verifier', params.verifier);
+    if (params.slaStatus) query.set('slaStatus', params.slaStatus);
+    if (params.overdue) query.set('overdue', '1');
     const suffix = query.toString() ? `?${query.toString()}` : '';
-    return request<{ issues: Issue[]; counts: IssueCounts; scopeNote?: string }>(`/api/issues${suffix}`);
+    return request<{
+      issues: Issue[];
+      counts: IssueCounts;
+      switches?: { issue: boolean; sla: boolean; im: boolean; autoclose: boolean };
+      scopeNote?: string;
+    }>(`/api/issues${suffix}`);
   },
   getIssue: (id: number | string) =>
-    request<{ issue: Issue; notes: IssueNote[]; events: IssueEvent[] }>(`/api/issues/${id}`),
+    request<{
+      issue: Issue;
+      notes: IssueNote[];
+      events: IssueEvent[];
+      evidences: IssueEvidence[];
+      sla: IssueSlaView;
+      actions: IssueAction[];
+      verifierOptions: string[];
+      permissions: Record<string, boolean>;
+    }>(`/api/issues/${id}`),
   createIssue: (input: IssueInput) => request<{ issue: Issue }>('/api/issues', json('POST', input)),
   updateIssue: (id: number | string, input: IssueUpdateInput) =>
-    request<{ issue: Issue }>(`/api/issues/${id}`, json('PATCH', input)),
+    request<{ issue: Issue; applied?: boolean; actions?: IssueAction[] }>(
+      `/api/issues/${id}`,
+      json('PATCH', input)
+    ),
   deleteIssue: (id: number | string) => request<{ ok: boolean }>(`/api/issues/${id}`, json('DELETE')),
+  /** P1.5 统一状态动作 */
+  transitionIssue: (
+    id: number | string,
+    input: {
+      action: IssueAction;
+      expectedStatus?: IssueStatus;
+      resolution?: string;
+      closeReason?: IssueCloseReason;
+      reason?: string;
+      note?: string;
+      evidenceIds?: number[];
+    }
+  ) =>
+    request<{ issue: Issue; applied: boolean; effects: string[]; actions: IssueAction[] }>(
+      `/api/issues/${id}/transition`,
+      json('POST', input)
+    ),
+  addIssueEvidence: (
+    id: number | string,
+    input: { fileName: string; data: string; kind: IssueEvidenceKind; note?: string; mimeType?: string }
+  ) =>
+    request<{ evidence: IssueEvidence; duplicate: boolean; evidenceCount: number }>(
+      `/api/issues/${id}/evidences`,
+      json('POST', input)
+    ),
+  deleteIssueEvidence: (id: number | string, evidenceId: number) =>
+    request<{ ok: boolean; evidenceCount: number }>(
+      `/api/issues/${id}/evidences/${evidenceId}`,
+      json('DELETE')
+    ),
+  getIssueSlaSummary: (params: { departmentId?: number; projectId?: number; severity?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.severity) query.set('severity', params.severity);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{
+      counts: IssueCounts;
+      response: { avgMinutes: number; breached: number; rate: number };
+      resolve: { avgHours: number; breached: number; rate: number };
+      bySeverity: { severity: string; active: number; breached: number }[];
+      topOverdue: {
+        id: number;
+        code: string;
+        title: string;
+        owner: string;
+        severity: string;
+        status: string;
+        slaStatus: string;
+        resolveDueAt: string | null;
+      }[];
+    }>(`/api/issues/sla/summary${suffix}`);
+  },
+  getProjectMembers: (projectId: number | string) =>
+    request<{
+      members: {
+        id: number;
+        userName: string;
+        role: string;
+        roleLabel: string;
+        accountStatus?: string | null;
+      }[];
+      candidates: { name: string; employeeId?: string }[];
+      testLeads: string[];
+      canManage: boolean;
+    }>(`/api/projects/${projectId}/members`),
+  addProjectMember: (projectId: number | string, input: { userName: string; role?: string }) =>
+    request<{ members: unknown[] }>(`/api/projects/${projectId}/members`, json('POST', input)),
+  updateProjectMember: (projectId: number | string, memberId: number, role: string) =>
+    request<{ members: unknown[] }>(
+      `/api/projects/${projectId}/members/${memberId}`,
+      json('PATCH', { role })
+    ),
+  removeProjectMember: (projectId: number | string, memberId: number) =>
+    request<{ members: unknown[] }>(`/api/projects/${projectId}/members/${memberId}`, json('DELETE')),
 
   getSoftware: (params: { status?: string; category?: string; q?: string; project?: number } = {}) => {
     const query = new URLSearchParams();

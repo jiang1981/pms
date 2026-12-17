@@ -28,13 +28,27 @@ function placeholdersOf(ids) {
 }
 
 function issueStatsFromRows(rows) {
-  const stats = { open: 0, blocking: 0, overdue: 0, p0p1: 0 };
+  // P1.5 口径：活跃 = open + in_progress + reopened；待验证 = resolved；已验证待关闭 = verified
+  const stats = {
+    open: 0,
+    active: 0,
+    blocking: 0,
+    overdue: 0,
+    breached: 0,
+    p0p1: 0,
+    pendingVerify: 0,
+    verified: 0
+  };
   const today = toDateStr();
   for (const row of rows || []) {
-    if (['resolved', 'closed'].includes(row.status)) continue;
+    if (row.status === 'resolved') stats.pendingVerify += 1;
+    if (row.status === 'verified') stats.verified += 1;
+    if (!['open', 'in_progress', 'reopened'].includes(row.status)) continue;
+    stats.active += 1;
     stats.open += 1;
     if (row.type === 'blocker') stats.blocking += 1;
-    if (row.dueDate && row.dueDate < today) stats.overdue += 1;
+    if ((row.dueDate && row.dueDate < today) || row.slaStatus === 'breached') stats.overdue += 1;
+    if (row.slaStatus === 'breached') stats.breached += 1;
     if (['P0', 'P1'].includes(row.severity)) stats.p0p1 += 1;
   }
   return stats;

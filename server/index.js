@@ -107,6 +107,27 @@ import {
 } from './weekly-report.js';
 import { startWeeklyScheduler } from './weekly-scheduler.js';
 import { startP5RetentionScheduler } from './p5-retention.js';
+import {
+  CLOSE_REASONS,
+  EVIDENCE_KINDS,
+  ISSUE_STATUSES,
+  addIssueEvidence,
+  assertIssueFeatureEnabled,
+  canPerform,
+  deleteIssueEvidence,
+  issueActions,
+  issueById,
+  issueCountsOf,
+  listIssueEvidences,
+  resolveVerifier,
+  scanIssueSla,
+  slaSummaryOf,
+  startIssueSlaScheduler,
+  testLeadsOf,
+  transitionIssue
+} from './issue-service.js';
+import { computeSlaDeadlines, isIssueOverdue, slaView } from './issue-sla.js';
+import { p15Flag, p15Switches } from './p15-flags.js';
 import { periodKeyOfDate } from './weekly-period.js';
 import {
   evaluateAlerts,
@@ -632,12 +653,8 @@ const ISSUE_TYPES = {
   dependency: { label: '外部依赖' }
 };
 
-const ISSUE_STATUS = {
-  open: { label: '待处理', tone: 'warning' },
-  in_progress: { label: '处理中', tone: 'info' },
-  resolved: { label: '已解决', tone: 'success' },
-  closed: { label: '已关闭', tone: 'neutral' }
-};
+// P1.5：六态状态机（open/in_progress/resolved/verified/closed/reopened）
+const ISSUE_STATUS = ISSUE_STATUSES;
 
 const SOFTWARE_STATUS = {
   pending: { label: '待发布', tone: 'warning' },
@@ -661,6 +678,7 @@ function issueRows() {
   return db
     .prepare(
       `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
+              p.departmentId AS departmentId,
               r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
               t.title AS taskTitle, t.status AS taskStatus,
               v.version AS versionLabel, v.status AS versionStatus
@@ -676,15 +694,20 @@ function issueRows() {
 
 function issueView(issue) {
   const today = toDateStr();
-  const active = issue.status === 'open' || issue.status === 'in_progress';
+  const sla = slaView(issue);
   return {
     ...issue,
     reporterMember: memberOf(issue.reporter),
     ownerMember: memberOf(issue.owner),
+    verifierMember: issue.verifier ? memberOf(issue.verifier) : null,
     typeLabel: ISSUE_TYPES[issue.type]?.label || '风险',
     statusMeta: ISSUE_STATUS[issue.status] || ISSUE_STATUS.open,
-    isOverdue: Boolean(active && issue.dueDate && issue.dueDate < today),
+    slaStatus: sla.status,
+    slaLabel: sla.label,
+    sla,
+    isOverdue: isIssueOverdue(issue),
     daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null,
+    evidenceCount: Number(issue.evidenceCount || 0),
     // 关联摘要供列表/详情直接渲染，避免首屏再发 links 请求
     links: {
       requirement: issue.requirementId
@@ -715,7 +738,7 @@ function issueView(issue) {
 }
 
 function projectIssues(req, projectId) {
-  const rank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+  const rank = { open: 0, reopened: 1, in_progress: 2, resolved: 3, verified: 4, closed: 5 };
   return scopeIssues(req, issueRows().map(issueView))
     .filter((issue) => issue.projectId === projectId)
     .sort(
@@ -1358,7 +1381,7 @@ app.get(
 
     const activeIssues = scopeIssues(
       req,
-      issueRows().map(issueView).filter((issue) => issue.status === 'open' || issue.status === 'in_progress')
+      issueRows().map(issueView).filter((issue) => ['open', 'in_progress', 'reopened'].includes(issue.status))
     );
     const issueRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
     const highlightedIssues = [...activeIssues]
@@ -4843,6 +4866,171 @@ app.post(
   })
 );
 
+/** P1.5 项目成员（含 test_lead 设定）：负责人维护，用于解析默认验证人 */
+function projectMemberRows(projectId) {
+  return db
+    .prepare(
+      `SELECT m.*, u.status AS accountStatus, u.employeeId
+       FROM projectMembers m LEFT JOIN systemUsers u ON u.name = m.userName
+       WHERE m.projectId = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'test_lead' THEN 2 ELSE 3 END, m.id`
+    )
+    .all(Number(projectId));
+}
+
+function assertProjectMemberManage(req, projectId) {
+  const project = db.prepare('SELECT id, owner, name FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw httpError(404, '项目不存在');
+  assertProjectVisible(req, project.id);
+  if (
+    project.owner !== req.actorName &&
+    !can(req.actor, 'system:audit') &&
+    !can(req.actor, 'system:team')
+  ) {
+    throw httpError(403, '只有项目负责人或系统管理员可以维护项目成员');
+  }
+  return project;
+}
+
+app.get(
+  '/api/projects/:id/members',
+  route((req, res) => {
+    const project = db.prepare('SELECT id, owner FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, project.id);
+    const members = projectMemberRows(project.id).map((row) => ({
+      ...row,
+      roleLabel: { owner: '项目负责人', manager: '项目经理', test_lead: '测试负责人', member: '项目成员' }[row.role] || row.role
+    }));
+    const testLeadNames = new Set(
+      members.filter((row) => row.role === 'test_lead').map((row) => row.userName)
+    );
+    // 候选含项目成员（用于把成员提升为 test_lead）与非成员（直接加入）
+    const candidates = db
+      .prepare("SELECT name, employeeId FROM systemUsers WHERE status = 'active' AND COALESCE(isService, 0) = 0 ORDER BY name")
+      .all()
+      .filter((row) => !testLeadNames.has(row.name));
+    res.json({
+      members,
+      candidates,
+      testLeads: members.filter((row) => row.role === 'test_lead').map((row) => row.userName),
+      canManage:
+        project.owner === req.actorName ||
+        can(req.actor, 'system:audit') ||
+        can(req.actor, 'system:team')
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/members',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const userName = text(req.body?.userName);
+    const role = text(req.body?.role) === 'test_lead' ? 'test_lead' : 'member';
+    if (!userName) throw httpError(400, '请选择成员');
+    const user = db
+      .prepare("SELECT id FROM systemUsers WHERE name = ? AND status = 'active'")
+      .get(userName);
+    if (!user) throw httpError(404, '成员不存在或已停用');
+    const exists = db
+      .prepare('SELECT id, role FROM projectMembers WHERE projectId = ? AND userName = ?')
+      .get(project.id, userName);
+    const now = new Date().toISOString();
+    if (exists) {
+      if (exists.role === 'owner') throw httpError(400, '项目负责人不能在此调整');
+      db.prepare('UPDATE projectMembers SET role = ?, updatedAt = ? WHERE id = ?').run(role, now, exists.id);
+    } else {
+      db.prepare(
+        `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(project.id, Number(user.id), userName, role, req.actorName, now, now);
+    }
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_added',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `新增项目成员 ${userName}（${role}）`
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: userName, role, action: 'added', name: project.name }
+    });
+    res.status(201).json({ members: projectMemberRows(project.id) });
+  })
+);
+
+app.patch(
+  '/api/projects/:id/members/:memberId',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const row = db
+      .prepare('SELECT * FROM projectMembers WHERE id = ? AND projectId = ?')
+      .get(Number(req.params.memberId), project.id);
+    if (!row) throw httpError(404, '项目成员不存在');
+    if (row.role === 'owner') throw httpError(400, '项目负责人角色不能在此调整');
+    const role = text(req.body?.role);
+    if (!['member', 'test_lead'].includes(role)) throw httpError(400, '角色只能是成员或测试负责人');
+    if (role === row.role) return res.json({ members: projectMemberRows(project.id) });
+    const now = new Date().toISOString();
+    db.prepare('UPDATE projectMembers SET role = ?, updatedAt = ? WHERE id = ?').run(role, now, row.id);
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_role_changed',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `${row.userName} 角色 ${row.role} → ${role}`,
+      before: { role: row.role },
+      after: { role }
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: row.userName, role, action: 'role_changed', name: project.name }
+    });
+    res.json({ members: projectMemberRows(project.id) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/members/:memberId',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const row = db
+      .prepare('SELECT * FROM projectMembers WHERE id = ? AND projectId = ?')
+      .get(Number(req.params.memberId), project.id);
+    if (!row) throw httpError(404, '项目成员不存在');
+    if (row.role === 'owner') throw httpError(400, '项目负责人不能移除');
+    db.prepare('DELETE FROM projectMembers WHERE id = ?').run(row.id);
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_removed',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `移除项目成员 ${row.userName}`
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: row.userName, role: row.role, action: 'removed', name: project.name }
+    });
+    res.json({ members: projectMemberRows(project.id) });
+  })
+);
+
 app.post(
   '/api/projects/changes/:changeId/withdraw',
   route((req, res) => {
@@ -7136,18 +7324,28 @@ app.get(
     const status = text(req.query.status) || 'all';
     const q = text(req.query.q).toLowerCase();
     const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const verifier = text(req.query.verifier);
+    const slaFilter = text(req.query.slaStatus);
+    const overdueOnly = ['1', 'true', 'yes'].includes(String(req.query.overdue || '').toLowerCase());
     const allIssues = scopeIssues(req, issueRows().map(issueView));
 
     let issues = allIssues;
-    if (status !== 'all') {
+    if (status === 'active') {
+      issues = issues.filter((issue) => ['open', 'in_progress', 'reopened'].includes(issue.status));
+    } else if (status === 'pendingVerify') {
+      issues = issues.filter((issue) => issue.status === 'resolved');
+    } else if (status !== 'all') {
       issues = issues.filter((issue) => issue.status === status);
     }
-    if (projectId) {
-      issues = issues.filter((issue) => issue.projectId === projectId);
-    }
+    if (projectId) issues = issues.filter((issue) => issue.projectId === projectId);
+    if (departmentId) issues = issues.filter((issue) => Number(issue.departmentId) === departmentId);
+    if (verifier) issues = issues.filter((issue) => issue.verifier === verifier);
+    if (slaFilter) issues = issues.filter((issue) => issue.slaStatus === slaFilter);
+    if (overdueOnly) issues = issues.filter((issue) => issue.isOverdue);
     if (q) {
       issues = issues.filter((issue) =>
-        [issue.title, issue.code, issue.description, issue.owner, issue.reporter, issue.projectName]
+        [issue.title, issue.code, issue.description, issue.owner, issue.reporter, issue.verifier, issue.projectName]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
@@ -7155,12 +7353,12 @@ app.get(
       );
     }
 
-    const statusRank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+    const statusRank = { open: 0, reopened: 1, in_progress: 2, resolved: 3, verified: 4, closed: 5 };
     const severityRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
     issues = [...issues].sort((a, b) => {
       const rankDiff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
       if (rankDiff) return rankDiff;
-      if (a.status === 'open' || a.status === 'in_progress') {
+      if (['open', 'in_progress', 'reopened'].includes(a.status)) {
         const severityDiff = (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9);
         if (severityDiff) return severityDiff;
         const dueDiff = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
@@ -7169,24 +7367,30 @@ app.get(
       return b.updatedAt.localeCompare(a.updatedAt);
     });
 
-    const weekStartMs = new Date(`${startOfWeek()}T00:00:00`).getTime();
-    const counts = {
-      all: allIssues.length,
-      open: allIssues.filter((issue) => issue.status === 'open').length,
-      in_progress: allIssues.filter((issue) => issue.status === 'in_progress').length,
-      resolved: allIssues.filter((issue) => issue.status === 'resolved').length,
-      closed: allIssues.filter((issue) => issue.status === 'closed').length,
-      active: allIssues.filter((issue) => issue.status === 'open' || issue.status === 'in_progress').length,
-      critical: allIssues.filter(
-        (issue) => (issue.status === 'open' || issue.status === 'in_progress') && issue.severity === 'P0'
-      ).length,
-      overdue: allIssues.filter((issue) => issue.isOverdue).length,
-      resolvedThisWeek: allIssues.filter(
-        (issue) => issue.resolvedAt && new Date(issue.resolvedAt).getTime() >= weekStartMs
-      ).length
-    };
+    // 计数口径与工作台/看板/周报同源（契约 §7）
+    const counts = issueCountsOf(allIssues);
 
-    res.json({ issues, counts, scopeNote: scopeHint(req, 'issue') });
+    res.json({
+      issues,
+      counts,
+      switches: p15Switches(),
+      scopeNote: scopeHint(req, 'issue')
+    });
+  })
+);
+
+/** P1.5 SLA 汇总（契约 I8）：必须定义在 /api/issues/:id 之前 */
+app.get(
+  '/api/issues/sla/summary',
+  route((req, res) => {
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    const severity = text(req.query.severity);
+    let rows = scopeIssues(req, issueRows().map(issueView));
+    if (departmentId) rows = rows.filter((issue) => Number(issue.departmentId) === departmentId);
+    if (projectId) rows = rows.filter((issue) => issue.projectId === projectId);
+    if (severity) rows = rows.filter((issue) => issue.severity === severity);
+    res.json({ ...slaSummaryOf(rows), switches: p15Switches() });
   })
 );
 
@@ -7197,11 +7401,84 @@ app.get(
     if (!issue) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, issue.id);
     // 备注与处理记录随详情一起返回，避免详情页再发请求；可见性已在上方校验。
+    const view = issueView(issue);
     res.json({
-      issue: issueView(issue),
+      issue: view,
       notes: issueNotesView(issue.id),
-      events: issueEventsView(issue.id)
+      events: issueEventsView(issue.id),
+      evidences: listIssueEvidences(issue.id),
+      sla: slaView(issue),
+      actions: issueActions(issue, req.actorName, req.actor),
+      verifierOptions: testLeadsOf(issue.projectId),
+      permissions: Object.fromEntries(
+        ['issue:update', 'issue:verify', 'issue:close', 'issue:reopen'].map((key) => [key, can(req.actor, key)])
+      ),
+      switches: p15Switches()
     });
+  })
+);
+
+/** P1.5 统一状态流转（契约 I5） */
+app.post(
+  '/api/issues/:id/transition',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const body = req.body || {};
+    const result = transitionIssue({
+      issue,
+      action: text(body.action),
+      body,
+      req,
+      actorName: req.actorName
+    });
+    const fresh = issueRows().find((item) => item.id === issue.id);
+    res.json({
+      issue: issueView(fresh),
+      applied: result.applied,
+      effects: result.effects,
+      actions: result.actions ?? issueActions(fresh, req.actorName, req.actor)
+    });
+  })
+);
+
+/** P1.5 证据上传（契约 I6）：JSON base64；multipart 由前端读取后转 base64 */
+app.post(
+  '/api/issues/:id/evidences',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const result = addIssueEvidence({
+      issue,
+      actorName: req.actorName,
+      actor: req.actor,
+      body: req.body || {},
+      req
+    });
+    res.status(201).json(result);
+  })
+);
+
+/** P1.5 证据软删（契约 I7）：仅上传人/管理员 */
+app.delete(
+  '/api/issues/:id/evidences/:evidenceId',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const result = deleteIssueEvidence({
+      issue,
+      evidenceId: req.params.evidenceId,
+      actorName: req.actorName,
+      actor: req.actor,
+      req
+    });
+    res.json(result);
   })
 );
 
@@ -7237,12 +7514,24 @@ app.post(
     const owner = text(body.owner) || req.actorName;
     // 提出人固定取当前会话用户，作为后续「只有提出人能编辑」的判定依据。
     const reporter = req.actorName;
+    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
+    // P1.5：验证人默认项目 test_lead，无则提出人；SLA 截止按严重度计算
+    const verifierInfo = resolveVerifier({
+      projectId,
+      reporter,
+      owner,
+      explicit: body.verifier
+    });
+    const deadlines = computeSlaDeadlines({ createdAt: now, severity });
+    const ownerId =
+      db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null;
     const result = db
       .prepare(
         `INSERT INTO issues
-         (code, projectId, requirementId, taskId, softwareVersionId, title, description, type, severity, status, owner, reporter, dueDate,
-          resolution, resolvedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, '', NULL, ?, ?)`
+         (code, projectId, requirementId, taskId, softwareVersionId, title, description, type, severity, status, owner, ownerId,
+          reporter, verifier, verifierId, dueDate, resolution, resolvedAt,
+          responseDueAt, resolveDueAt, slaStatus, reopenCount, evidenceCount, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, 'ok', 0, 0, ?, ?)`
       )
       .run(
         code,
@@ -7253,10 +7542,15 @@ app.post(
         title,
         description,
         Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : 'risk',
-        ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1',
+        severity,
         owner,
+        ownerId,
         reporter,
+        verifierInfo.verifier,
+        verifierInfo.verifierId,
         parseDateInput(body.dueDate, '目标解决日期'),
+        deadlines.responseDueAt,
+        deadlines.resolveDueAt,
         now,
         now
       );
@@ -7293,13 +7587,26 @@ app.post(
       toValue: 'open',
       detail: title
     });
-    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
-    notifyTeam([owner], {
+    dispatchNotification({
+      recipients: [owner],
+      channels: p15Flag('im') ? ['inbox', 'im'] : ['inbox'],
       kind: 'issue_assigned',
       title: `Issue 待处理：${code} ${title}`,
       body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
       sender: req.actorName,
-      link: `/issues/${Number(result.lastInsertRowid)}`
+      link: `/issues/${Number(result.lastInsertRowid)}`,
+      extra: {
+        app: 'pms',
+        event: 'issue_assigned',
+        issue: {
+          id: Number(result.lastInsertRowid),
+          code,
+          title,
+          severity,
+          status: 'open',
+          url: `/issues/${Number(result.lastInsertRowid)}`
+        }
+      }
     });
     emitActivity({
       scopeType: 'project',
@@ -7326,10 +7633,65 @@ app.post(
 app.patch(
   '/api/issues/:id',
   route((req, res) => {
-    const existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(req.params.id);
+    let existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(req.params.id);
     if (!existing) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, existing.id);
     const body = req.body || {};
+    const p15On = p15Flag('issue');
+
+    // P1.5：状态字段只做兼容映射，统一走 transition（契约 §3.2/§8.2）
+    if (p15On && body.status !== undefined) {
+      const target = text(body.status);
+      if (target && target !== existing.status) {
+        const action =
+          target === 'in_progress'
+            ? ['open', 'reopened'].includes(existing.status)
+              ? 'start'
+              : 'reopen'
+            : { resolved: 'resolve', verified: 'verify', closed: 'close', reopened: 'reopen', open: 'reopen' }[
+                target
+              ];
+        if (!action) {
+          throw httpError(409, `不支持从「${existing.status}」直接改为「${target}」，请使用状态动作`, {
+            code: 'ISSUE_STATUS_CONFLICT'
+          });
+        }
+        const result = transitionIssue({
+          issue: existing,
+          action,
+          body: {
+            ...body,
+            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
+          },
+          req,
+          actorName: req.actorName
+        });
+        existing = issueById(existing.id);
+        const infoFields = [
+          'title',
+          'description',
+          'type',
+          'severity',
+          'projectId',
+          'dueDate',
+          'owner',
+          'requirementId',
+          'taskId',
+          'softwareVersionId',
+          'verifier'
+        ];
+        if (!infoFields.some((field) => body[field] !== undefined)) {
+          const fresh = issueRows().find((item) => item.id === existing.id);
+          return res.json({
+            issue: issueView(fresh),
+            applied: result.applied,
+            actions: result.actions
+          });
+        }
+        delete body.status;
+        delete body.resolution;
+      }
+    }
 
     // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
     // 状态流转与解决说明属于协作动作，仍按 issue:update 权限放行。
@@ -7373,27 +7735,85 @@ app.patch(
 
     const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
-    const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
+    // P1.5 开启时状态只能经 transition 变更，这里保持原值
+    const status = p15On
+      ? existing.status
+      : Object.keys(ISSUE_STATUS).includes(body.status)
+        ? body.status
+        : existing.status;
     // 链路字段：与创建同一套校验；只改关联项时项目保持不变
     const links = validateIssueLinks(req, body, existing);
     projectId = links.projectId;
     // 负责人：提交值优先；未提交时保持原值，不随关联项目变化而覆盖。
     const owner = ownerInput || existing.owner;
+    const ownerId =
+      owner !== existing.owner
+        ? db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null
+        : existing.ownerId ?? null;
+    // 验证人转派（契约 §4）：提出人 / 测试负责人 / 项目负责人可操作
+    let verifier = existing.verifier || '';
+    let verifierId = existing.verifierId ?? null;
+    if (body.verifier !== undefined) {
+      const leads = testLeadsOf(existing.projectId);
+      const project = existing.projectId
+        ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(existing.projectId)
+        : null;
+      const allowed =
+        req.actorName === existing.reporter ||
+        leads.includes(req.actorName) ||
+        project?.owner === req.actorName ||
+        can(req.actor, 'system:audit');
+      if (!allowed) {
+        throw httpError(403, '只有提出人、测试负责人或项目负责人可以转派验证人');
+      }
+      const next = text(body.verifier);
+      if (next && next !== verifier) {
+        const user = db
+          .prepare("SELECT id FROM systemUsers WHERE name = ? AND status = 'active'")
+          .get(next);
+        if (!user) throw httpError(400, `验证人「${next}」不存在或已停用`);
+        const member =
+          !existing.projectId ||
+          Boolean(
+            db
+              .prepare('SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ?')
+              .get(existing.projectId, next)
+          ) ||
+          project?.owner === next;
+        if (!member) throw httpError(400, `验证人「${next}」不是该项目成员`);
+        verifier = next;
+        verifierId = Number(user.id);
+      }
+    }
     const dueDate =
       body.dueDate !== undefined ? parseDateInput(body.dueDate, '目标解决日期') : existing.dueDate;
     const resolution = body.resolution !== undefined ? text(body.resolution) : existing.resolution;
-    if ((status === 'resolved' || status === 'closed') && !resolution) {
+    if (!p15On && (status === 'resolved' || status === 'closed') && !resolution) {
       throw httpError(400, '请先填写解决说明，再关闭这个 Issue');
     }
 
     const now = new Date().toISOString();
-    const isSettled = status === 'resolved' || status === 'closed';
+    const settledStatuses = ['resolved', 'verified', 'closed'];
+    const isSettled = settledStatuses.includes(status);
     const resolvedAt = isSettled ? existing.resolvedAt || now : null;
+    // 严重度变化 → 重算 SLA 截止（以最近一次重开或创建时间为起点）
+    let responseDueAt = existing.responseDueAt ?? null;
+    let resolveDueAt = existing.resolveDueAt ?? null;
+    if (severity !== existing.severity) {
+      const deadlines = computeSlaDeadlines({
+        createdAt: existing.createdAt,
+        severity,
+        from: existing.reopenedAt || existing.createdAt
+      });
+      responseDueAt = deadlines.responseDueAt;
+      resolveDueAt = deadlines.resolveDueAt;
+    }
 
     db.prepare(
       `UPDATE issues SET projectId = ?, requirementId = ?, taskId = ?, softwareVersionId = ?,
        title = ?, description = ?, type = ?, severity = ?, status = ?,
-       owner = ?, dueDate = ?, resolution = ?, resolvedAt = ?, updatedAt = ? WHERE id = ?`
+       owner = ?, ownerId = ?, verifier = ?, verifierId = ?, dueDate = ?, resolution = ?, resolvedAt = ?,
+       responseDueAt = ?, resolveDueAt = ?, updatedAt = ? WHERE id = ?`
     ).run(
       projectId,
       links.requirementId,
@@ -7405,9 +7825,14 @@ app.patch(
       severity,
       status,
       owner,
+      ownerId,
+      verifier,
+      verifierId,
       dueDate,
       resolution,
       resolvedAt,
+      responseDueAt,
+      resolveDueAt,
       now,
       existing.id
     );
@@ -7487,6 +7912,13 @@ app.patch(
         toValue: owner
       });
     }
+    if (verifier !== existing.verifier) {
+      logIssueEvent(existing.id, req.actorName, 'verifier', {
+        field: 'verifier',
+        fromValue: existing.verifier || '',
+        toValue: verifier
+      });
+    }
     if (body.resolution !== undefined && resolution !== existing.resolution) {
       logIssueEvent(existing.id, req.actorName, 'resolution', {
         field: 'resolution',
@@ -7504,12 +7936,26 @@ app.patch(
 
     const issueLink = `/issues/${existing.id}`;
     if (owner !== existing.owner) {
-      notifyTeam([owner], {
+      dispatchNotification({
+        recipients: [owner],
+        channels: p15Flag('im') ? ['inbox', 'im'] : ['inbox'],
         kind: 'issue_assigned',
         title: `Issue 待处理：${existing.code} ${title}`,
         body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
         sender: req.actorName,
-        link: issueLink
+        link: issueLink,
+        extra: {
+          app: 'pms',
+          event: 'issue_assigned',
+          issue: {
+            id: existing.id,
+            code: existing.code,
+            title,
+            severity,
+            status: existing.status,
+            url: issueLink
+          }
+        }
       });
     }
     if (isSettled && existing.status !== status) {
@@ -11528,6 +11974,7 @@ startApprovalScheduler();
 startNotificationOutboxScheduler();
 startWeeklyScheduler();
 startP5RetentionScheduler();
+startIssueSlaScheduler();
 ensureServiceToken();
 
 if (p5Flag('upgrade')) {

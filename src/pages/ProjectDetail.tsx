@@ -91,6 +91,7 @@ import ChangeDecisionModal from '../components/ChangeDecisionModal';
 import ReportEditorModal from '../components/ReportEditorModal';
 import JourneyList, { type JourneyEvent, type JourneyNode } from '../components/JourneyList';
 import TraceLinksPanel from '../components/TraceLinksPanel';
+import ProjectTestLeads from '../components/ProjectTestLeads';
 import Drawer from '../components/Drawer';
 import DetailKicker from '../components/DetailKicker';
 import EChart from '../components/EChart';
@@ -3005,6 +3006,8 @@ export default function ProjectDetail() {
           </div>
         </section>
       ) : null}
+      {/* P1.5 项目测试负责人：Issue 默认验证人来源 */}
+      <ProjectTestLeads projectId={Number(id)} />
       {/* P2b 项目周状态：一句话叙事，不覆盖健康分；周五 18:00 截止 */}
       {brief ? (
         <section className="overview-panel panel mb-[14px] min-w-0 px-[var(--overview-list-inset)] py-[11px]" aria-label="项目周状态">

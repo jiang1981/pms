@@ -298,7 +298,10 @@ test('迁移：7 个 flowKey、schemaMeta、旧实例投影与备份可用', asy
   assert.equal(reset.status, 200);
   assert.equal(reset.json.flow.steps[0].label, '完成验收');
 
-  const meta = await querySql("SELECT key, value FROM schemaMeta WHERE key LIKE 'p1%' ORDER BY key");
+  // P1.5 会写 p1.5.*，这里只校验 P1 自身的三个 schema 键
+  const meta = await querySql(
+    "SELECT key, value FROM schemaMeta WHERE key IN ('p1.approval','p1.system','p1.tokens') ORDER BY key"
+  );
   assert.deepEqual(
     meta.map((row) => row.key),
     ['p1.approval', 'p1.system', 'p1.tokens']

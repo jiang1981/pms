@@ -59,12 +59,14 @@ const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'open', label: '待处理' },
   { key: 'in_progress', label: '处理中' },
-  { key: 'resolved', label: '已解决' },
-  { key: 'closed', label: '已关闭' }
+  { key: 'resolved', label: '待验证' },
+  { key: 'verified', label: '已验证' },
+  { key: 'closed', label: '已关闭' },
+  { key: 'reopened', label: '已重开' }
 ];
 
 function dueLabel(issue: Issue) {
-  if (issue.status === 'resolved' || issue.status === 'closed') return '已闭环';
+  if (['resolved', 'verified', 'closed'].includes(issue.status)) return '已闭环';
   if (!issue.dueDate) return '未设置目标';
   if (issue.daysLeft === null) return '';
   if (issue.daysLeft < 0) return `已逾期 ${Math.abs(issue.daysLeft)} 天`;
@@ -274,7 +276,7 @@ export default function Issues() {
             <span>已逾期</span>
             <strong>{counts?.overdue ?? 0}</strong>
           </div>
-          <em>超过目标日期</em>
+          <em>超过目标日期或 SLA</em>
         </div>
         <div className="metric is-static">
           <span className="metric-icon icon-success">
@@ -385,7 +387,7 @@ export default function Issues() {
             </div>
             <div role="rowgroup">
             {paging.items.map((issue) => {
-              const active = issue.status === 'open' || issue.status === 'in_progress';
+              const active = ['open', 'in_progress', 'reopened'].includes(issue.status);
               return (
                 <div
                   key={issue.id}
@@ -400,6 +402,11 @@ export default function Issues() {
                       <IssueTypeBadge type={issue.type} />
                       <PriorityBadge priority={issue.severity} />
                       {issue.isOverdue && <span className={overdueTagClass}>已逾期</span>}
+                      {issue.slaStatus === 'at_risk' && (
+                        <span className="inline-flex h-5 items-center rounded-[5px] border border-[var(--warning-100)] bg-[var(--warning-50)] px-[6px] text-[length:var(--text-meta)] font-semibold text-[color:var(--warning-700)]">
+                          接近超时
+                        </span>
+                      )}
                     </div>
                     <h3
                       className="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold tracking-[-0.005em] text-[color:var(--ink-900)] transition-colors group-hover:text-[var(--accent-700)]"
@@ -446,6 +453,9 @@ export default function Issues() {
                   </div>
                   <div role="cell" className="flex flex-col items-start gap-1 max-[761px]:self-start max-[761px]:pt-[2px]">
                     <IssueStatusBadge status={issue.status} />
+                    {issue.verifier ? (
+                      <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">验证 {issue.verifier}</span>
+                    ) : null}
                     {!active && issue.resolution && (
                       <span className="text-[length:var(--text-meta)] text-[color:var(--ink-400)]">已记录结论</span>
                     )}

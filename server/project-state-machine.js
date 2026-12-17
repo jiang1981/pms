@@ -213,7 +213,7 @@ export function blockingIssueCount(projectId) {
     db
       .prepare(
         `SELECT COUNT(*) AS count FROM issues
-         WHERE projectId = ? AND status NOT IN ('resolved', 'closed') AND type = 'blocker'`
+         WHERE projectId = ? AND status IN ('open', 'in_progress', 'reopened') AND type = 'blocker'`
       )
       .get(Number(projectId)).count || 0
   );

@@ -294,7 +294,7 @@ export function generateDailyDraft({ reportDate, projectIds }) {
     });
   });
   const selectedIds = new Set(sections.map((section) => section.projectId));
-  db.prepare(`SELECT * FROM issues WHERE status IN ('open', 'in_progress') ORDER BY severity, dueDate`)
+  db.prepare(`SELECT * FROM issues WHERE status IN ('open', 'in_progress', 'reopened') ORDER BY severity, dueDate`)
     .all()
     .filter((issue) => selectedIds.has(issue.projectId))
     .forEach((issue) => {

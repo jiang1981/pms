@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { configValue, db, notify } from './db.js';
 import { emitActivity } from './audit-write.js';
 
@@ -139,12 +140,15 @@ export function resolveChannels(input) {
   return picked.length ? picked : [NOTIFY_CHANNELS[0]];
 }
 
-function imPayload({ title = '', body = '', link = '', kind = '' }) {
+function imPayload({ title = '', body = '', link = '', kind = '', extra = null }) {
   const text = [title, body, link ? `链接：${link}` : ''].filter(Boolean).join('\n');
   const type = String(configValue('imWebhookType', 'generic') || 'generic');
   if (type === 'feishu') return { msg_type: 'text', content: { text } };
   if (type === 'wecom') return { msgtype: 'text', text: { content: text } };
-  return { title, text, kind, link };
+  const base = { title, text, kind, link };
+  // P1.5：Issue 事件按契约附带 app/event/issue（id、code、severity、status、url）
+  if (extra && typeof extra === 'object' && !Array.isArray(extra)) return { ...base, ...extra, text };
+  return base;
 }
 
 /** 异步投递，不阻塞站内通知；失败只记录状态，不影响主流程 */
@@ -157,11 +161,18 @@ function sendIm(payload, onResult = null) {
   const timeout = Number(configValue('imTimeoutMs', 3000)) || 3000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const body = JSON.stringify(imPayload(payload));
+  const headers = { 'Content-Type': 'application/json' };
+  // 契约 §6.2：可选 HMAC 签名，供接收端校验来源
+  const secret = String(configValue('imWebhookSecret', '') || '');
+  if (secret) {
+    headers['X-PMS-Signature'] = `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
+  }
   lastImDelivery = { at: new Date().toISOString(), ok: false, status: 0, error: '', kind: payload.kind || '' };
   fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(imPayload(payload)),
+    headers,
+    body,
     signal: controller.signal
   })
     .then((response) => {
@@ -267,7 +278,12 @@ export function dispatchNotification({ recipients = [], channels = ['inbox'], ..
         channel: channel.key,
         recipient,
         templateKey: payload.kind || '',
-        payload: { title: payload.title || '', body: payload.body || '', link: payload.link || '' }
+        payload: {
+          title: payload.title || '',
+          body: payload.body || '',
+          link: payload.link || '',
+          extra: payload.extra || null
+        }
       });
       queued += 1;
       if (channel.key === 'im' && !quiet) deliverImRow(id, payload);

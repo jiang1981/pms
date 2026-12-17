@@ -173,11 +173,13 @@ function bacTotalsBatch(projectIds) {
 }
 
 function issueTotals(projectIds, window = null) {
-  if (!projectIds.length) return { open: 0, p0p1: 0, overdue: 0, blocking: 0 };
+  if (!projectIds.length) {
+    return { open: 0, active: 0, p0p1: 0, overdue: 0, breached: 0, pendingVerify: 0, verified: 0, blocking: 0 };
+  }
   const placeholders = projectIds.map(() => '?').join(',');
   const row = db
     .prepare(
-      `SELECT type, severity, status, dueDate, createdAt FROM issues WHERE projectId IN (${placeholders})`
+      `SELECT type, severity, status, dueDate, createdAt, slaStatus FROM issues WHERE projectId IN (${placeholders})`
     )
     .all(...projectIds);
   const today = toDateStr();
@@ -186,12 +188,19 @@ function issueTotals(projectIds, window = null) {
     const date = item.dueDate || String(item.createdAt || '').slice(0, 10);
     return Boolean(date) && date >= window.from && date <= window.to;
   };
-  const open = row.filter((item) => !['resolved', 'closed'].includes(item.status) && inWindow(item));
+  // P1.5 口径：活跃含 reopened；待验证 = resolved；已验证待关闭 = verified；逾期含 SLA
+  const activeStatuses = ['open', 'in_progress', 'reopened'];
+  const active = row.filter((item) => activeStatuses.includes(item.status) && inWindow(item));
+  const isBreached = (item) => item.slaStatus === 'breached';
   return {
-    open: open.length,
-    p0p1: open.filter((item) => ['P0', 'P1'].includes(item.severity)).length,
-    overdue: open.filter((item) => item.dueDate && item.dueDate < today).length,
-    blocking: open.filter((item) => item.type === 'blocker').length
+    open: active.length,
+    active: active.length,
+    p0p1: active.filter((item) => ['P0', 'P1'].includes(item.severity)).length,
+    overdue: active.filter((item) => (item.dueDate && item.dueDate < today) || isBreached(item)).length,
+    breached: active.filter(isBreached).length,
+    pendingVerify: row.filter((item) => item.status === 'resolved' && inWindow(item)).length,
+    verified: row.filter((item) => item.status === 'verified' && inWindow(item)).length,
+    blocking: active.filter((item) => item.type === 'blocker').length
   };
 }
 
@@ -584,15 +593,22 @@ export function buildBoardProjectDrill(req, departmentId, projectId, { includeSu
   const issueRows = db
     .prepare('SELECT * FROM issues WHERE projectId = ? ORDER BY updatedAt DESC')
     .all(project.id);
-  const open = issueRows.filter((row) => !['resolved', 'closed'].includes(row.status));
+  // P1.5 口径：活跃含 reopened，resolved 只算待验证，不重复计已关闭
+  const activeStatuses = ['open', 'in_progress', 'reopened'];
+  const open = issueRows.filter((row) => activeStatuses.includes(row.status));
+  const breached = open.filter((row) => row.slaStatus === 'breached');
   const issues = {
     counts: {
+      active: open.length,
       open: open.length,
       in_progress: issueRows.filter((row) => row.status === 'in_progress').length,
-      resolved: issueRows.filter((row) => row.status === 'resolved').length,
+      reopened: issueRows.filter((row) => row.status === 'reopened').length,
+      pendingVerify: issueRows.filter((row) => row.status === 'resolved').length,
+      verified: issueRows.filter((row) => row.status === 'verified').length,
       closed: issueRows.filter((row) => row.status === 'closed').length,
       p0p1: open.filter((row) => ['P0', 'P1'].includes(row.severity)).length,
-      overdue: open.filter((row) => row.dueDate && row.dueDate < toDateStr()).length
+      overdue: open.filter((row) => (row.dueDate && row.dueDate < toDateStr()) || row.slaStatus === 'breached').length,
+      breached: breached.length
     },
     recent: issueRows.slice(0, 5).map((row) => ({
       id: row.id,

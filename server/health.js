@@ -388,7 +388,7 @@ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
 
 function riskExposure(issuesInput, tasksInput, date, criticalTasks) {
   const weights = { P0: 4, P1: 3, P2: 2, P3: 1 };
-  const issues = (issuesInput || []).filter((issue) => ['open', 'in_progress'].includes(issue.status));
+  const issues = (issuesInput || []).filter((issue) => ['open', 'in_progress', 'reopened'].includes(issue.status));
   const issuePoints = issues.reduce((sum, issue) => sum + (weights[issue.severity] || 1), 0);
   const tasks = leafTasksOf(tasksInput || []);
   const blocked = tasks.filter((task) => Number(task.blocked) === 1);

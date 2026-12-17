@@ -7,6 +7,8 @@ import type {
   ChangeStatus,
   DailyEntryStatus,
   DataScope,
+  IssueCloseReason,
+  IssueEvidenceKind,
   IssueStatus,
   IssueType,
   MeasureMethod,
@@ -205,7 +207,32 @@ export const ISSUE_STATUS_META: Record<IssueStatus, { label: string; tone: Tone 
   open: { label: '待处理', tone: 'warning' },
   in_progress: { label: '处理中', tone: 'info' },
   resolved: { label: '已解决', tone: 'success' },
-  closed: { label: '已关闭', tone: 'neutral' }
+  verified: { label: '已验证', tone: 'success' },
+  closed: { label: '已关闭', tone: 'neutral' },
+  reopened: { label: '已重开', tone: 'warning' }
+};
+
+/** P1.5 关闭原因与证据类型（与服务端 CLOSE_REASONS / EVIDENCE_KINDS 同源） */
+export const ISSUE_CLOSE_REASONS: { value: IssueCloseReason; label: string }[] = [
+  { value: 'fixed', label: '已修复' },
+  { value: 'duplicate', label: '重复问题' },
+  { value: 'wontfix', label: '不修复' },
+  { value: 'invalid', label: '无效问题' }
+];
+
+export const ISSUE_EVIDENCE_KINDS: { value: IssueEvidenceKind; label: string }[] = [
+  { value: 'screenshot', label: '截图' },
+  { value: 'log', label: '日志' },
+  { value: 'report', label: '报告' },
+  { value: 'other', label: '其他' }
+];
+
+export const ISSUE_SLA_META: Record<string, { label: string; tone: Tone }> = {
+  ok: { label: 'SLA 正常', tone: 'success' },
+  at_risk: { label: '接近超时', tone: 'warning' },
+  breached: { label: 'SLA 已逾期', tone: 'danger' },
+  paused: { label: 'SLA 暂停', tone: 'neutral' },
+  not_applicable: { label: 'SLA 未启用', tone: 'neutral' }
 };
 
 export const SOFTWARE_STATUS_META: Record<SoftwareStatus, { label: string; tone: Tone }> = {
