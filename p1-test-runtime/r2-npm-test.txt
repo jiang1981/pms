@@ -1,0 +1,1049 @@
+
+> pms-platform@1.0.0 test
+> node --test --test-concurrency=1 test/*.test.mjs
+
+TAP version 13
+# (node:33491) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 迁移：7 个 flowKey、schemaMeta、旧实例投影与备份可用
+ok 1 - 迁移：7 个 flowKey、schemaMeta、旧实例投影与备份可用
+  ---
+  duration_ms: 1916.424541
+  type: 'test'
+  ...
+# Subtest: 旧 URL 兼容：GET /api/system/flows 保留 key/flowKey 与节点
+ok 2 - 旧 URL 兼容：GET /api/system/flows 保留 key/flowKey 与节点
+  ---
+  duration_ms: 4.853504
+  type: 'test'
+  ...
+# Subtest: 系统管理：用户、角色、最后管理员与成员裁剪
+ok 3 - 系统管理：用户、角色、最后管理员与成员裁剪
+  ---
+  duration_ms: 183.43292
+  type: 'test'
+  ...
+# Subtest: 菜单：成环与有子节点删除拦截
+ok 4 - 菜单：成环与有子节点删除拦截
+  ---
+  duration_ms: 17.866745
+  type: 'test'
+  ...
+# Subtest: 系统管理：通知模板/偏好、影响面、离职交接、权限目录与会话
+ok 5 - 系统管理：通知模板/偏好、影响面、离职交接、权限目录与会话
+  ---
+  duration_ms: 90.770786
+  type: 'test'
+  ...
+# Subtest: 审批创建：幂等重放、同键不同体、唯一 running、停用流程
+ok 6 - 审批创建：幂等重放、同键不同体、唯一 running、停用流程
+  ---
+  duration_ms: 64.086315
+  type: 'test'
+  ...
+# Subtest: 审批推进：非当前节点、非候选人、清单未勾、乐观锁、逐节点通过
+ok 7 - 审批推进：非当前节点、非候选人、清单未勾、乐观锁、逐节点通过
+  ---
+  duration_ms: 448.441417
+  type: 'test'
+  ...
+# Subtest: 审批驳回：缺意见拦截、驳回终止并写回业务状态
+ok 8 - 审批驳回：缺意见拦截、驳回终止并写回业务状态
+  ---
+  duration_ms: 62.376124
+  type: 'test'
+  ...
+# Subtest: 审批撤回：原因必填、节点取消、业务回退
+ok 9 - 审批撤回：原因必填、节点取消、业务回退
+  ---
+  duration_ms: 30.011648
+  type: 'test'
+  ...
+# Subtest: 并发审批：同一节点两人同时提交只有一人成功
+ok 10 - 并发审批：同一节点两人同时提交只有一人成功
+  ---
+  duration_ms: 118.915392
+  type: 'test'
+  ...
+# Subtest: 令牌：上限、scope、轮换、吊销、Bearer 不能审批
+ok 11 - 令牌：上限、scope、轮换、吊销、Bearer 不能审批
+  ---
+  duration_ms: 62.494098
+  type: 'test'
+  ...
+# Subtest: 审批超时扫描：自动提醒 + 达到上限升级
+ok 12 - 审批超时扫描：自动提醒 + 达到上限升级
+  ---
+  duration_ms: 410.162016
+  type: 'test'
+  ...
+# Subtest: 迁移幂等：同一数据目录重启服务无报错且实例数不重复
+ok 13 - 迁移幂等：同一数据目录重启服务无报错且实例数不重复
+  ---
+  duration_ms: 507.028022
+  type: 'test'
+  ...
+# Subtest: B1：创建审批业务鉴权、发起人取会话、specified 不回退、禁止全跳过
+ok 14 - B1：创建审批业务鉴权、发起人取会话、specified 不回退、禁止全跳过
+  ---
+  duration_ms: 627.362932
+  type: 'test'
+  ...
+# Subtest: 审批流恢复默认：旧 member 候选人来源归一为 specified
+ok 15 - 审批流恢复默认：旧 member 候选人来源归一为 specified
+  ---
+  duration_ms: 104.04421
+  type: 'test'
+  ...
+# Subtest: N2：终态漂移在原实例上纠正并写审计/事件
+ok 16 - N2：终态漂移在原实例上纠正并写审计/事件
+  ---
+  duration_ms: 486.612894
+  type: 'test'
+  ...
+# Subtest: B2：授予型接口不得超出自身权限，禁止自改角色/附加权限
+ok 17 - B2：授予型接口不得超出自身权限，禁止自改角色/附加权限
+  ---
+  duration_ms: 314.501945
+  type: 'test'
+  ...
+# Subtest: B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定角色
+ok 18 - B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定角色
+  ---
+  duration_ms: 1087.105192
+  type: 'test'
+  ...
+# Subtest: 重要项：离职交接与代理作用于在途审批，收件箱与决策一致
+ok 19 - 重要项：离职交接与代理作用于在途审批，收件箱与决策一致
+  ---
+  duration_ms: 549.338266
+  type: 'test'
+  ...
+# Subtest: D1：历史实例快照为空仍可继续审批，迁移会回填快照
+ok 20 - D1：历史实例快照为空仍可继续审批，迁移会回填快照
+  ---
+  duration_ms: 330.845923
+  type: 'test'
+  ...
+# Subtest: D2/D3/D4：新账号可指派、首登会话 200、令牌错误码与停用登录
+ok 21 - D2/D3/D4：新账号可指派、首登会话 200、令牌错误码与停用登录
+  ---
+  duration_ms: 698.921027
+  type: 'test'
+  ...
+# Subtest: D5：首次启动不产生 0 表空备份
+ok 22 - D5：首次启动不产生 0 表空备份
+  ---
+  duration_ms: 744.294232
+  type: 'test'
+  ...
+# Subtest: D8：历史需求变更/项目变更/验收在途数据可投影复测
+ok 23 - D8：历史需求变更/项目变更/验收在途数据可投影复测
+  ---
+  duration_ms: 315.14353
+  type: 'test'
+  ...
+# Subtest: P2a-A1：旧 /status 410 指路，transition 下发 actions/capabilities
+ok 24 - P2a-A1：旧 /status 410 指路，transition 下发 actions/capabilities
+  ---
+  duration_ms: 34.140083
+  type: 'test'
+  ...
+# Subtest: P2a-A2：start/pause/resume 直达并带乐观锁与审计
+ok 25 - P2a-A2：start/pause/resume 直达并带乐观锁与审计
+  ---
+  duration_ms: 61.367635
+  type: 'test'
+  ...
+# Subtest: P2a-A3：并发状态动作只允许一个成功
+ok 26 - P2a-A3：并发状态动作只允许一个成功
+  ---
+  duration_ms: 21.198921
+  type: 'test'
+  ...
+# Subtest: P2a-A4：close-check 阻断未完成任务，结项/中止/重启走 projectClose 审批
+ok 27 - P2a-A4：close-check 阻断未完成任务，结项/中止/重启走 projectClose 审批
+  ---
+  duration_ms: 681.770316
+  type: 'test'
+  ...
+# Subtest: P2a-A6：已锁定项目调整周期走 projectChange，重复提交被拒
+ok 28 - P2a-A6：已锁定项目调整周期走 projectChange，重复提交被拒
+  ---
+  duration_ms: 26.258271
+  type: 'test'
+  ...
+# Subtest: P2a-A7：自动完成遇阻塞 Issue 转结项审批，不直接置为已完成
+ok 29 - P2a-A7：自动完成遇阻塞 Issue 转结项审批，不直接置为已完成
+  ---
+  duration_ms: 48.688638
+  type: 'test'
+  ...
+# Subtest: P2a-A5：详情瘦身与 ?full=1 兼容，单页签响应 ≤200KB
+ok 30 - P2a-A5：详情瘦身与 ?full=1 兼容，单页签响应 ≤200KB
+  ---
+  duration_ms: 34.684216
+  type: 'test'
+  ...
+# Subtest: P2a-L1：审批流保存前校验可定位节点，非法通知节点被拒绝
+ok 31 - P2a-L1：审批流保存前校验可定位节点，非法通知节点被拒绝
+  ---
+  duration_ms: 14.166254
+  type: 'test'
+  ...
+# Subtest: P2a-L4/L6：账号数口径自洽，菜单图标白名单下发
+ok 32 - P2a-L4/L6：账号数口径自洽，菜单图标白名单下发
+  ---
+  duration_ms: 32.538673
+  type: 'test'
+  ...
+# Subtest: P2b-M1：里程碑派生幂等、任务改名同步、启动自动派生
+ok 33 - P2b-M1：里程碑派生幂等、任务改名同步、启动自动派生
+  ---
+  duration_ms: 74.259967
+  type: 'test'
+  ...
+# Subtest: P2b-M2：里程碑进度按关联叶子 BAC 加权，不进入项目进度
+ok 34 - P2b-M2：里程碑进度按关联叶子 BAC 加权，不进入项目进度
+  ---
+  duration_ms: 41.706276
+  type: 'test'
+  ...
+# Subtest: P2b-M3：里程碑达成需全部叶子验收 + 负责人点检，点检追加上限
+ok 35 - P2b-M3：里程碑达成需全部叶子验收 + 负责人点检，点检追加上限
+  ---
+  duration_ms: 59.016847
+  type: 'test'
+  ...
+# Subtest: P2b-S1：周状态截止口径、同周覆盖 revision 与事件/审计
+ok 36 - P2b-S1：周状态截止口径、同周覆盖 revision 与事件/审计
+  ---
+  duration_ms: 39.938517
+  type: 'test'
+  ...
+# Subtest: P2b-P1：里程碑与周状态写权限仅负责人/设置权限，成员只读
+ok 37 - P2b-P1：里程碑与周状态写权限仅负责人/设置权限，成员只读
+  ---
+  duration_ms: 231.350775
+  type: 'test'
+  ...
+# Subtest: P2a-F1：结项审批驳回后可重新提交，不复用已终止实例
+ok 38 - P2a-F1：结项审批驳回后可重新提交，不复用已终止实例
+  ---
+  duration_ms: 95.234049
+  type: 'test'
+  ...
+# Subtest: P2a-F2：状态迁移审计失败时事务整体回滚
+ok 39 - P2a-F2：状态迁移审计失败时事务整体回滚
+  ---
+  duration_ms: 32.176393
+  type: 'test'
+  ...
+# Subtest: P2a-F3：capabilities 与 actions 同源，abort 仅负责人/部门负责人
+ok 40 - P2a-F3：capabilities 与 actions 同源，abort 仅负责人/部门负责人
+  ---
+  duration_ms: 315.909203
+  type: 'test'
+  ...
+# Subtest: P2a-F4：暂停项目静音逾期提醒
+ok 41 - P2a-F4：暂停项目静音逾期提醒
+  ---
+  duration_ms: 194.358591
+  type: 'test'
+  ...
+# Subtest: P2a-F5：specified 空候选人、菜单图标白名单与 P2 开关
+ok 42 - P2a-F5：specified 空候选人、菜单图标白名单与 P2 开关
+  ---
+  duration_ms: 15.26453
+  type: 'test'
+  ...
+# (node:33643) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P2a-F6：服务令牌审计 actorType=service，回滚脚本可导出 P2 数据
+ok 43 - P2a-F6：服务令牌审计 actorType=service，回滚脚本可导出 P2 数据
+  ---
+  duration_ms: 348.768861
+  type: 'test'
+  ...
+# Subtest: P2a-F7：结项流程不可用时返回明确错误码，不回落成 completed
+ok 44 - P2a-F7：结项流程不可用时返回明确错误码，不回落成 completed
+  ---
+  duration_ms: 56.650249
+  type: 'test'
+  ...
+# Subtest: P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导出
+ok 45 - P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导出
+  ---
+  duration_ms: 289.349627
+  type: 'test'
+  ...
+# Subtest: P2c-B2：双周点检提醒去重、7 天升级、点检后停止
+ok 46 - P2c-B2：双周点检提醒去重、7 天升级、点检后停止
+  ---
+  duration_ms: 629.198977
+  type: 'test'
+  ...
+# Subtest: P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期
+ok 47 - P2c-B3：周一 09:00 后周状态双周期，默认补交上一周期
+  ---
+  duration_ms: 18.012328
+  type: 'test'
+  ...
+# Subtest: P2e-T10：里程碑点检同步信心字段并可在详情读到
+ok 48 - P2e-T10：里程碑点检同步信心字段并可在详情读到
+  ---
+  duration_ms: 29.148423
+  type: 'test'
+  ...
+# Subtest: P2d-T1：关系表回填、Issue 唯一需求回填与逐项目对账 100%
+ok 49 - P2d-T1：关系表回填、Issue 唯一需求回填与逐项目对账 100%
+  ---
+  duration_ms: 1885.007195
+  type: 'test'
+  ...
+# Subtest: P2d-T2：links 权限裁剪（可见根 + 不可见相邻实体不返回不计数）
+ok 50 - P2d-T2：links 权限裁剪（可见根 + 不可见相邻实体不返回不计数）
+  ---
+  duration_ms: 221.164179
+  type: 'test'
+  ...
+# Subtest: P2d-T3：depth 上限、类型白名单与八类实体解析
+ok 51 - P2d-T3：depth 上限、类型白名单与八类实体解析
+  ---
+  duration_ms: 44.0933
+  type: 'test'
+  ...
+# Subtest: P2d-T4：四类实体跳转、链路写入与主需求解除保护
+ok 52 - P2d-T4：四类实体跳转、链路写入与主需求解除保护
+  ---
+  duration_ms: 59.823751
+  type: 'test'
+  ...
+# Subtest: P2R-1：三条写路径事务回滚（审计失败不落业务数据）
+ok 53 - P2R-1：三条写路径事务回滚（审计失败不落业务数据）
+  ---
+  duration_ms: 76.940884
+  type: 'test'
+  ...
+# Subtest: P2R-2：列表项并入同一 ProjectSummary（逐字段 0 差异）
+ok 54 - P2R-2：列表项并入同一 ProjectSummary（逐字段 0 差异）
+  ---
+  duration_ms: 55.906708
+  type: 'test'
+  ...
+# Subtest: P2R-3：CSV 导出走完整筛选结果，超限才 413
+ok 55 - P2R-3：CSV 导出走完整筛选结果，超限才 413
+  ---
+  duration_ms: 68.554943
+  type: 'test'
+  ...
+# Subtest: P2R-4：指标卡与泳道同口径，window 时间窗已实现
+ok 56 - P2R-4：指标卡与泳道同口径，window 时间窗已实现
+  ---
+  duration_ms: 33.428016
+  type: 'test'
+  ...
+# Subtest: P2R-5：加权进度为 0 不再回落任务 progress
+ok 57 - P2R-5：加权进度为 0 不再回落任务 progress
+  ---
+  duration_ms: 34.536457
+  type: 'test'
+  ...
+# Subtest: P2R-6：锚点未开始时不可写未来周期
+ok 58 - P2R-6：锚点未开始时不可写未来周期
+  ---
+  duration_ms: 34.469237
+  type: 'test'
+  ...
+# Subtest: P2R-7：expectedSnapshot 跟踪任务进度内容，而非 projects.version
+ok 59 - P2R-7：expectedSnapshot 跟踪任务进度内容，而非 projects.version
+  ---
+  duration_ms: 63.832976
+  type: 'test'
+  ...
+# Subtest: P2R-8：任务 PATCH 支持挂叶子任务到手工里程碑
+ok 60 - P2R-8：任务 PATCH 支持挂叶子任务到手工里程碑
+  ---
+  duration_ms: 62.468481
+  type: 'test'
+  ...
+# Subtest: P2R-9：同一 Idempotency-Key 终态重放返回同一审批实例
+ok 61 - P2R-9：同一 Idempotency-Key 终态重放返回同一审批实例
+  ---
+  duration_ms: 29.46602
+  type: 'test'
+  ...
+# Subtest: P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口一并隐藏
+ok 62 - P2R-10：下钻健康维度完整；PMS_P2_BOARD 关闭时菜单与接口一并隐藏
+  ---
+  duration_ms: 1900.241425
+  type: 'test'
+  ...
+# Subtest: P2e-T1：四页签 URL 解析与旧 ?tab= 永久重定向保留筛选参数
+ok 63 - P2e-T1：四页签 URL 解析与旧 ?tab= 永久重定向保留筛选参数
+  ---
+  duration_ms: 1.238004
+  type: 'test'
+  ...
+# Subtest: P2e-T2：交付页签返回验收收件箱、文档与版本，单页签 ≤200KB
+ok 64 - P2e-T2：交付页签返回验收收件箱、文档与版本，单页签 ≤200KB
+  ---
+  duration_ms: 75.568589
+  type: 'test'
+  ...
+# Subtest: P2e-T3：动态页签类型/人/时间筛选、日报二级视图与历史回填标记
+ok 65 - P2e-T3：动态页签类型/人/时间筛选、日报二级视图与历史回填标记
+  ---
+  duration_ms: 92.125707
+  type: 'test'
+  ...
+# Subtest: P2e-T4：列表/看板/详情/概览/下钻 ProjectSummary 指定字段 0 差异
+ok 66 - P2e-T4：列表/看板/详情/概览/下钻 ProjectSummary 指定字段 0 差异
+  ---
+  duration_ms: 490.254977
+  type: 'test'
+  ...
+# Subtest: P2e-T5：ProjectSummary 真实聚合 SQL ≤10 且不随项目数增长
+ok 67 - P2e-T5：ProjectSummary 真实聚合 SQL ≤10 且不随项目数增长
+  ---
+  duration_ms: 2302.105638
+  type: 'test'
+  ...
+# 20 个项目：summarySqlCount=7，requestSqlCount=34
+# 看板：summarySqlCount=7，requestSqlCount=46
+# Subtest: P2e-T7：任务/验收事件落库，重复决策 409 带错误码
+ok 68 - P2e-T7：任务/验收事件落库，重复决策 409 带错误码
+  ---
+  duration_ms: 79.407978
+  type: 'test'
+  ...
+# Subtest: P2e-T8：存量任务进度回填与点检 CSV 全量导出
+ok 69 - P2e-T8：存量任务进度回填与点检 CSV 全量导出
+  ---
+  duration_ms: 901.111782
+  type: 'test'
+  ...
+# Subtest: P2e-T9：部门负责人日报视图与 canViewAllDaily 口径一致
+ok 70 - P2e-T9：部门负责人日报视图与 canViewAllDaily 口径一致
+  ---
+  duration_ms: 325.67358
+  type: 'test'
+  ...
+# Subtest: AE-27：删除在用审批节点返回 409 APPROVAL_STEP_IN_USE
+ok 71 - AE-27：删除在用审批节点返回 409 APPROVAL_STEP_IN_USE
+  ---
+  duration_ms: 122.492334
+  type: 'test'
+  ...
+# Subtest: P2e-T6：?full=1 兼容与四页签接口单次响应 ≤200KB
+ok 72 - P2e-T6：?full=1 兼容与四页签接口单次响应 ≤200KB
+  ---
+  duration_ms: 78.790948
+  type: 'test'
+  ...
+# (node:33746) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 迁移：schemaMeta、六态列、证据表与通知模板
+ok 73 - 迁移：schemaMeta、六态列、证据表与通知模板
+  ---
+  duration_ms: 1939.702735
+  type: 'test'
+  ...
+# Subtest: 创建 Issue：默认验证人取项目 test_lead，并计算 SLA 截止
+ok 74 - 创建 Issue：默认验证人取项目 test_lead，并计算 SLA 截止
+  ---
+  duration_ms: 155.951331
+  type: 'test'
+  ...
+# Subtest: 状态机：非法迁移 409、自证拦截、证据强制、验证/关闭/重开
+ok 75 - 状态机：非法迁移 409、自证拦截、证据强制、验证/关闭/重开
+  ---
+  duration_ms: 244.729549
+  type: 'test'
+  ...
+# [db] 迁移前备份：/tmp/pms-p15-sla-A1zYJW/backups/pms-pre-p0-2026-12-17T08-12-48-474Z.db（待升级 p0a, p0a.mcp, p0b, p1.system, p1.approval, p1.tokens, p3.daily, p3.weekly, p3.scheduler, p4.workbench, p5.artifacts, p5.release, p5.device, p5.rollout, p1.5.issue, p1.5.sla, p1.5.notify）
+# [auth] 种子管理员初始凭据（仅本次打印，请立即保存）：admin / 7vDqWLeMNs2SLe4t4A9o
+# [auth] 已为 11 位成员生成初始密码：data/initial-credentials.csv（0600）
+# [p0b] 部门迁移完成：用户无部门 0，多部门冲突 0，项目无部门 0；报告 data/p0b-migration-report.txt
+# [p1] 迁移完成：新增流程定义 7 个，投影旧实例 1 条，项目成员 4 条，数据范围归一 3 个角色
+# Subtest: 证据：类型/大小/删除权限
+ok 76 - 证据：类型/大小/删除权限
+  ---
+  duration_ms: 15.533253
+  type: 'test'
+  ...
+# Subtest: SLA：工作日计时（跨周末）
+ok 77 - SLA：工作日计时（跨周末）
+  ---
+  duration_ms: 1079.909997
+  type: 'test'
+  ...
+# Subtest: SLA 逾期扫描：落库 breached、提醒与升级
+ok 78 - SLA 逾期扫描：落库 breached、提醒与升级
+  ---
+  duration_ms: 514.59383
+  type: 'test'
+  ...
+# Subtest: IM 投递：真实 webhook 收到 Issue 事件；失败进入死信
+ok 79 - IM 投递：真实 webhook 收到 Issue 事件；失败进入死信
+  ---
+  duration_ms: 342.386683
+  type: 'test'
+  ...
+# Subtest: 默认验证人无可用人：创建返回 400 ISSUE_NO_VERIFIER
+ok 80 - 默认验证人无可用人：创建返回 400 ISSUE_NO_VERIFIER
+  ---
+  duration_ms: 6.949978
+  type: 'test'
+  ...
+# Subtest: 证据大小：20MB 可达，超过 20MB 返回 413 业务码
+ok 81 - 证据大小：20MB 可达，超过 20MB 返回 413 业务码
+  ---
+  duration_ms: 619.1895
+  type: 'test'
+  ...
+# Subtest: 负责人评论计入首次响应
+ok 82 - 负责人评论计入首次响应
+  ---
+  duration_ms: 28.964133
+  type: 'test'
+  ...
+# Subtest: 配置键可改且 teamManager 默认只读
+ok 83 - 配置键可改且 teamManager 默认只读
+  ---
+  duration_ms: 61.06452
+  type: 'test'
+  ...
+# Subtest: 计数口径：活跃含重开，resolved 不计入已关闭
+ok 84 - 计数口径：活跃含重开，resolved 不计入已关闭
+  ---
+  duration_ms: 26.312144
+  type: 'test'
+  ...
+# Subtest: 旧 PATCH 兼容映射：status=in_progress → start
+ok 85 - 旧 PATCH 兼容映射：status=in_progress → start
+  ---
+  duration_ms: 27.842509
+  type: 'test'
+  ...
+# Subtest: 迁移幂等：重复启动不重复建表/模板
+ok 86 - 迁移幂等：重复启动不重复建表/模板
+  ---
+  duration_ms: 521.524291
+  type: 'test'
+  ...
+# Subtest: 开关 PMS_P15_ISSUE=0：transition 404，列表仍可用
+ok 87 - 开关 PMS_P15_ISSUE=0：transition 404，列表仍可用
+  ---
+  duration_ms: 1014.947255
+  type: 'test'
+  ...
+# Subtest: P2U-1：批量通过确认后直接执行，不再回到确认分支
+ok 88 - P2U-1：批量通过确认后直接执行，不再回到确认分支
+  ---
+  duration_ms: 3.239178
+  type: 'test'
+  ...
+# Subtest: P2U-2：看板下钻抽屉 X 走脏态拦截
+ok 89 - P2U-2：看板下钻抽屉 X 走脏态拦截
+  ---
+  duration_ms: 0.573025
+  type: 'test'
+  ...
+# Subtest: P2U-3：820 概览高度预算（动态固定 3 行 + 卡片收紧）
+ok 90 - P2U-3：820 概览高度预算（动态固定 3 行 + 卡片收紧）
+  ---
+  duration_ms: 2.366953
+  type: 'test'
+  ...
+# (node:33826) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P3-U1：ISO 周与双周锚点、周期键、时间窗
+ok 91 - P3-U1：ISO 周与双周锚点、周期键、时间窗
+  ---
+  duration_ms: 1871.983891
+  type: 'test'
+  ...
+# Subtest: P3-U2：P3 开关环境变量优先于默认值
+ok 92 - P3-U2：P3 开关环境变量优先于默认值
+  ---
+  duration_ms: 0.713798
+  type: 'test'
+  ...
+# Subtest: P3-M1：五张周报表、日报列、schemaMeta 与备份可用
+ok 93 - P3-M1：五张周报表、日报列、schemaMeta 与备份可用
+  ---
+  duration_ms: 11.135481
+  type: 'test'
+  ...
+# Subtest: P3-M2：历史点检 confidence 回填只填空值且幂等
+ok 94 - P3-M2：历史点检 confidence 回填只填空值且幂等
+  ---
+  duration_ms: 1154.293541
+  type: 'test'
+  ...
+# Subtest: P3-D1：日报提交冻结部门快照并给出补交提示
+ok 95 - P3-D1：日报提交冻结部门快照并给出补交提示
+  ---
+  duration_ms: 319.580042
+  type: 'test'
+  ...
+# Subtest: P3-D2：部门视图可见本部门日报并汇总应报/迟报
+ok 96 - P3-D2：部门视图可见本部门日报并汇总应报/迟报
+  ---
+  duration_ms: 230.832699
+  type: 'test'
+  ...
+# Subtest: P3-W1：生成幂等、发布后部门视图可见、草稿不可见
+ok 97 - P3-W1：生成幂等、发布后部门视图可见、草稿不可见
+  ---
+  duration_ms: 444.45354
+  type: 'test'
+  ...
+# Subtest: P3-W2：确认 quorum、异议阻断、解决后重新确认、锁定与重开
+ok 98 - P3-W2：确认 quorum、异议阻断、解决后重新确认、锁定与重开
+  ---
+  duration_ms: 616.131539
+  type: 'test'
+  ...
+# Subtest: P3-W3：叙事保护、导出与运行记录权限
+ok 99 - P3-W3：叙事保护、导出与运行记录权限
+  ---
+  duration_ms: 199.540119
+  type: 'test'
+  ...
+# Subtest: P3-W4：项目周期预览与周期配置（含版本冲突）
+ok 100 - P3-W4：项目周期预览与周期配置（含版本冲突）
+  ---
+  duration_ms: 202.740356
+  type: 'test'
+  ...
+# Subtest: P3-F1：PMS_P3_WEEKLY/DEPT_DAILY=0 时入口 404
+ok 101 - P3-F1：PMS_P3_WEEKLY/DEPT_DAILY=0 时入口 404
+  ---
+  duration_ms: 2025.401467
+  type: 'test'
+  ...
+# Subtest: P3-F2：重启迁移幂等，周报与确认记录不重复
+ok 102 - P3-F2：重启迁移幂等，周报与确认记录不重复
+  ---
+  duration_ms: 566.066371
+  type: 'test'
+  ...
+# Subtest: P3-N1：周报列表 scope 白名单，跨部门 department 不泄露
+ok 103 - P3-N1：周报列表 scope 白名单，跨部门 department 不泄露
+  ---
+  duration_ms: 372.592826
+  type: 'test'
+  ...
+# Subtest: P3-N2：跨部门日报详情 403
+ok 104 - P3-N2：跨部门日报详情 403
+  ---
+  duration_ms: 63.166313
+  type: 'test'
+  ...
+# Subtest: P3-N3：部门日报 CSV 不含他人草稿
+ok 105 - P3-N3：部门日报 CSV 不含他人草稿
+  ---
+  duration_ms: 175.741539
+  type: 'test'
+  ...
+# (node:33925) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P4-U1：来源重要度基础分、加成与封顶
+ok 106 - P4-U1：来源重要度基础分、加成与封顶
+  ---
+  duration_ms: 2143.289887
+  type: 'test'
+  ...
+# Subtest: P4-U2：紧急度截止信号与修正封顶
+ok 107 - P4-U2：紧急度截止信号与修正封顶
+  ---
+  duration_ms: 0.507808
+  type: 'test'
+  ...
+# Subtest: P4-U3：59/60 边界、权重与排序
+ok 108 - P4-U3：59/60 边界、权重与排序
+  ---
+  duration_ms: 0.972964
+  type: 'test'
+  ...
+# Subtest: P4-U4：P4 开关环境变量优先于默认值
+ok 109 - P4-U4：P4 开关环境变量优先于默认值
+  ---
+  duration_ms: 0.722039
+  type: 'test'
+  ...
+# Subtest: P4-M1：迁移落盘、权限补齐与备份
+ok 110 - P4-M1：迁移落盘、权限补齐与备份
+  ---
+  duration_ms: 12.874604
+  type: 'test'
+  ...
+# Subtest: P4-I1：九个来源、预警合并、taskAcceptance 去重与计数不变量
+ok 111 - P4-I1：九个来源、预警合并、taskAcceptance 去重与计数不变量
+  ---
+  duration_ms: 202.432614
+  type: 'test'
+  ...
+# Subtest: P4-I2：评分与象限（P0 阻塞 Issue 进 Q1）
+ok 112 - P4-I2：评分与象限（P0 阻塞 Issue 进 Q1）
+  ---
+  duration_ms: 55.651197
+  type: 'test'
+  ...
+# Subtest: P4-I3：手动象限覆盖与恢复自动
+ok 113 - P4-I3：手动象限覆盖与恢复自动
+  ---
+  duration_ms: 85.623694
+  type: 'test'
+  ...
+# Subtest: P4-I4：稍后、30 天上限、恢复与重启幂等
+ok 114 - P4-I4：稍后、30 天上限、恢复与重启幂等
+  ---
+  duration_ms: 896.667451
+  type: 'test'
+  ...
+# Subtest: P4-I5：完成矩阵（任务→验收申请、周报→确认、预警→已处理）
+ok 115 - P4-I5：完成矩阵（任务→验收申请、周报→确认、预警→已处理）
+  ---
+  duration_ms: 154.450192
+  type: 'test'
+  ...
+# Subtest: P4-I6：源版本变化后已完成待办重现，恢复可回到象限
+ok 116 - P4-I6：源版本变化后已完成待办重现，恢复可回到象限
+  ---
+  duration_ms: 76.555625
+  type: 'test'
+  ...
+# Subtest: P4-I7：批量上限、部分失败与逐条结果
+ok 117 - P4-I7：批量上限、部分失败与逐条结果
+  ---
+  duration_ms: 90.61451
+  type: 'test'
+  ...
+# Subtest: P4-I8a：从未点检的里程碑按计划开始/创建日计算，不取今天
+ok 118 - P4-I8a：从未点检的里程碑按计划开始/创建日计算，不取今天
+  ---
+  duration_ms: 51.032755
+  type: 'test'
+  ...
+# Subtest: P4-I8b：周报确认截止已过时按逾期计算
+ok 119 - P4-I8b：周报确认截止已过时按逾期计算
+  ---
+  duration_ms: 62.802565
+  type: 'test'
+  ...
+# Subtest: P4-I8：部门双周点检来源（部门负责人）
+ok 120 - P4-I8：部门双周点检来源（部门负责人）
+  ---
+  duration_ms: 199.717387
+  type: 'test'
+  ...
+# Subtest: P4-I9：管理者视图默认关闭、开启后只读且忽略个人状态
+ok 121 - P4-I9：管理者视图默认关闭、开启后只读且忽略个人状态
+  ---
+  duration_ms: 2791.242725
+  type: 'test'
+  ...
+# (node:34006) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:34013) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P4-I10：overview 废弃标记与通知摘要
+ok 122 - P4-I10：overview 废弃标记与通知摘要
+  ---
+  duration_ms: 117.083055
+  type: 'test'
+  ...
+# Subtest: P4-I11：回滚脚本导出个人状态并写开关文件
+ok 123 - P4-I11：回滚脚本导出个人状态并写开关文件
+  ---
+  duration_ms: 184.568094
+  type: 'test'
+  ...
+# (node:34020) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P5-U1：路径规范化、文件名清洗与类型白名单
+ok 124 - P5-U1：路径规范化、文件名清洗与类型白名单
+  ---
+  duration_ms: 1992.651783
+  type: 'test'
+  ...
+# Subtest: P5-U2：RSA 签名对原始字节验签，篡改与未知密钥失败
+ok 125 - P5-U2：RSA 签名对原始字节验签，篡改与未知密钥失败
+  ---
+  duration_ms: 48.102823
+  type: 'test'
+  ...
+# Subtest: P5-U3：开关环境变量优先且 artifact/artifacts 兼容
+ok 126 - P5-U3：开关环境变量优先且 artifact/artifacts 兼容
+  ---
+  duration_ms: 0.782893
+  type: 'test'
+  ...
+# Subtest: P5-M1：迁移落盘、核心表、配置、三节点审批流与权限
+ok 127 - P5-M1：迁移落盘、核心表、配置、三节点审批流与权限
+  ---
+  duration_ms: 19.342437
+  type: 'test'
+  ...
+# Subtest: P5-A1：上传 → 列表 → 下载 → 校验（SHA-256 与 ETag）
+ok 128 - P5-A1：上传 → 列表 → 下载 → 校验（SHA-256 与 ETag）
+  ---
+  duration_ms: 44.761295
+  type: 'test'
+  ...
+# Subtest: P5-A2：客户端哈希不一致、重复、平台/类型白名单
+ok 129 - P5-A2：客户端哈希不一致、重复、平台/类型白名单
+  ---
+  duration_ms: 31.615624
+  type: 'test'
+  ...
+# Subtest: P5-A3：签名 required 强制、RSA 验签通过与校验接口
+ok 130 - P5-A3：签名 required 强制、RSA 验签通过与校验接口
+  ---
+  duration_ms: 88.089928
+  type: 'test'
+  ...
+# Subtest: P5-A3b：配置值带 JSON 引号时按标量解析
+ok 131 - P5-A3b：配置值带 JSON 引号时按标量解析
+  ---
+  duration_ms: 29.108889
+  type: 'test'
+  ...
+# Subtest: P5-A4：单文件上限、配额与 413
+ok 132 - P5-A4：单文件上限、配额与 413
+  ---
+  duration_ms: 59.354554
+  type: 'test'
+  ...
+# Subtest: P5-A5：校验发现篡改则隔离、软删后不可下载、保留期阻止硬删
+ok 133 - P5-A5：校验发现篡改则隔离、软删后不可下载、保留期阻止硬删
+  ---
+  duration_ms: 65.928041
+  type: 'test'
+  ...
+# Subtest: P5-A6：并发上传同一版本/平台/类型只成功一次
+ok 134 - P5-A6：并发上传同一版本/平台/类型只成功一次
+  ---
+  duration_ms: 16.208871
+  type: 'test'
+  ...
+# Subtest: P5-R1：创建 → 提交 → 审批通过冻结上限 → 部署切通道指针
+ok 135 - P5-R1：创建 → 提交 → 审批通过冻结上限 → 部署切通道指针
+  ---
+  duration_ms: 232.950408
+  type: 'test'
+  ...
+# Subtest: P5-R2：放量上限、暂停/恢复、重复提交 CHANNEL_BUSY、撤回
+ok 136 - P5-R2：放量上限、暂停/恢复、重复提交 CHANNEL_BUSY、撤回
+  ---
+  duration_ms: 45.425994
+  type: 'test'
+  ...
+# Subtest: P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）
+ok 137 - P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）
+  ---
+  duration_ms: 94.170038
+  type: 'test'
+  ...
+# Subtest: P5-R4：override 仅在 override 模式 + 全验收只差结项时生效，且仍走审批
+ok 138 - P5-R4：override 仅在 override 模式 + 全验收只差结项时生效，且仍走审批
+  ---
+  duration_ms: 1492.234572
+  type: 'test'
+  ...
+# Subtest: P5-R7：结项检查有 error 阻止发布；PMS_P5_GATE=off 只跳过项目门禁
+ok 139 - P5-R7：结项检查有 error 阻止发布；PMS_P5_GATE=off 只跳过项目门禁
+  ---
+  duration_ms: 1641.284591
+  type: 'test'
+  ...
+# Subtest: P5-R5：审批后改制品与审批过期阻止部署
+ok 140 - P5-R5：审批后改制品与审批过期阻止部署
+  ---
+  duration_ms: 200.559174
+  type: 'test'
+  ...
+# Subtest: P5-R6：回滚到曾审批版本，通道指针与当前版本恢复
+ok 141 - P5-R6：回滚到曾审批版本，通道指针与当前版本恢复
+  ---
+  duration_ms: 18.249626
+  type: 'test'
+  ...
+# Subtest: P5b-D1：设备注册、一次性 enroll、令牌哈希/轮换/吊销
+ok 142 - P5b-D1：设备注册、一次性 enroll、令牌哈希/轮换/吊销
+  ---
+  duration_ms: 89.252721
+  type: 'test'
+  ...
+# Subtest: P5b-D2：稳定分桶、重复 check 复用部署与百分比/白名单/设备组/排除
+ok 143 - P5b-D2：稳定分桶、重复 check 复用部署与百分比/白名单/设备组/排除
+  ---
+  duration_ms: 85.450002
+  type: 'test'
+  ...
+# Subtest: P5b-D3：设备下载 Range/ETag/断点与越权
+ok 144 - P5b-D3：设备下载 Range/ETag/断点与越权
+  ---
+  duration_ms: 29.100876
+  type: 'test'
+  ...
+# Subtest: P5b-D4：heartbeat/result 推进成功与覆盖统计
+ok 145 - P5b-D4：heartbeat/result 推进成功与覆盖统计
+  ---
+  duration_ms: 21.201067
+  type: 'test'
+  ...
+# Subtest: P5b-D5：失败率超阈值自动暂停（样本保护）
+ok 146 - P5b-D5：失败率超阈值自动暂停（样本保护）
+  ---
+  duration_ms: 169.287186
+  type: 'test'
+  ...
+# Subtest: P5b-D6：覆盖分母剔除 stale、通道分布与 100% 自动完成
+ok 147 - P5b-D6：覆盖分母剔除 stale、通道分布与 100% 自动完成
+  ---
+  duration_ms: 93.992963
+  type: 'test'
+  ...
+# Subtest: P5b-D7：UPGRADE/DEVICE_TOKENS/RANGE/AUTO_PAUSE 开关
+ok 148 - P5b-D7：UPGRADE/DEVICE_TOKENS/RANGE/AUTO_PAUSE 开关
+  ---
+  duration_ms: 3642.919238
+  type: 'test'
+  ...
+# (node:34165) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:34174) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P5c-E1：保留期清理默认 dry-run，--apply 删除文件并写审计
+ok 149 - P5c-E1：保留期清理默认 dry-run，--apply 删除文件并写审计
+  ---
+  duration_ms: 416.683053
+  type: 'test'
+  ...
+# Subtest: P5c-D8：completed 指针继续为离线设备补发，已完成发布禁止回滚
+ok 150 - P5c-D8：completed 指针继续为离线设备补发，已完成发布禁止回滚
+  ---
+  duration_ms: 59.377251
+  type: 'test'
+  ...
+# Subtest: P5c-D9：result=success 校验 currentVersion 与 toVersion 一致
+ok 151 - P5c-D9：result=success 校验 currentVersion 与 toVersion 一致
+  ---
+  duration_ms: 58.19181
+  type: 'test'
+  ...
+# Subtest: P5c-D10：回滚发布支持降级包下发与 result=rolled_back
+ok 152 - P5c-D10：回滚发布支持降级包下发与 result=rolled_back
+  ---
+  duration_ms: 47.843232
+  type: 'test'
+  ...
+# Subtest: P5c-E2：门禁预检只读、非数字 ID 404、回滚开关 404 专用码
+ok 153 - P5c-E2：门禁预检只读、非数字 ID 404、回滚开关 404 专用码
+  ---
+  duration_ms: 2021.468462
+  type: 'test'
+  ...
+# (node:34251) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:34265) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: P5-S1：PMS_P5_ARTIFACT / PMS_P5_RELEASE / PMS_P5_APPROVAL 关闭生效
+ok 154 - P5-S1：PMS_P5_ARTIFACT / PMS_P5_RELEASE / PMS_P5_APPROVAL 关闭生效
+  ---
+  duration_ms: 2666.2728
+  type: 'test'
+  ...
+# Subtest: P5-S2：rollback-p5 导出、灰度中拦截与开关文件
+ok 155 - P5-S2：rollback-p5 导出、灰度中拦截与开关文件
+  ---
+  duration_ms: 264.870654
+  type: 'test'
+  ...
+# Subtest: 1. 登录、首登强制改密与会话身份
+ok 156 - 1. 登录、首登强制改密与会话身份
+  ---
+  duration_ms: 1798.057299
+  type: 'test'
+  ...
+# Subtest: 2. 权限：未登录 401、CSRF 拦截、令牌作用域收敛
+ok 157 - 2. 权限：未登录 401、CSRF 拦截、令牌作用域收敛
+  ---
+  duration_ms: 47.183089
+  type: 'test'
+  ...
+# Subtest: 3. 列表：分页、部门字段与数据范围
+ok 158 - 3. 列表：分页、部门字段与数据范围
+  ---
+  duration_ms: 12.552404
+  type: 'test'
+  ...
+# Subtest: 4. 详情：项目详情与子资源可见性
+ok 159 - 4. 详情：项目详情与子资源可见性
+  ---
+  duration_ms: 20.08061
+  type: 'test'
+  ...
+# Subtest: 7. N2/N3：通配作用域拒绝、服务令牌未映射路径默认拒绝
+ok 160 - 7. N2/N3：通配作用域拒绝、服务令牌未映射路径默认拒绝
+  ---
+  duration_ms: 22.856079
+  type: 'test'
+  ...
+# Subtest: 8. N4：重置密码撤销旧会话与令牌
+ok 161 - 8. N4：重置密码撤销旧会话与令牌
+  ---
+  duration_ms: 240.569124
+  type: 'test'
+  ...
+# Subtest: 9. B1：停用账号后会话与令牌立即 401
+ok 162 - 9. B1：停用账号后会话与令牌立即 401
+  ---
+  duration_ms: 211.13706
+  type: 'test'
+  ...
+# (node:34272) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 10. F3：跨部门创建项目 403，同部门放行
+ok 163 - 10. F3：跨部门创建项目 403，同部门放行
+  ---
+  duration_ms: 205.015789
+  type: 'test'
+  ...
+# Subtest: 11. 服务身份校验：PMS_SERVICE_ACTOR 指向真人拒绝启动
+ok 164 - 11. 服务身份校验：PMS_SERVICE_ACTOR 指向真人拒绝启动
+  ---
+  duration_ms: 1590.97709
+  type: 'test'
+  ...
+# Subtest: 12. B6：审计不可用时写请求 500 且业务不落库
+ok 165 - 12. B6：审计不可用时写请求 500 且业务不落库
+  ---
+  duration_ms: 29.003856
+  type: 'test'
+  ...
+# Subtest: 5. 验收流程
+ok 166 - 5. 验收流程 # SKIP P2 里程碑与验收契约落地后补齐
+  ---
+  duration_ms: 0.111703
+  type: 'test'
+  ...
+# Subtest: 6. 周报生成与确认：接口与权限骨架
+ok 167 - 6. 周报生成与确认：接口与权限骨架
+  ---
+  duration_ms: 6.593019
+  type: 'test'
+  ...
+1..167
+# tests 167
+# suites 0
+# pass 166
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 65488.127651

@@ -9,7 +9,7 @@
       "GET work-items list"
     ],
     "expected": "9 来源；total=q1+q2+q3+q4=ΣbySource=counts=列表",
-    "actual": "total=33; q=33; src=33; sources=33; counts=33; list=33; by={\"task\":4,\"approval\":3,\"acceptance\":1,\"issue\":2,\"weekly\":2,\"milestone\":1,\"dept_checkin\":0,\"alert\":19,\"daily\":1}",
+    "actual": "total=29; q=29; src=29; sources=29; counts=29; list=29; by={\"task\":3,\"approval\":1,\"acceptance\":1,\"issue\":2,\"weekly\":2,\"milestone\":1,\"dept_checkin\":0,\"alert\":18,\"daily\":1}",
     "status": "PASS",
     "note": ""
   },
@@ -23,7 +23,7 @@
       "象限 items 长度"
     ],
     "expected": "扁平 items；key 唯一；每象限 ≤5",
-    "actual": "viewList=true; dup=无; top<=5=true; n=33",
+    "actual": "viewList=true; dup=无; top<=5=true; n=29",
     "status": "PASS",
     "note": ""
   },
@@ -65,7 +65,7 @@
       "挂实体预警不计 alert"
     ],
     "expected": "issue 2；alert=独立预警数；合并条目含预警原因",
-    "actual": "issue=2; alert=19; byAlert=19; reasons=严重度 P0|阻塞类问题|预警：P4T 问题预警",
+    "actual": "issue=2; alert=18; byAlert=18; reasons=严重度 P0|阻塞类问题|预警：P4T 问题预警",
     "status": "PASS",
     "note": ""
   },
@@ -114,7 +114,7 @@
       "t2 rank=10"
     ],
     "expected": "t2 排在 i1 前",
-    "actual": "order=task:44,issue:92,alert:1,alert:2,alert:6,alert:7,weekly:7,weekly:8,issue:93,alert:26,approval:14,alert:3,alert:4,alert:5,alert:8,alert:9,task:43,milestone:3",
+    "actual": "order=task:30,issue:8,alert:1,alert:2,alert:6,alert:7,weekly:1,weekly:2,issue:9,alert:18,approval:2,alert:3,alert:4,alert:5,alert:8,alert:9,task:29,milestone:1",
     "status": "PASS",
     "note": ""
   },
@@ -152,7 +152,7 @@
       "state=snoozed"
     ],
     "expected": "active 消失；snoozed+1；列表可见",
-    "actual": "sn=200; total=33→33; active=false; snoozed=1; until=2026-12-18T01:00:00.000Z",
+    "actual": "sn=200; total=29→29; active=false; snoozed=1; until=2026-12-18T01:00:00.000Z",
     "status": "PASS",
     "note": ""
   },
@@ -212,7 +212,7 @@
       "task done + evidence"
     ],
     "expected": "200；新增 pending 验收；state=done",
-    "actual": "done=200; acc=8/pending; history=true",
+    "actual": "done=200; acc=2/pending; history=true",
     "status": "PASS",
     "note": ""
   },
@@ -284,7 +284,7 @@
       "move i2 + 不存在 key"
     ],
     "expected": "200；成功 1、失败 1",
-    "actual": "status=200; ok=[\"issue:93\"]; fail=[{\"key\":\"issue:999999\",\"code\":\"WORK_ITEM_NOT_FOUND\",\"message\":\"待办不存在或不在你的可见范围\"}]",
+    "actual": "status=200; ok=[\"issue:9\"]; fail=[{\"key\":\"issue:999999\",\"code\":\"WORK_ITEM_NOT_FOUND\",\"message\":\"待办不存在或不在你的可见范围\"}]",
     "status": "PASS",
     "note": ""
   },
@@ -296,7 +296,7 @@
       "approval + task(带证据)"
     ],
     "expected": "200；task 成功、approval 失败 UNSUPPORTED",
-    "actual": "ok=[\"task:45\"]; fail=[{\"key\":\"approval:14\",\"code\":\"WORK_ITEM_ACTION_UNSUPPORTED\",\"message\":\"该来源不支持在工作台直接完成，请打开处理\"}]",
+    "actual": "ok=[\"task:31\"]; fail=[{\"key\":\"approval:2\",\"code\":\"WORK_ITEM_ACTION_UNSUPPORTED\",\"message\":\"该来源不支持在工作台直接完成，请打开处理\"}]",
     "status": "PASS",
     "note": ""
   },
@@ -322,7 +322,7 @@
       "state=snoozed"
     ],
     "expected": "200 含 task:t1 快照",
-    "actual": "status=200; total=1; keys=task:43",
+    "actual": "status=200; total=1; keys=task:29",
     "status": "PASS",
     "note": ""
   },
@@ -358,7 +358,7 @@
       "GET notifications?summary=1&limit=20"
     ],
     "expected": "summary.unread 数值；最近 ≤5 条",
-    "actual": "status=200; unread=110; latest=5; total=110",
+    "actual": "status=200; unread=10; latest=5; total=10",
     "status": "PASS",
     "note": ""
   },
@@ -371,7 +371,7 @@
       "activityEvents work_item*"
     ],
     "expected": "5 类审计齐全；活动 0 条",
-    "actual": "audit={\"work_item_batch\":6,\"work_item_done\":14,\"work_item_move\":12,\"work_item_restore\":6,\"work_item_snooze\":6}; missing=无; activity=0",
+    "actual": "audit={\"work_item_batch\":2,\"work_item_done\":4,\"work_item_move\":4,\"work_item_restore\":2,\"work_item_snooze\":2}; missing=无; activity=0",
     "status": "PASS",
     "note": ""
   }

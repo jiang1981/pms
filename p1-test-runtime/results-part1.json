@@ -452,7 +452,7 @@
       "再次读取会话"
     ],
     "expected": "permissionsVersion 变化，权限生效",
-    "actual": "版本 2026-12-17T07:27:05.845Z → 2026-12-17T07:27:05.858Z; 新权限包含 requirement:review=true",
+    "actual": "版本 2026-12-17T08:08:19.156Z → 2026-12-17T08:08:19.170Z; 新权限包含 requirement:review=true",
     "status": "PASS",
     "evidence": [
       88,
@@ -651,7 +651,7 @@
       "GET 我的令牌"
     ],
     "expected": "201，明文只返回一次；列表不含明文/hash",
-    "actual": "签发=201 前缀=pms_pat_9o0Ulk5j; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
+    "actual": "签发=201 前缀=pms_pat_1lassx68; 列表项字段=id,name,tokenPrefix,userId,userName,kind,scopes,status,expiresAt,revokedAt,revokedBy,revokeReason,lastUsedAt,rotatedFrom,createdAt",
     "status": "PASS",
     "evidence": [
       118,

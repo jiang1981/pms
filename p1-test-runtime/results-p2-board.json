@@ -7,7 +7,7 @@
       "GET board dept1"
     ],
     "expected": "metrics 含 11 键，scope/period 正确",
-    "actual": "missing=无; period=2026-12-14~2026-12-27; issues={\"open\":8,\"active\":8,\"p0p1\":5,\"overdue\":4,\"breached\":2,\"pendingVerify\":1,\"verified\":0,\"blocking\":2}",
+    "actual": "missing=无; period=2026-12-14~2026-12-27; issues={\"open\":3,\"active\":5,\"p0p1\":4,\"overdue\":4,\"breached\":3,\"pendingVerify\":1,\"verified\":0,\"blocking\":1}",
     "status": "PASS"
   },
   {
@@ -42,7 +42,7 @@
       "下钻项目4"
     ],
     "expected": "progress 完全一致",
-    "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}; issue={\"open\":5,\"active\":5,\"blocking\":1,\"overdue\":2,\"breached\":1,\"p0p1\":2,\"pendingVerify\":0,\"verified\":0}",
+    "actual": "list={\"confirmed\":37,\"self\":39,\"expected\":64}; drill={\"confirmed\":37,\"self\":39,\"expected\":64}; issue={\"open\":2,\"active\":2,\"blocking\":0,\"overdue\":2,\"breached\":2,\"p0p1\":1,\"pendingVerify\":0,\"verified\":0}",
     "status": "PASS"
   },
   {

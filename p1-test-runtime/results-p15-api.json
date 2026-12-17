@@ -241,9 +241,9 @@
       "项目成员吴畏（非验证人/提出人/test_lead）verify"
     ],
     "expected": "403 FORBIDDEN",
-    "actual": "409 ISSUE_SELF_VERIFY",
-    "status": "FAIL",
-    "note": "偏差：verify 权限不足统一返回 409 ISSUE_SELF_VERIFY，未区分「非验证人」（应 403）"
+    "actual": "403 ISSUE_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
   },
   {
     "id": "EV-01",
@@ -329,8 +329,32 @@
       "maxBytes=1KB 传 2KB",
       "总量 1.5KB 下再传 1KB"
     ],
-    "expected": "400 TOO_LARGE / TOTAL",
-    "actual": "单条=400 ISSUE_EVIDENCE_TOO_LARGE; 首条=201; 超总量=400 ISSUE_EVIDENCE_TOTAL",
+    "expected": "413 ISSUE_EVIDENCE_TOO_LARGE / 400 ISSUE_EVIDENCE_TOTAL",
+    "actual": "单条=413 ISSUE_EVIDENCE_TOO_LARGE; 首条=201; 超总量=400 ISSUE_EVIDENCE_TOTAL",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-14",
+    "area": "证据",
+    "title": "20MB 证据上传成功",
+    "steps": [
+      "上传恰好 20MB(20971520B) 日志"
+    ],
+    "expected": "201，sizeBytes=20971520",
+    "actual": "201 sizeBytes=20971520",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "EV-15",
+    "area": "证据",
+    "title": "20MB+1 拒绝",
+    "steps": [
+      "上传 20971521B 日志"
+    ],
+    "expected": "413 ISSUE_EVIDENCE_TOO_LARGE",
+    "actual": "413 ISSUE_EVIDENCE_TOO_LARGE",
     "status": "PASS",
     "note": ""
   },
@@ -378,7 +402,7 @@
       "GET evidence.url"
     ],
     "expected": "200 且 SHA 一致",
-    "actual": "/api/uploads/issue-evidence-175-1797493568518-a7a080.png -> 200; shaOk=true",
+    "actual": "/api/uploads/issue-evidence-183-1797495128599-3d263b.png -> 200; shaOk=true",
     "status": "PASS",
     "note": ""
   },
@@ -453,7 +477,7 @@
     "expected": "slaStatus=at_risk，reminder 1 条，站内通知 2 人",
     "actual": "status=at_risk; reminder=true; 通知=2",
     "status": "PASS",
-    "note": "scan={\"enabled\":true,\"scanned\":27,\"reminded\":1,\"escalated\":0,\"breached\":4,\"atRisk\":1}"
+    "note": "scan={\"enabled\":true,\"scanned\":31,\"reminded\":1,\"escalated\":0,\"breached\":7,\"atRisk\":1}"
   },
   {
     "id": "SL-06",
@@ -501,7 +525,7 @@
       "scanIssueSla"
     ],
     "expected": "escalate_dept 1 条，escalate_admin 尚未触发",
-    "actual": "due=2026-12-16T07:16:08.586Z; dept=true; admin=false",
+    "actual": "due=2026-12-16T07:42:08.663Z; dept=true; admin=false",
     "status": "PASS",
     "note": ""
   },
@@ -585,7 +609,7 @@
       "GET /api/issues/sla/summary?projectId"
     ],
     "expected": "counts.active/pendingVerify/verified 与列表一致；含 response/resolve/bySeverity/topOverdue",
-    "actual": "{\"counts\":{\"all\":30,\"open\":12,\"in_progress\":7,\"resolved\":5,\"verified\":2,\"closed\":0,\"reopened\":4,\"active\":23,\"pendingVerify\":5,\"verifiedPendingClose\":2,\"critical\":5,\"p0p1\":8,\"overdue\":4,\"breached\":3,\"resolvedThisWeek\":10,\"verifiedThisWeek\":2,\"closedThisWeek\":0},\"expectedCounts\":{\"active\":23,\"pendingVerify\":5,\"verified\":2},\"keys\":[\"counts\",\"response\",\"resolve\",\"bySeverity\",\"topOverdue\",\"switches\"]}",
+    "actual": "{\"counts\":{\"all\":31,\"open\":13,\"in_progress\":7,\"resolved\":5,\"verified\":2,\"closed\":0,\"reopened\":4,\"active\":24,\"pendingVerify\":5,\"verifiedPendingClose\":2,\"critical\":5,\"p0p1\":8,\"overdue\":4,\"breached\":3,\"resolvedThisWeek\":10,\"verifiedThisWeek\":2,\"closedThisWeek\":0},\"expectedCounts\":{\"active\":24,\"pendingVerify\":5,\"verified\":2},\"keys\":[\"counts\",\"response\",\"resolve\",\"bySeverity\",\"topOverdue\",\"switches\"]}",
     "status": "PASS",
     "note": ""
   },
@@ -609,7 +633,7 @@
       "配置 webhook 后 start"
     ],
     "expected": "webhook 收到 app/event/issue；outbox=sent",
-    "actual": "hit=true app=pms; event=issue_status_changed; issue=ISS-2026-043; outbox=sent",
+    "actual": "hit=true app=pms; event=issue_status_changed; issue=ISS-2026-044; outbox=sent",
     "status": "PASS",
     "note": ""
   },
@@ -621,7 +645,7 @@
       "imWebhookSecret 配置后投递"
     ],
     "expected": "X-PMS-Signature=sha256=<正确 HMAC>",
-    "actual": "sig=sha256=fd9266db1fe32… ok=true",
+    "actual": "sig=sha256=4e91d73eb4311… ok=true",
     "status": "PASS",
     "note": ""
   },
@@ -706,7 +730,7 @@
       "status=active/pendingVerify/verified"
     ],
     "expected": "active=open+in_progress+reopened；resolved 不计已关闭；筛选数量与 counts 一致",
-    "actual": "{\"all\":46,\"open\":19,\"in_progress\":14,\"resolved\":6,\"verified\":2,\"closed\":1,\"reopened\":4,\"active\":37,\"pendingVerify\":6,\"verifiedPendingClose\":2,\"critical\":7,\"p0p1\":14,\"overdue\":10,\"breached\":7,\"resolvedThisWeek\":11,\"verifiedThisWeek\":2,\"closedThisWeek\":0}",
+    "actual": "{\"all\":50,\"open\":23,\"in_progress\":14,\"resolved\":6,\"verified\":2,\"closed\":1,\"reopened\":4,\"active\":41,\"pendingVerify\":6,\"verifiedPendingClose\":2,\"critical\":7,\"p0p1\":15,\"overdue\":13,\"breached\":10,\"resolvedThisWeek\":11,\"verifiedThisWeek\":2,\"closedThisWeek\":0}",
     "status": "PASS",
     "note": ""
   },
@@ -756,7 +780,7 @@
       "项目详情 summary.issueStats"
     ],
     "expected": "active/pendingVerify/verified 与库内一致，resolved 不计关闭",
-    "actual": "看板={\"open\":28,\"active\":28,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; 下钻={\"active\":28,\"open\":28,\"in_progress\":11,\"reopened\":4,\"pendingVerify\":5,\"verified\":4,\"closed\":0,\"p0p1\":8,\"overdue\":4,\"breached\":3}; 项目卡={\"open\":28,\"active\":28,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; DB={\"active\":28,\"pendingVerify\":5,\"verified\":4}",
+    "actual": "看板={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; 下钻={\"active\":29,\"open\":14,\"in_progress\":11,\"reopened\":4,\"pendingVerify\":5,\"verified\":4,\"closed\":0,\"p0p1\":8,\"overdue\":4,\"breached\":3}; 项目卡={\"open\":29,\"active\":29,\"blocking\":0,\"overdue\":4,\"breached\":3,\"p0p1\":8,\"pendingVerify\":5,\"verified\":4}; DB={\"active\":29,\"pendingVerify\":5,\"verified\":4}",
     "status": "PASS",
     "note": ""
   },
@@ -768,7 +792,7 @@
       "构造 W50 五类 Issue 并生成周报"
     ],
     "expected": "五类事件均在 items；结转 active/pendingVerify；resolved 不计已关闭",
-    "actual": "生成=200; 条目=ISS-2026-041 已逾期|open / ISS-2026-053 已重开|reopened / ISS-2026-052 已关闭|closed / ISS-2026-051 已验证|verified / ISS-2026-050 已解决|resolved / ISS-2026-051 已解决|resolved / ISS-2026-052 已解决|resolved / ISS-2026-052 已验证|verified / ISS-2026-049 P15T-43-周报-新增|open / ISS-2026-050 P15T-44-周报-解决|resolved / ISS-2026-051 P15T-45-周报-验证|verified / ISS-2026-052 P15T-46-周报-关闭|closed; 结转={\"active\":30,\"pendingVerify\":6}",
+    "actual": "生成=200; 条目=ISS-2026-042 已逾期|open / ISS-2026-054 已重开|reopened / ISS-2026-053 已关闭|closed / ISS-2026-052 已验证|verified / ISS-2026-051 已解决|resolved / ISS-2026-052 已解决|resolved / ISS-2026-053 已解决|resolved / ISS-2026-053 已验证|verified / ISS-2026-050 P15T-44-周报-新增|open / ISS-2026-051 P15T-45-周报-解决|resolved / ISS-2026-052 P15T-46-周报-验证|verified / ISS-2026-053 P15T-47-周报-关闭|closed; 结转={\"active\":31,\"pendingVerify\":6}",
     "status": "PASS",
     "note": ""
   },
@@ -781,9 +805,84 @@
       "罗川 verify",
       "罗川 close"
     ],
-    "expected": "查看 200；verify/close 均 403",
-    "actual": "查看=200; verify=409 ISSUE_SELF_VERIFY; close=200",
-    "status": "FAIL",
-    "note": "偏差：部门负责人 close 返回 200（issue:close 权限码放行，与契约 §9「只读」冲突）；verify 返回 409 ISSUE_SELF_VERIFY（权限不足应 403，现统一为 409 ISSUE_SELF_VERIFY）"
+    "expected": "查看 200；verify/close 均 403 ISSUE_FORBIDDEN",
+    "actual": "查看=200; verify=403 ISSUE_FORBIDDEN; close=403 ISSUE_FORBIDDEN",
+    "status": "PASS",
+    "note": "回归通过：团队管理默认只读，write 动作统一 403"
+  },
+  {
+    "id": "CT-08",
+    "area": "口径",
+    "title": "周报结转条目 link 非空且可跳转",
+    "steps": [
+      "读取 CT-06 生成的 W50 周报 issues 段 carryover",
+      "按 link.type 直达实体"
+    ],
+    "expected": "link.type=project/issue 且 link.id 非空；目标接口 200",
+    "actual": "link={\"type\":\"project\",\"id\":\"37\",\"label\":\"结转：活跃 31 · 待验证 6\"}; 跳转=/api/projects/37 -> 200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CFG-01",
+    "area": "配置",
+    "title": "P1.5 配置键经 PUT /api/config 可写",
+    "steps": [
+      "管理员批量写 6 个 issue*/issueEvidence* 键",
+      "GET /api/config 回读",
+      "查 workAuditLogs"
+    ],
+    "expected": "200；回读一致；审计落库",
+    "actual": "PUT=200; 回读一致=true; 审计=62",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CFG-02",
+    "area": "配置",
+    "title": "无 system:audit 权限写配置 403",
+    "steps": [
+      "陈晨 PUT /api/config"
+    ],
+    "expected": "403 权限拒绝",
+    "actual": "403 角色「开发工程师」没有「查看配置留痕」权限，请联系系统管理员在系统设置中调整",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CFG-03",
+    "area": "配置",
+    "title": "未知配置键 400",
+    "steps": [
+      "issueSlaNotExist"
+    ],
+    "expected": "400 未知配置项",
+    "actual": "400",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CFG-04",
+    "area": "配置",
+    "title": "24×7 开关切换即时生效",
+    "steps": [
+      "P0 响应 240m 下分别用 24x7 与 workday 创建问题并读 responseDueAt"
+    ],
+    "expected": "24x7 ≈240 分钟；workday 明显更长（当前时段跨下班）",
+    "actual": "24x7=240m; workday=1140m",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "CFG-05",
+    "area": "配置",
+    "title": "恢复默认值",
+    "steps": [
+      "写回 6 个键默认值"
+    ],
+    "expected": "200；回读 30/4320/80/3/10/0",
+    "actual": "PUT=200; 30/4320/80/3/10/0",
+    "status": "PASS",
+    "note": ""
   }
 ]

@@ -8,7 +8,7 @@
       "汇总项目 2/3/4 可用动作"
     ],
     "expected": "八个动作齐全；complete/abort/restart/change_* 为 approval 模式",
-    "actual": "missing=无; approval=abort,change_period,change_structure,restart,complete; pause=200; resume=200",
+    "actual": "missing=无; approval=abort,change_period,change_structure,complete,restart; pause=200; resume=200",
     "status": "PASS",
     "note": ""
   },

@@ -8,7 +8,7 @@
       "status=active/pendingVerify/verified"
     ],
     "expected": "active=open+in_progress+reopened；resolved 不计已关闭；筛选数量与 counts 一致",
-    "actual": "{\"all\":8,\"open\":4,\"in_progress\":3,\"resolved\":0,\"verified\":0,\"closed\":1,\"reopened\":0,\"active\":7,\"pendingVerify\":0,\"verifiedPendingClose\":0,\"critical\":2,\"p0p1\":6,\"overdue\":6,\"breached\":4,\"resolvedThisWeek\":0,\"verifiedThisWeek\":0,\"closedThisWeek\":0}",
+    "actual": "{\"all\":6,\"open\":3,\"in_progress\":2,\"resolved\":0,\"verified\":0,\"closed\":1,\"reopened\":0,\"active\":5,\"pendingVerify\":0,\"verifiedPendingClose\":0,\"critical\":1,\"p0p1\":4,\"overdue\":5,\"breached\":4,\"resolvedThisWeek\":0,\"verifiedThisWeek\":0,\"closedThisWeek\":0}",
     "status": "PASS",
     "note": ""
   },
@@ -83,9 +83,22 @@
       "罗川 verify",
       "罗川 close"
     ],
-    "expected": "查看 200；verify/close 均 403",
-    "actual": "查看=200; verify=409 ISSUE_SELF_VERIFY; close=200",
-    "status": "FAIL",
-    "note": "偏差：部门负责人 close 返回 200（issue:close 权限码放行，与契约 §9「只读」冲突）；verify 返回 409 ISSUE_SELF_VERIFY（权限不足应 403，现统一为 409 ISSUE_SELF_VERIFY）"
+    "expected": "查看 200；verify/close 均 403 ISSUE_FORBIDDEN",
+    "actual": "查看=200; verify=403 ISSUE_FORBIDDEN; close=403 ISSUE_FORBIDDEN",
+    "status": "PASS",
+    "note": "回归通过：团队管理默认只读，write 动作统一 403"
+  },
+  {
+    "id": "CT-08",
+    "area": "口径",
+    "title": "周报结转条目 link 非空且可跳转",
+    "steps": [
+      "读取 CT-06 生成的 W50 周报 issues 段 carryover",
+      "按 link.type 直达实体"
+    ],
+    "expected": "link.type=project/issue 且 link.id 非空；目标接口 200",
+    "actual": "link={\"type\":\"project\",\"id\":\"32\",\"label\":\"结转：活跃 3 · 待验证 1\"}; 跳转=/api/projects/32 -> 200",
+    "status": "PASS",
+    "note": ""
   }
 ]

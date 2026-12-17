@@ -21,7 +21,7 @@
       "POST /api/artifacts/:id/verify"
     ],
     "expected": "200；verifiedAt 更新；签名有效",
-    "actual": "verify=200; verifiedAt=2026-12-17T07:37:08.276Z",
+    "actual": "verify=200; verifiedAt=2026-12-17T08:08:31.084Z",
     "status": "PASS",
     "note": ""
   },
@@ -228,7 +228,7 @@
       "审批通过后回拨 approvalExpiresAt 再 deploy"
     ],
     "expected": "409 APPROVAL_EXPIRED",
-    "actual": "deploy=409 APPROVAL_EXPIRED; inst=4",
+    "actual": "deploy=409 APPROVAL_EXPIRED; inst=6",
     "status": "PASS",
     "note": ""
   },
@@ -365,7 +365,7 @@
       "重复 enroll"
     ],
     "expected": "201 deviceToken；重复 409 ENROLLMENT_USED",
-    "actual": "token=201; enroll=201; dup=409 ENROLLMENT_USED; tokenPrefix=pmsd_1_A",
+    "actual": "token=201; enroll=201; dup=409 ENROLLMENT_USED; tokenPrefix=pmsd_1_N",
     "status": "PASS",
     "note": ""
   },
@@ -377,7 +377,7 @@
       "查 upgradeDeviceTokens"
     ],
     "expected": "tokenHash=sha256；无明文；前缀 8 位",
-    "actual": "hashLen=64; prefix=pmsd_1_A; plainRows=0",
+    "actual": "hashLen=64; prefix=pmsd_1_N; plainRows=0",
     "status": "PASS",
     "note": ""
   },
