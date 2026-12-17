@@ -422,7 +422,7 @@ function auditStatus(httpStatus) {
 
 /**
  * MCP 审计（B6）：
- * - 所有 Bearer 请求都落库，缺失工具名记为 `http:<METHOD> <path>` 并告警；
+ * - 所有 Bearer 请求都落库（设备令牌 pmsd_/pmse_ 除外），缺失工具名记为 `http:<METHOD> <path>` 并告警；
  * - 写操作先插入审计行（失败即 500，fail-closed），响应结束后更新结果；
  * - 只读请求在响应结束后插入（fail-open）。
  */
@@ -431,6 +431,8 @@ export function mcpCallAudit(req, res, next) {
   const headerTool = String(req.get('x-pms-mcp-tool') || '').trim();
   const isBearer = /^bearer\s+/i.test(authorization);
   if (!isBearer && !headerTool) return next();
+  // 设备令牌属于设备侧高频调用，只进 upgradeEvents，不写 MCP 工具调用审计
+  if (/^bearer\s+pms[de]_/i.test(authorization)) return next();
 
   const path = String(req.originalUrl || '').split('?')[0];
   const method = req.method;
