@@ -20,6 +20,10 @@ const Issues = lazy(() => import('./pages/Issues'));
 const IssueDetail = lazy(() => import('./pages/IssueDetail'));
 const Software = lazy(() => import('./pages/Software'));
 const SoftwareDetail = lazy(() => import('./pages/SoftwareDetail'));
+const UpgradeReleases = lazy(() => import('./pages/UpgradeReleases'));
+const UpgradeReleaseDetail = lazy(() => import('./pages/UpgradeReleaseDetail'));
+const UpgradeDevices = lazy(() => import('./pages/UpgradeDevices'));
+const UpgradeCoverage = lazy(() => import('./pages/UpgradeCoverage'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Reports = lazy(() => import('./pages/Reports'));
 const ReportDetail = lazy(() => import('./pages/ReportDetail'));
@@ -202,6 +206,38 @@ export default function App() {
         <Route path="issues/:id" element={<IssueDetail />} />
         <Route path="software" element={<Software />} />
         <Route path="software/:id" element={<SoftwareDetail />} />
+        <Route
+          path="upgrade/releases"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeReleases />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/releases/:id"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeReleaseDetail />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/devices"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeDevices />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/coverage"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeCoverage />
+            </RequirePermission>
+          }
+        />
         <Route path="notifications" element={<Notifications />} />
         <Route path="daily-reports" element={<Reports />} />
         <Route path="daily-reports/new" element={<LegacyReportEditor />} />

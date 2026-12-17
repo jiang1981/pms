@@ -467,7 +467,10 @@ export function ConfirmDialog({
   title,
   description,
   confirmText = '确认删除',
-  loading = false
+  loading = false,
+  tone = 'danger',
+  confirmDisabled = false,
+  children
 }: {
   open: boolean;
   onClose: () => void;
@@ -476,6 +479,10 @@ export function ConfirmDialog({
   description: string;
   confirmText?: string;
   loading?: boolean;
+  /** 非破坏性操作使用 primary；默认保持原有 danger 观感 */
+  tone?: 'danger' | 'primary';
+  confirmDisabled?: boolean;
+  children?: ReactNode;
 }) {
   return (
     <Modal
@@ -488,7 +495,11 @@ export function ConfirmDialog({
           <Button variant="ghost" onClick={onClose} disabled={loading}>
             取消
           </Button>
-          <Button variant="danger" onClick={onConfirm} disabled={loading}>
+          <Button
+            variant={tone === 'danger' ? 'danger' : 'primary'}
+            onClick={onConfirm}
+            disabled={loading || confirmDisabled}
+          >
             {loading ? <Loader2 size={15} className="spin" /> : null}
             {confirmText}
           </Button>
@@ -501,6 +512,7 @@ export function ConfirmDialog({
         </span>
         <p>{description}</p>
       </div>
+      {children ? <div className="mt-[14px]">{children}</div> : null}
     </Modal>
   );
 }

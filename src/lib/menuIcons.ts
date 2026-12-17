@@ -15,6 +15,8 @@ import {
   LayoutDashboard,
   List,
   ListTree,
+  Rocket,
+  BarChart3,
   Settings,
   Users,
   UsersRound,
@@ -44,6 +46,8 @@ export const MENU_ICON_MAP: Record<string, LucideIcon> = {
   GitBranch,
   ListTree,
   KeyRound,
+  Rocket,
+  BarChart3,
   Circle
 };
 

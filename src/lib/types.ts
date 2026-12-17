@@ -937,6 +937,26 @@ export interface SoftwareVersion {
   reviews?: SoftwareReview[];
   review?: SoftwareReview | null;
   activeNode?: ReviewNode | null;
+  /** P5a：版本制品摘要（artifactCount/signedCount/sizeBytes/artifactMissing） */
+  artifacts?: {
+    artifactCount: number;
+    signedCount: number;
+    sizeBytes: number;
+    artifactMissing: boolean;
+  } | null;
+  /** P5a：版本发布摘要；PMS_P5_RELEASE 关闭时为 null */
+  releases?: {
+    releaseCount: number;
+    releaseCounts: Record<string, number>;
+    latestRelease: {
+      id: number;
+      code: string;
+      status: string;
+      statusLabel: string;
+      rolloutPercent: number;
+      channel: string;
+    } | null;
+  } | null;
 }
 
 export interface ControlSoftware {
