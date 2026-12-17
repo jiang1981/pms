@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
-import { CHANNEL_OPTIONS, formatBytes, shortSha } from '../../lib/upgrade';
+import { CHANNEL_OPTIONS, formatBytes, friendlyError, gateIssueText, shortSha } from '../../lib/upgrade';
 import type { ControlSoftware, SoftwareVersion } from '../../lib/types';
-import type { P5Artifact } from '../../lib/upgrade-types';
+import type { P5Artifact, UpgradeGate } from '../../lib/upgrade-types';
 import Drawer from '../Drawer';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -40,6 +40,8 @@ export default function ReleaseFormDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [preflight, setPreflight] = useState<UpgradeGate | null>(null);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +86,49 @@ export default function ReleaseFormDrawer({
   }, [softwareId, versionId]);
 
   const artifact = artifacts.find((item) => String(item.id) === artifactId) || null;
-  const dirty = Boolean(softwareId || versionId || artifactId || notes || minVersion);
+  const dirty = Boolean(
+    softwareId ||
+      versionId ||
+      artifactId ||
+      notes ||
+      minVersion ||
+      channel !== 'stable' ||
+      strategy !== 'percentage' ||
+      rolloutPercent !== '0' ||
+      preflight
+  );
+
+  useEffect(() => {
+    if (!open || !softwareId || !versionId || !artifact) {
+      setPreflight(null);
+      setPreflightError(null);
+      return;
+    }
+    let active = true;
+    api
+      .preflightUpgradeRelease({
+        softwareId: Number(softwareId),
+        versionId: Number(versionId),
+        artifactId: artifact.id,
+        platform: artifact.platform,
+        channel
+      })
+      .then((payload) => {
+        if (!active) return;
+        setPreflight(payload.gate);
+        setPreflightError(null);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        setPreflight(null);
+        setPreflightError(friendlyError(requestError));
+      });
+    return () => {
+      active = false;
+    };
+    // artifact 以 id 为依赖，避免对象重建导致重复预检
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, softwareId, versionId, artifactId, channel]);
 
   const reset = () => {
     setSoftwareId('');
@@ -121,7 +165,7 @@ export default function ReleaseFormDrawer({
       reset();
       onCreated(created.release.id);
     } catch (requestError) {
-      setError((requestError as ApiError).message || '创建失败');
+      setError(friendlyError(requestError) || '创建失败');
     } finally {
       setBusy(false);
     }
@@ -244,6 +288,36 @@ export default function ReleaseFormDrawer({
               placeholder="本次升级内容、影响范围与回滚提示"
             />
           </FormField>
+          {(preflight || preflightError) && (
+            <section className="rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] p-[12px]">
+              <div className="up-section-title">
+                <span>门禁预检</span>
+                <span className="up-muted">{preflight?.ok ? '通过' : '存在阻断项'}</span>
+              </div>
+              {preflightError ? (
+                <p className="up-muted">{preflightError}</p>
+              ) : (
+                <div className="grid gap-[6px]">
+                  {(preflight?.errors || []).map((issue) => (
+                    <div className="up-gate-item" data-tone="danger" key={`${issue.code}-${issue.message}`}>
+                      <span>阻断：{gateIssueText(issue)}</span>
+                    </div>
+                  ))}
+                  {(preflight?.warnings || []).map((issue) => (
+                    <div className="up-gate-item" data-tone="warning" key={`${issue.code}-${issue.message}`}>
+                      <span>提醒：{gateIssueText(issue)}</span>
+                    </div>
+                  ))}
+                  {preflight?.ok && !preflight.warnings.length && (
+                    <p className="up-muted m-0">项目、版本与制品均满足部署门禁，可创建草稿后提交审批。</p>
+                  )}
+                  {!preflight?.ok && (
+                    <p className="up-muted m-0">仍可保存草稿；提交审批前需完成上述阻断项，或按流程申请门禁例外。</p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
           <div className="up-muted">
             初始比例不能超过审批上限；发布创建后按“提交 → 审批 → 部署 → 放量”推进。
           </div>

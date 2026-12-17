@@ -5,7 +5,14 @@ import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { formatDateTime } from '../lib/format';
-import { deploymentStatus, percent, releaseStatus } from '../lib/upgrade';
+import {
+  channelLabel,
+  deploymentStatus,
+  friendlyError,
+  percent,
+  presenceStatus,
+  releaseStatus
+} from '../lib/upgrade';
 import type { CoveragePayload } from '../lib/upgrade-types';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -102,7 +109,7 @@ export default function UpgradeCoverage() {
       {releasesApi.loading ? (
         <LoadingBlock label="正在加载发布…" />
       ) : releasesApi.error ? (
-        <ErrorBlock message={releasesApi.error} onRetry={releasesApi.reload} />
+        <ErrorBlock message={friendlyError(releasesApi.error)} onRetry={releasesApi.reload} />
       ) : !releases.length ? (
         <div className="up-card">
           <EmptyState
@@ -117,7 +124,7 @@ export default function UpgradeCoverage() {
         </div>
       ) : coverageApi.error ? (
         <div className="up-card">
-          <ErrorBlock message={coverageApi.error} onRetry={coverageApi.reload} />
+          <ErrorBlock message={friendlyError(coverageApi.error)} onRetry={coverageApi.reload} />
         </div>
       ) : coverage ? (
         <CoverageBody coverage={coverage} />
@@ -136,7 +143,7 @@ function CoverageBody({ coverage }: { coverage: CoveragePayload }) {
     ['下载中', inProgress, `安装中 ${summary.installing}`],
     ['失败', summary.failed, `失败率 ${percent(summary.failureRate)}`],
     ['离线', summary.offline, '不计入分母'],
-    ['stale', summary.stale, '超过 7 天未心跳']
+    ['超期未上报', summary.stale, '超过 7 天未心跳']
   ] as const;
 
   return (
@@ -202,7 +209,7 @@ function CoverageBody({ coverage }: { coverage: CoveragePayload }) {
                 </div>
               </div>
               <p className="up-muted">
-                发布 {coverage.release.code} · v{coverage.release.version} · {coverage.release.channel} /{' '}
+                发布 {coverage.release.code} · v{coverage.release.version} · {channelLabel(coverage.release.channel)} /{' '}
                 {coverage.release.platform}
               </p>
             </div>
@@ -241,7 +248,7 @@ function CoverageBody({ coverage }: { coverage: CoveragePayload }) {
                             <div className="up-chips">
                               <Badge tone={meta.tone}>{meta.label}</Badge>
                               <Badge tone={device.presence === 'online' ? 'success' : 'warning'}>
-                                {device.presence === 'online' ? '在线' : device.presence}
+                                {presenceStatus(device.presence).label}
                               </Badge>
                             </div>
                           </td>
@@ -267,7 +274,7 @@ function CoverageBody({ coverage }: { coverage: CoveragePayload }) {
               <h3>通道分布</h3>
             </div>
             <div className="up-card-body">
-              <Dist rows={coverage.channels.map((item) => ({ label: item.channel, value: item.devices }))} />
+              <Dist rows={coverage.channels.map((item) => ({ label: channelLabel(item.channel), value: item.devices }))} />
             </div>
           </section>
 

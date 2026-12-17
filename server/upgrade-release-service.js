@@ -137,25 +137,132 @@ export function releaseView(row) {
   };
 }
 
-export function releaseDetail(id) {
+export function releaseDetail(id, { permissions = [] } = {}) {
   const row = releaseRow(id);
   if (!row) throw fail(404, 'RELEASE_NOT_FOUND', '发布单不存在');
   const view = releaseView(row);
   const pointer = activePointerOf(row.softwareId, row.channel, row.platform);
+  const pendingNode = row.approvalInstanceId
+    ? db
+        .prepare(
+          `SELECT id, stepKey, sequence, label, reviewers, status FROM approvalNodes
+           WHERE instanceId = ? AND status = 'pending' ORDER BY sequence LIMIT 1`
+        )
+        .get(row.approvalInstanceId)
+    : null;
   return {
     release: view,
+    capabilities: releaseCapabilities(row, permissions),
     channelPointer: pointer ? channelPointerView(pointer) : null,
     approval: row.approvalInstanceId
       ? db.prepare('SELECT * FROM approvalInstances WHERE id = ?').get(row.approvalInstanceId) || null
       : null,
+    approvalNode: pendingNode
+      ? {
+          id: pendingNode.id,
+          stepKey: pendingNode.stepKey,
+          sequence: pendingNode.sequence,
+          label: pendingNode.label || pendingNode.stepKey,
+          reviewers: parseJson(pendingNode.reviewers, []),
+          status: pendingNode.status
+        }
+      : null,
     gatePreview:
       EDITABLE_STATUSES.includes(row.status) || row.status === 'approved'
         ? evaluateUpgradeGate(row, {
-            permissions: [],
+            permissions,
             override: parseJson(row.projectGate, {}).override?.applied === true,
             reason: parseJson(row.projectGate, {}).override?.reason || ''
           })
         : null
+  };
+}
+
+/** 按状态与开关给出可执行动作；前端仍需叠加权限码与会话开关 */
+export function releaseCapabilities(row, permissions = []) {
+  const releaseOn = p5Flag('release');
+  const rollbackOn = p5Flag('rollback');
+  const status = row?.status || '';
+  const label = RELEASE_STATUS_LABEL[status] || status;
+  const reasons = {};
+  const allowed = {
+    submit: releaseOn && EDITABLE_STATUSES.includes(status),
+    withdraw: releaseOn && ['pending_approval', 'approved'].includes(status),
+    deploy: releaseOn && status === 'approved',
+    pause: releaseOn && status === 'deploying',
+    resume: releaseOn && status === 'paused',
+    rollout: releaseOn && status === 'deploying',
+    rollback: releaseOn && rollbackOn && ['deploying', 'paused'].includes(status)
+  };
+  if (!releaseOn) {
+    for (const key of Object.keys(allowed)) reasons[key] = '发布功能已关闭（PMS_P5_RELEASE=0）';
+    return { ...allowed, reasons };
+  }
+  if (!allowed.submit) reasons.submit = `当前状态「${label}」不能提交审批`;
+  if (!allowed.withdraw) reasons.withdraw = `当前状态「${label}」不能撤回`;
+  if (!allowed.deploy) reasons.deploy = `当前状态「${label}」不能部署`;
+  if (!allowed.pause) reasons.pause = `当前状态「${label}」不能暂停`;
+  if (!allowed.resume) reasons.resume = `当前状态「${label}」不能恢复`;
+  if (!allowed.rollout) {
+    reasons.rollout =
+      status === 'paused' ? '暂停中不能放量，请先恢复灰度' : `当前状态「${label}」不能放量`;
+  }
+  if (!rollbackOn) reasons.rollback = '回滚功能已关闭（PMS_P5_ROLLBACK=0）';
+  else if (!allowed.rollback) {
+    reasons.rollback =
+      status === 'completed'
+        ? '已完成的发布不能回滚；如需降级请在部署中的发布上操作'
+        : `当前状态「${label}」不能回滚`;
+  }
+  return { ...allowed, reasons };
+}
+
+/** P5c：发布表单提交前的门禁预检（只读，不落库） */
+export function preflightRelease(body = {}, { permissions = [] } = {}) {
+  assertReleaseEnabled();
+  const software = softwareOf(body.softwareId);
+  if (software.status === 'retired') {
+    throw fail(409, 'SOFTWARE_RETIRED', '软件已停用，不能创建发布单');
+  }
+  const version = versionOf(software.id, body.versionId);
+  if (!['approved', 'released'].includes(version.status)) {
+    throw fail(409, 'VERSION_NOT_APPROVED', `版本处于「${version.status}」，需评审通过后才能发布`);
+  }
+  const artifact = artifactOf(body.artifactId);
+  if (Number(artifact.versionId) !== Number(version.id)) {
+    throw fail(409, 'ARTIFACT_MISMATCH', '制品不属于该版本');
+  }
+  if (artifact.status !== 'ready') {
+    throw fail(409, 'ARTIFACT_NOT_READY', `制品状态为 ${artifact.status}，不能发布`);
+  }
+  const platform = String(body.platform || artifact.platform);
+  if (platform !== artifact.platform) {
+    throw fail(400, 'PLATFORM_INVALID', '平台必须与制品平台一致');
+  }
+  const channel = assertChannel(String(body.channel || 'stable'));
+  const projectId =
+    body.projectId === null || body.projectId === undefined
+      ? version.projectId || null
+      : Number(body.projectId) || null;
+  const gate = evaluateUpgradeGate(
+    { softwareId: software.id, versionId: version.id, artifactId: artifact.id, platform, channel, projectId },
+    {
+      permissions,
+      override: body.override === true,
+      reason: String(body.reason || body.overrideReason || '')
+    }
+  );
+  return {
+    gate,
+    projectId,
+    version: { id: version.id, version: version.version, status: version.status },
+    artifact: {
+      id: artifact.id,
+      fileName: artifact.fileName,
+      platform: artifact.platform,
+      status: artifact.status,
+      signed: Boolean(artifact.signature)
+    }
   };
 }
 
@@ -1015,7 +1122,7 @@ export function withdrawRelease(id, body, context) {
 /** 回滚：默认回上一个已完成/灰度过的发布；目标需曾审批通过（Q2=A） */
 export function rollbackRelease(id, body, context) {
   assertReleaseEnabled();
-  if (!p5Flag('rollback')) throw fail(403, 'UPGRADE_FORBIDDEN', '回滚功能已关闭');
+  if (!p5Flag('rollback')) throw fail(404, 'ROLLBACK_DISABLED', '回滚功能已关闭（PMS_P5_ROLLBACK=0）');
   const row = releaseRow(id);
   if (!row) throw fail(404, 'RELEASE_NOT_FOUND', '发布单不存在');
   if (!['deploying', 'paused'].includes(row.status)) {

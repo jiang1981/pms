@@ -156,8 +156,20 @@ export interface ReleaseListPayload {
   size: number;
 }
 
+export interface ReleaseCapabilities {
+  submit: boolean;
+  withdraw: boolean;
+  deploy: boolean;
+  pause: boolean;
+  resume: boolean;
+  rollout: boolean;
+  rollback: boolean;
+  reasons: Partial<Record<'submit' | 'withdraw' | 'deploy' | 'pause' | 'resume' | 'rollout' | 'rollback', string>>;
+}
+
 export interface ReleaseDetailPayload {
   release: UpgradeRelease;
+  capabilities?: ReleaseCapabilities;
   channelPointer: {
     id: number;
     softwareId: number;
@@ -175,6 +187,14 @@ export interface ReleaseDetailPayload {
     initiator: string;
     finishedBy: string;
     [key: string]: unknown;
+  } | null;
+  approvalNode?: {
+    id: number;
+    stepKey: string;
+    sequence: number;
+    label: string;
+    reviewers: string[];
+    status: string;
   } | null;
   gatePreview: UpgradeGate | null;
 }

@@ -144,6 +144,26 @@
   vertical-align: middle;
 }
 
+/* 窄屏操作列吸附，避免横向滚动后找不到按钮 */
+.up-table-wrap table .up-actions-col {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: -6px 0 8px -8px rgb(0 0 0 / 0.35);
+}
+
+.up-table-wrap table tbody tr:hover .up-actions-col {
+  background: var(--surface-soft);
+}
+
+.up-scroll-hint {
+  display: none;
+  margin: 0 0 8px;
+  font-size: var(--text-meta);
+  color: var(--ink-500);
+}
+
 .up-code {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--text-meta);
@@ -537,6 +557,9 @@
   }
   .up-table-wrap table {
     min-width: 640px;
+  }
+  .up-scroll-hint {
+    display: block;
   }
 }
 

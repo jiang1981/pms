@@ -16,13 +16,19 @@ import {
   ShieldCheck,
   Undo2
 } from 'lucide-react';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { formatDateTime } from '../lib/format';
 import {
+  approvalStatusLabel,
+  artifactStatusLabel,
+  channelLabel,
   formatBytes,
+  friendlyError,
   gateIssueText,
+  pointerStatusLabel,
+  projectStatusLabel,
   releaseStatus,
   shortSha,
   strategyLabel,
@@ -92,7 +98,7 @@ export default function UpgradeReleaseDetail() {
         <Link to="/upgrade/releases" className="back-link">
           <ArrowLeft size={14} /> 返回升级发布
         </Link>
-        <ErrorBlock message={error || '发布单不存在'} onRetry={reload} />
+        <ErrorBlock message={error ? friendlyError(error) : '发布单不存在'} onRetry={reload} />
       </div>
     );
   }
@@ -102,6 +108,28 @@ export default function UpgradeReleaseDetail() {
   const canRelease = can('upgrade:release');
   const canRollback = can('upgrade:rollback');
   const editable = ['draft', 'rejected', 'withdrawn'].includes(release.status);
+  const flags = {
+    release: features?.upgradeRelease !== false,
+    rollback: features?.upgradeRollback !== false,
+    range: features?.upgradeRange !== false
+  };
+  // 服务端 capabilities 优先；旧响应按状态兜底
+  const fallbackCaps = {
+    submit: editable,
+    withdraw: ['pending_approval', 'approved'].includes(release.status),
+    deploy: release.status === 'approved',
+    pause: release.status === 'deploying',
+    resume: release.status === 'paused',
+    rollout: release.status === 'deploying',
+    rollback: ['deploying', 'paused'].includes(release.status)
+  };
+  const caps = data.capabilities;
+  const allow = (key: keyof typeof fallbackCaps) =>
+    flags.release && (caps ? caps[key] !== false : fallbackCaps[key]) && (key !== 'rollback' || flags.rollback);
+  const reasonOf = (key: keyof typeof fallbackCaps) => {
+    if (key === 'rollback' && !flags.rollback) return '回滚功能已关闭（PMS_P5_ROLLBACK=0）';
+    return caps?.reasons?.[key] || '';
+  };
 
   const closeAction = () => {
     if (busy) return;
@@ -130,7 +158,7 @@ export default function UpgradeReleaseDetail() {
         toast('发布已进入灰度');
       } else if (action === 'rollout') {
         await api.rolloutUpgradeRelease(release.id, {
-          rolloutPercent: rolloutDraft,
+          percent: rolloutDraft,
           reason: reason.trim() || undefined
         });
         toast(`灰度比例已调整为 ${rolloutDraft}%`);
@@ -159,7 +187,9 @@ export default function UpgradeReleaseDetail() {
       setRollbackTarget('');
       reload();
     } catch (requestError) {
-      toast((requestError as ApiError).message || '操作失败');
+      toast(friendlyError(requestError) || '操作失败');
+      // 失败时不显示未生效的草稿比例，回到服务端当前值
+      if (action === 'rollout') setRolloutDraft(release.rolloutPercent);
     } finally {
       setBusy(false);
     }
@@ -182,7 +212,7 @@ export default function UpgradeReleaseDetail() {
     rollout: `灰度比例从 ${release.rolloutPercent}% 调整为 ${rolloutDraft}%；只影响后续 check 的设备，不会撤回已升级设备。`,
     pause: '暂停后设备 check 不再返回新部署，已下载的设备仍会完成安装；恢复后继续放量。',
     resume: `恢复后继续按 ${release.rolloutPercent}% 灰度放量，设备下次 check 会重新拿到部署。`,
-    rollback: '将基于目标版本的已审批制品创建回滚发布，并把通道指针指回目标版本；需要重新走审批。'
+    rollback: '回滚目标必须已审批通过：系统会基于目标版本的已审批制品直接创建回滚发布并切换通道指针，不再重复审批；设备下次 check 会收到降级包。'
   };
 
   return (
@@ -200,7 +230,7 @@ export default function UpgradeReleaseDetail() {
         title={`${release.softwareName} · v${release.version}`}
         description={
           <span>
-            {release.channel} / {release.platform} · {strategyLabel(release.strategy)} · 灰度 {release.rolloutPercent}%
+            {channelLabel(release.channel)} / {release.platform} · {strategyLabel(release.strategy)} · 灰度 {release.rolloutPercent}%
             {release.statusReason ? ` · ${release.statusReason}` : ''}
           </span>
         }
@@ -212,38 +242,43 @@ export default function UpgradeReleaseDetail() {
                 覆盖看板
               </Link>
             </Button>
-            {editable && canRelease && (
+            {canRelease && allow('submit') && (
               <Button variant="primary" onClick={() => setAction('submit')}>
                 <Send size={15} />
                 提交审批
               </Button>
             )}
-            {release.status === 'pending_approval' && canRelease && (
+            {canRelease && allow('withdraw') && (
               <Button variant="danger-ghost" onClick={() => setAction('withdraw')}>
                 <Undo2 size={15} />
                 撤回
               </Button>
             )}
-            {release.status === 'approved' && canRelease && (
+            {canRelease && allow('deploy') && (
               <Button variant="primary" onClick={() => setAction('deploy')}>
                 <Rocket size={15} />
                 部署
               </Button>
             )}
-            {release.status === 'deploying' && canRelease && (
+            {canRelease && allow('pause') && (
               <Button variant="secondary" onClick={() => setAction('pause')}>
                 <Pause size={15} />
                 暂停
               </Button>
             )}
-            {release.status === 'paused' && canRelease && (
+            {canRelease && allow('resume') && (
               <Button variant="primary" onClick={() => setAction('resume')}>
                 <Play size={15} />
                 恢复
               </Button>
             )}
-            {['deploying', 'paused', 'completed'].includes(release.status) && canRollback && (
-              <Button variant="danger-ghost" onClick={() => setAction('rollback')}>
+            {canRollback && flags.rollback && (
+              <Button
+                variant="danger-ghost"
+                disabled={!allow('rollback')}
+                title={reasonOf('rollback') || '创建回滚发布'}
+                onClick={() => allow('rollback') && setAction('rollback')}
+              >
                 <RotateCcw size={15} />
                 回滚
               </Button>
@@ -284,7 +319,7 @@ export default function UpgradeReleaseDetail() {
                   </Badge>
                 </dd>
                 <dt>通道 / 平台</dt>
-                <dd>{release.channel} / {release.platform}</dd>
+                <dd>{channelLabel(release.channel)} / {release.platform}</dd>
                 <dt>灰度策略</dt>
                 <dd>
                   {strategyLabel(release.strategy)} · 当前 {release.rolloutPercent}% · 审批上限 {release.approvedMaxPercent}%
@@ -341,7 +376,7 @@ export default function UpgradeReleaseDetail() {
                   label="项目完成"
                   text={
                     gate?.project || release.projectId
-                      ? `${release.projectCode || gate?.project?.code || ''} · ${release.projectName || gate?.project?.name || ''}（${release.projectStatus || gate?.project?.status || '未知'}）`
+                      ? `${release.projectCode || gate?.project?.code || ''} · ${release.projectName || gate?.project?.name || ''}（${projectStatusLabel(release.projectStatus || gate?.project?.status || '')}）`
                       : '未关联项目，按版本级门禁放行'
                   }
                 />
@@ -428,7 +463,7 @@ export default function UpgradeReleaseDetail() {
             <div className="up-card-head">
               <h2>审批流</h2>
               <span className="sub">
-                {approvalStatus || '未提交'} · 有效期至{' '}
+                {approvalStatusLabel(approvalStatus)} · 有效期至{' '}
                 {release.approvalExpiresAt ? formatDateTime(release.approvalExpiresAt) : '—'}
               </span>
             </div>
@@ -440,15 +475,25 @@ export default function UpgradeReleaseDetail() {
                   text={
                     approvalStatus === 'approved'
                       ? '审批已通过，通道与灰度上限已冻结'
-                      : approvalStatus === 'pending'
-                        ? `等待节点 ${data.approval?.currentStepKey || '处理'}`
-                        : '尚未发起 upgradePublish 审批'
+                      : approvalStatus === 'running'
+                        ? `审批中 · 当前节点「${data.approvalNode?.label || data.approval?.currentStepKey || '处理'}」${
+                            data.approvalNode?.reviewers?.length
+                              ? ` · 审批人 ${data.approvalNode.reviewers.join('、')}`
+                              : ''
+                          }`
+                        : release.approvalInstanceId
+                          ? `实例${approvalStatusLabel(approvalStatus)}`
+                          : '尚未发起 upgradePublish 审批'
                   }
                 />
                 <GateLine
                   tone={release.approvalInstanceId ? 'info' : 'neutral'}
                   label="审批实例"
-                  text={release.approvalInstanceId ? `#${release.approvalInstanceId}` : '—'}
+                  text={
+                    release.approvalInstanceId
+                      ? `#${release.approvalInstanceId}${data.approval?.initiator ? ` · 发起人 ${data.approval.initiator}` : ''}`
+                      : '—'
+                  }
                 />
               </div>
             </div>
@@ -473,7 +518,7 @@ export default function UpgradeReleaseDetail() {
                   <dt>签名</dt>
                   <dd>{release.artifact.signature ? `已签名（${release.artifact.signatureAlgo}）` : '未签名'}</dd>
                   <dt>状态</dt>
-                  <dd>{release.artifact.status}</dd>
+                  <dd>{artifactStatusLabel(release.artifact.status)}</dd>
                 </dl>
               ) : (
                 <p className="up-muted">该发布未绑定制品，无法部署。</p>
@@ -496,22 +541,31 @@ export default function UpgradeReleaseDetail() {
               <div className="up-meter" data-tone={rolloutDraft >= release.approvedMaxPercent ? 'warning' : undefined}>
                 <span style={{ width: `${Math.min(100, rolloutDraft)}%` }} />
               </div>
-              <input
-                type="range"
-                className="up-range mt-[12px]"
-                min={release.rolloutPercent}
-                max={Math.max(release.rolloutPercent, release.approvedMaxPercent)}
-                value={rolloutDraft}
-                disabled={!['deploying', 'paused'].includes(release.status) || !canRelease}
-                onChange={(event) => setRolloutDraft(Number(event.target.value))}
-              />
+              {flags.range ? (
+                <input
+                  type="range"
+                  className="up-range mt-[12px]"
+                  min={release.rolloutPercent}
+                  max={Math.max(release.rolloutPercent, release.approvedMaxPercent)}
+                  value={rolloutDraft}
+                  disabled={!allow('rollout') || !canRelease}
+                  onChange={(event) => setRolloutDraft(Number(event.target.value))}
+                />
+              ) : (
+                <p className="up-muted mt-[12px]">连续滑块已关闭（PMS_P5_RANGE=0），仅支持预设值。</p>
+              )}
               <div className="up-presets mt-[10px]">
                 {[5, 25, 50, 100].map((preset) => (
                   <Button
                     key={preset}
                     variant="secondary"
                     size="sm"
-                    disabled={preset < release.rolloutPercent || preset > release.approvedMaxPercent || !canRelease}
+                    disabled={
+                      preset < release.rolloutPercent ||
+                      preset > release.approvedMaxPercent ||
+                      !canRelease ||
+                      !allow('rollout')
+                    }
                     onClick={() => setRolloutDraft(preset)}
                   >
                     {preset}%
@@ -521,16 +575,17 @@ export default function UpgradeReleaseDetail() {
               <Button
                 variant="primary"
                 className="mt-[10px] w-full"
-                disabled={
-                  !canRelease ||
-                  !['deploying', 'paused'].includes(release.status) ||
-                  rolloutDraft === release.rolloutPercent
-                }
-                onClick={() => setAction('rollout')}
+                disabled={!canRelease || !allow('rollout') || rolloutDraft === release.rolloutPercent}
+                title={reasonOf('rollout') || '应用灰度比例'}
+                onClick={() => allow('rollout') && setAction('rollout')}
               >
                 应用灰度比例
               </Button>
-              <p className="up-muted mt-[8px]">只增不减；不能超过审批上限；暂停时也可调整，恢复后生效。</p>
+              {reasonOf('rollout') ? (
+                <p className="up-muted mt-[8px]">{reasonOf('rollout')}</p>
+              ) : (
+                <p className="up-muted mt-[8px]">只增不减；不能超过审批上限；调整后立即影响后续 check 的设备。</p>
+              )}
             </div>
           </section>
 
@@ -542,13 +597,13 @@ export default function UpgradeReleaseDetail() {
               {data.channelPointer ? (
                 <dl className="up-kv">
                   <dt>通道</dt>
-                  <dd>{data.channelPointer.channel}</dd>
+                  <dd>{channelLabel(data.channelPointer.channel)}</dd>
                   <dt>平台</dt>
                   <dd>{data.channelPointer.platform}</dd>
                   <dt>指向</dt>
                   <dd>#{data.channelPointer.releaseId} · v{data.channelPointer.version}</dd>
                   <dt>状态</dt>
-                  <dd>{data.channelPointer.status}</dd>
+                  <dd>{pointerStatusLabel(data.channelPointer.status)}</dd>
                   <dt>更新</dt>
                   <dd>{formatDateTime(data.channelPointer.updatedAt)}</dd>
                 </dl>
@@ -567,7 +622,7 @@ export default function UpgradeReleaseDetail() {
                 <Clock3 size={13} /> 所有操作都会写审计与升级事件。
               </p>
               <p className="inline-flex items-center gap-[6px]">
-                <History size={13} /> 回滚不会删除原发布，会生成新的回滚发布并重新审批。
+                <History size={13} /> 回滚基于已审批目标制品直接生成回滚发布并切换通道指针，不再重复审批。
               </p>
               <Link to={`/upgrade/coverage?release=${release.id}`} className="inline-flex items-center gap-[5px] text-[var(--accent-700)] no-underline">
                 <BarChart3 size={13} /> 查看覆盖与设备明细
@@ -602,6 +657,7 @@ export default function UpgradeReleaseDetail() {
         loading={busy}
         confirmDisabled={
           (action === 'rollback' && !rollbackTarget) ||
+          ((action === 'pause' || action === 'withdraw') && reason.trim().length < 2) ||
           (action === 'deploy' &&
             Boolean(gate?.errors.length) &&
             (!override || overrideReason.trim().length < 5))
@@ -676,13 +732,32 @@ export default function UpgradeReleaseDetail() {
           </div>
         )}
         {(action === 'pause' || action === 'withdraw' || action === 'submit') && (
-          <FormField label={action === 'pause' ? '暂停原因（可选）' : '说明（可选）'}>
+          <FormField
+            label={
+              action === 'pause'
+                ? '暂停原因（必填，至少 2 个字）'
+                : action === 'withdraw'
+                  ? '撤回原因（必填，至少 2 个字）'
+                  : '说明（可选）'
+            }
+          >
             <textarea
               className="min-h-[60px] w-full rounded-[9px] border border-[var(--field-line)] bg-[var(--field-bg)] px-[11px] py-[8px] text-[12px]"
               value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="会写入发布状态与审计"
+              onChange={(event) => {
+                setReason(event.target.value);
+              }}
+              placeholder={
+                action === 'pause'
+                  ? '说明暂停原因，会写入发布状态与审计'
+                  : action === 'withdraw'
+                    ? '说明撤回原因，会退回草稿并撤回审批'
+                    : '会写入审批说明（可选）'
+              }
             />
+            {(action === 'pause' || action === 'withdraw') && reason.trim().length < 2 && (
+              <p className="up-muted mt-[6px]">请至少填写 2 个字的原因，提交按钮才会可用。</p>
+            )}
           </FormField>
         )}
       </ConfirmDialog>

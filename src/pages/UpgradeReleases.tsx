@@ -5,7 +5,16 @@ import { api, ApiError } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../lib/session';
 import { formatDateTime } from '../lib/format';
-import { CHANNEL_OPTIONS, PLATFORM_OPTIONS, percent, releaseStatus, strategyLabel } from '../lib/upgrade';
+import {
+  approvalStatusLabel,
+  channelLabel,
+  CHANNEL_OPTIONS,
+  friendlyError,
+  PLATFORM_OPTIONS,
+  percent,
+  releaseStatus,
+  strategyLabel
+} from '../lib/upgrade';
 import type { CoveragePayload, UpgradeRelease } from '../lib/upgrade-types';
 import { PageHeader, EmptyState, ErrorBlock, LoadingBlock } from '../components/ui';
 import { Button } from '../components/ui/button';
@@ -117,7 +126,7 @@ export default function UpgradeReleases() {
       />
 
       <div className="up-count-grid mb-[12px]">
-        {STATUS_TABS.slice(0, 6).map((tab) => (
+        {STATUS_TABS.map((tab) => (
           <button
             key={tab.value}
             type="button"
@@ -170,7 +179,7 @@ export default function UpgradeReleases() {
         {loading && !data ? (
           <LoadingBlock label="正在加载发布单…" />
         ) : error ? (
-          <ErrorBlock message={error} onRetry={reload} />
+          <ErrorBlock message={friendlyError(error)} onRetry={reload} />
         ) : !releases.length ? (
           <EmptyState
             title="还没有升级发布"
@@ -186,6 +195,7 @@ export default function UpgradeReleases() {
           />
         ) : (
           <>
+            <p className="up-scroll-hint">表格可左右滑动，操作列固定在右侧。</p>
             <div className="up-table-wrap">
               <table className="table">
                 <thead>
@@ -198,7 +208,7 @@ export default function UpgradeReleases() {
                     <th>审批</th>
                     <th>覆盖概览</th>
                     <th>创建</th>
-                    <th />
+                    <th className="up-actions-col" />
                   </tr>
                 </thead>
                 <tbody>
@@ -223,7 +233,7 @@ export default function UpgradeReleases() {
                         </td>
                         <td>
                           <div className="up-title-cell">
-                            <span>{release.channel}</span>
+                            <span>{channelLabel(release.channel)}</span>
                             <span>{release.platform}</span>
                           </div>
                         </td>
@@ -238,7 +248,7 @@ export default function UpgradeReleases() {
                         </td>
                         <td>
                           <div className="up-title-cell">
-                            <span>{release.approvalStatus || String(release.approvalSnapshot?.status || '—')}</span>
+                            <span>{approvalStatusLabel(release.approvalStatus || String(release.approvalSnapshot?.status || ''))}</span>
                             <span>{release.approvalExpiresAt ? `有效至 ${release.approvalExpiresAt.slice(0, 10)}` : ''}</span>
                           </div>
                         </td>
@@ -261,7 +271,7 @@ export default function UpgradeReleases() {
                             <span>{formatDateTime(release.createdAt)}</span>
                           </div>
                         </td>
-                        <td>
+                        <td className="up-actions-col">
                           <div className="up-row-actions">
                             <Button asChild variant="ghost" size="sm">
                               <Link to={`/upgrade/releases/${release.id}`}>详情</Link>
