@@ -1,0 +1,542 @@
+[
+  {
+    "id": "A-01",
+    "area": "目录",
+    "title": "36 工具总数（26 基础 + 10 工作区）",
+    "steps": [
+      "tools/list"
+    ],
+    "expected": "36 个且含 10 个工作区工具",
+    "actual": "n=36; 缺=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-02",
+    "area": "目录",
+    "title": "工作区写/读注解",
+    "steps": [
+      "annotations.readOnlyHint"
+    ],
+    "expected": "写 5（create/clone/destroy/write/submit）+ 读 5",
+    "actual": "写=clone_repo,create_workspace,destroy_workspace,submit_design,write_file",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-03",
+    "area": "开关",
+    "title": "会话身份不能调用工作区（仅令牌）",
+    "steps": [
+      "Cookie 会话 POST /api/workspaces"
+    ],
+    "expected": "401 WORKSPACE_TOKEN_REQUIRED",
+    "actual": "401 WORKSPACE_TOKEN_REQUIRED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "A-04",
+    "area": "权限",
+    "title": "无 workspace 权限角色拒绝",
+    "steps": [
+      "苏禾（guest）申请 workspace:read / 调工具"
+    ],
+    "expected": "令牌签发 403 SCOPE_FORBIDDEN；工具调用 scope 拒绝",
+    "actual": "sign=403 SCOPE_FORBIDDEN; tool=MCP_SCOPE_DENIED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-01",
+    "area": "主链路",
+    "title": "list_repositories 只返回 allowlist",
+    "steps": [
+      "无参"
+    ],
+    "expected": "仅 demo（blocked/nomirror 暴露但 blocked 禁用）",
+    "actual": "keys=demo,nomirror",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-02",
+    "area": "主链路",
+    "title": "create_workspace 建目录 0700 与 TTL 60",
+    "steps": [
+      "创建 job"
+    ],
+    "expected": "201-ish；queued；remaining>55m；目录 0700",
+    "actual": "id=00MXRCOMI5E0E669FF30EF776F status=queued remain=3600 mode=700",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-03",
+    "area": "配额",
+    "title": "每用户 1 个工作区",
+    "steps": [
+      "同一用户再建"
+    ],
+    "expected": "429 拒绝（契约业务码 WORKSPACE_CAPACITY）",
+    "actual": "MCP_RATE_LIMITED http=429 upstream=每个用户同时只能有 1 个活跃工作区，请先销毁旧任务",
+    "status": "PASS",
+    "note": "偏差：业务码 WORKSPACE_CAPACITY 被折叠为 MCP_RATE_LIMITED"
+  },
+  {
+    "id": "B-04",
+    "area": "主链路",
+    "title": "clone_repo 浅克隆固定分支",
+    "steps": [
+      "clone main"
+    ],
+    "expected": "ready；commit=main HEAD；shallow 且 rev-list=1",
+    "actual": "ok=true status=ready commit=dad8ca0b want=dad8ca0b shallow=true count=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-05",
+    "area": "主链路",
+    "title": "list_files 过滤 .git/二进制/符号链接",
+    "steps": [
+      "depth=3"
+    ],
+    "expected": "含 README.md/src/app.ts；不含 .git/logo.png/link-out.txt",
+    "actual": "ok=true hasReadme=true hasGit=false hasPng=false hasLink=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-06",
+    "area": "主链路",
+    "title": "search_code 字面检索",
+    "steps": [
+      "query=needle-42"
+    ],
+    "expected": "命中 src/app.ts 第 1 行",
+    "actual": "ok=true total=1 first=repo/src/app.ts:1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-07",
+    "area": "主链路",
+    "title": "read_file 读取文本",
+    "steps": [
+      "repo/README.md"
+    ],
+    "expected": "ok，内容含 Demo Repo",
+    "actual": "ok=true len=26",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-08",
+    "area": "主链路",
+    "title": "write_file 仅 design/ 且记录 SHA",
+    "steps": [
+      "design/design.md"
+    ],
+    "expected": "ok；磁盘内容一致；write 事件",
+    "actual": "ok=true sha=y",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-09",
+    "area": "主链路",
+    "title": "submit_design 只出需求草稿附件",
+    "steps": [
+      "submit design/design.md"
+    ],
+    "expected": "ok；需求仍 draft；备注+附件各≥1；评审 0；SHA 一致",
+    "actual": "ok=true reqStatus=draft notes=1 attach=1 review=0 artifact=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B-11",
+    "area": "错误码",
+    "title": "业务错误码透传到 MCP 层",
+    "steps": [
+      "容量不足时观察 error.businessCode"
+    ],
+    "expected": "businessCode 应为 WORKSPACE_CAPACITY",
+    "actual": "code=MCP_RATE_LIMITED businessCode=RATE_LIMITED upstream=每个用户同时只能有 1 个活跃工作区，请先销毁旧任务",
+    "status": "FAIL",
+    "note": "偏差：429 统一映射 RATE_LIMITED，WORKSPACE_CAPACITY 丢失"
+  },
+  {
+    "id": "B-10",
+    "area": "主链路",
+    "title": "destroy_workspace 删除目录并审计",
+    "steps": [
+      "销毁"
+    ],
+    "expected": "ok；目录不存在；status=destroyed；审计≥2",
+    "actual": "ok=true gone=true status=destroyed audit=4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-01",
+    "area": "越权",
+    "title": "他人工作区 404",
+    "steps": [
+      "顾行 get 陈晨 job"
+    ],
+    "expected": "404（契约码 WORKSPACE_NOT_FOUND）",
+    "actual": "MCP_NOT_FOUND http=404",
+    "status": "PASS",
+    "note": "偏差：404 业务码折叠为 MCP_NOT_FOUND"
+  },
+  {
+    "id": "C-02",
+    "area": "越权",
+    "title": "绝对路径拒绝",
+    "steps": [
+      "/etc/passwd"
+    ],
+    "expected": "403（契约 PATH_ESCAPE）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-03",
+    "area": "越权",
+    "title": ".. 穿越拒绝",
+    "steps": [
+      "repo/../../etc/passwd"
+    ],
+    "expected": "403（契约 PATH_ESCAPE）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-04",
+    "area": "越权",
+    "title": ".git 目录拒绝",
+    "steps": [
+      "repo/.git/config"
+    ],
+    "expected": "403（契约 PATH_ESCAPE）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-05",
+    "area": "越权",
+    "title": "密钥/凭据文件名拒绝",
+    "steps": [
+      ".env / id_rsa"
+    ],
+    "expected": "双 403（契约 PATH_ESCAPE）",
+    "actual": "403/403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-06",
+    "area": "越权",
+    "title": "符号链接拒绝",
+    "steps": [
+      "repo/link-out.txt"
+    ],
+    "expected": "403/404 拒绝",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-07",
+    "area": "越权",
+    "title": "二进制拒绝",
+    "steps": [
+      "repo/logo.png"
+    ],
+    "expected": "415（契约 BINARY_FILE）",
+    "actual": "MCP_INTERNAL_ERROR http=415",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-08",
+    "area": "越权",
+    "title": "超过 1MB 读取拒绝",
+    "steps": [
+      "repo/big.txt 1.2MB"
+    ],
+    "expected": "413（契约 FILE_TOO_LARGE）",
+    "actual": "MCP_VALIDATION_ERROR http=413",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-09",
+    "area": "越权",
+    "title": "写代码目录拒绝",
+    "steps": [
+      "write repo/src/app.ts"
+    ],
+    "expected": "403（契约 PATH_ESCAPE）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "C-10",
+    "area": "类型",
+    "title": "写非允许扩展名拒绝",
+    "steps": [
+      "design/a.exe"
+    ],
+    "expected": "415（契约 UNSUPPORTED_FILE_TYPE）",
+    "actual": "MCP_INTERNAL_ERROR http=415",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-01",
+    "area": "门禁",
+    "title": "仓库不在 allowlist 拒绝",
+    "steps": [
+      "repoKey=blocked（disabled）"
+    ],
+    "expected": "403（契约业务码 REPO_NOT_ALLOWED）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": "偏差：403 业务码被折叠为 MCP_SCOPE_DENIED"
+  },
+  {
+    "id": "D-02",
+    "area": "门禁",
+    "title": "分支不在 allowlist 拒绝",
+    "steps": [
+      "branch=release"
+    ],
+    "expected": "400（契约业务码 BRANCH_NOT_ALLOWED）",
+    "actual": "MCP_VALIDATION_ERROR http=400",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-03",
+    "area": "门禁",
+    "title": "浅克隆、无子模块/LFS、hooks 关闭",
+    "steps": [
+      "检查 repo/.git"
+    ],
+    "expected": "shallow=true；无 .gitmodules；无 LFS；hooksPath=/dev/null",
+    "actual": "shallow=true noSub=true lfs=true hooks=/dev/null",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "D-04",
+    "area": "门禁",
+    "title": "镜像缺失失败且不连远端",
+    "steps": [
+      "repoKey=nomirror"
+    ],
+    "expected": "create ok；clone 拒绝；job 未进入 ready",
+    "actual": "create=true clone=MCP_SCOPE_DENIED job=queued/",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-01",
+    "area": "配额",
+    "title": "全局 4 个工作区上限",
+    "steps": [
+      "4 用户各建 1 个后罗川再建"
+    ],
+    "expected": "前 4 成功；第 5 个 429 拒绝",
+    "actual": "ids=4 overflow=MCP_RATE_LIMITED http=429",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-02",
+    "area": "配额",
+    "title": "文件数配额超限拒绝",
+    "steps": [
+      "MAX_FILES=2 克隆 5 文件仓库"
+    ],
+    "expected": "clone 413 WORKSPACE_QUOTA_EXCEEDED 或 job failed/quota",
+    "actual": "clone=MCP_VALIDATION_ERROR status=quota_exceeded/WORKSPACE_QUOTA_EXCEEDED audit=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-03",
+    "area": "TTL",
+    "title": "TTL 到期强制销毁",
+    "steps": [
+      "把 expiresAt 改为过期，等扫描"
+    ],
+    "expected": "status=expired；目录删除；审计 workspace_expired",
+    "actual": "status=expired gone=true audit=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-04",
+    "area": "恢复",
+    "title": "重启对账：目录缺失标记失败",
+    "steps": [
+      "删目录后重启"
+    ],
+    "expected": "status=failed；errorCode=WORKSPACE_MISSING；审计",
+    "actual": "status=failed code=WORKSPACE_MISSING audit=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "E-05",
+    "area": "恢复",
+    "title": "孤儿目录清理",
+    "steps": [
+      "建 2 小时前孤儿目录后重启"
+    ],
+    "expected": "目录删除；审计 workspace_orphan_cleanup",
+    "actual": "gone=true audit=1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-01",
+    "area": "产物",
+    "title": "空 artifactPaths 拒绝",
+    "steps": [
+      "artifactPaths=[]"
+    ],
+    "expected": "拒绝（400）",
+    "actual": " isError=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-02",
+    "area": "产物",
+    "title": "产物只能来自 design/",
+    "steps": [
+      "artifactPaths=repo/README.md"
+    ],
+    "expected": "403（契约 PATH_ESCAPE）",
+    "actual": "MCP_SCOPE_DENIED http=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-03",
+    "area": "产物",
+    "title": "单任务最多 10 个产物",
+    "steps": [
+      "提交 11 个"
+    ],
+    "expected": "拒绝（schema max 10 / 413）",
+    "actual": " isError=true http=undefined",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-04",
+    "area": "产物",
+    "title": "单文件 1MB 上限",
+    "steps": [
+      "写入 1MB+10B"
+    ],
+    "expected": "拒绝（schema/413）",
+    "actual": " isError=true http=undefined",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "F-05",
+    "area": "产物",
+    "title": "产物 SHA 一致且不进评审",
+    "steps": [
+      "submit final.md"
+    ],
+    "expected": "ok；sha256 一致；需求 draft；评审 0",
+    "actual": "ok=true sha=true status=draft review=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "G-01",
+    "area": "stdio",
+    "title": "真实 stdio 客户端 创建→克隆→写稿→提交→销毁",
+    "steps": [
+      "dev 分支全链路"
+    ],
+    "expected": "五步均 ok；dev commit 一致",
+    "actual": "create=true clone=true commit=true write=true submit=true destroy=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "G-02",
+    "area": "回归",
+    "title": "MCP 26 工具关键集不受影响",
+    "steps": [
+      "get_my_workspace/list_projects/list_issues/create_issue"
+    ],
+    "expected": "全部 ok",
+    "actual": "ws=true projects=true issues=true issue=true ",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "G-03",
+    "area": "审计",
+    "title": "工作区工具写 mcpToolCalls",
+    "steps": [
+      "读取 mcpToolCalls"
+    ],
+    "expected": "四类工具均有审计行",
+    "actual": "tools=destroy_workspace,submit_design,clone_repo,create_workspace rows=20",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "H-01",
+    "area": "迁移",
+    "title": "P2.5 三表与 schemaMeta",
+    "steps": [
+      "PRAGMA/schemaMeta"
+    ],
+    "expected": "workspaceJobs/workspaceArtifacts/codeRepositories + p2.5.*",
+    "actual": "tables=true meta=3",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "H-02",
+    "area": "账号",
+    "title": "低权限服务账号与 workspace:use 授权",
+    "steps": [
+      "读取角色/账号"
+    ],
+    "expected": "service:workspace 存在且仅 workspace:use；开发者有 workspace:use",
+    "actual": "role=[\"workspace:use\"] svc=service:workspace/service chen=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "H-03",
+    "area": "开关",
+    "title": "PMS_P25_WORKSPACE=0 全接口 404",
+    "steps": [
+      "关闭后调 API 与 MCP"
+    ],
+    "expected": "404 FEATURE_DISABLED（MCP 侧 MCP_FEATURE_DISABLED）",
+    "actual": "api=404/FEATURE_DISABLED mcp=MCP_FEATURE_DISABLED http=404",
+    "status": "PASS",
+    "note": ""
+  }
+]
