@@ -1,4 +1,4 @@
-import { acceptanceDecision } from '../p2-final2/src/lib/acceptance-flow.ts';
+import { acceptanceDecision } from '../p4-test/src/lib/acceptance-flow.ts';
 
 const cases = [
   { name: '多选未确认', input: { ids: [1, 2], result: 'approved' }, want: 'confirm' },

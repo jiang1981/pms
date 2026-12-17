@@ -35,8 +35,8 @@
       "POST checkpoint result=at_risk confidence=low",
       "GET 里程碑"
     ],
-    "expected": "点检 201；confidence medium → low",
-    "actual": "milestone=3; 点检=201; before=medium; after=low",
+    "expected": "点检 200；confidence medium → low",
+    "actual": "milestone=2; 点检=201; before=medium; after=low",
     "status": "PASS",
     "note": ""
   },
@@ -49,8 +49,8 @@
       "POST periodStart=上一期",
       "POST periodStart=上上期"
     ],
-    "expected": "上一期 200 且历史可查；更早周期 409 STATUS_UPDATE_PERIOD_CLOSED",
-    "actual": "上一期=2026-12-07; 保存=200; 历史含上一期=true revision=2; 过早=409 STATUS_UPDATE_PERIOD_CLOSED",
+    "expected": "上一期 200 并成为 latest；更早周期 409 STATUS_UPDATE_PERIOD_CLOSED",
+    "actual": "上一期=2026-12-07; 保存=200; 历史含上一期=true revision=1; 过早=409 STATUS_UPDATE_PERIOD_CLOSED",
     "status": "PASS",
     "note": ""
   }

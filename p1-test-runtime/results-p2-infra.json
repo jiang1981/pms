@@ -9,7 +9,7 @@
       "核对 remindCount/审计/通知"
     ],
     "expected": "remindCount+1，approval.remind 审计，超时通知",
-    "actual": "node=10 remindCount=1; dueAt=2026-12-18T01:46:23.646Z; audit=1; 通知=1",
+    "actual": "node=10 remindCount=1; dueAt=2026-12-18T03:26:45.660Z; audit=1; 通知=1",
     "status": "PASS",
     "note": ""
   },
@@ -23,7 +23,7 @@
       "核对 escalatedAt/通知"
     ],
     "expected": "escalatedAt 写入，通知负责人+发起人",
-    "actual": "node=19 step=scadaEngineer remindCount=3/3; escalatedAt=2026-12-17T01:46:23.651Z; 升级通知=2",
+    "actual": "node=19 step=scadaEngineer remindCount=3/3; escalatedAt=2026-12-17T03:26:45.664Z; 升级通知=2",
     "status": "PASS",
     "note": ""
   },
@@ -36,7 +36,7 @@
       "比对 13 张关键表行数"
     ],
     "expected": "行数完全一致",
-    "actual": "一致=true; {\"systemUsers\":22,\"systemRoles\":13,\"menus\":27,\"projects\":4,\"tasks\":28,\"dailyReports\":0,\"requirements\":19,\"approvalInstances\":17,\"approvalNodes\":50,\"approvalFlowSteps\":15,\"projectMembers\":4,\"departments\":2,\"schemaMeta\":20}",
+    "actual": "一致=true; {\"systemUsers\":22,\"systemRoles\":13,\"menus\":27,\"projects\":4,\"tasks\":28,\"dailyReports\":0,\"requirements\":19,\"approvalInstances\":16,\"approvalNodes\":49,\"approvalFlowSteps\":15,\"projectMembers\":4,\"departments\":2,\"schemaMeta\":21}",
     "status": "PASS",
     "note": ""
   },
@@ -50,7 +50,7 @@
       "统计表数"
     ],
     "expected": "ok 且表数>0",
-    "actual": "backup=pms-pre-p0-2026-12-17T01-43-53-188Z.db; integrity=ok; tables=53",
+    "actual": "backup=pms-pre-p0-2026-12-17T03-26-10-295Z.db; integrity=ok; tables=53",
     "status": "PASS",
     "note": ""
   },

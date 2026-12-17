@@ -48,7 +48,7 @@
       "POST generate projectId=4 periodKey=2026-W50"
     ],
     "expected": "created/draft；8 类章节齐全；每条含 link",
-    "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=19; links=true",
+    "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=20; links=true",
     "status": "PASS",
     "note": ""
   },
@@ -73,7 +73,7 @@
       "再次 generate"
     ],
     "expected": "regenerated；revision 2；旧版本条目保留",
-    "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=19",
+    "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=20",
     "status": "PASS",
     "note": ""
   },
@@ -286,7 +286,7 @@
       "跨部门导出"
     ],
     "expected": "md/csv 200；跨部门 404",
-    "actual": "md=200; csv=200; len=1028; bad=200; cross=404 WEEKLY_NOT_FOUND",
+    "actual": "md=200; csv=200; len=1073; bad=200; cross=404 WEEKLY_NOT_FOUND",
     "status": "PASS",
     "note": ""
   },

@@ -1,0 +1,378 @@
+[
+  {
+    "id": "P4-C01",
+    "area": "计数",
+    "title": "三处唯一计数与不变量",
+    "steps": [
+      "GET workbench quadrants",
+      "GET work-items/counts",
+      "GET work-items list"
+    ],
+    "expected": "9 来源；total=q1+q2+q3+q4=ΣbySource=counts=列表",
+    "actual": "total=32; q=32; src=32; sources=32; counts=32; list=32; by={\"task\":3,\"approval\":2,\"acceptance\":1,\"issue\":2,\"weekly\":4,\"milestone\":1,\"dept_checkin\":0,\"alert\":18,\"daily\":1}",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-C02",
+    "area": "计数",
+    "title": "列表视图、无重复 key、首屏每象限 ≤5",
+    "steps": [
+      "view=list 扁平条目",
+      "active 全量 size=200",
+      "象限 items 长度"
+    ],
+    "expected": "扁平 items；key 唯一；每象限 ≤5",
+    "actual": "viewList=true; dup=无; top<=5=true; n=32",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-S01",
+    "area": "来源",
+    "title": "九源覆盖与来源状态",
+    "steps": [
+      "9 类夹具",
+      "陈晨 workbench",
+      "罗川 dept_checkin"
+    ],
+    "expected": "9 源齐全；无权限源 disabled、部门负责人 dept_checkin=ok",
+    "actual": "missing=无; dept=true; 陈晨dept=disabled; 罗川dept=ok; status=ok,ok,ok,ok,ok,ok,disabled,ok,ok",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-S02",
+    "area": "来源",
+    "title": "验收去重与预警合并",
+    "steps": [
+      "taskAcceptance 审批不出条",
+      "挂 Issue/任务预警并入",
+      "验收条目存在"
+    ],
+    "expected": "无 taskAcceptance 审批、无 alert 独立条；sources 含 alert",
+    "actual": "apprAcc=false; taskDup=false; alertIssue=false; alertTask=false; issueSrc=issue,alert; taskSrc=task,alert",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-S03",
+    "area": "来源",
+    "title": "primarySource 计数与合并原因",
+    "steps": [
+      "primarySource=issue 2",
+      "独立预警计 alert",
+      "挂实体预警不计 alert"
+    ],
+    "expected": "issue 2；alert=独立预警数；合并条目含预警原因",
+    "actual": "issue=2; alert=18; byAlert=18; reasons=严重度 P0|阻塞类问题|预警：P4T 问题预警",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-S04",
+    "area": "来源",
+    "title": "逾期任务单条与原因",
+    "steps": [
+      "任务 due -3 天"
+    ],
+    "expected": "单条；reasons 含逾期",
+    "actual": "item=true; overdue=3; reasons=优先级紧急|任务被阻塞|已逾期 3 天",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-R01",
+    "area": "评分",
+    "title": "P0 阻塞 Issue 今天到期进 Q1",
+    "steps": [
+      "issue P0 blocker 今天"
+    ],
+    "expected": "q1_do；重要 100、紧急 60",
+    "actual": "q=q1_do; imp=100; urg=60; score=84",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-M01",
+    "area": "手动",
+    "title": "拖拽覆盖象限与手动标记",
+    "steps": [
+      "PATCH state quadrant=q1_do"
+    ],
+    "expected": "200；quadrant=q1_do；source=manual",
+    "actual": "patch=200; q=q1_do; src=manual",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-M02",
+    "area": "手动",
+    "title": "象限内 rank 排序",
+    "steps": [
+      "i1 rank=20",
+      "t2 rank=10"
+    ],
+    "expected": "t2 排在 i1 前",
+    "actual": "order=task:34,issue:13,weekly:8,alert:1,alert:2,alert:6,alert:7,weekly:13,weekly:14,issue:14,alert:21,approval:22,alert:3,alert:4,alert:5,alert:8,alert:9,task:33,milestone:7",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-M03",
+    "area": "手动",
+    "title": "个人状态并发冲突",
+    "steps": [
+      "expectedUpdatedAt 置旧值"
+    ],
+    "expected": "409 WORK_ITEM_STATE_CONFLICT",
+    "actual": "409 WORK_ITEM_STATE_CONFLICT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-M04",
+    "area": "手动",
+    "title": "恢复自动象限",
+    "steps": [
+      "restore clear=quadrant"
+    ],
+    "expected": "quadrantSource=auto",
+    "actual": "restore=200; src=auto; q=q1_do",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-Z01",
+    "area": "稍后",
+    "title": "稍后移出象限与计数",
+    "steps": [
+      "snooze tomorrow",
+      "counts",
+      "state=snoozed"
+    ],
+    "expected": "active 消失；snoozed+1；列表可见",
+    "actual": "sn=200; total=32→32; active=false; snoozed=1; until=2026-12-18T01:00:00.000Z",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-Z02",
+    "area": "稍后",
+    "title": "稍后超过 30 天被拒",
+    "steps": [
+      "custom +31 天"
+    ],
+    "expected": "409 WORK_ITEM_SNOOZE_LIMIT",
+    "actual": "409 WORK_ITEM_SNOOZE_LIMIT",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-Z03",
+    "area": "稍后",
+    "title": "重复稍后覆盖并计数",
+    "steps": [
+      "同一 key 二次 snooze"
+    ],
+    "expected": "snoozeCount=2；state=snoozed",
+    "actual": "count=2; until=2026-12-17T10:00:00.000Z",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-Z04",
+    "area": "稍后",
+    "title": "恢复稍后回到象限",
+    "steps": [
+      "restore clear=snooze"
+    ],
+    "expected": "200；active 列表重现",
+    "actual": "restore=200; active=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D01",
+    "area": "完成",
+    "title": "任务完成必须提供证据",
+    "steps": [
+      "task done 无 evidence"
+    ],
+    "expected": "400 WORK_ITEM_EVIDENCE_REQUIRED",
+    "actual": "400 WORK_ITEM_EVIDENCE_REQUIRED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D02",
+    "area": "完成",
+    "title": "任务完成走验收申请",
+    "steps": [
+      "task done + evidence"
+    ],
+    "expected": "200；新增 pending 验收；state=done",
+    "actual": "done=200; acc=9/pending; history=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D03",
+    "area": "完成",
+    "title": "周报完成即本人确认",
+    "steps": [
+      "weekly done"
+    ],
+    "expected": "200；周报 confirmed",
+    "actual": "done=200; status=confirmed",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D04",
+    "area": "完成",
+    "title": "有未解决异议的周报不可完成",
+    "steps": [
+      "weekly with open objection done"
+    ],
+    "expected": "409 异议/状态拦截",
+    "actual": "409 WEEKLY_OBJECTION_OPEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D05",
+    "area": "完成",
+    "title": "预警完成即标记已处理",
+    "steps": [
+      "alert done"
+    ],
+    "expected": "200；alerts.status=handled",
+    "actual": "done=200; status=handled; by=陈晨",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-D06",
+    "area": "完成",
+    "title": "不支持来源完成返回 400",
+    "steps": [
+      "issue/approval/acceptance/milestone/dept_checkin/daily done"
+    ],
+    "expected": "均为 400 WORK_ITEM_ACTION_UNSUPPORTED",
+    "actual": "issue=400/WORK_ITEM_ACTION_UNSUPPORTED; approval=400/WORK_ITEM_ACTION_UNSUPPORTED; acceptance=400/WORK_ITEM_ACTION_UNSUPPORTED; milestone=400/WORK_ITEM_ACTION_UNSUPPORTED; dept=400/WORK_ITEM_ACTION_UNSUPPORTED; daily=400/WORK_ITEM_ACTION_UNSUPPORTED",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-B01",
+    "area": "批量",
+    "title": "批量超过 50 条被拒",
+    "steps": [
+      "51 keys"
+    ],
+    "expected": "400 WORK_ITEM_BATCH_TOO_LARGE",
+    "actual": "400 WORK_ITEM_BATCH_TOO_LARGE",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-B02",
+    "area": "批量",
+    "title": "批量逐条结果与部分失败",
+    "steps": [
+      "move i2 + 不存在 key"
+    ],
+    "expected": "200；成功 1、失败 1",
+    "actual": "status=200; ok=[\"issue:14\"]; fail=[{\"key\":\"issue:999999\",\"code\":\"WORK_ITEM_NOT_FOUND\",\"message\":\"待办不存在或不在你的可见范围\"}]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-B03",
+    "area": "批量",
+    "title": "批量完成仅支持 task/weekly/alert",
+    "steps": [
+      "approval + task(带证据)"
+    ],
+    "expected": "200；task 成功、approval 失败 UNSUPPORTED",
+    "actual": "ok=[\"task:35\"]; fail=[{\"key\":\"approval:22\",\"code\":\"WORK_ITEM_ACTION_UNSUPPORTED\",\"message\":\"该来源不支持在工作台直接完成，请打开处理\"}]",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-H01",
+    "area": "历史",
+    "title": "本人历史可查、他人历史需管理员",
+    "steps": [
+      "self history",
+      "沈悦查陈晨 403",
+      "admin 查 200"
+    ],
+    "expected": "本人 200 含已完成；他人 403；管理员 200",
+    "actual": "self=200/4; other=403; admin=200/4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-H02",
+    "area": "历史",
+    "title": "稍后历史可查",
+    "steps": [
+      "state=snoozed"
+    ],
+    "expected": "200 含 task:t1 快照",
+    "actual": "status=200; total=1; keys=task:33",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-P01",
+    "area": "权限",
+    "title": "管理者视图默认关闭",
+    "steps": [
+      "罗川 scope=department"
+    ],
+    "expected": "403 WORKBENCH_SCOPE_FORBIDDEN",
+    "actual": "403 WORKBENCH_SCOPE_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-X01",
+    "area": "兼容",
+    "title": "overview 废弃头",
+    "steps": [
+      "GET /api/overview"
+    ],
+    "expected": "Deprecation: true；Link=/api/workbench",
+    "actual": "status=200; dep=true; link=</api/workbench>; rel=\"successor-version\"",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-X02",
+    "area": "兼容",
+    "title": "通知摘要与未读独立计数",
+    "steps": [
+      "GET notifications?summary=1&limit=20"
+    ],
+    "expected": "summary.unread 数值；最近 ≤5 条",
+    "actual": "status=200; unread=22; latest=5; total=22",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-A01",
+    "area": "审计",
+    "title": "个人状态审计且不进项目动态",
+    "steps": [
+      "systemAuditLogs entityType=work_item",
+      "activityEvents work_item*"
+    ],
+    "expected": "5 类审计齐全；活动 0 条",
+    "actual": "audit={\"work_item_batch\":4,\"work_item_done\":9,\"work_item_move\":8,\"work_item_restore\":4,\"work_item_snooze\":5}; missing=无; activity=0",
+    "status": "PASS",
+    "note": ""
+  }
+]

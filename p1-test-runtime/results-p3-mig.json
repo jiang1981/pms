@@ -8,7 +8,7 @@
       "比对周报/日报/点检/schemaMeta 行数"
     ],
     "expected": "9 张表行数一致",
-    "actual": "一致=true; {\"weeklyReports\":8,\"weeklyReportItems\":89,\"weeklyReportConfirmations\":15,\"weeklyReportObjections\":1,\"weeklyReportRuns\":2,\"dailyReports\":3,\"dailyReportItems\":2,\"milestoneCheckpoints\":2,\"schemaMeta\":20}",
+    "actual": "一致=true; {\"weeklyReports\":8,\"weeklyReportItems\":93,\"weeklyReportConfirmations\":15,\"weeklyReportObjections\":1,\"weeklyReportRuns\":2,\"dailyReports\":3,\"dailyReportItems\":2,\"milestoneCheckpoints\":3,\"schemaMeta\":21}",
     "status": "PASS",
     "note": ""
   },
@@ -21,7 +21,7 @@
       "统计表数"
     ],
     "expected": "ok 且表数>0",
-    "actual": "backup=pms-pre-p0-2026-12-17T02-13-59-577Z.db; integrity=ok; tables=53",
+    "actual": "backup=pms-pre-p0-2026-12-17T03-26-10-295Z.db; integrity=ok; tables=53",
     "status": "PASS",
     "note": ""
   },
@@ -34,7 +34,7 @@
       "启动两次"
     ],
     "expected": "全部回填 high/medium/low；第二次不重复写入",
-    "actual": "残留空值=0; values=2→2; 首次回填=2; 二次回填=0",
+    "actual": "残留空值=0; values=3→3; 首次回填=3; 二次回填=0",
     "status": "PASS",
     "note": ""
   },

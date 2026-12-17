@@ -34,7 +34,7 @@
       "同日再跑"
     ],
     "expected": "stage=24 通知负责人，同日不重复",
-    "actual": "sent=1→0; 通知=1; payload={\"reportId\":41,\"periodKey\":\"2026-W46\",\"stage\":24,\"remaining\":2}",
+    "actual": "sent=1→0; 通知=1; payload={\"reportId\":1,\"periodKey\":\"2026-W46\",\"stage\":24,\"remaining\":2}",
     "status": "PASS",
     "note": ""
   },
@@ -47,7 +47,7 @@
       "runWeeklyAutoLock"
     ],
     "expected": "自动 locked 并写 lockedAt",
-    "actual": "result={\"locked\":1}; status=locked; lockedAt=2026-12-17T02:16:09.645Z",
+    "actual": "result={\"locked\":1}; status=locked; lockedAt=2026-12-17T03:28:50.105Z",
     "status": "PASS",
     "note": ""
   },
@@ -73,7 +73,7 @@
       "13:00 startupCatchup"
     ],
     "expected": "10:00 ran=true 并入队；13:00 ran=false",
-    "actual": "10:00={\"ran\":true,\"periodKey\":null,\"results\":[{\"projectId\":4,\"periodKey\":\"2026-W50\",\"result\":\"failed\",\"error\":\"周报已进入确认流程，请先重生成或重开\"}]}; catchupRuns=1; 13:00={\"ran\":false}",
+    "actual": "10:00={\"ran\":true,\"periodKey\":null,\"results\":[{\"projectId\":3,\"periodKey\":\"2026-W50\",\"result\":\"created\",\"reportId\":3},{\"projectId\":4,\"periodKey\":\"2026-W50\",\"result\":\"created\",\"reportId\":4}]}; catchupRuns=2; 13:00={\"ran\":false}",
     "status": "PASS",
     "note": ""
   }

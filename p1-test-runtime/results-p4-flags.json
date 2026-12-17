@@ -1,0 +1,84 @@
+[
+  {
+    "id": "P4-F01",
+    "area": "开关",
+    "title": "PMS_P4_WORKBENCH=0 整组 404 且数据保留",
+    "steps": [
+      "3421 关闭工作台",
+      "workbench/counts/items",
+      "overview 与周报数据"
+    ],
+    "expected": "三接口 404 WORKBENCH_DISABLED；overview 200；数据不丢",
+    "actual": "wb=404/WORKBENCH_DISABLED; counts=404; items=404; overview=200; reports=10→10",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-F02",
+    "area": "开关",
+    "title": "PMS_P4_STATE=0 只读",
+    "steps": [
+      "3422 关闭状态写",
+      "GET 仍 200",
+      "snooze/done/patch/batch"
+    ],
+    "expected": "GET 200；四个写接口 403 WORKBENCH_STATE_DISABLED",
+    "actual": "get=200; snooze=403/WORKBENCH_STATE_DISABLED; done=403; patch=403; batch=403",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-F03",
+    "area": "开关",
+    "title": "PMS_P4_MANAGER_VIEW=1 管理者只读且忽略个人状态",
+    "steps": [
+      "罗川 department/team",
+      "沈悦 department",
+      "陈晨已稍后条目"
+    ],
+    "expected": "200 readOnly；计数不变量；非管理者 403；管理者仍计入成员已稍后条目",
+    "actual": "mgr=200; readOnly=true; team=200; invariant=true; nonMgr=403; key=task:33; mgrIncluded=true; selfIncluded=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-F04",
+    "area": "开关",
+    "title": "PMS_P4_MERGE_INBOX=0 保留一级消息",
+    "steps": [
+      "3424 merge_inbox=0",
+      "默认 3311"
+    ],
+    "expected": "关闭时菜单含 notifications；默认隐藏",
+    "actual": "off=200/true; on=200/false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-F05",
+    "area": "迁移",
+    "title": "迁移落盘、权限、配置与幂等备份",
+    "steps": [
+      "schemaMeta/workItemStates/索引",
+      "角色权限",
+      "两次启动计数"
+    ],
+    "expected": "meta=2026.12.p4.workbench；唯一索引；配置 8；权限齐全；二次启动计数一致",
+    "actual": "meta=2026.12.p4.workbench; table=true; ux=true; cfg=8; roles=true/true; backups=3; states=7→7",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "P4-F06",
+    "area": "降级",
+    "title": "单源异常隔离不拖垮整页",
+    "steps": [
+      "3426 隐藏 alerts 表",
+      "GET workbench"
+    ],
+    "expected": "200；alert status=error；其他源正常；计数不变量",
+    "actual": "status=200; alert=error/no such table: alerts; otherOk=true; invariant=true; total=13",
+    "status": "PASS",
+    "note": ""
+  }
+]
