@@ -5,6 +5,7 @@ import {
   Building2,
   Check,
   Cpu,
+  FileArchive,
   MapPin,
   Pencil,
   Rocket,
@@ -24,6 +25,9 @@ import ReviewFlowModal from '../components/ReviewFlowModal';
 import ReviewDecisionModal from '../components/ReviewDecisionModal';
 import ReviewTimeline from '../components/ReviewTimeline';
 import TraceLinksPanel from '../components/TraceLinksPanel';
+import ArtifactDrawer from '../components/upgrade/ArtifactDrawer';
+import { useSession } from '../lib/session';
+import { formatBytes } from '../lib/upgrade';
 import {
   Avatar,
   ConfirmDialog,
@@ -39,6 +43,7 @@ import type { SoftwareVersion } from '../lib/types';
 export default function SoftwareDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { can, features } = useSession();
   const { data, loading, error, reload } = useApi(() => api.getSoftwareDetail(id!), [id]);
   const { data: reviewConfig } = useApi(() => api.getReviewConfig(), []);
   const { toast } = useToast();
@@ -49,6 +54,7 @@ export default function SoftwareDetail() {
   const [flowTarget, setFlowTarget] = useState<SoftwareVersion | null>(null);
   const [decisionTarget, setDecisionTarget] = useState<{ versionId: number; nodeId: number } | null>(null);
   const [publishTarget, setPublishTarget] = useState<SoftwareVersion | null>(null);
+  const [artifactVersion, setArtifactVersion] = useState<SoftwareVersion | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<SoftwareVersion | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -442,6 +448,34 @@ export default function SoftwareDetail() {
                         </div>
                         <p className="mt-[5px] whitespace-pre-line text-[length:var(--text-meta)] leading-[1.7] text-[color:var(--ink-500)]">{version.notes || '未填写版本说明'}</p>
 
+                        {features?.upgradeArtifact !== false && (
+                          <div className="mt-[8px] flex flex-wrap items-center gap-[8px]">
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-[5px] rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-[8px] py-[4px] text-[length:var(--text-meta)] font-semibold text-[color:var(--ink-700)] transition-colors hover:border-[var(--accent-500)] hover:text-[color:var(--accent-800)]"
+                              onClick={() => setArtifactVersion(version)}
+                            >
+                              <FileArchive size={13} />
+                              制品 {version.artifacts?.artifactCount ?? 0}
+                              {version.artifacts?.artifactCount
+                                ? ` · 已签名 ${version.artifacts.signedCount} · ${formatBytes(version.artifacts.sizeBytes)}`
+                                : ' · 待上传'}
+                            </button>
+                            {version.releases?.releaseCount ? (
+                              <Link
+                                to={`/upgrade/releases?q=${encodeURIComponent(version.releases.latestRelease?.code || '')}`}
+                                className="inline-flex items-center gap-[5px] rounded-[7px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[8px] py-[4px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)] no-underline"
+                              >
+                                <Rocket size={13} />
+                                发布 {version.releases.releaseCount}
+                                {version.releases.latestRelease
+                                  ? ` · ${version.releases.latestRelease.statusLabel}`
+                                  : ''}
+                              </Link>
+                            ) : null}
+                          </div>
+                        )}
+
                         {(version.risk || version.rollback) && (
                           <div className="mt-[10px] grid gap-[8px]">
                             {version.risk && (
@@ -635,6 +669,14 @@ export default function SoftwareDetail() {
         title="删除这条软件台账？"
         description={`「${software.name}」及其 ${software.versionCount} 条版本记录将被永久删除，删除后无法恢复。`}
         loading={deleting}
+      />
+      <ArtifactDrawer
+        open={Boolean(artifactVersion)}
+        softwareId={software.id}
+        version={artifactVersion}
+        canManage={can('upgrade:artifact')}
+        onClose={() => setArtifactVersion(null)}
+        onChanged={reload}
       />
     </div>
   );

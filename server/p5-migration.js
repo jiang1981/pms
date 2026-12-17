@@ -3,19 +3,22 @@ import { db } from './db.js';
 import { artifactsRoot, artifactsTmpDir } from './p5-paths.js';
 
 /**
- * P5a 迁移（契约 pms-p5-contract §10.1/§10.2）：
- * - 新建 P5a 子集：softwareArtifacts、upgradeReleases、upgradeChannelVersions、upgradeEvents；
- *   设备/令牌/设备组/部署表属于 P5b/P5c，本轮不建；
+ * P5a/P5b 迁移（契约 pms-p5-contract §10.1/§10.2）：
+ * - P5a：softwareArtifacts、upgradeReleases、upgradeChannelVersions、upgradeEvents；
+ * - P5b：upgradeDevices、upgradeDeviceTokens、upgradeDeviceGroups、upgradeDeviceGroupMembers、
+ *   upgradeDeployments，以及设备离线/stale、令牌 TTL、下载限速、失败率自动暂停配置；
  * - 种子制品配额/签名/审批有效期配置；
  * - 启用 upgradePublish 审批流并补齐 3 节点（知会 → 质量评审 → 发布经理）；
  * - 补齐 upgrade:* 权限码并授予内置角色；
- * - 写 schemaMeta p5.artifacts / p5.release，创建 data/artifacts 与 .tmp 目录。
+ * - 写 schemaMeta p5.artifacts / p5.release / p5.device / p5.rollout，创建 data/artifacts 与 .tmp 目录。
  * 全部幂等，失败随启动事务整体回滚。
  */
 
 export const P5_SCHEMA_VERSIONS = {
   'p5.artifacts': '2026.12.p5.artifacts',
-  'p5.release': '2026.12.p5.release'
+  'p5.release': '2026.12.p5.release',
+  'p5.device': '2026.12.p5.device',
+  'p5.rollout': '2026.12.p5.rollout'
 };
 
 const P5_CONFIG = {
@@ -28,7 +31,20 @@ const P5_CONFIG = {
   artifactDiskWatermark: '85',
   artifactEd25519MaxBytes: '268435456',
   upgradeApprovalExpiresDays: '7',
-  upgradeMaxRolloutPercent: '100'
+  upgradeMaxRolloutPercent: '100',
+  upgradeFailureRateThreshold: '20',
+  upgradeMinSample: '20',
+  upgradeCompleteCoverage: '95',
+  upgradeRollbackCoverage: '90',
+  upgradePauseBlocksDownload: '0',
+  upgradeDownloadRateBytesPerSec: '0',
+  upgradeDownloadConcurrencyLimit: '2',
+  upgradeEnrollmentPerMinute: '10',
+  deviceOfflineMinutes: '15',
+  deviceStaleDays: '7',
+  deviceEnrollmentTtlHours: '24',
+  deviceAccessTokenTtlDays: '365',
+  deviceTokenGraceHours: '24'
 };
 
 const UPGRADE_ROLE_GRANTS = {
@@ -232,6 +248,99 @@ function createTables() {
     );
     CREATE INDEX IF NOT EXISTS idx_upgrade_events_entity
       ON upgradeEvents(entityType, entityId, createdAt DESC);
+
+    /* ---------- P5b：设备、令牌、设备组、部署、灰度 ---------- */
+    CREATE TABLE IF NOT EXISTS upgradeDevices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      softwareId INTEGER NOT NULL,
+      deviceKey TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL,
+      arch TEXT NOT NULL DEFAULT '',
+      osVersion TEXT NOT NULL DEFAULT '',
+      channel TEXT NOT NULL DEFAULT 'stable',
+      location TEXT NOT NULL DEFAULT '',
+      projectId INTEGER,
+      departmentId INTEGER,
+      groupId INTEGER,
+      status TEXT NOT NULL DEFAULT 'active',
+      currentVersion TEXT NOT NULL DEFAULT '',
+      currentArtifactId INTEGER,
+      lastSeenAt TEXT,
+      enrolledAt TEXT,
+      enrolledBy TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_devices_status ON upgradeDevices(status, lastSeenAt);
+    CREATE INDEX IF NOT EXISTS idx_devices_channel ON upgradeDevices(channel, platform);
+    CREATE INDEX IF NOT EXISTS idx_devices_project ON upgradeDevices(projectId);
+
+    CREATE TABLE IF NOT EXISTS upgradeDeviceTokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      deviceId INTEGER NOT NULL REFERENCES upgradeDevices(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      tokenHash TEXT NOT NULL UNIQUE,
+      tokenPrefix TEXT NOT NULL DEFAULT '',
+      label TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      expiresAt TEXT,
+      lastUsedAt TEXT,
+      revokedAt TEXT,
+      revokedBy TEXT NOT NULL DEFAULT '',
+      createdBy TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_tokens_device ON upgradeDeviceTokens(deviceId, status);
+    CREATE INDEX IF NOT EXISTS idx_device_tokens_expiry ON upgradeDeviceTokens(status, expiresAt);
+
+    CREATE TABLE IF NOT EXISTS upgradeDeviceGroups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      ruleType TEXT NOT NULL DEFAULT 'manual',
+      ruleJson TEXT NOT NULL DEFAULT '{}',
+      createdBy TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS upgradeDeviceGroupMembers (
+      groupId INTEGER NOT NULL REFERENCES upgradeDeviceGroups(id) ON DELETE CASCADE,
+      deviceId INTEGER NOT NULL REFERENCES upgradeDevices(id) ON DELETE CASCADE,
+      addedBy TEXT NOT NULL DEFAULT '',
+      addedAt TEXT NOT NULL,
+      PRIMARY KEY (groupId, deviceId)
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_group_members_device ON upgradeDeviceGroupMembers(deviceId);
+
+    CREATE TABLE IF NOT EXISTS upgradeDeployments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      releaseId INTEGER NOT NULL REFERENCES upgradeReleases(id) ON DELETE CASCADE,
+      deviceId INTEGER NOT NULL REFERENCES upgradeDevices(id) ON DELETE CASCADE,
+      attempt INTEGER NOT NULL DEFAULT 1,
+      fromVersion TEXT NOT NULL DEFAULT '',
+      toVersion TEXT NOT NULL DEFAULT '',
+      artifactId INTEGER NOT NULL,
+      bucket INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'offered',
+      errorCode TEXT NOT NULL DEFAULT '',
+      errorMessage TEXT NOT NULL DEFAULT '',
+      logHash TEXT NOT NULL DEFAULT '',
+      downloadedAt TEXT,
+      startedAt TEXT,
+      finishedAt TEXT,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_deployment_release_device_attempt
+      ON upgradeDeployments(releaseId, deviceId, attempt);
+    CREATE INDEX IF NOT EXISTS idx_deployments_release ON upgradeDeployments(releaseId, status);
+    CREATE INDEX IF NOT EXISTS idx_deployments_device ON upgradeDeployments(deviceId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_deployments_artifact ON upgradeDeployments(artifactId);
   `);
 }
 

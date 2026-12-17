@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * P5a 制品与发布回滚脚本（契约 §10.4）：
- * 1) 校验 schemaMeta.p5.artifacts / p5.release 是否已落盘；
+ * 1) 校验 schemaMeta.p5.artifacts / p5.release / p5.device / p5.rollout 是否已落盘；
  * 2) 若有 deploying 发布且未 --force，拒绝执行（先人工 pause 更安全）；
  * 3) 导出制品元数据、发布单、通道指针到 data/exports/p5-rollback-*.json；
  * 4) 写 data/p5-flags.json 关闭 PMS_P5_ARTIFACT / PMS_P5_RELEASE / PMS_P5_UPGRADE；
@@ -52,9 +52,9 @@ function main() {
       .prepare("SELECT key, value FROM schemaMeta WHERE key LIKE 'p5.%' ORDER BY key")
       .all()
       .map((row) => ({ key: row.key, value: row.value }));
-    versions = meta.filter((row) => ['p5.artifacts', 'p5.release'].includes(row.key));
-    if (versions.length !== 2) {
-      console.error('[rollback-p5] schemaMeta.p5.* 不完整，可能尚未升级到 P5a：', meta);
+    versions = meta.filter((row) => ['p5.artifacts', 'p5.release', 'p5.device', 'p5.rollout'].includes(row.key));
+    if (versions.length !== 4) {
+      console.error('[rollback-p5] schemaMeta.p5.* 不完整，可能尚未升级到 P5b：', meta);
       process.exit(2);
     }
     deploying = db
@@ -71,6 +71,9 @@ function main() {
     const releases = db.prepare('SELECT * FROM upgradeReleases ORDER BY id').all();
     const pointers = db.prepare('SELECT * FROM upgradeChannelVersions ORDER BY id').all();
     const events = db.prepare('SELECT COUNT(*) AS count FROM upgradeEvents').get();
+    const devices = db.prepare('SELECT * FROM upgradeDevices ORDER BY id').all();
+    const groups = db.prepare('SELECT * FROM upgradeDeviceGroups ORDER BY id').all();
+    const deployments = db.prepare('SELECT * FROM upgradeDeployments ORDER BY id').all();
     report = {
       at: new Date().toISOString(),
       database: DB_FILE,
@@ -80,12 +83,18 @@ function main() {
         releases: releases.length,
         channelPointers: pointers.length,
         upgradeEvents: Number(events?.count || 0),
+        devices: devices.length,
+        deviceGroups: groups.length,
+        deployments: deployments.length,
         deploying: deploying.length
       },
       deploying,
       artifacts,
       releases,
-      channelPointers: pointers
+      channelPointers: pointers,
+      devices,
+      deviceGroups: groups,
+      deployments
     };
   } finally {
     close();

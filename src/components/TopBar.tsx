@@ -108,6 +108,9 @@ export default function TopBar() {
     // 菜单未下发（例如合并收件箱后消息入口隐藏）时按路由兜底，未知路由回退到工作空间
     if (location.pathname === '/notifications') return '通知中心';
     if (location.pathname === '/workbench') return '我的工作';
+    if (location.pathname.startsWith('/upgrade/releases')) return '升级发布';
+    if (location.pathname.startsWith('/upgrade/devices')) return '升级设备';
+    if (location.pathname.startsWith('/upgrade/coverage')) return '覆盖看板';
     if (location.pathname === '/') return features?.workbench === false ? '工作台' : '我的工作';
     return '工作空间';
   }, [menus, location.pathname, features?.workbench]);

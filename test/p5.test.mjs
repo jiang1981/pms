@@ -391,6 +391,82 @@ async function createRelease(body) {
   return api('/api/upgrade/releases', { method: 'POST', body });
 }
 
+/* ------------------------------ P5b 设备侧辅助 ------------------------------ */
+
+async function deviceRequest(pathname, { method = 'GET', token, body, range } = {}) {
+  const headers = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (range) headers.range = range;
+  const response = await fetch(`${BASE}${pathname}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json, headers: response.headers };
+}
+
+function bucketOf(deviceKey, releaseId) {
+  return Number(BigInt(`0x${crypto.createHash('sha256').update(`${deviceKey}:${releaseId}`).digest('hex')}`) % 100n);
+}
+
+async function seedDevice({
+  deviceKey,
+  softwareId = ids.softwareId,
+  channel = 'stable',
+  platform = 'windows-x64',
+  currentVersion = '',
+  lastSeenAt = null,
+  status = 'active'
+}) {
+  await execSql(
+    `INSERT INTO upgradeDevices
+      (softwareId, deviceKey, name, platform, arch, osVersion, channel, status, currentVersion, lastSeenAt, createdAt, updatedAt)
+     VALUES (${softwareId}, '${deviceKey}', '${deviceKey}', '${platform}', 'x64', '', '${channel}', '${status}',
+             '${currentVersion}', ${lastSeenAt ? `'${lastSeenAt}'` : 'NULL'}, '${ISO}', '${ISO}')`
+  );
+  const id = Number((await querySql(`SELECT id FROM upgradeDevices WHERE deviceKey = '${deviceKey}'`))[0].id);
+  const token = `pmsd_${id}_${crypto.randomBytes(18).toString('base64url')}`;
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  await execSql(
+    `INSERT INTO upgradeDeviceTokens
+      (deviceId, kind, tokenHash, tokenPrefix, label, status, expiresAt, createdBy, createdAt, updatedAt)
+     VALUES (${id}, 'access', '${hash}', '${token.slice(0, 8)}', 'test', 'active',
+             '${new Date(Date.now() + 30 * 86400000).toISOString()}', 'test', '${ISO}', '${ISO}')`
+  );
+  return { id, token };
+}
+
+async function seedDeployment({ releaseId, deviceId, artifactId = ids.artifactSigned, status = 'offered', attempt = 1, errorCode = '' }) {
+  await execSql(
+    `INSERT INTO upgradeDeployments
+      (releaseId, deviceId, attempt, fromVersion, toVersion, artifactId, bucket, status, errorCode, createdAt, updatedAt)
+     VALUES (${releaseId}, ${deviceId}, ${attempt}, '', '1.0.0', ${artifactId}, 0, '${status}', '${errorCode}', '${ISO}', '${ISO}')`
+  );
+  return Number(
+    (await querySql(`SELECT id FROM upgradeDeployments WHERE releaseId = ${releaseId} AND deviceId = ${deviceId} AND attempt = ${attempt}`))[0].id
+  );
+}
+
+async function seedRelease({ code, channel, rolloutPercent = 100, strategy = 'percentage', rolloutConfig = {} }) {
+  await execSql(
+    `INSERT INTO upgradeReleases
+      (code, softwareId, versionId, artifactId, platform, channel, kind, allowDowngrade, strategy, rolloutConfig,
+       rolloutPercent, approvedMaxPercent, status, mandatory, minVersion, releaseNotes, approvalSnapshot,
+       createdBy, createdAt, updatedAt)
+     VALUES ('${code}', ${ids.softwareId}, ${ids.versionId}, ${ids.artifactSigned}, 'windows-x64', '${channel}',
+             'normal', 0, '${strategy}', '${JSON.stringify(rolloutConfig).replace(/'/g, "''")}',
+             ${rolloutPercent}, 100, 'deploying', 0, '', '', '{}', 'admin', '${ISO}', '${ISO}')`
+  );
+  return Number((await querySql(`SELECT id FROM upgradeReleases WHERE code = '${code}'`))[0].id);
+}
+
 test.before(async () => {
   spawnServer();
   await waitForHealth();
@@ -442,11 +518,11 @@ test.after(async () => {
 
 /* ------------------------------ 迁移 ------------------------------ */
 
-test('P5-M1：迁移落盘、四表、配置、三节点审批流与权限', async () => {
+test('P5-M1：迁移落盘、核心表、配置、三节点审批流与权限', async () => {
   const meta = await querySql("SELECT key, value FROM schemaMeta WHERE key LIKE 'p5.%' ORDER BY key");
   assert.deepEqual(
     meta.map((row) => row.key),
-    ['p5.artifacts', 'p5.release']
+    ['p5.artifacts', 'p5.device', 'p5.release', 'p5.rollout']
   );
   const tables = await querySql(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('softwareArtifacts','upgradeReleases','upgradeChannelVersions','upgradeEvents')"
@@ -599,6 +675,28 @@ test('P5-A3：签名 required 强制、RSA 验签通过与校验接口', async (
   await execSql(
     `UPDATE appConfig SET value = 'optional' WHERE key = 'artifactSignatureMode';`
   );
+});
+
+test('P5-A3b：配置值带 JSON 引号时按标量解析', async () => {
+  const content = Buffer.from('P5-QUOTED-CONFIG-PATCH');
+  await execSql(`UPDATE appConfig SET value = '"required"' WHERE key = 'artifactSignatureMode'`);
+  const required = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${ids.versionId}/artifacts`, {
+    fields: { platform: 'linux-x64', artifactType: 'patch' },
+    fileName: 'pms-quoted.patch',
+    content
+  });
+  assert.equal(required.status, 400, JSON.stringify(required.json));
+  assert.equal(required.json.code, 'ARTIFACT_SIGNATURE_REQUIRED');
+
+  await execSql(`UPDATE appConfig SET value = '"none"' WHERE key = 'artifactSignatureMode'`);
+  const none = await uploadMultipart(`/api/software/${ids.softwareId}/versions/${ids.versionId}/artifacts`, {
+    fields: { platform: 'linux-x64', artifactType: 'patch' },
+    fileName: 'pms-quoted.patch',
+    content
+  });
+  assert.equal(none.status, 201, JSON.stringify(none.json));
+
+  await execSql(`UPDATE appConfig SET value = 'optional' WHERE key = 'artifactSignatureMode'`);
 });
 
 test('P5-A4：单文件上限、配额与 413', async () => {
@@ -1054,6 +1152,409 @@ test('P5-R6：回滚到曾审批版本，通道指针与当前版本恢复', asy
   });
   assert.equal(notApproved.status, 409);
   assert.equal(notApproved.json.code, 'APPROVAL_REQUIRED');
+});
+
+/* ------------------------------ P5b 设备与灰度 ------------------------------ */
+
+test('P5b-D1：设备注册、一次性 enroll、令牌哈希/轮换/吊销', async () => {
+  // R6 回滚后 stable 通道的 active 指针指向新的回滚发布；P5b 设备流程以该发布为当前灰度对象
+  const pointer = await querySql(
+    `SELECT releaseId FROM upgradeChannelVersions
+     WHERE softwareId = ${ids.softwareId} AND channel = 'stable' AND platform = 'windows-x64' AND status = 'active'`
+  );
+  assert.ok(pointer.length, 'stable 通道应有 active 指针');
+  ids.release3 = Number(pointer[0].releaseId);
+  await execSql(
+    `UPDATE upgradeReleases SET status = 'deploying', completedAt = NULL, pausedAt = NULL, pauseReason = '',
+       statusReason = '', rolloutPercent = 70, strategy = 'percentage', rolloutConfig = '{}'
+     WHERE id = ${ids.release3}`
+  );
+  let deviceKey = 'P5B-LINE-01';
+  let n = 1;
+  while (bucketOf(deviceKey, ids.release3) >= 70) {
+    n += 1;
+    deviceKey = `P5B-LINE-${String(n).padStart(2, '0')}`;
+  }
+  ids.deviceAKey = deviceKey;
+  const created = await api('/api/upgrade/devices', {
+    method: 'POST',
+    body: { softwareId: ids.softwareId, deviceKey, name: 'P5b 产线设备 A', platform: 'windows-x64', channel: 'stable' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  ids.deviceA = created.json.device.id;
+  assert.equal(created.json.device.status, 'active');
+
+  const duplicate = await api('/api/upgrade/devices', {
+    method: 'POST',
+    body: { softwareId: ids.softwareId, deviceKey, platform: 'windows-x64' }
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.json.code, 'DEVICE_KEY_DUPLICATE');
+
+  const enrollment = await api(`/api/upgrade/devices/${ids.deviceA}/enrollment-token`, { method: 'POST', body: {} });
+  assert.equal(enrollment.status, 201, JSON.stringify(enrollment.json));
+  const enrollmentToken = enrollment.json.enrollmentToken;
+  assert.match(enrollmentToken, /^pmse_/);
+  const stored = await querySql(
+    `SELECT tokenHash, tokenPrefix FROM upgradeDeviceTokens WHERE deviceId = ${ids.deviceA} AND kind = 'enrollment'`
+  );
+  assert.equal(stored[0].tokenHash, crypto.createHash('sha256').update(enrollmentToken).digest('hex'));
+  assert.equal(stored[0].tokenPrefix, enrollmentToken.slice(0, 8));
+  assert.notEqual(stored[0].tokenHash, enrollmentToken, '明文令牌不得落库');
+
+  const enrolled = await deviceRequest('/api/upgrade/enroll', {
+    method: 'POST',
+    body: { enrollmentToken, deviceKey, platform: 'windows-x64', arch: 'x64', osVersion: 'Windows 10 22H2' }
+  });
+  assert.equal(enrolled.status, 201, JSON.stringify(enrolled.json));
+  assert.match(enrolled.json.deviceToken, /^pmsd_/);
+  assert.equal(enrolled.json.deviceId, ids.deviceA);
+  let token = enrolled.json.deviceToken;
+
+  const reused = await deviceRequest('/api/upgrade/enroll', {
+    method: 'POST',
+    body: { enrollmentToken, deviceKey, platform: 'windows-x64' }
+  });
+  assert.equal(reused.status, 409);
+  assert.equal(reused.json.code, 'ENROLLMENT_USED');
+
+  const check = await deviceRequest('/api/upgrade/check', { token });
+  assert.equal(check.status, 200, JSON.stringify(check.json));
+  assert.equal(check.json.updateAvailable, true, JSON.stringify(check.json));
+
+  // 会话不能调用设备侧接口
+  const sessionOnly = await api('/api/upgrade/check');
+  assert.equal(sessionOnly.status, 401);
+  assert.equal(sessionOnly.json.code, 'DEVICE_TOKEN_INVALID');
+
+  const rotated = await deviceRequest('/api/upgrade/token/rotate', { method: 'POST', token, body: { immediate: true } });
+  assert.equal(rotated.status, 200, JSON.stringify(rotated.json));
+  const oldToken = token;
+  token = rotated.json.deviceToken;
+  const oldCheck = await deviceRequest('/api/upgrade/check', { token: oldToken });
+  assert.equal(oldCheck.status, 401);
+  assert.equal(oldCheck.json.code, 'DEVICE_TOKEN_REVOKED');
+  const newCheck = await deviceRequest('/api/upgrade/check', { token });
+  assert.equal(newCheck.status, 200);
+
+  const revoked = await api(`/api/upgrade/devices/${ids.deviceA}/tokens/revoke`, {
+    method: 'POST',
+    body: { reason: 'P5b 测试吊销' }
+  });
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.json));
+  assert.ok(revoked.json.revoked >= 1);
+  const afterRevoke = await deviceRequest('/api/upgrade/check', { token });
+  assert.equal(afterRevoke.status, 401);
+  assert.equal(afterRevoke.json.code, 'DEVICE_TOKEN_REVOKED');
+
+  // 重新签发一个 access token 供后续用例使用
+  const enrollment2 = await api(`/api/upgrade/devices/${ids.deviceA}/enrollment-token`, { method: 'POST', body: {} });
+  const enrolled2 = await deviceRequest('/api/upgrade/enroll', {
+    method: 'POST',
+    body: { enrollmentToken: enrollment2.json.enrollmentToken, deviceKey, platform: 'windows-x64' }
+  });
+  assert.equal(enrolled2.status, 201, JSON.stringify(enrolled2.json));
+  ids.deviceAToken = enrolled2.json.deviceToken;
+
+  const mcpRows = await querySql(
+    "SELECT COUNT(*) AS count FROM mcpToolCalls WHERE path LIKE '/api/upgrade/%' AND toolName LIKE 'http:%'"
+  );
+  assert.equal(Number(mcpRows[0].count), 0, '设备高频调用不得写入 mcpToolCalls');
+});
+
+test('P5b-D2：稳定分桶、重复 check 复用部署与百分比/白名单/设备组/排除', async () => {
+  const first = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  assert.equal(first.json.updateAvailable, true);
+  assert.equal(first.json.bucket, bucketOf(ids.deviceAKey, ids.release3));
+  ids.deploymentA = first.json.deploymentId;
+  const second = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(second.json.deploymentId, ids.deploymentA, '重复 check 不得新建部署');
+
+  let outsideKey = 'P5B-LINE-90';
+  let n = 90;
+  while (bucketOf(outsideKey, ids.release3) < 70) {
+    n += 1;
+    outsideKey = `P5B-LINE-${n}`;
+  }
+  const deviceB = await seedDevice({ deviceKey: outsideKey, lastSeenAt: ISO });
+  ids.deviceB = deviceB.id;
+  ids.deviceBToken = deviceB.token;
+  const outside = await deviceRequest('/api/upgrade/check', { token: deviceB.token });
+  assert.equal(outside.json.updateAvailable, false);
+  assert.equal(outside.json.reason, 'OUTSIDE_PERCENT');
+
+  await execSql(
+    `UPDATE upgradeReleases SET strategy = 'allowlist',
+       rolloutConfig = '${JSON.stringify({ deviceIds: [deviceB.id] }).replace(/'/g, "''")}' WHERE id = ${ids.release3}`
+  );
+  const notAllowlisted = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(notAllowlisted.json.updateAvailable, false);
+  assert.equal(notAllowlisted.json.reason, 'NOT_IN_ALLOWLIST');
+  const allowlisted = await deviceRequest('/api/upgrade/check', { token: deviceB.token });
+  assert.equal(allowlisted.json.updateAvailable, true);
+
+  const group = await api('/api/upgrade/device-groups', {
+    method: 'POST',
+    body: { key: 'p5b-pilot', name: 'P5b 试点组', ruleType: 'manual' }
+  });
+  assert.equal(group.status, 201, JSON.stringify(group.json));
+  const groupId = group.json.group.id;
+  const patched = await api(`/api/upgrade/devices/${deviceB.id}`, { method: 'PATCH', body: { groupId } });
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  await execSql(
+    `UPDATE upgradeReleases SET strategy = 'device_group',
+       rolloutConfig = '${JSON.stringify({ groupIds: [groupId] }).replace(/'/g, "''")}' WHERE id = ${ids.release3}`
+  );
+  const grouped = await deviceRequest('/api/upgrade/check', { token: deviceB.token });
+  assert.equal(grouped.json.updateAvailable, true);
+  const notGrouped = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(notGrouped.json.updateAvailable, false);
+  assert.equal(notGrouped.json.reason, 'NOT_IN_GROUP');
+
+  await execSql(
+    `UPDATE upgradeReleases SET strategy = 'percentage', rolloutPercent = 70,
+       rolloutConfig = '${JSON.stringify({ excludeDeviceIds: [deviceB.id] }).replace(/'/g, "''")}' WHERE id = ${ids.release3}`
+  );
+  const excluded = await deviceRequest('/api/upgrade/check', { token: deviceB.token });
+  assert.equal(excluded.json.updateAvailable, false);
+  assert.equal(excluded.json.reason, 'EXCLUDED');
+
+  await execSql(
+    `UPDATE upgradeReleases SET strategy = 'percentage', rolloutPercent = 70, rolloutConfig = '{}' WHERE id = ${ids.release3}`
+  );
+});
+
+test('P5b-D3：设备下载 Range/ETag/断点与越权', async () => {
+  const check = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(check.json.updateAvailable, true);
+  const deploymentId = check.json.deploymentId;
+  const artifactId = check.json.artifactId;
+  const artifact = await querySql(`SELECT sha256, sizeBytes FROM softwareArtifacts WHERE id = ${artifactId}`);
+
+  const partial = await deviceRequest(`/api/upgrade/download/${artifactId}`, {
+    token: ids.deviceAToken,
+    range: 'bytes=0-3'
+  });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), `bytes 0-3/${artifact[0].sizeBytes}`);
+  assert.equal(partial.headers.get('etag'), `"${artifact[0].sha256}"`);
+  assert.equal(partial.headers.get('accept-ranges'), 'bytes');
+
+  const suffix = await deviceRequest(`/api/upgrade/download/${artifactId}`, {
+    token: ids.deviceAToken,
+    range: 'bytes=-4'
+  });
+  assert.equal(suffix.status, 206);
+
+  const invalid = await deviceRequest(`/api/upgrade/download/${artifactId}`, {
+    token: ids.deviceAToken,
+    range: 'bytes=99999-'
+  });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.json.code, 'DOWNLOAD_RANGE_INVALID');
+
+  const fullResponse = await fetch(`${BASE}/api/upgrade/download/${artifactId}`, {
+    headers: { authorization: `Bearer ${ids.deviceAToken}` }
+  });
+  assert.equal(fullResponse.status, 200);
+  const bytes = Buffer.from(await fullResponse.arrayBuffer());
+  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), artifact[0].sha256);
+
+  const sessionOnly = await api(`/api/upgrade/download/${artifactId}`);
+  assert.equal(sessionOnly.status, 401);
+  assert.equal(sessionOnly.json.code, 'DEVICE_TOKEN_INVALID');
+
+  const deployment = await querySql(`SELECT status FROM upgradeDeployments WHERE id = ${deploymentId}`);
+  assert.ok(['downloading', 'installing'].includes(deployment[0].status), '首次下载应推进为 downloading');
+});
+
+test('P5b-D4：heartbeat/result 推进成功与覆盖统计', async () => {
+  const check = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  const deploymentId = check.json.deploymentId;
+  const heartbeat = await deviceRequest('/api/upgrade/heartbeat', {
+    method: 'POST',
+    token: ids.deviceAToken,
+    body: { deploymentId, stage: 'installing', currentVersion: '', osVersion: 'Windows 10 22H2' }
+  });
+  assert.equal(heartbeat.status, 200, JSON.stringify(heartbeat.json));
+  assert.equal(heartbeat.json.deployment.status, 'installing');
+
+  const result = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
+    method: 'POST',
+    token: ids.deviceAToken,
+    body: { result: 'success' }
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.json));
+  assert.equal(result.json.deployment.status, 'succeeded');
+  const device = await querySql(`SELECT currentVersion FROM upgradeDevices WHERE id = ${ids.deviceA}`);
+  assert.equal(device[0].currentVersion, '1.0.0');
+
+  const replay = await deviceRequest(`/api/upgrade/deployments/${deploymentId}/result`, {
+    method: 'POST',
+    token: ids.deviceAToken,
+    body: { result: 'success' }
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.json.idempotent, true);
+
+  const coverage = await api(`/api/upgrade/releases/${ids.release3}/coverage`);
+  assert.equal(coverage.status, 200, JSON.stringify(coverage.json));
+  assert.ok(coverage.json.summary.succeeded >= 1);
+  assert.ok(coverage.json.summary.coverage > 0);
+  assert.ok(coverage.json.devices.some((item) => item.deviceId === ids.deviceA && item.status === 'succeeded'));
+  assert.equal(coverage.json.release.status, 'deploying', '70% 放量不得自动完成');
+});
+
+test('P5b-D5：失败率超阈值自动暂停（样本保护）', async () => {
+  const releaseId = await seedRelease({ code: 'P5B-AUTO', channel: 'beta', rolloutPercent: 100 });
+  const devices = [];
+  for (let index = 1; index <= 4; index += 1) {
+    const seeded = await seedDevice({
+      deviceKey: `P5B-AUTO-${index}`,
+      channel: 'beta',
+      lastSeenAt: ISO
+    });
+    await seedDeployment({ releaseId, deviceId: seeded.id });
+    devices.push(seeded);
+  }
+  await execSql("UPDATE appConfig SET value = '20' WHERE key = 'upgradeMinSample'");
+  for (const device of devices.slice(0, 2)) {
+    const failed = await deviceRequest(`/api/upgrade/deployments/${(await querySql(
+      `SELECT id FROM upgradeDeployments WHERE releaseId = ${releaseId} AND deviceId = ${device.id}`
+    ))[0].id}/result`, { method: 'POST', token: device.token, body: { result: 'failed', errorCode: 'INSTALL_MSI_1603' } });
+    assert.equal(failed.status, 200, JSON.stringify(failed.json));
+  }
+  const successDeployment = await querySql(
+    `SELECT id FROM upgradeDeployments WHERE releaseId = ${releaseId} AND deviceId = ${devices[2].id}`
+  );
+  await deviceRequest(`/api/upgrade/deployments/${successDeployment[0].id}/result`, {
+    method: 'POST',
+    token: devices[2].token,
+    body: { result: 'success' }
+  });
+  let release = await querySql(`SELECT status FROM upgradeReleases WHERE id = ${releaseId}`);
+  assert.equal(release[0].status, 'deploying', '样本 3 < 20 不应自动暂停');
+
+  await execSql("UPDATE appConfig SET value = '3' WHERE key = 'upgradeMinSample'");
+  const lastDeployment = await querySql(
+    `SELECT id FROM upgradeDeployments WHERE releaseId = ${releaseId} AND deviceId = ${devices[3].id}`
+  );
+  const fourth = await deviceRequest(`/api/upgrade/deployments/${lastDeployment[0].id}/result`, {
+    method: 'POST',
+    token: devices[3].token,
+    body: { result: 'failed', errorCode: 'INSTALL_MSI_1603', errorMessage: '安装失败' }
+  });
+  assert.equal(fourth.status, 200, JSON.stringify(fourth.json));
+  assert.equal(fourth.json.autoPaused, true, JSON.stringify(fourth.json));
+  release = await querySql(`SELECT status, pauseReason FROM upgradeReleases WHERE id = ${releaseId}`);
+  assert.equal(release[0].status, 'paused');
+  assert.match(release[0].pauseReason, /自动暂停/);
+  const spike = await querySql(
+    `SELECT type, payload FROM upgradeEvents WHERE entityType = 'release' AND entityId = ${releaseId} AND type = 'release.failure_spike'`
+  );
+  assert.ok(spike.length >= 1);
+  const notice = await querySql("SELECT kind FROM notifications WHERE kind = 'upgrade_failure_spike'");
+  assert.ok(notice.length >= 1);
+  await execSql("UPDATE appConfig SET value = '20' WHERE key = 'upgradeMinSample'");
+});
+
+test('P5b-D6：覆盖分母剔除 stale、通道分布与 100% 自动完成', async () => {
+  const releaseId = await seedRelease({ code: 'P5B-COVER', channel: 'canary', rolloutPercent: 100 });
+  const online = await seedDevice({ deviceKey: 'P5B-COVER-ONLINE', channel: 'canary', lastSeenAt: ISO });
+  const staleAt = new Date(Date.now() - 8 * 86400000).toISOString();
+  const stale = await seedDevice({ deviceKey: 'P5B-COVER-STALE', channel: 'canary', lastSeenAt: staleAt });
+  const offlineAt = new Date(Date.now() - 20 * 60000).toISOString();
+  const offline = await seedDevice({ deviceKey: 'P5B-COVER-OFFLINE', channel: 'canary', lastSeenAt: offlineAt });
+  await seedDeployment({ releaseId, deviceId: online.id });
+  await seedDeployment({ releaseId, deviceId: stale.id });
+  await seedDeployment({ releaseId, deviceId: offline.id });
+
+  const deployment = await querySql(
+    `SELECT id FROM upgradeDeployments WHERE releaseId = ${releaseId} AND deviceId = ${online.id}`
+  );
+  const succeeded = await deviceRequest(`/api/upgrade/deployments/${deployment[0].id}/result`, {
+    method: 'POST',
+    token: online.token,
+    body: { result: 'success' }
+  });
+  assert.equal(succeeded.status, 200, JSON.stringify(succeeded.json));
+  assert.equal(succeeded.json.release.status, 'completed', '100% + 覆盖阈值应自动完成');
+
+  const coverage = await api(`/api/upgrade/releases/${releaseId}/coverage`);
+  assert.equal(coverage.status, 200, JSON.stringify(coverage.json));
+  assert.equal(coverage.json.summary.stale, 1);
+  assert.equal(coverage.json.summary.offline, 1, '离线设备单列');
+  assert.equal(coverage.json.summary.eligible, 1, '离线/stale 不计入分母');
+  assert.equal(coverage.json.summary.succeeded, 1);
+  assert.equal(coverage.json.summary.coverage, 1);
+  assert.equal(coverage.json.summary.successRate, 1);
+  assert.ok(coverage.json.channels.some((item) => item.channel === 'canary' && item.devices === 3));
+});
+
+test('P5b-D7：UPGRADE/DEVICE_TOKENS/RANGE/AUTO_PAUSE 开关', async () => {
+  await restartServer({ PMS_P5_UPGRADE: '0' });
+  await loginAs('admin', adminPassword);
+  const checkOff = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(checkOff.status, 404);
+  assert.equal(checkOff.json.code, 'UPGRADE_DISABLED');
+  const enrollOff = await deviceRequest('/api/upgrade/enroll', {
+    method: 'POST',
+    body: { enrollmentToken: 'pmse_invalid', deviceKey: ids.deviceAKey, platform: 'windows-x64' }
+  });
+  assert.equal(enrollOff.status, 404);
+  assert.equal(enrollOff.json.code, 'UPGRADE_DISABLED');
+
+  await restartServer({ PMS_P5_DEVICE_TOKENS: '0' });
+  await loginAs('admin', adminPassword);
+  const issueOff = await api(`/api/upgrade/devices/${ids.deviceA}/enrollment-token`, { method: 'POST', body: {} });
+  assert.equal(issueOff.status, 403, JSON.stringify(issueOff.json));
+  const existingToken = await deviceRequest('/api/upgrade/check', { token: ids.deviceAToken });
+  assert.equal(existingToken.status, 200, '关闭签发不应影响已有 access token');
+
+  // 给设备 B 准备一个未完成部署，验证 Range 关闭时返回全文件
+  const artifactId = ids.artifactSigned;
+  await seedDeployment({ releaseId: ids.release3, deviceId: ids.deviceB, status: 'offered', attempt: 2 });
+  await restartServer({ PMS_P5_RANGE: '0' });
+  await loginAs('admin', adminPassword);
+  const rangeIgnored = await deviceRequest(`/api/upgrade/download/${artifactId}`, {
+    token: ids.deviceBToken,
+    range: 'bytes=0-3'
+  });
+  assert.equal(rangeIgnored.status, 200, 'PMS_P5_RANGE=0 时忽略 Range');
+
+  const pauseRelease = await seedRelease({ code: 'P5B-NOPAUSE', channel: 'canary', rolloutPercent: 100 });
+  const noPauseDevices = [];
+  for (let index = 1; index <= 2; index += 1) {
+    const seeded = await seedDevice({ deviceKey: `P5B-NOPAUSE-${index}`, channel: 'canary', lastSeenAt: ISO });
+    await seedDeployment({ releaseId: pauseRelease, deviceId: seeded.id });
+    noPauseDevices.push(seeded);
+  }
+  await execSql("UPDATE appConfig SET value = '2' WHERE key = 'upgradeMinSample'");
+  await restartServer({ PMS_P5_AUTO_PAUSE: '0' });
+  await loginAs('admin', adminPassword);
+  for (const device of noPauseDevices) {
+    const deployment = await querySql(
+      `SELECT id FROM upgradeDeployments WHERE releaseId = ${pauseRelease} AND deviceId = ${device.id}`
+    );
+    const failed = await deviceRequest(`/api/upgrade/deployments/${deployment[0].id}/result`, {
+      method: 'POST',
+      token: device.token,
+      body: { result: 'failed', errorCode: 'INSTALL_MSI_1603' }
+    });
+    assert.equal(failed.status, 200, JSON.stringify(failed.json));
+    assert.equal(failed.json.autoPaused, false);
+  }
+  const notPaused = await querySql(`SELECT status FROM upgradeReleases WHERE id = ${pauseRelease}`);
+  assert.equal(notPaused[0].status, 'deploying', 'PMS_P5_AUTO_PAUSE=0 只告警不暂停');
+  const alert = await querySql(
+    `SELECT payload FROM upgradeEvents WHERE entityType = 'release' AND entityId = ${pauseRelease} AND type = 'release.failure_spike'`
+  );
+  assert.ok(alert.length >= 1);
+
+  await execSql("UPDATE appConfig SET value = '20' WHERE key = 'upgradeMinSample'");
+  await restartServer();
+  await loginAs('admin', adminPassword);
 });
 
 /* ------------------------------ 开关与回滚 ------------------------------ */

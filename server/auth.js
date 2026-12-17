@@ -508,6 +508,15 @@ function loadAuthContext(req, res) {
 
   // Bearer（MCP/脚本）优先于 Cookie：工具调用只认令牌绑定的身份，不接受任何显示名覆盖
   const authorization = String(req.get('authorization') || '');
+  // P5b 设备令牌不走会话/API 令牌解析，由设备鉴权中间件单独校验
+  if (/^bearer\s+/i.test(authorization)) {
+    const deviceBearer = authorization.replace(/^bearer\s+/i, '').trim();
+    if (/^pms[de]_/i.test(deviceBearer)) {
+      req.authMode = 'device';
+      req.deviceToken = deviceBearer;
+      return;
+    }
+  }
   if (mode !== 'header' && /^bearer\s+/i.test(authorization)) {
     const bearer = authorization.replace(/^bearer\s+/i, '').trim();
     const resolved = resolveBearerToken(bearer);
@@ -605,9 +614,23 @@ function actorViewFromRow(row) {
   };
 }
 
+const DEVICE_SIDE_PATHS = [
+  /^\/api\/upgrade\/check$/,
+  /^\/api\/upgrade\/download\/\d+$/,
+  /^\/api\/upgrade\/heartbeat$/,
+  /^\/api\/upgrade\/deployments\/\d+\/result$/,
+  /^\/api\/upgrade\/token\/rotate$/
+];
+
 export function requireSession(req, res, next) {
   const path = req.originalUrl.split('?')[0];
   if (path === '/api/health' || path === LOGIN_PATH || path === LOGOUT_PATH) return next();
+  // 设备侧 enroll 只需 enrollment token，不要求浏览器会话
+  if (path === '/api/upgrade/enroll') return next();
+  if (req.authMode === 'device') {
+    if (DEVICE_SIDE_PATHS.some((pattern) => pattern.test(path))) return next();
+    return next(httpError(401, '设备令牌不能调用管理接口', { code: 'DEVICE_TOKEN_INVALID' }));
+  }
   if (req.user) return next();
   const code = req.authError || 'UNAUTHENTICATED';
   const message =
@@ -625,6 +648,8 @@ export function requireCsrf(req, res, next) {
   if (req.authMode === 'token' || /^bearer\s+/i.test(String(req.get('authorization') || ''))) return next();
   const path = req.originalUrl.split('?')[0];
   if (path === LOGIN_PATH) return next();
+  // 设备 enroll 以一次性 enrollment token 作为凭据，不依赖浏览器 Cookie
+  if (path === '/api/upgrade/enroll') return next();
   if (path === LOGOUT_PATH && !req.user) return next();
 
   const site = String(req.get('sec-fetch-site') || '').toLowerCase();

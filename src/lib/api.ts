@@ -134,6 +134,18 @@ import type {
   UserDetailPayload,
   UserImpact
 } from './types';
+import type {
+  ArtifactsPayload,
+  CoveragePayload,
+  DeviceDetailPayload,
+  DeviceGroup,
+  DeviceListPayload,
+  P5Artifact,
+  ReleaseDetailPayload,
+  ReleaseListPayload,
+  UpgradeDevice,
+  UpgradeRelease
+} from './upgrade-types';
 
 export class ApiError extends Error {
   status: number;
@@ -283,6 +295,39 @@ async function downloadFile(url: string, fallbackName: string): Promise<void> {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(href);
+}
+
+/** multipart 上传：沿用 Cookie + CSRF，不设置 Content-Type，交给浏览器生成 boundary。 */
+async function uploadRequest<T>(url: string, form: FormData, allowRetry = true): Promise<T> {
+  const csrf = readCookie('pms_csrf') || csrfToken;
+  const response = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: csrf ? { 'x-pms-csrf': csrf } : {},
+    body: form
+  });
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json') ? await response.json().catch(() => null) : null;
+  if (!response.ok) {
+    const error = new ApiError(payload?.message || '上传失败，请稍后重试', response.status, payload);
+    if (response.status === 401) window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+    if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry) {
+      const token = await refreshCsrf();
+      if (!token) throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
+      return uploadRequest<T>(url, form, false);
+    }
+    throw error;
+  }
+  return payload as T;
+}
+
+function queryOf(params: Record<string, string | number | undefined | null>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : '';
 }
 
 export interface RequirementInput {
@@ -1182,6 +1227,136 @@ export const api = {
     request<{ ok: boolean }>(`/api/software/${id}/versions/${versionId}`, json('DELETE')),
   deleteSoftware: (id: number | string) =>
     request<{ ok: boolean }>(`/api/software/${id}`, json('DELETE')),
+
+  /* ---------------- P5 制品、发布、设备、覆盖 ---------------- */
+  getVersionArtifacts: (softwareId: number | string, versionId: number | string) =>
+    request<ArtifactsPayload>(`/api/software/${softwareId}/versions/${versionId}/artifacts`),
+  uploadVersionArtifact: (
+    softwareId: number | string,
+    versionId: number | string,
+    file: File,
+    fields: {
+      platform: string;
+      artifactType: string;
+      signature?: string;
+      signatureAlgo?: string;
+      signerKeyId?: string;
+      clientSha256?: string;
+    }
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== '') form.append(key, String(value));
+    }
+    return uploadRequest<{ artifact: P5Artifact }>(
+      `/api/software/${softwareId}/versions/${versionId}/artifacts`,
+      form
+    );
+  },
+  verifyArtifact: (id: number) =>
+    request<{ artifact: P5Artifact }>(`/api/artifacts/${id}/verify`, json('POST', {})),
+  deleteArtifact: (id: number, hard = false) =>
+    request<{ ok: boolean; artifact: P5Artifact }>(
+      `/api/artifacts/${id}${hard ? '?hard=1' : ''}`,
+      json('DELETE')
+    ),
+  artifactDownloadUrl: (id: number) => `/api/artifacts/${id}/download`,
+
+  getUpgradeReleases: (params: {
+    softwareId?: number;
+    status?: string;
+    channel?: string;
+    platform?: string;
+    q?: string;
+    page?: number;
+    size?: number;
+  } = {}) => request<ReleaseListPayload>(`/api/upgrade/releases${queryOf(params)}`),
+  getUpgradeRelease: (id: number | string) =>
+    request<ReleaseDetailPayload>(`/api/upgrade/releases/${id}`),
+  createUpgradeRelease: (input: {
+    softwareId: number;
+    versionId: number;
+    artifactId: number;
+    platform: string;
+    channel: string;
+    strategy: string;
+    rolloutConfig?: Record<string, unknown>;
+    rolloutPercent?: number;
+    minVersion?: string;
+    releaseNotes?: string;
+    mandatory?: boolean;
+  }) => request<ReleaseDetailPayload>('/api/upgrade/releases', json('POST', input)),
+  updateUpgradeRelease: (id: number | string, input: Record<string, unknown>) =>
+    request<ReleaseDetailPayload>(`/api/upgrade/releases/${id}`, json('PATCH', input)),
+  submitUpgradeRelease: (id: number | string, input: Record<string, unknown> = {}) =>
+    request<{ release: UpgradeRelease; approval: { id: number } }>(
+      `/api/upgrade/releases/${id}/submit`,
+      json('POST', input)
+    ),
+  deployUpgradeRelease: (
+    id: number | string,
+    input: { override?: boolean; overrideReason?: string } = {}
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/deploy`, json('POST', input)),
+  rolloutUpgradeRelease: (
+    id: number | string,
+    input: { rolloutPercent: number; reason?: string }
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/rollout`, json('POST', input)),
+  pauseUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/pause`, json('POST', input)),
+  resumeUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/resume`, json('POST', input)),
+  rollbackUpgradeRelease: (
+    id: number | string,
+    input: { targetReleaseId: number; reason?: string }
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/rollback`, json('POST', input)),
+  withdrawUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/withdraw`, json('POST', input)),
+
+  getUpgradeDevices: (params: {
+    softwareId?: number;
+    status?: string;
+    channel?: string;
+    platform?: string;
+    groupId?: number;
+    presence?: string;
+    q?: string;
+    page?: number;
+    size?: number;
+  } = {}) => request<DeviceListPayload>(`/api/upgrade/devices${queryOf(params)}`),
+  getUpgradeDevice: (id: number | string) => request<DeviceDetailPayload>(`/api/upgrade/devices/${id}`),
+  createUpgradeDevice: (input: {
+    softwareId: number;
+    deviceKey: string;
+    name?: string;
+    platform: string;
+    channel?: string;
+    location?: string;
+    departmentId?: number | null;
+    groupId?: number | null;
+    notes?: string;
+  }) => request<DeviceDetailPayload>('/api/upgrade/devices', json('POST', input)),
+  updateUpgradeDevice: (id: number | string, input: Record<string, unknown>) =>
+    request<DeviceDetailPayload>(`/api/upgrade/devices/${id}`, json('PATCH', input)),
+  issueEnrollmentToken: (id: number | string) =>
+    request<{ enrollmentToken: string; tokenPrefix: string; expiresAt: string }>(
+      `/api/upgrade/devices/${id}/enrollment-token`,
+      json('POST', {})
+    ),
+  revokeDeviceTokens: (id: number | string, input: { tokenId?: number; kind?: string; reason?: string } = {}) =>
+    request<{ revoked: number }>(`/api/upgrade/devices/${id}/tokens/revoke`, json('POST', input)),
+  getDeviceGroups: () => request<{ groups: DeviceGroup[] }>('/api/upgrade/device-groups'),
+  createDeviceGroup: (input: {
+    key: string;
+    name: string;
+    description?: string;
+    ruleType: string;
+    rule?: Record<string, unknown>;
+  }) => request<{ group: DeviceGroup }>('/api/upgrade/device-groups', json('POST', input)),
+  updateDeviceGroup: (id: number, input: Record<string, unknown>) =>
+    request<{ group: DeviceGroup }>(`/api/upgrade/device-groups/${id}`, json('PATCH', input)),
+  getReleaseCoverage: (id: number | string) =>
+    request<CoveragePayload>(`/api/upgrade/releases/${id}/coverage`),
 
   getDailyReports: (params: { scope?: 'mine' | 'review' | 'department'; departmentId?: number } = {}) => {
     const query = new URLSearchParams();

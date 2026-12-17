@@ -31,7 +31,18 @@ const VERSION_UPLOADABLE = ['pending', 'reviewing', 'approved', 'released'];
 
 export function p5Config(key, fallback = '') {
   const row = db.prepare('SELECT value FROM appConfig WHERE key = ?').get(key);
-  return row ? row.value : fallback;
+  if (!row) return fallback;
+  const raw = String(row.value ?? '');
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed === null) return fallback;
+    // 标量配置可能被写成 JSON 字符串（如 "required"）；对象/数组仍返回原文，由调用方解析
+    if (['string', 'number', 'boolean'].includes(typeof parsed)) return parsed;
+    return raw;
+  } catch {
+    return raw;
+  }
 }
 
 function configNumber(key, fallback) {

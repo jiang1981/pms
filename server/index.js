@@ -51,6 +51,26 @@ import {
   withdrawRelease
 } from './upgrade-release-service.js';
 import {
+  checkForDevice,
+  createDevice,
+  createDeviceGroup,
+  deviceAuth,
+  deviceDetail,
+  enrollDevice,
+  heartbeatDevice,
+  issueEnrollmentToken,
+  listDeviceGroups,
+  listDevices,
+  releaseCoverage,
+  reportDeploymentResult,
+  revokeDeviceTokens,
+  rotateDeviceToken,
+  sendDeviceDownload,
+  sweepOfflineDevices,
+  updateDevice,
+  updateDeviceGroup
+} from './device-service.js';
+import {
   batchItems,
   buildScopedWorkItems,
   countsPayload,
@@ -8631,6 +8651,168 @@ app.post(
   })
 );
 
+/* ---------------- P5b 设备、设备组、设备侧与覆盖（契约 §5 / C1–D3 / E1–E6 / F1） ---------------- */
+function assertDeviceVisible(req, id) {
+  const row = db.prepare('SELECT softwareId FROM upgradeDevices WHERE id = ?').get(Number(id));
+  if (!row) throw httpError(404, '设备不存在', { code: 'DEVICE_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/upgrade/devices',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(listDevices(req.query, { visibleSoftwareIds: visibleSoftwareIdSet(req) }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertSoftwareVisible(req, req.body?.softwareId);
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(createDevice(req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/devices/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertDeviceVisible(req, req.params.id);
+    res.json(deviceDetail(req.params.id));
+  })
+);
+
+app.patch(
+  '/api/upgrade/devices/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.json(updateDevice(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices/:id/enrollment-token',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(issueEnrollmentToken(req.params.id, { actor, ctx, label: req.body?.label }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices/:id/tokens/revoke',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.json(revokeDeviceTokens(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/device-groups',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(listDeviceGroups(req.query));
+  })
+);
+
+app.post(
+  '/api/upgrade/device-groups',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(createDeviceGroup(req.body || {}, { actor, ctx }));
+  })
+);
+
+app.patch(
+  '/api/upgrade/device-groups/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    const { actor, ctx } = p5Context(req);
+    res.json(updateDeviceGroup(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/releases/:id/coverage',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertReleaseVisible(req, req.params.id);
+    res.json(releaseCoverage(req.params.id));
+  })
+);
+
+/** E1：enroll 只用 enrollment token，不接受浏览器会话或 API 令牌 */
+app.post(
+  '/api/upgrade/enroll',
+  route((req, res) => {
+    if (req.user) throw httpError(403, '浏览器会话不能调用设备侧接口', { code: 'UPGRADE_FORBIDDEN' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(enrollDevice(req.body || {}, { ip: req.ip }));
+  })
+);
+
+/** E2：检查更新 */
+app.get(
+  '/api/upgrade/check',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(checkForDevice(req.device, { softwareId: req.query.softwareId }));
+  })
+);
+
+/** E3：设备下载（Range/ETag/限速） */
+app.get(
+  '/api/upgrade/download/:artifactId',
+  deviceAuth,
+  (req, res, next) => {
+    try {
+      sendDeviceDownload(req, res, req.device, req.params.artifactId);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/** E4：心跳 */
+app.post(
+  '/api/upgrade/heartbeat',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(heartbeatDevice(req.device, req.body || {}));
+  })
+);
+
+/** E5：安装结果 */
+app.post(
+  '/api/upgrade/deployments/:id/result',
+  deviceAuth,
+  route((req, res) => {
+    res.json(reportDeploymentResult(req.device, req.params.id, req.body || {}));
+  })
+);
+
+/** E6：轮换 access token */
+app.post(
+  '/api/upgrade/token/rotate',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(rotateDeviceToken(req.device, req.body || {}));
+  })
+);
+
 app.delete(
   '/api/issues/:id',
   route((req, res) => {
@@ -10715,7 +10897,12 @@ function sessionPayload(req) {
       // P5a：制品与发布开关随会话下发，前端据此隐藏入口
       upgradeArtifact: p5Flag('artifact'),
       upgradeRelease: p5Flag('release'),
-      upgradeGateMode: p5GateMode()
+      upgradeGateMode: p5GateMode(),
+      // P5b：设备侧能力开关
+      upgradeService: p5Flag('upgrade'),
+      upgradeDeviceTokens: p5Flag('device_tokens'),
+      upgradeRange: p5Flag('range'),
+      upgradeAutoPause: p5Flag('auto_pause')
     },
     auth: {
       mode: req.authMode,
@@ -11317,6 +11504,17 @@ startApprovalScheduler();
 startNotificationOutboxScheduler();
 startWeeklyScheduler();
 ensureServiceToken();
+
+if (p5Flag('upgrade')) {
+  const deviceSweepTimer = setInterval(() => {
+    try {
+      sweepOfflineDevices();
+    } catch (error) {
+      console.error('[upgrade] 设备离线扫描失败：', error?.message || error);
+    }
+  }, 5 * 60 * 1000);
+  deviceSweepTimer.unref?.();
+}
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

@@ -2,6 +2,7 @@ import { safeJson } from './domain.js';
 import { p2Flag } from './p2-flags.js';
 import { p3Flag } from './p3-flags.js';
 import { p4Flag } from './p4-flags.js';
+import { p5Flag } from './p5-flags.js';
 
 /**
  * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
@@ -18,6 +19,10 @@ const MENUS = [
   { key: 'department-reports', parentKey: null, label: '部门视图', path: '/reports/department', icon: 'Users', groupKey: 'main', sortOrder: 46, permissionKeys: ['daily:viewDept', 'weekly:viewDept'] },
   { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },
   { key: 'software', parentKey: null, label: '上位机', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
+  { key: 'upgrade', parentKey: null, label: '升级', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 65, permissionKeys: [] },
+  { key: 'upgrade-releases', parentKey: 'upgrade', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 10, permissionKeys: ['upgrade:view'] },
+  { key: 'upgrade-devices', parentKey: 'upgrade', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 20, permissionKeys: ['upgrade:view'] },
+  { key: 'upgrade-coverage', parentKey: 'upgrade', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'] },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
   { key: 'team', parentKey: null, label: '团队', path: null, icon: 'UsersRound', groupKey: 'main', sortOrder: 80, permissionKeys: [] },
   { key: 'team-cockpit', parentKey: 'team', label: '驾驶舱', path: '/team/cockpit', icon: 'Gauge', groupKey: 'main', sortOrder: 10, permissionKeys: ['team:view'] },
@@ -117,6 +122,12 @@ function matches(menu, permissions, roleKey) {
   if (menu.key === 'department-reports' && !p3Flag('weekly') && !p3Flag('dept_daily')) return false;
   // P4b：消息降为顶栏收件箱后，不再保留一级「消息」入口（/notifications 仍可直接访问）
   if (menu.key === 'notifications' && p4Flag('merge_inbox')) return false;
+  // P5 开关关闭时隐藏升级入口；发布与覆盖还要求发布开关开启
+  if (menu.key === 'upgrade' || menu.key.startsWith('upgrade-')) {
+    if (!p5Flag('upgrade')) return false;
+    if ((menu.key === 'upgrade-releases' || menu.key === 'upgrade-coverage') && !p5Flag('release')) return false;
+    if (menu.key === 'upgrade-devices' && !p5Flag('upgrade')) return false;
+  }
   if (roleKey === 'admin') return true;
   const keys = safeJson(menu.permissionKeys, []);
   if (!keys.length) return true;
