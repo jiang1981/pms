@@ -1,0 +1,141 @@
+[
+  {
+    "id": "P5-M01",
+    "area": "迁移",
+    "title": "二次启动迁移幂等、计数一致、备份可用",
+    "steps": [
+      "首次启动计数",
+      "二次启动计数",
+      "backups + integrity_check"
+    ],
+    "expected": "两次计数完全一致；存在 pre-p0 备份；integrity=ok",
+    "actual": "same=true; meta=4; tables=9/22/154; backups=3; integrity=ok",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F01",
+    "area": "开关",
+    "title": "PMS_P5_ARTIFACT=0 制品接口 404",
+    "steps": [
+      "GET artifacts/download"
+    ],
+    "expected": "404 ARTIFACT_DISABLED",
+    "actual": "list=404/ARTIFACT_DISABLED; download=404",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F02",
+    "area": "开关",
+    "title": "PMS_P5_RELEASE=0 发布列表 404",
+    "steps": [
+      "GET releases"
+    ],
+    "expected": "404 RELEASE_DISABLED",
+    "actual": "list=404/RELEASE_DISABLED",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F02b",
+    "area": "开关",
+    "title": "PMS_P5_RELEASE=0 发布详情应 404（实测 200）",
+    "steps": [
+      "GET releases/:id"
+    ],
+    "expected": "404 RELEASE_DISABLED",
+    "actual": "detail=200/OK",
+    "status": "FAIL"
+  },
+  {
+    "id": "P5-F03",
+    "area": "开关",
+    "title": "PMS_P5_UPGRADE=0 设备侧 404",
+    "steps": [
+      "check",
+      "heartbeat"
+    ],
+    "expected": "404 UPGRADE_DISABLED",
+    "actual": "check=404/UPGRADE_DISABLED; hb=404",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F04",
+    "area": "开关",
+    "title": "PMS_P5_DEVICE_TOKENS=0 停止签发但旧令牌有效",
+    "steps": [
+      "签发 enrollment",
+      "旧 token check",
+      "enroll"
+    ],
+    "expected": "签发/enroll 403；旧 token 仍可用",
+    "actual": "issue=403/UPGRADE_FORBIDDEN; check=200; enroll=403",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F05",
+    "area": "开关",
+    "title": "PMS_P5_APPROVAL=0 提交直接 503",
+    "steps": [
+      "创建发布",
+      "submit"
+    ],
+    "expected": "create 201；submit 503 APPROVAL_DISABLED",
+    "actual": "create=201; submit=503/APPROVAL_DISABLED",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F06",
+    "area": "开关",
+    "title": "PMS_P5_RANGE=0 忽略 Range 返回全文件",
+    "steps": [
+      "Range 0-9 下载"
+    ],
+    "expected": "200 且 Content-Length=全文件",
+    "actual": "check=200; dl=200/65536; cr=null",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F07",
+    "area": "开关",
+    "title": "PMS_P5_AUTO_PAUSE=0 只告警不暂停",
+    "steps": [
+      "15 成功 6 失败（28.6%）"
+    ],
+    "expected": "status=deploying；autoPaused=false；failure_spike 事件存在",
+    "actual": "result=200; autoPaused=false; status=deploying; spike=1",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F08",
+    "area": "开关",
+    "title": "PMS_P5_ROLLBACK=0 回滚 403",
+    "steps": [
+      "POST rollback"
+    ],
+    "expected": "403 UPGRADE_FORBIDDEN",
+    "actual": "rollback=403/UPGRADE_FORBIDDEN",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-F09",
+    "area": "开关",
+    "title": "PMS_P5_GATE=off 跳过项目门禁但仍校验制品/签名",
+    "steps": [
+      "未完成项目 + 已签名 stable 发布 submit"
+    ],
+    "expected": "202 提交成功（项目门禁关闭）",
+    "actual": "create=201; gateErrors=[]; submit=202",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-R01",
+    "area": "回滚脚本",
+    "title": "有灰度发布时拒绝执行，--force 导出并关闭开关",
+    "steps": [
+      "rollback-p5",
+      "rollback-p5 --force"
+    ],
+    "expected": "无 force 退出码 3；force 退出 0；导出 JSON；flags 关闭 ARTIFACT/RELEASE/UPGRADE",
+    "actual": "refused=3; forced=0; exports=1; flags={\"a\":false,\"r\":false,\"u\":false}",
+    "status": "PASS"
+  }
+]

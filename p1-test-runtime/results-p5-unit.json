@@ -1,0 +1,95 @@
+[
+  {
+    "id": "P5-U01",
+    "area": "分桶",
+    "title": "同设备同发布稳定分桶与分布均匀",
+    "steps": [
+      "deviceBucket 重复调用",
+      "200 台 50% 命中率"
+    ],
+    "expected": "同键同值；50% 命中率 0.4–0.6",
+    "actual": "b=7/7; otherRelease=8; ratio=0.555",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U02",
+    "area": "灰度",
+    "title": "百分比边界 0/100",
+    "steps": [
+      "evaluateRollout percent 0",
+      "percent 100"
+    ],
+    "expected": "0 全不命中；100 全命中",
+    "actual": "p0=false/OUTSIDE_PERCENT; p100=true/",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U03",
+    "area": "灰度",
+    "title": "白名单/排除/平台/通道/设备组资格",
+    "steps": [
+      "逐策略调用 evaluateRollout"
+    ],
+    "expected": "白名单内、排除、平台/通道不匹配、组内外均符合契约",
+    "actual": "allow=true/NOT_IN_ALLOWLIST; excl=EXCLUDED; plat=PLATFORM_MISMATCH; chan=CHANNEL_MISMATCH; grp=true/NOT_IN_GROUP",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U04",
+    "area": "版本",
+    "title": "版本比较：等值、补零、多段、空版本",
+    "steps": [
+      "compareVersion 5 组"
+    ],
+    "expected": "3.2=3.2.0；3.2.1>；3.10>3.9；2<3；空<1",
+    "actual": "result=0,1,1,-1,-1",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U05",
+    "area": "Range",
+    "title": "Range 解析：0-9/-10/90-/越界/倒序/空",
+    "steps": [
+      "parseRangeHeader 6 组"
+    ],
+    "expected": "正确区间；越界与倒序 invalid；空为 null",
+    "actual": "r1={\"start\":0,\"end\":9,\"length\":10}; r2={\"start\":90,\"end\":99,\"length\":10}; r4=true; r5=true; r6=null",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U06",
+    "area": "路径",
+    "title": "文件名清洗、相对路径与类型扩展名白名单",
+    "steps": [
+      "sanitize/storedRelativePath/assertArtifactFileName"
+    ],
+    "expected": "../ 被清洗；相对路径固定；manifest 拒绝 exe",
+    "actual": "name=true; path=true; ext=true",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U07",
+    "area": "签名",
+    "title": "哈希与 RSA 原始字节验签、篡改/未知密钥失败",
+    "steps": [
+      "hashFile",
+      "verify 正确签名",
+      "篡改后",
+      "未知 keyId"
+    ],
+    "expected": "sha256 64 位；正确 true；篡改 false；未知 key reason=key",
+    "actual": "sha=64; good=true; bad=false; unknown=false/key",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-U08",
+    "area": "开关",
+    "title": "环境变量优先且布尔解析",
+    "steps": [
+      "PMS_P5_ARTIFACT=0/1"
+    ],
+    "expected": "0 关闭；1 开启",
+    "actual": "off=false; on=true",
+    "status": "PASS"
+  }
+]

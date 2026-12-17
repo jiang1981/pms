@@ -48,7 +48,7 @@
       "POST generate projectId=4 periodKey=2026-W50"
     ],
     "expected": "created/draft；8 类章节齐全；每条含 link",
-    "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=20; links=true",
+    "actual": "result=created; sections=acceptance,blocked,carryOver,completed,delayed,issues,milestones,risks; missing=无; items=17; links=true",
     "status": "PASS",
     "note": ""
   },
@@ -60,7 +60,7 @@
       "再次 generate 同周期"
     ],
     "expected": "skipped；同一 id；仅 1 行",
-    "actual": "result=skipped; id=5; rows=1",
+    "actual": "result=skipped; id=6; rows=1",
     "status": "PASS",
     "note": ""
   },
@@ -73,7 +73,7 @@
       "再次 generate"
     ],
     "expected": "regenerated；revision 2；旧版本条目保留",
-    "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=20",
+    "actual": "result=regenerated; revision=2; 行版本=1; 旧条目=17",
     "status": "PASS",
     "note": ""
   },
@@ -245,7 +245,7 @@
       "POST daily 2026-12-10"
     ],
     "expected": "lateFlag=1；返回 makeup 提示",
-    "actual": "create=201; submit=200; late=1; makeup={\"isMakeup\":true,\"periodKey\":\"2026-W50\",\"weeklyReportId\":8,\"weeklyStatus\":\"pending_confirm\",\"hint\":\"已补交上一期日报；负责人可重新生成，确认进度将重置。\",\"href\":\"/reports/weekly/8\"}",
+    "actual": "create=201; submit=200; late=1; makeup={\"isMakeup\":true,\"periodKey\":\"2026-W50\",\"weeklyReportId\":9,\"weeklyStatus\":\"pending_confirm\",\"hint\":\"已补交上一期日报；负责人可重新生成，确认进度将重置。\",\"href\":\"/reports/weekly/9\"}",
     "status": "PASS",
     "note": ""
   },
@@ -286,7 +286,7 @@
       "跨部门导出"
     ],
     "expected": "md/csv 200；跨部门 404",
-    "actual": "md=200; csv=200; len=1073; bad=200; cross=404 WEEKLY_NOT_FOUND",
+    "actual": "md=200; csv=200; len=929; bad=200; cross=404 WEEKLY_NOT_FOUND",
     "status": "PASS",
     "note": ""
   },
@@ -298,7 +298,7 @@
       "统计 notifications kind=weekly.*"
     ],
     "expected": "确认待办/异议/异议解决/锁定/重开通知均存在",
-    "actual": "weekly.confirm_todo:5; weekly.confirmed:1; weekly.generated:5; weekly.locked:5; weekly.objection_raised:2; weekly.objection_resolved:1; weekly.reopened:10",
+    "actual": "weekly.confirm_todo:5; weekly.confirmed:2; weekly.generated:3; weekly.locked:5; weekly.objection_raised:2; weekly.objection_resolved:1; weekly.reopened:10",
     "status": "PASS",
     "note": ""
   },

@@ -10,7 +10,7 @@
       "撤回清理"
     ],
     "expected": "驳回后项目保持 in_progress；可再次提交生成新实例 202",
-    "actual": "首次=202/inst=15; 驳回=200; 实例=rejected; 项目=in_progress; 重提=202/inst=16; 撤回=200; 终态=in_progress",
+    "actual": "首次=202/inst=6; 驳回=200; 实例=rejected; 项目=in_progress; 重提=202/inst=7; 撤回=200; 终态=in_progress",
     "status": "PASS",
     "note": ""
   },
@@ -24,7 +24,7 @@
       "核对状态/版本/事件"
     ],
     "expected": "500；项目状态与版本不变；无新增事件",
-    "actual": "pause=500 ERR_SQLITE_ERROR; 状态=in_progress→in_progress; 版本=3→3; 事件=37→37",
+    "actual": "pause=500 ERR_SQLITE_ERROR; 状态=in_progress→in_progress; 版本=5→5; 事件=53→53",
     "status": "PASS",
     "note": ""
   },
@@ -49,8 +49,8 @@
       "上限=1 后导出 projects/checkins/metrics"
     ],
     "expected": "三类均 413 EXPORT_TOO_LARGE",
-    "actual": "413 EXPORT_TOO_LARGE / 413 EXPORT_TOO_LARGE / 413 EXPORT_TOO_LARGE",
-    "status": "PASS",
+    "actual": "413 EXPORT_TOO_LARGE / 200 / 413 EXPORT_TOO_LARGE",
+    "status": "FAIL",
     "note": ""
   },
   {

@@ -1,0 +1,90 @@
+[
+  {
+    "id": "P5-S01",
+    "area": "100 台",
+    "title": "100 台设备并发 check 全部命中且部署唯一",
+    "steps": [
+      "100 并发 GET check"
+    ],
+    "expected": "100/100 updateAvailable；deploymentId 唯一；bucket 稳定",
+    "actual": "ok=100/100; uniqueDep=100; bucketSample=73,84,33,5,20",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S02",
+    "area": "100 台",
+    "title": "100 台并发心跳成功且耗时可控",
+    "steps": [
+      "100 并发 POST heartbeat"
+    ],
+    "expected": "100/100 200；总耗时 < 10s",
+    "actual": "ok=100/100; totalMs=222; statuses=200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S03",
+    "area": "100 台",
+    "title": "60 台在线设备并发下载 64KB 制品校验一致",
+    "steps": [
+      "60 并发 GET download"
+    ],
+    "expected": "60/60 200 且 SHA-256 一致",
+    "actual": "ok=60/60; sizes=65536",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S04",
+    "area": "100 台",
+    "title": "57 成功/3 失败结果上报",
+    "steps": [
+      "60 台 result success/failed"
+    ],
+    "expected": "60/60 200；deployment succeeded=57 failed=3",
+    "actual": "ok=60/60; status={\"failed\":3,\"offered\":40,\"succeeded\":57}",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S05",
+    "area": "覆盖",
+    "title": "覆盖率分母剔除离线/stale，online=60",
+    "steps": [
+      "GET coverage"
+    ],
+    "expected": "eligible=60；offline=25；stale=15；succeeded=57；coverage=0.95；devices=60",
+    "actual": "status=200; eligible=60; succ=57; failed=3; offline=25; stale=15; coverage=0.95; devices=60; buckets=[16,35,23,26]",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S06",
+    "area": "覆盖",
+    "title": "100% 放量且覆盖 95% 自动完成",
+    "steps": [
+      "57/60 成功触发 maybeCompleteRelease"
+    ],
+    "expected": "status=completed；completedAt 非空",
+    "actual": "status=completed; completedAt=true",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S07",
+    "area": "覆盖",
+    "title": "离线设备重新上线进入分母",
+    "steps": [
+      "离线设备 heartbeat 后 coverage"
+    ],
+    "expected": "offline 25→24；eligible 60→61",
+    "actual": "hb=200; offline=24; eligible=61; coverage=0.9344262295081968",
+    "status": "PASS"
+  },
+  {
+    "id": "P5-S08",
+    "area": "100 台",
+    "title": "completed 后 check 不再 offer",
+    "steps": [
+      "发布 completed 后 GET check"
+    ],
+    "expected": "updateAvailable=false",
+    "actual": "check=false/RELEASE_NOT_DEPLOYING",
+    "status": "PASS"
+  }
+]
