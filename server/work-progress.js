@@ -43,7 +43,29 @@ export const DEFAULT_CONFIG = {
   // 阶段四：IM 通道
   imWebhookUrl: '',
   imWebhookType: 'generic',
-  imTimeoutMs: 3000
+  imTimeoutMs: 3000,
+  imWebhookSecret: '',
+  // P1.5：Issue SLA / 证据 / 自动关闭（PUT /api/config 可调）
+  issueSlaP0ResponseMinutes: 30,
+  issueSlaP0ResolveMinutes: 240,
+  issueSlaP1ResponseMinutes: 120,
+  issueSlaP1ResolveMinutes: 1440,
+  issueSlaP2ResponseMinutes: 480,
+  issueSlaP2ResolveMinutes: 4320,
+  issueSlaP3ResponseMinutes: 1440,
+  issueSlaP3ResolveMinutes: 3780,
+  issueSlaP0Calendar: 'workday',
+  issueSlaWorkStartHour: 9,
+  issueSlaWorkEndHour: 18,
+  issueSlaAtRiskPercent: 80,
+  issueSlaEscalateDeptDays: 1,
+  issueSlaEscalateAdminDays: 2,
+  issueSlaAutoCloseWorkdays: 3,
+  issueSlaReopenWindowDays: 30,
+  issueEvidenceMaxBytes: 20971520,
+  issueEvidenceMaxCount: 10,
+  issueEvidenceTotalBytes: 104857600,
+  issueEvidenceAllowArchive: 0
 };
 
 export const MEASURE_METHODS = {

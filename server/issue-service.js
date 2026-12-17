@@ -151,13 +151,21 @@ export function resolveVerifier({ projectId, reporter, owner, explicit }) {
     const user = activeUser(lead);
     if (user) return { verifier: lead, verifierId: user.id, source: 'test_lead' };
   }
-  const reporterUser = activeUser(reporter);
-  if (reporterUser) return { verifier: reporter, verifierId: reporterUser.id, source: 'reporter' };
-  const project = projectId ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId)) : null;
-  if (project?.owner) {
-    return { verifier: project.owner, verifierId: activeUser(project.owner)?.id ?? null, source: 'project_owner' };
+  // 负责人不能验证自己：回退链全程排除负责人，避免生成卡死 Issue
+  if (reporter && reporter !== owner) {
+    const reporterUser = activeUser(reporter);
+    if (reporterUser) return { verifier: reporter, verifierId: reporterUser.id, source: 'reporter' };
   }
-  return { verifier: reporter || '', verifierId: null, source: 'reporter' };
+  const project = projectId ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId)) : null;
+  if (project?.owner && project.owner !== owner) {
+    const projectOwner = activeUser(project.owner);
+    if (projectOwner) {
+      return { verifier: project.owner, verifierId: projectOwner.id, source: 'project_owner' };
+    }
+  }
+  throw httpError(400, '没有可用的验证人（负责人不能验证自己），请指定验证人或先设置项目测试负责人', {
+    code: 'ISSUE_NO_VERIFIER'
+  });
 }
 
 export function isVerifierOf(issue, name) {
@@ -194,16 +202,28 @@ export function canPerform(issue, action, actorName, actor) {
         ? { allowed: true }
         : { allowed: false, reason: '只有负责人、测试负责人或有处理权限的人可以接单' };
     case 'resolve':
-      return facts.isOwner || facts.isTestLead || perm('issue:update')
+      return facts.isOwner || facts.isTestLead || facts.isAdmin
         ? { allowed: true }
         : { allowed: false, reason: '只有负责人或测试负责人可以标记已解决' };
     case 'verify':
       if (facts.isOwner) {
-        return { allowed: false, reason: '负责人不能验证自己的修复，请由验证人或提出人验证', code: 'ISSUE_SELF_VERIFY' };
+        // 只有「负责人 = 验证人」才是自证冲突；负责人并非验证人时属于越权
+        if (issue.verifier && issue.owner && issue.verifier === issue.owner) {
+          return {
+            allowed: false,
+            reason: '负责人不能验证自己的修复，请改派验证人',
+            code: 'ISSUE_SELF_VERIFY'
+          };
+        }
+        return {
+          allowed: false,
+          reason: '负责人不能验证自己的修复，请由验证人、提出人或测试负责人验证',
+          code: 'ISSUE_FORBIDDEN'
+        };
       }
       return facts.isVerifier || facts.isReporter || facts.isTestLead
         ? { allowed: true }
-        : { allowed: false, reason: '只有验证人、提出人或测试负责人可以验证' };
+        : { allowed: false, reason: '只有验证人、提出人或测试负责人可以验证', code: 'ISSUE_FORBIDDEN' };
     case 'close':
       if (issue.status === 'verified') {
         return facts.isVerifier || facts.isReporter || facts.isTestLead || facts.isProjectOwner || perm('issue:close') || facts.isAdmin
@@ -214,26 +234,26 @@ export function canPerform(issue, action, actorName, actor) {
         ? { allowed: true }
         : { allowed: false, reason: '只有提出人、测试负责人或管理员可以关闭' };
     case 'reopen': {
-      if (facts.isAdmin || perm('issue:reopen')) {
-        if (issue.status === 'closed') return { allowed: true };
+      // 管理员不限窗口；有 issue:reopen 或身份命中者受 30 天窗口约束
+      if (facts.isAdmin) return { allowed: true };
+      const privileged = facts.isVerifier || facts.isReporter || facts.isTestLead || perm('issue:reopen');
+      if (issue.status !== 'closed') {
+        return privileged
+          ? { allowed: true }
+          : { allowed: false, reason: '只有验证人、提出人、测试负责人或有重开权限的人可以重开' };
       }
-      if (issue.status === 'closed') {
-        if (!(facts.isReporter || facts.isTestLead || facts.isVerifier)) {
-          return { allowed: false, reason: '只有提出人、测试负责人或验证人可以重开' };
-        }
-        const windowDays = configNumber('issueSlaReopenWindowDays', 30);
-        const closedAt = issue.closedAt || issue.updatedAt;
-        if (closedAt) {
-          const elapsed = (Date.now() - new Date(closedAt).getTime()) / 86400000;
-          if (elapsed > windowDays) {
-            return { allowed: false, reason: `已超过 ${windowDays} 天重开窗口，请联系管理员` };
-          }
-        }
-        return { allowed: true };
+      if (!privileged) {
+        return { allowed: false, reason: '只有提出人、测试负责人、验证人或管理员可以重开已关闭问题' };
       }
-      return facts.isVerifier || facts.isReporter || facts.isTestLead
-        ? { allowed: true }
-        : { allowed: false, reason: '只有验证人、提出人或测试负责人可以重开' };
+      const windowDays = configNumber('issueSlaReopenWindowDays', 30);
+      const closedAt = issue.closedAt || issue.updatedAt;
+      if (closedAt) {
+        const elapsed = (Date.now() - new Date(closedAt).getTime()) / 86400000;
+        if (elapsed > windowDays) {
+          return { allowed: false, reason: `已超过 ${windowDays} 天重开窗口，请联系管理员` };
+        }
+      }
+      return { allowed: true };
     }
     default:
       return { allowed: false, reason: '未知动作' };
@@ -651,7 +671,7 @@ export function addIssueEvidence({ issue, actorName, actor, body = {}, req = nul
   if (!buffer.length) throw httpError(400, '证据内容为空，请重新上传', { code: 'ISSUE_EVIDENCE_EMPTY' });
   const maxBytes = configNumber('issueEvidenceMaxBytes', 20 * 1024 * 1024);
   if (buffer.length > maxBytes) {
-    throw httpError(400, `单条证据不能超过 ${Math.round(maxBytes / 1024 / 1024)}MB`, {
+    throw httpError(413, `单条证据不能超过 ${Math.round(maxBytes / 1024 / 1024)}MB`, {
       code: 'ISSUE_EVIDENCE_TOO_LARGE'
     });
   }

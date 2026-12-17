@@ -193,7 +193,7 @@ function issueTotals(projectIds, window = null) {
   const active = row.filter((item) => activeStatuses.includes(item.status) && inWindow(item));
   const isBreached = (item) => item.slaStatus === 'breached';
   return {
-    open: active.length,
+    open: row.filter((item) => item.status === 'open' && inWindow(item)).length,
     active: active.length,
     p0p1: active.filter((item) => ['P0', 'P1'].includes(item.severity)).length,
     overdue: active.filter((item) => (item.dueDate && item.dueDate < today) || isBreached(item)).length,
@@ -600,7 +600,7 @@ export function buildBoardProjectDrill(req, departmentId, projectId, { includeSu
   const issues = {
     counts: {
       active: open.length,
-      open: open.length,
+      open: issueRows.filter((row) => row.status === 'open').length,
       in_progress: issueRows.filter((row) => row.status === 'in_progress').length,
       reopened: issueRows.filter((row) => row.status === 'reopened').length,
       pendingVerify: issueRows.filter((row) => row.status === 'resolved').length,

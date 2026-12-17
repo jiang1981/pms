@@ -37,13 +37,14 @@ const P15_CONFIG = {
   issueEvidenceMaxBytes: '20971520',
   issueEvidenceMaxCount: '10',
   issueEvidenceTotalBytes: '104857600',
-  issueEvidenceAllowArchive: '0'
+  issueEvidenceAllowArchive: '0',
+  imWebhookSecret: ''
 };
 
 /** 角色默认授予：测试负责人角色拿到验证/关闭/重开 */
 const ISSUE_ROLE_GRANTS = {
   admin: ['issue:view', 'issue:verify', 'issue:close', 'issue:reopen'],
-  teamManager: ['issue:view', 'issue:verify', 'issue:close', 'issue:reopen'],
+  teamManager: ['issue:view'],
   tester: ['issue:view', 'issue:verify', 'issue:close', 'issue:reopen'],
   developer: ['issue:view'],
   guest: ['issue:view']
@@ -142,6 +143,25 @@ function ensureConfig(key, value) {
     value,
     nowIso()
   );
+}
+
+function revokePermission(roleKey, permission) {
+  const row = db.prepare('SELECT id, permissions FROM systemRoles WHERE key = ?').get(roleKey);
+  if (!row) return false;
+  let list = [];
+  try {
+    list = JSON.parse(row.permissions || '[]');
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list) || !list.includes(permission)) return false;
+  const next = list.filter((item) => item !== permission);
+  db.prepare('UPDATE systemRoles SET permissions = ?, updatedAt = ? WHERE id = ?').run(
+    JSON.stringify(next),
+    nowIso(),
+    row.id
+  );
+  return true;
 }
 
 function grantPermission(roleKey, permission) {
@@ -360,6 +380,10 @@ export function runP15Migrations() {
 
   for (const [roleKey, permissions] of Object.entries(ISSUE_ROLE_GRANTS)) {
     for (const permission of permissions) grantPermission(roleKey, permission);
+  }
+  // 部门负责人（teamManager）默认只读：撤销 P1.5 写权限（含此前已授予的库）
+  for (const permission of ['issue:update', 'issue:verify', 'issue:close', 'issue:reopen']) {
+    revokePermission('teamManager', permission);
   }
 
   for (const template of ISSUE_TEMPLATES) {

@@ -577,13 +577,27 @@ export function LoadingBlock({ label = '正在加载数据…' }: { label?: stri
   );
 }
 
+function localizedError(message: string): string {
+  const value = String(message || '').trim();
+  if (!value) return '加载失败，请稍后重试';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(value)) {
+    return '网络异常，请检查网络连接后重试';
+  }
+  if (/timeout|timed out/i.test(value)) return '请求超时，请稍后重试';
+  if (/401|unauthorized|未登录/i.test(value)) return '登录已过期，请重新登录';
+  if (/403|forbidden/i.test(value)) return '没有访问权限，请联系管理员';
+  if (/404|not found/i.test(value)) return '数据不存在或已被删除';
+  if (/\b5\d\d\b|internal server error/i.test(value)) return '服务暂时不可用，请稍后重试';
+  return value;
+}
+
 export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="error-block">
       <AlertTriangle size={22} />
       <div>
         <strong>数据加载失败</strong>
-        <p>{message}</p>
+        <p>{localizedError(message)}</p>
       </div>
       {onRetry && (
         <button className="btn btn-secondary btn-sm" onClick={onRetry}>

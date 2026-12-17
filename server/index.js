@@ -464,6 +464,14 @@ const trustProxyValue =
           ? Number(trustProxyRaw)
           : trustProxyRaw;
 app.set('trust proxy', trustProxyValue);
+// P1.5：Issue 证据走独立 JSON 解析（配置上限 20MB，留出 base64 膨胀余量），
+// 先于全局 16MB 解析器注册；后续 body-parser 检测到已解析会跳过。
+app.use((req, res, next) => {
+  if (req.method === 'POST' && /^\/api\/issues\/[^/]+\/evidences\/?$/.test(req.path)) {
+    return express.json({ limit: '64mb' })(req, res, next);
+  }
+  return next();
+});
 app.use(express.json({ limit: '16mb' }));
 
 const route = (handler) => (req, res, next) => {
@@ -9379,6 +9387,18 @@ app.post(
       });
     }
 
+    // P1.5：负责人评论视为首次响应，停止响应 SLA 计时
+    if (issue.owner === req.actorName && !issue.firstResponseAt) {
+      db.prepare('UPDATE issues SET firstResponseAt = ?, updatedAt = ? WHERE id = ?').run(
+        now,
+        now,
+        issue.id
+      );
+      db.prepare(
+        `INSERT INTO issueEvents (issueId, actor, action, field, fromValue, toValue, detail, createdAt)
+         VALUES (?, ?, 'status', 'firstResponseAt', NULL, ?, '负责人评论视为首次响应', ?)`
+      ).run(issue.id, req.actorName, now, now);
+    }
     audit(req.actor, 'add_issue_note', `Issue#${issue.id}`, content.slice(0, 60));
     const note = db.prepare('SELECT * FROM issueNotes WHERE id = ?').get(noteId);
     res.status(201).json({ note: issueNoteView(note) });
