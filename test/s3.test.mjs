@@ -476,3 +476,53 @@ test('S3B-5：部门负责人单一真相源 managerId——改负责人后点�
   });
   assert.equal(restored.status, 200, JSON.stringify(restored.json));
 });
+
+/* ------------------------------ S3c UI 打磨 ------------------------------ */
+
+test('S3C-1：指标卡统一到共享 MetricCard（看板与人员报表同一实现）', () => {
+  const board = read('src/pages/Board.tsx');
+  assert.match(board, /import MetricCard from '\.\.\/components\/ui\/MetricCard'/);
+  assert.doesNotMatch(board, /function MetricCard\(/, '看板不得再保留局部指标卡实现');
+  assert.match(board, /<MetricCard label="/, '看板口径断言依赖的调用点必须保留');
+
+  const department = read('src/pages/DepartmentReports.tsx');
+  assert.match(department, /import MetricCard from '\.\.\/components\/ui\/MetricCard'/);
+  assert.match(department, /variant="plain"/);
+
+  const shared = read('src/components/ui/MetricCard.tsx');
+  assert.match(shared, /ⓘ 口径/, '口径说明必须常驻可展开，不依赖原生 title');
+});
+
+test('S3C-2：看板命名、部门周报入口与「发布」语义收敛', () => {
+  const projects = read('src/pages/Projects.tsx');
+  assert.match(projects, /项目视图/);
+  assert.doesNotMatch(projects, /> 看板</, '项目页不再使用与部门看板相同的「看板」一词');
+
+  const weekly = read('src/pages/WeeklyReports.tsx');
+  assert.doesNotMatch(weekly, /\['department', deptLabel\]/, '部门周报入口只在经营（部门）保留一个');
+
+  const constants = read('src/lib/constants.ts');
+  assert.match(constants, /pending: \{ label: '待生效'/);
+  assert.match(constants, /published: \{ label: '已生效'/);
+
+  const software = read('src/pages/Software.tsx');
+  assert.doesNotMatch(software, /label: '待发布'/);
+  assert.match(software, /升级发布（现场部署）/);
+
+  const releases = read('src/pages/UpgradeReleases.tsx');
+  assert.match(releases, /升级发布/, '「发布」一词只留给升级发布');
+});
+
+test('S3C-3：需求默认评审链去人名，原始评审时间不被变更覆盖', async () => {
+  const steps = await querySql("SELECT stepKey, defaultReviewers FROM systemFlowSteps WHERE flowKey = 'requirement'");
+  assert.ok(steps.length > 0, '需求审批流应有默认节点');
+  for (const step of steps) {
+    assert.equal(step.defaultReviewers, '[]', `节点 ${step.stepKey} 仍内置默认评审人`);
+  }
+
+  const source = read('server/flow-config.js');
+  assert.doesNotMatch(source, /defaultReviewers: \['(周扬|顾行)'\]/, '需求默认链不得内置具体姓名');
+
+  const index = read('server/index.js');
+  assert.match(index, /reviewedAt = COALESCE\(reviewedAt, \?\)/, '变更通过不得覆盖首次评审时间');
+});

@@ -88,7 +88,6 @@ export default function WeeklyReports() {
   const [exportingId, setExportingId] = useState<number | null>(null);
 
   const weeklyDisabled = features?.weekly === false;
-  const canViewDept = can('weekly:viewDept') && !weeklyDisabled;
   // 数据范围为 all 的管理员会跨部门，页签与提示不能写成「本部门」
   const crossDepartment = actor?.dataScope === 'all' || can('weekly:admin');
   const deptLabel = crossDepartment ? '全部部门' : '本部门';
@@ -307,11 +306,12 @@ export default function WeeklyReports() {
       <div className="panel mb-[14px] flex flex-wrap items-center gap-x-[14px] gap-y-[9px] !rounded-[12px] p-[10px_13px] !shadow-[var(--shadow-sm)]">
         <div className="segmented segmented-strip flex-wrap">
           {(
+            // S3c / I2：部门周报只在「经营（部门）· 人员与报表」维护一个入口，
+            // 这里不再重复页签；旧链接 ?scope=department 仍可打开（只读兼容）。
             [
               ['mine', '我的周报'],
               ['project', '项目周报'],
-              ['pending', '待我确认'],
-              ...(canViewDept ? [['department', deptLabel] as [Scope, string]] : [])
+              ['pending', '待我确认']
             ] as [Scope, string][]
           ).map(([value, label]) => (
             <button

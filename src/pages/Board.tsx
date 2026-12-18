@@ -19,6 +19,7 @@ import type {
   ManagementCheckin
 } from '../lib/types';
 import { Badge, EmptyState, ErrorBlock, LoadingBlock, Modal, PageHeader, ProgressBar } from '../components/ui';
+import MetricCard from '../components/ui/MetricCard';
 import Drawer from '../components/Drawer';
 import ProjectCard from '../components/ProjectCard';
 import { useApi } from '../hooks/useApi';
@@ -51,45 +52,6 @@ const CONCLUSION_OPTIONS = [
 
 function pct(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${Math.round(value * 100)}%`;
-}
-
-function MetricCard({
-  label,
-  value,
-  hint,
-  note,
-  tone = 'neutral'
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  /** 口径差异等补充说明：常驻可展开小字，触屏与窄屏同样可见 */
-  note?: string;
-  tone?: 'neutral' | 'danger' | 'warning' | 'success';
-}) {
-  const color =
-    tone === 'danger'
-      ? 'text-[var(--danger-700)]'
-      : tone === 'warning'
-        ? 'text-[var(--warning-700)]'
-        : tone === 'success'
-          ? 'text-[var(--accent-700)]'
-          : 'text-[var(--ink-900)]';
-  return (
-    <div className="panel min-w-0 px-4 py-3">
-      <div className="text-[11px] font-[600] tracking-[0.04em] text-[var(--ink-400)]">{label}</div>
-      <div className={`mt-1 text-[22px] font-[680] leading-none [font-family:var(--font-display)] ${color}`}>{value}</div>
-      {hint ? <div className="mt-1.5 text-[11px] text-[var(--ink-400)]">{hint}</div> : null}
-      {note ? (
-        <details className="mt-1.5 text-[11px] text-[var(--ink-400)]">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-[3px] font-[600] text-[var(--ink-500)]">
-            ⓘ 口径
-          </summary>
-          <div className="mt-1 leading-[1.6]">{note}</div>
-        </details>
-      ) : null}
-    </div>
-  );
 }
 
 function FilterSelect({

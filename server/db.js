@@ -3235,6 +3235,32 @@ function migrateDepartmentManagerSource() {
 }
 
 /**
+ * S3c / G3：清掉需求默认评审链里的硬编码姓名（只清「仍是旧种子值」的行，管理员另行配置的保持）。
+ * 幂等：重复执行不会二次改动；回滚：重新种子即可（defaultSteps 已不含姓名）。
+ */
+function migrateRequirementFlowDefaults() {
+  const legacy = "('[\"周扬\"]', '[\"顾行\"]', '[\"罗川\"]')";
+  db.prepare(
+    `UPDATE systemFlowSteps SET defaultReviewers = '[]'
+      WHERE flowKey = 'requirement' AND defaultReviewers IN ${legacy}`
+  ).run();
+  // 全新库此时还没有统一审批流表（由 P1 迁移创建），存在才清理
+  const hasUnified = db
+    .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'approvalFlowSteps'")
+    .get().count;
+  if (Number(hasUnified) > 0) {
+    db.prepare(
+      `UPDATE approvalFlowSteps SET defaultReviewers = '[]'
+        WHERE flowKey = 'requirementReview' AND defaultReviewers IN ${legacy}`
+    ).run();
+  }
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('flow.requirement_defaults', '2026.12.s3c')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+}
+
+/**
  * 启动迁移编排（契约 §2.3）：
  * 1. 每次 schema 版本升级前把当前库快照到 data/backups/（先 WAL checkpoint，再复制并校验）；
  * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
@@ -3245,6 +3271,7 @@ const P0_SCHEMA_VERSIONS = {
   'p0a.mcp': '2026.12.p0a.mcp.2',
   p0b: '2026.12.p0b',
   'org.manager': '2026.12.s3b',
+  'flow.requirement_defaults': '2026.12.s3c',
   ...P1_SCHEMA_VERSIONS,
   ...P3_SCHEMA_VERSIONS,
   ...P4_SCHEMA_VERSIONS,
@@ -3351,6 +3378,8 @@ function runP0Migrations() {
     migrateDepartmentsAndScope();
     // S3b：部门负责人收敛到 managerId（lead 退役，失败拒绝启动）
     migrateDepartmentManagerSource();
+    // S3c：需求默认评审链去人名
+    migrateRequirementFlowDefaults();
     // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）
     runP1Migrations();
     // P2b：里程碑、点检与项目周状态（只增表/列，幂等）

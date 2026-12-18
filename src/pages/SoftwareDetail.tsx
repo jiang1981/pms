@@ -212,8 +212,8 @@ export default function SoftwareDetail() {
               <strong>{software.versionCount} 个</strong>
             </div>
             <div>
-              <span>最近发布</span>
-              <strong>{latestVersion ? formatDate(latestVersion.releaseDate, true) : '暂无发布'}</strong>
+              <span>最近生效</span>
+              <strong>{latestVersion ? formatDate(latestVersion.releaseDate, true) : '暂无生效版本'}</strong>
             </div>
             <div>
               <span>评审中的版本</span>
@@ -349,15 +349,15 @@ export default function SoftwareDetail() {
               </div>
               <div className="detail-card-head-copy">
                 <div className="detail-card-head-title">
-                  <h2 className="panel-title">版本评审与发布</h2>
+                  <h2 className="panel-title">版本评审与生效</h2>
                   {versions.length > 0 && (
                     <span className="detail-card-head-count">{versions.length} 个版本</span>
                   )}
                 </div>
                 <p>
                   {inReview.length
-                    ? `${inReview.length} 个版本处于评审流程中：按角色顺序逐节点评审，通过后由通知人接收结论并安排发布。`
-                    : '新版本发起评审后，按测试工程师、工控软件室主任、工艺、设备、总经理等角色顺序评审，全部通过才能发布到现场。'}
+                    ? `${inReview.length} 个版本处于评审流程中：按角色顺序逐节点评审，通过后登记生效，再由升级发布安排现场部署。`
+                    : '新版本发起评审后，按测试工程师、工控软件室主任、工艺、设备、总经理等角色顺序评审，全部通过后登记生效，再创建升级发布（现场部署）。'}
                 </p>
               </div>
             </div>
@@ -467,7 +467,7 @@ export default function SoftwareDetail() {
                                 className="inline-flex items-center gap-[5px] rounded-[7px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[8px] py-[4px] text-[length:var(--text-meta)] font-semibold text-[color:var(--accent-700)] no-underline"
                               >
                                 <Rocket size={13} />
-                                发布 {version.releases.releaseCount}
+                                升级发布 {version.releases.releaseCount}
                                 {version.releases.latestRelease
                                   ? ` · ${version.releases.latestRelease.statusLabel}`
                                   : ''}
@@ -527,7 +527,7 @@ export default function SoftwareDetail() {
                         <div className="mt-[10px] flex flex-wrap items-center justify-between gap-[12px]">
                           <span className="inline-flex items-center gap-[6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
                             <Avatar name={version.operator} size={20} />
-                            {version.operator} {version.status === 'released' ? '发布' : '提交'}
+                            {version.operator} {version.status === 'released' ? '确认生效' : '提交'}
                           </span>
                           <div className="flex flex-wrap items-center gap-[8px]">
                             {version.status === 'reviewing' && version.review?.activeNode && (
@@ -559,7 +559,7 @@ export default function SoftwareDetail() {
                                 className="btn btn-primary btn-sm"
                                 onClick={() => setPublishTarget(version)}
                               >
-                                <Rocket size={13} /> 确认发布
+                                <Rocket size={13} /> 确认生效
                               </button>
                             )}
                             {version.status === 'rejected' && !isRetired && (

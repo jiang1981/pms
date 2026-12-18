@@ -339,7 +339,7 @@ export function CockpitPanels({
           icon={Gauge}
           title="项目组合与完成比例"
           description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，逾期项目 ${projects.overdueProjects} 个`}
-          action={{ label: '项目看板', onClick: () => navigate('/projects') }}
+          action={{ label: '项目视图', onClick: () => navigate('/projects') }}
         >
           <div className="cockpit-row">
             <Donut

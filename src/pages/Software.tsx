@@ -34,9 +34,9 @@ type FilterTab = 'all' | SoftwareStatus;
 
 const tabs: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部软件' },
-  { key: 'pending', label: '待发布' },
+  { key: 'pending', label: '待生效' },
   { key: 'trial', label: '试运行' },
-  { key: 'published', label: '已发布' },
+  { key: 'published', label: '已生效' },
   { key: 'retired', label: '已停用' }
 ];
 
@@ -175,7 +175,7 @@ export default function Software() {
       <PageHeader
         eyebrow="交付 · 上位机软件"
         title="上位机软件"
-        description="统一维护现场工控软件的版本、授权与发布状态，新版本须经评审后才能发布到现场。"
+        description="统一维护现场工控软件的版本、授权与生效状态；新版本须经评审后登记，再创建升级发布（现场部署）。"
         actions={
           <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
             <Plus size={16} />
@@ -193,14 +193,14 @@ export default function Software() {
             <span className="max-[561px]:!text-[length:var(--text-meta)]">软件资产</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.all ?? 0}</strong>
           </div>
-          <em className="max-[561px]:!hidden">{counts?.published ?? 0} 套已发布</em>
+          <em className="max-[561px]:!hidden">{counts?.published ?? 0} 套已生效</em>
         </div>
         <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
           <span className="metric-icon icon-warning max-[561px]:!h-[29px] max-[561px]:!w-[29px]">
             <Clock3 size={16} />
           </span>
           <div>
-            <span className="max-[561px]:!text-[length:var(--text-meta)]">待发布</span>
+            <span className="max-[561px]:!text-[length:var(--text-meta)]">待生效</span>
             <strong className="max-[561px]:!text-[19px]">{counts?.pending ?? 0}</strong>
           </div>
           <em className="max-[561px]:!hidden">{counts?.trial ?? 0} 套试运行中</em>
@@ -215,8 +215,8 @@ export default function Software() {
           </div>
           <em className="max-[561px]:!hidden">
             {counts?.reviewApproved
-              ? `${counts.reviewApproved} 个评审通过待发布`
-              : '评审通过后才能发布现场'}
+              ? `${counts.reviewApproved} 个评审通过待生效`
+              : '评审通过后才能创建升级发布'}
           </em>
         </div>
         <div className="metric is-static max-[561px]:!min-h-[66px] max-[561px]:!gap-[8px] max-[561px]:!p-[10px]">
@@ -315,7 +315,7 @@ export default function Software() {
             <span role="columnheader">授权状态</span>
             <span role="columnheader" className="max-[1241px]:hidden">部署位置</span>
             <span role="columnheader" className="max-[1061px]:hidden">负责人</span>
-            <span role="columnheader">发布状态</span>
+            <span role="columnheader">生效状态</span>
             <span role="columnheader" aria-label="查看详情" />
           </div>
           <div>
@@ -430,7 +430,7 @@ export default function Software() {
             })}
           </div>
           <div className="flex items-center justify-between gap-[16px] bg-[var(--surface-soft)] px-[22px] py-[12px] text-[length:var(--text-meta)] text-[color:var(--ink-400)] max-[781px]:flex-col max-[781px]:items-start max-[781px]:gap-[4px] max-[781px]:px-[16px] max-[781px]:py-[11px] max-[761px]:flex-wrap">
-            <span>新版本先提交评审，评审通过后再发布到现场</span>
+            <span>新版本先提交评审，评审通过后登记生效，再创建升级发布（现场部署）</span>
             <Pager state={paging} unit="套软件" sizes={[6, 12, 24]} flush />
           </div>
         </div>

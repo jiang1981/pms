@@ -98,6 +98,8 @@ const SOFTWARE_RELEASE_STEPS = [
   }
 ];
 
+// S3c / G3：需求默认评审链不再内置具体姓名——跨部门需求由发起人按角色选择评审人，
+// 避免默认链固定为某几个人导致其他部门的需求无法发起。
 const DEFAULT_STEPS = {
   requirement: [
     {
@@ -105,7 +107,7 @@ const DEFAULT_STEPS = {
       label: '需求提出人室主任',
       sequence: 1,
       candidateSource: 'member',
-      defaultReviewers: ['周扬'],
+      defaultReviewers: [],
       duty: '确认需求描述属实、收益可验证',
       checklist: [
         '需求背景与现状问题属实，确为本室提出',
@@ -119,7 +121,7 @@ const DEFAULT_STEPS = {
       label: '工控软件工程师',
       sequence: 2,
       candidateSource: 'member',
-      defaultReviewers: ['顾行'],
+      defaultReviewers: [],
       duty: '评估技术方案、实现成本与依赖风险',
       checklist: [
         '需求场景与现状问题描述清楚，可直接转成开发任务',
@@ -134,7 +136,7 @@ const DEFAULT_STEPS = {
       label: '工控软件室主任',
       sequence: 3,
       candidateSource: 'member',
-      defaultReviewers: ['罗川'],
+      defaultReviewers: [],
       duty: '确认资源投入并批准立项',
       checklist: [
         '与部门目标一致，同意投入开发、测试资源',

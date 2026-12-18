@@ -366,7 +366,10 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
   assert.match(boardSrc, /驾驶舱「平均确认进度」/, '看板需说明与驾驶舱同口径');
   // P3-1：口径说明不能只依赖原生 title（触屏不可见），必须是可展开的常驻小字
   assert.doesNotMatch(boardSrc, /title="口径/, '看板指标口径不得只放在原生 title 里');
-  assert.match(boardSrc, /ⓘ 口径/, '看板指标需提供可见的口径入口');
+  // S3c：口径入口收敛到共享 MetricCard，断言改为同时校验引用与实现
+  assert.match(boardSrc, /import MetricCard from '\.\.\/components\/ui\/MetricCard'/);
+  const metricCardSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/MetricCard.tsx'), 'utf8');
+  assert.match(metricCardSrc, /ⓘ 口径/, '看板指标需提供可见的口径入口');
 
   const reportsSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Reports.tsx'), 'utf8');
   assert.match(reportsSrc, /应报人规则与驾驶舱/, '日报中心需注明应报人规则');

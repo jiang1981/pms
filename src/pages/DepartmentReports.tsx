@@ -18,6 +18,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Tabs } from '../components/Tabs';
 import { PageHeader, EmptyState, ErrorBlock, LoadingBlock } from '../components/ui';
+import MetricCard from '../components/ui/MetricCard';
 import { useToast } from '../components/Toast';
 
 type View = 'daily' | 'weekly';
@@ -279,19 +280,20 @@ export default function DepartmentReports() {
       ) : view === 'daily' ? (
         <div className="flex flex-col gap-[16px]">
           <div className="grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
-            {[
+            {([
               [`${windowLabel}应报人数`, totals?.people ?? 0, '启用账号且参与进行中项目'],
               [`${windowLabel}提交人次`, totals?.submitted ?? 0, `应报 ${totals?.expectedDays ?? 0} 人次`],
               ['迟报', totals?.late ?? 0, '晚于报告日提交'],
               [`${windowLabel}覆盖率`, `${Math.round((totals?.coverage ?? 0) * 100)}%`, `已交人次 / 应报人次（缺报 ${totals?.missing ?? 0}）`]
-            ].map(([label, value, hint]) => (
-              <div className="rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)]" key={String(label)}>
-                <span className="text-[11px] text-[color:var(--ink-500)]">{label}</span>
-                <strong className="mt-[2px] block text-[22px] font-[650] leading-[1.15] tracking-[-0.045em] text-[color:var(--ink-950)] [font-family:var(--font-display)]">
-                  {value}
-                </strong>
-                <span className="mt-[2px] block text-[11px] text-[color:var(--ink-400)]">{hint}</span>
-              </div>
+            ] as [string, string | number, string][]).map(([label, value, hint]) => (
+              <MetricCard
+                key={String(label)}
+                variant="plain"
+                className="rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)]"
+                label={label}
+                value={value}
+                hint={hint}
+              />
             ))}
           </div>
 

@@ -2940,8 +2940,9 @@ app.post(
           // 变更评审就是这条需求的重新评审：原本还在评审中的需求，通过后直接进待立项池
           let outcome = '';
           if (requirement.status === 'reviewing') {
+            // S3c / G8：reviewedAt 只在首次通过时写入，变更通过不覆盖原始评审时间
             db.prepare(
-              "UPDATE requirements SET status = 'approved', reviewer = ?, reviewNote = ?, reviewedAt = ? WHERE id = ?"
+              "UPDATE requirements SET status = 'approved', reviewer = ?, reviewNote = ?, reviewedAt = COALESCE(reviewedAt, ?) WHERE id = ?"
             ).run(
               req.actorName,
               `变更 ${change.code} 的评审链路全部通过，需求按变更后的内容进入待立项池。`,

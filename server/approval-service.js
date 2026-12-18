@@ -548,6 +548,30 @@ function mirrorToLegacyFlow(flowKey, steps, stamp) {
   return { status: 'mirrored' };
 }
 
+/**
+ * S3c / G3：恢复默认时按当前账号实时推导评审人，不在代码或种子里写死姓名。
+ * 规则：优先取拥有该节点 requiredPermission 的启用账号（最多 3 人）；没有再退回最早的启用账号。
+ * 推导结果只作为默认值，发起人仍可按需求改选。
+ */
+function derivedReviewersOf(step) {
+  const permission = text(step.requiredPermission || '');
+  const roles = new Map(
+    db
+      .prepare('SELECT id, permissions FROM systemRoles')
+      .all()
+      .map((row) => [Number(row.id), safeJson(row.permissions, [])])
+  );
+  const users = db
+    .prepare("SELECT id, name, roleId, extraPermissions FROM systemUsers WHERE status = 'active' ORDER BY id")
+    .all();
+  const holders = permission
+    ? users.filter((user) =>
+        mergePermissions(roles.get(Number(user.roleId)) || [], safeJson(user.extraPermissions, [])).includes(permission)
+      )
+    : [];
+  return (holders.length ? holders : users).slice(0, 3).map((user) => user.name);
+}
+
 export function resetFlow(flowKey, ctx = {}) {
   const entry = FLOW_CATALOG[flowKey];
   if (!entry) throw fail(404, 'APPROVAL_FLOW_NOT_FOUND', '审批流不存在');
@@ -561,17 +585,22 @@ export function resetFlow(flowKey, ctx = {}) {
   };
   const defaults = entry.defaults
     ? entry.defaults
-    : legacyDefaultSteps(entry.legacyAlias).map((step) => ({
-        stepKey: step.key,
-        label: step.label,
-        nodeType: step.nodeType,
-        candidateSource: normalizeSource(step.candidateSource),
-        defaultReviewers: step.defaultReviewers,
-        requiredPermission: step.requiredPermission,
-        skippable: step.skippable,
-        checklist: step.checklist,
-        evidence: step.evidence
-      }));
+    : legacyDefaultSteps(entry.legacyAlias).map((step) => {
+        const candidateSource = normalizeSource(step.candidateSource);
+        const reviewers = step.defaultReviewers || [];
+        return {
+          stepKey: step.key,
+          label: step.label,
+          nodeType: step.nodeType,
+          candidateSource,
+          defaultReviewers:
+            reviewers.length || candidateSource === 'projectOwner' ? reviewers : derivedReviewersOf(step),
+          requiredPermission: step.requiredPermission,
+          skippable: step.skippable,
+          checklist: step.checklist,
+          evidence: step.evidence
+        };
+      });
   const result = saveFlow(
     flowKey,
     {

@@ -665,10 +665,6 @@ export default function RequirementDetail() {
     const reviewedLabel =
       requirement.status === 'converted' || requirement.status === 'completed' ? '待立项' : statusMeta.label;
     const reviewedTone = requirement.status === 'converted' || requirement.status === 'completed' ? 'success' : statusMeta.tone;
-    const overwrittenTime =
-      nodes.some((node) => node.decision === 'aborted') || changes.length > 0
-        ? ' · 发生变更时 reviewedAt 会被最新一次变更审批时间覆盖，原始评审通过时间未单独留痕'
-        : '';
     journeyEvents.push({
       key: 'status-reviewed',
       category: '状态流转',
@@ -678,7 +674,7 @@ export default function RequirementDetail() {
       time: requirement.reviewedAt,
       statusLabel: reviewedLabel,
       statusTone: reviewedTone,
-      detail: `${requirement.reviewNote || `评审结论：${reviewedLabel}`}${overwrittenTime}`
+      detail: `${requirement.reviewNote || `评审结论：${reviewedLabel}`}`
     });
   }
 

@@ -236,9 +236,9 @@ export const ISSUE_SLA_META: Record<string, { label: string; tone: Tone }> = {
 };
 
 export const SOFTWARE_STATUS_META: Record<SoftwareStatus, { label: string; tone: Tone }> = {
-  pending: { label: '待发布', tone: 'warning' },
+  pending: { label: '待生效', tone: 'warning' },
   trial: { label: '试运行', tone: 'info' },
-  published: { label: '已发布', tone: 'success' },
+  published: { label: '已生效', tone: 'success' },
   retired: { label: '已停用', tone: 'neutral' }
 };
 

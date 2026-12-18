@@ -651,10 +651,10 @@ export default function Projects() {
         <div className="flex flex-wrap items-center gap-3">
           <Tabs
             variant="segmented"
-            ariaLabel="切换列表或看板"
+            ariaLabel="切换列表或视图"
             items={[
               { key: 'list', label: <span className="inline-flex items-center gap-1.5"><List size={13} /> 列表</span> },
-              { key: 'board', label: <span className="inline-flex items-center gap-1.5"><LayoutGrid size={13} /> 看板</span> }
+              { key: 'board', label: <span className="inline-flex items-center gap-1.5"><LayoutGrid size={13} /> 项目视图</span> }
             ]}
             value={state.view}
             onChange={(next) => updateParams({ view: next === 'board' ? 'board' : null })}
