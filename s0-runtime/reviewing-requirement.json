@@ -1,0 +1,28 @@
+{
+  "id": 7,
+  "status": "reviewing",
+  "chain": [
+    {
+      "reviewers": [
+        "周扬"
+      ]
+    },
+    {
+      "reviewers": [
+        "顾行"
+      ]
+    },
+    {
+      "reviewers": [
+        "罗川"
+      ]
+    }
+  ],
+  "steps": [
+    "需求提出人室主任",
+    "工控软件工程师",
+    "工控软件室主任"
+  ],
+  "createStatus": 201,
+  "error": null
+}

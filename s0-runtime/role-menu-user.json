@@ -1,0 +1,21 @@
+{
+  "roleKey": "s0-verify-1797572610622",
+  "roleLabel": "S0 验收角色10622",
+  "roleId": 9,
+  "userName": "S0验收10622",
+  "username": "s0验收10622",
+  "password": "SCNTYGojTcDXMEa9z",
+  "roleMenusBefore": 11,
+  "roleMenusAfter": 12,
+  "menuKeys": [
+    "workbench",
+    "projects",
+    "projects-list",
+    "requirements",
+    "daily",
+    "issues",
+    "software",
+    "system",
+    "system-tokens"
+  ]
+}

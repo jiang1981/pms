@@ -1,0 +1,255 @@
+[
+  {
+    "id": "S0-1A",
+    "area": "需求详情",
+    "title": "通过接口造一条 reviewing 需求",
+    "steps": [
+      "GET review-config",
+      "POST /api/requirements"
+    ],
+    "expected": "创建 201 且状态 reviewing",
+    "actual": "cfg=200 steps=3 create=201 id=7 status=reviewing",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-1B",
+    "area": "需求详情",
+    "title": "需求状态覆盖（供浏览器逐状态渲染）",
+    "steps": [
+      "统计 requirements.status"
+    ],
+    "expected": "至少含 draft/reviewing 及一种终态",
+    "actual": "approved:1, converted:1, draft:3, rejected:1, reviewing:1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2A",
+    "area": "数据范围",
+    "title": "沈悦：4 项目 / 7 Issue / 0 需求",
+    "steps": [
+      "GET projects/issues/requirements"
+    ],
+    "expected": "projects=4、issues=7、requirements=0",
+    "actual": "projects=4 issues=7 requirements=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2B",
+    "area": "数据范围",
+    "title": "沈悦看不到无关项目/Issue",
+    "steps": [
+      "S0-UNRELATED 夹具"
+    ],
+    "expected": "列表不含隐藏项目与 Issue",
+    "actual": "projectLeak=false issueLeak=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2C",
+    "area": "数据范围",
+    "title": "每个可见项目都有直接关系（承担任务即可见口径）",
+    "steps": [
+      "交叉 tasks/projectMembers/issues/owner"
+    ],
+    "expected": "0 个无关系项目",
+    "actual": "orphans=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2D-邵宁",
+    "area": "数据范围",
+    "title": "无关系用户 邵宁 不可见沈悦的项目与 Issue",
+    "steps": [
+      "GET projects/issues"
+    ],
+    "expected": "不含隐藏项目/Issue、不含沈悦负责项目",
+    "actual": "p=200/1 i=200/3 leak=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2D-苏禾",
+    "area": "数据范围",
+    "title": "无关系用户 苏禾 不可见沈悦的项目与 Issue",
+    "steps": [
+      "GET projects/issues"
+    ],
+    "expected": "不含隐藏项目/Issue、不含沈悦负责项目",
+    "actual": "p=200/2 i=200/5 leak=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2E",
+    "area": "数据范围",
+    "title": "departmentId 越权筛选 403",
+    "steps": [
+      "沈悦 ?departmentId=2 三接口"
+    ],
+    "expected": "均 403 DEPARTMENT_FORBIDDEN",
+    "actual": "projects=403/DEPARTMENT_FORBIDDEN; issues=403/DEPARTMENT_FORBIDDEN; sla=403/DEPARTMENT_FORBIDDEN",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-2F",
+    "area": "数据范围",
+    "title": "本部门筛选放行（罗川 dept1）",
+    "steps": [
+      "罗川 ?departmentId=1"
+    ],
+    "expected": "200",
+    "actual": "200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-3A",
+    "area": "驾驶舱",
+    "title": "成员/团队/项目数按部门收敛",
+    "steps": [
+      "admin vs 罗川 /api/team/cockpit"
+    ],
+    "expected": "admin 成员数>部门；罗川 teamCount=1 且项目数更少",
+    "actual": "admin=12/2/5; luo=10/1/3",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-3B",
+    "area": "驾驶舱",
+    "title": "部门外成员与项目不出现",
+    "steps": [
+      "pipeline.owner / reports.missing"
+    ],
+    "expected": "负责人均在本部门；邵宁/苏禾不出现",
+    "actual": "outside=无; missingOutside=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-3C",
+    "area": "驾驶舱",
+    "title": "同页 Issue 与项目指标一致",
+    "steps": [
+      "cockpit vs /api/projects /api/issues"
+    ],
+    "expected": "项目数与 Issue 数与列表接口一致",
+    "actual": "cockpit=3/4; api=3/4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-4A",
+    "area": "团队健康",
+    "title": "健康矩阵按 scope 过滤且与总览一致",
+    "steps": [
+      "罗川 health/overview + management/overview"
+    ],
+    "expected": "无部门外项目；两处项目数一致",
+    "actual": "dept2Leak=无 same=true n=2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-4B",
+    "area": "团队健康",
+    "title": "返回链接不指向已重定向路由",
+    "steps": [
+      "changes-risks + dataQuality.acceptance"
+    ],
+    "expected": "无 /changes|/alerts|/acceptances；均落在有效详情页",
+    "actual": "n=15; bad=无; valid=true; issueLinks=/issues/2,/issues/3",
+    "status": "PASS",
+    "note": "2 条 Issue 链接指向 /issues/:id（有效详情页，非重定向路由）"
+  },
+  {
+    "id": "S0-5A",
+    "area": "审批",
+    "title": "审批面板仅对有 project:change:decide 的人显示（权限口径）",
+    "steps": [
+      "周扬/罗川 GET /api/session"
+    ],
+    "expected": "周扬无该权限、罗川有；审批列表可读",
+    "actual": "周扬=false 罗川=true list=200/200 temp=true base=true",
+    "status": "PASS",
+    "note": "接口层未按权限拦截：周扬列表 HTTP 200/200，面板显隐由浏览器复核"
+  },
+  {
+    "id": "S0-5B",
+    "area": "审批",
+    "title": "驳回需填写原因",
+    "steps": [
+      "POST decision result=rejected 无 note"
+    ],
+    "expected": "前端拦截空原因；后端建议同步强校验",
+    "actual": "temp=200/ base=200/",
+    "status": "WARN",
+    "note": "后端决策接口未校验 note，空原因驳回被接受（HTTP 200）；前端 ApprovalQueue 会 toast 拦截，浏览器走查复核"
+  },
+  {
+    "id": "S0-5C",
+    "area": "审批",
+    "title": "临时任务与基线变更有原因可审批",
+    "steps": [
+      "POST decision approved + note"
+    ],
+    "expected": "均 200；库状态 approved",
+    "actual": "temp=200/approved; base=200/approved",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-5D",
+    "area": "审批",
+    "title": "自提基线变更在接口中可识别（面板侧过滤）",
+    "steps": [
+      "GET baseline-changes"
+    ],
+    "expected": "接口返回 applicant=罗川 的行，供前端过滤",
+    "actual": "own=true applicant=罗川",
+    "status": "PASS",
+    "note": "面板过滤由浏览器走查确认"
+  },
+  {
+    "id": "S0-5E",
+    "area": "审批",
+    "title": "新工作台接口可用（审批面板宿主页）",
+    "steps": [
+      "GET /api/workbench"
+    ],
+    "expected": "200",
+    "actual": "200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-6A",
+    "area": "角色菜单",
+    "title": "新建角色写 roleMenus 且新账号菜单非空",
+    "steps": [
+      "POST role → roleMenus → 建用户 → /api/menus"
+    ],
+    "expected": "roleMenus>0；菜单>0",
+    "actual": "role=201 roleMenus=11 user=201 menus=6",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "S0-6B",
+    "area": "角色菜单",
+    "title": "追加权限后菜单补齐",
+    "steps": [
+      "PATCH permissions + /api/menus"
+    ],
+    "expected": "roleMenus 增加；出现 workbench 入口",
+    "actual": "patch=200 11->12 workbench=true",
+    "status": "PASS",
+    "note": ""
+  }
+]

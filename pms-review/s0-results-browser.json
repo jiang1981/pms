@@ -1,0 +1,155 @@
+[
+  {
+    "id": "B1-2",
+    "area": "需求详情",
+    "title": "需求详情渲染：草稿（本人）",
+    "expected": "页面出现「移动端审批流体验优化」且无 React #310",
+    "actual": "text=true len=843 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-1",
+    "area": "需求详情",
+    "title": "需求详情渲染：他人草稿提示",
+    "expected": "页面出现「这条需求还在他人草稿中」且无 React #310",
+    "actual": "text=true len=214 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-4",
+    "area": "需求详情",
+    "title": "需求详情渲染：已通过",
+    "expected": "页面出现「项目工时统计与成本分析」且无 React #310",
+    "actual": "text=true len=738 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-5",
+    "area": "需求详情",
+    "title": "需求详情渲染：已驳回",
+    "expected": "页面出现「客户门户多语言支持」且无 React #310",
+    "actual": "text=true len=687 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-6",
+    "area": "需求详情",
+    "title": "需求详情渲染：已转项目",
+    "expected": "页面出现「审批中心消息聚合 2.0」且无 React #310",
+    "actual": "text=true len=932 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-8",
+    "area": "需求详情",
+    "title": "需求详情渲染：已撤回",
+    "expected": "页面出现「S0 已撤回需求（浏览器验证）」且无 React #310",
+    "actual": "text=true len=836 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-reviewing",
+    "area": "需求详情",
+    "title": "reviewing 需求打开「评审决策」弹窗",
+    "expected": "详情渲染并出现「去评审」，点击后弹窗标题为「评审 REQ-2026-007」",
+    "actual": "loaded=true click=clicked modal=true react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B3-admin",
+    "area": "驾驶舱",
+    "title": "admin 打开团队驾驶舱",
+    "expected": "页面渲染；部门外成员/项目不出现",
+    "actual": "loaded=true must=true leaks=无 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B3-罗川",
+    "area": "驾驶舱",
+    "title": "罗川 打开团队驾驶舱",
+    "expected": "页面渲染；部门外成员/项目不出现",
+    "actual": "loaded=true must=true leaks=无 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4-luo",
+    "area": "团队健康",
+    "title": "罗川 打开健康与负荷",
+    "expected": "页面渲染；部门外成员/项目不出现",
+    "actual": "loaded=true leaks=无 react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-zhou",
+    "area": "待我审批",
+    "title": "无 project:change:decide 的用户不显示审批面板",
+    "expected": "工作台可见，但不含「待我审批」面板",
+    "actual": "loaded=true panel=false react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-luo",
+    "area": "待我审批",
+    "title": "有权限用户显示面板且两类审批可处理",
+    "expected": "面板出现，含临时任务与基线变更，不含自己发起的基线变更",
+    "actual": "loaded=true panel=true temp=true base=true self=false react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-reject-empty",
+    "area": "待我审批",
+    "title": "驳回未填原因被拦截",
+    "expected": "toast「驳回需要填写原因」，弹窗保持打开",
+    "actual": "click=clicked modal=true confirm=clicked toast=true stillOpen=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-reject-ok",
+    "area": "待我审批",
+    "title": "填写原因后驳回成功",
+    "expected": "临时任务行消失",
+    "actual": "gone=true self=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-approve",
+    "area": "待我审批",
+    "title": "基线变更有原因/无原因可审批",
+    "expected": "通过后行消失，页面无异常",
+    "actual": "click=clicked modal=true confirm=clicked gone=true self=false react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6-menu",
+    "area": "角色菜单",
+    "title": "新建角色账号侧栏菜单与追加权限",
+    "expected": "追加前侧栏有 Issue 且不含「我的工作」，追加后侧栏出现「我的工作」",
+    "actual": "before[issue=true workbench=false] after[workbench=true] react310=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B7",
+    "area": "控制台",
+    "title": "走查页面无 React #310",
+    "expected": "所有页面控制台无 React #310 / hooks 顺序错误",
+    "actual": "无 310 记录",
+    "status": "PASS",
+    "note": ""
+  }
+]
