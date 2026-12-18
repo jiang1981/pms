@@ -1,0 +1,12 @@
+# 口径：当前显示所选部门（1 个部门），数据截至 2026-12-18T07:59:35.741Z；本文件由 PMS 导出
+指标键,名称,值,口径
+projects.total,项目数,3,当前筛选范围内项目总数
+projects.active,活跃项目,2,规划中+进行中+已暂停
+onTimeRate,按期率,1,1-逾期进行中/进行中
+risk.red,红灯项目,1,健康度为风险
+progress.weighted,平均确认进度,48,叶子任务 BAC 加权确认进度；与驾驶舱、项目详情同口径
+milestones.rate,里程碑达成率,—,达成/(达成+延期)
+checkins.coverage,点检覆盖率,0,本周期已点检/活跃项目
+issues.open,未闭环 Issue,2,open+in_progress
+acceptance.pending,验收积压,1,pending 验收数
+statusUpdate.coverage,周状态覆盖率,0,本周已更新/活跃项目

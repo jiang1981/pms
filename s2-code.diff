@@ -1,0 +1,649 @@
+diff --git a/server/board-service.js b/server/board-service.js
+index 98a21a6..32ebf1a 100644
+--- a/server/board-service.js
++++ b/server/board-service.js
+@@ -153,11 +153,12 @@ function taskRiskOf(projectIds) {
+ function bacTotalsBatch(projectIds) {
+   if (!projectIds.length) return new Map();
+   const placeholders = projectIds.map(() => '?').join(',');
++  // S2 / I11：只取 BAC 权重（BAC 为 0 时按估算天数兜底）；进度值统一用 project-summary 的确认进度，
++  // 不再读取可能未回填的 tasks.confirmedProgress 列，避免同页出现两个项目进度。
+   const rows = db
+     .prepare(
+       `SELECT t.projectId,
+-              SUM(MAX(0, t.bacHours)) AS bac,
+-              SUM(MAX(0, t.bacHours) * t.confirmedProgress / 100.0) AS confirmed
++              SUM(MAX(1, CASE WHEN t.bacHours > 0 THEN t.bacHours ELSE COALESCE(t.estimateDays, 1) END)) AS bac
+        FROM tasks t
+        WHERE t.projectId IN (${placeholders})
+          AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
+@@ -165,10 +166,7 @@ function bacTotalsBatch(projectIds) {
+     )
+     .all(...projectIds);
+   return new Map(
+-    rows.map((row) => [
+-      Number(row.projectId),
+-      { bac: Number(row.bac) || 0, confirmed: Number(row.confirmed) || 0 }
+-    ])
++    rows.map((row) => [Number(row.projectId), { bac: Number(row.bac) || 0 }])
+   );
+ }
+ 
+@@ -476,11 +474,12 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
+     let bac = 0;
+     let confirmed = 0;
+     for (const item of filtered) {
+-      const totals = bacMap.get(Number(item.id)) || { bac: 0, confirmed: 0 };
++      const totals = bacMap.get(Number(item.id)) || { bac: 0 };
++      if (!totals.bac) continue;
+       bac += totals.bac;
+-      confirmed += totals.confirmed;
++      confirmed += Number(item.progress?.confirmed || 0) * totals.bac;
+     }
+-    return bac > 0 ? Math.round((confirmed / bac) * 100) : null;
++    return bac > 0 ? Math.round(confirmed / bac) : null;
+   })();
+   const buckets = [0, 0, 0, 0, 0];
+   for (const item of filtered) {
+@@ -787,7 +786,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
+       ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停'],
+       ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中'],
+       ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险'],
+-      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权'],
++      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权确认进度；与驾驶舱、项目详情同口径'],
+       ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)'],
+       ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目'],
+       ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress'],
+diff --git a/server/daily-report.js b/server/daily-report.js
+index a2516ce..902e190 100644
+--- a/server/daily-report.js
++++ b/server/daily-report.js
+@@ -496,20 +496,15 @@ export function projectCoverageMap(projects, date = toDateStr()) {
+   return map;
+ }
+ 
+-/** 日报列表顶部：按人汇总当天应报、已报、待提交/缺报、迟报。 */
+-export function dailyCoverageSummary(date, projects) {
+-  const writers = dailyWriterNames();
+-  const tasks = db.prepare('SELECT * FROM tasks').all();
+-  const expected = new Set();
+-  projects
+-    .filter((project) => requiresDailyReport(project))
+-    .forEach((project) => {
+-      expectedReporters(
+-        project,
+-        tasks.filter((task) => task.projectId === project.id),
+-        writers
+-      ).forEach((name) => expected.add(name));
+-    });
++/**
++ * 日报列表顶部：按人汇总当天应报、已报、待提交/缺报、迟报。
++ * S2 / I9：expectedNames 由调用方用 dailyScope（部门）或可见参与人给出，
++ * 与驾驶舱 reportBlock、人员与报表 departmentDailySummary、团队健康 dataQuality 同一应报人定义。
++ */
++export function dailyCoverageSummary(date, expectedNames) {
++  const expected = new Set(
++    typeof expectedNames?.has === 'function' ? [...expectedNames] : expectedNames || []
++  );
+   const reports = db
+     .prepare("SELECT id, author, submittedAt FROM dailyReports WHERE reportDate = ? AND status = 'submitted'")
+     .all(date);
+@@ -521,11 +516,11 @@ export function dailyCoverageSummary(date, projects) {
+     submitted: names.filter((name) => submittedNames.has(name)).length,
+     pending: date === toDateStr() ? names.filter((name) => !submittedNames.has(name)).length : 0,
+     missing: date < toDateStr() ? names.filter((name) => !submittedNames.has(name)).length : 0,
+-    late: reports.filter((report) => localDateOf(report.submittedAt) > date).length,
++    late: reports.filter((report) => expected.has(report.author) && localDateOf(report.submittedAt) > date).length,
+     expectedNames: names,
+     missingNames: date <= toDateStr() ? names.filter((name) => !submittedNames.has(name)) : [],
+     lateNames: reports
+-      .filter((report) => localDateOf(report.submittedAt) > date)
++      .filter((report) => expected.has(report.author) && localDateOf(report.submittedAt) > date)
+       .map((report) => report.author)
+   };
+ }
+diff --git a/server/health.js b/server/health.js
+index 65c2b8f..4a6888e 100644
+--- a/server/health.js
++++ b/server/health.js
+@@ -287,6 +287,35 @@ function lifecycleHealth(project, progress = 0) {
+   return null;
+ }
+ 
++/**
++ * 验收及时率唯一口径（S2）：已决 = 已审 + 超时未审；及时 = 已审且用时 ≤ 阈值。
++ * 健康度「数据」维度与团队健康「数据质量」必须共用此函数，避免同一指标两套分母。
++ */
++export function acceptanceTimeliness(rows, { date, timelyDays }) {
++  const threshold = Math.max(1, number(timelyDays, 3));
++  let decided = 0;
++  let timely = 0;
++  const late = [];
++  for (const item of rows || []) {
++    if (item.reviewedAt) {
++      decided += 1;
++      const daysUsed = Math.max(
++        0,
++        workdayCount(addDays(String(item.appliedAt || '').slice(0, 10), 1), String(item.reviewedAt).slice(0, 10))
++      );
++      if (daysUsed <= threshold) timely += 1;
++      else late.push({ kind: 'reviewed', item, days: daysUsed });
++    } else if (item.appliedAt) {
++      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), date);
++      if (waiting > threshold) {
++        decided += 1;
++        late.push({ kind: 'pending', item, days: waiting });
++      }
++    }
++  }
++  return { decided, timely, rate: decided > 0 ? timely / decided : null, timelyDays: threshold, late };
++}
++
+ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
+   const names = [
+     ...new Set(
+@@ -339,41 +368,20 @@ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
+   const rate = expected > 0 ? submitted / expected : null;
+ 
+   const acceptances = acceptanceRows || [];
+-  const timelyDays = Math.max(1, number(config('healthAcceptanceTimelyDays'), 3));
+-  let decided = 0;
+-  let timely = 0;
+-  const lateDrills = [];
+-  for (const item of acceptances) {
+-    if (item.reviewedAt) {
+-      decided += 1;
+-      const daysUsed = Math.max(
+-        0,
+-        workdayCount(addDays(String(item.appliedAt || '').slice(0, 10), 1), String(item.reviewedAt).slice(0, 10))
+-      );
+-      if (daysUsed <= timelyDays) timely += 1;
+-      else
+-        lateDrills.push({
+-          type: 'task',
+-          id: item.taskId,
+-          title: item.taskTitle,
+-          detail: `验收等待 ${daysUsed} 个工作日（阈值 ${timelyDays}）`,
+-          link: `/acceptances?projectId=${item.projectId}`
+-        });
+-    } else if (item.appliedAt) {
+-      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), reportDay);
+-      if (waiting > timelyDays) {
+-        decided += 1;
+-        lateDrills.push({
+-          type: 'task',
+-          id: item.taskId,
+-          title: item.taskTitle,
+-          detail: `验收已等待 ${waiting} 个工作日，超过阈值 ${timelyDays}`,
+-          link: `/acceptances?projectId=${item.projectId}`
+-        });
+-      }
+-    }
+-  }
+-  const timelyRate = decided > 0 ? timely / decided : null;
++  const acceptance = acceptanceTimeliness(acceptances, {
++    date: reportDay,
++    timelyDays: config('healthAcceptanceTimelyDays')
++  });
++  const lateDrills = acceptance.late.map(({ kind, item, days }) => ({
++    type: 'task',
++    id: item.taskId,
++    title: item.taskTitle,
++    detail:
++      kind === 'reviewed'
++        ? `验收等待 ${days} 个工作日（阈值 ${acceptance.timelyDays}）`
++        : `验收已等待 ${days} 个工作日，超过阈值 ${acceptance.timelyDays}`,
++    link: `/acceptances?projectId=${item.projectId}`
++  }));
+   return {
+     names,
+     windowDays,
+@@ -382,7 +390,13 @@ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
+     submitted,
+     rate,
+     memberRows,
+-    acceptance: { decided, timely, rate: timelyRate, timelyDays, lateDrills: lateDrills.slice(0, 4) }
++    acceptance: {
++      decided: acceptance.decided,
++      timely: acceptance.timely,
++      rate: acceptance.rate,
++      timelyDays: acceptance.timelyDays,
++      lateDrills: lateDrills.slice(0, 4)
++    }
+   };
+ }
+ 
+@@ -756,7 +770,7 @@ function computeHealthFromDataset(project, day, data, { record = false } = {}) {
+     score: dataScored.score,
+     band: dataScored.band,
+     value: quality.rate,
+-    valueLabel: `日报提交率 ${quality.rate == null ? '无责任人' : `${round(quality.rate * 100, 0)}%`}，验收及时率 ${
++    valueLabel: `项目责任人日报提交率 ${quality.rate == null ? '无责任人' : `${round(quality.rate * 100, 0)}%`}，验收及时率 ${
+       quality.acceptance.rate == null ? '暂无验收' : `${round(quality.acceptance.rate * 100, 0)}%`
+     }`,
+     reason: lowData
+diff --git a/server/index.js b/server/index.js
+index e87e17d..d0ebfc1 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -1190,7 +1190,9 @@ function managementViewScope(req) {
+   const scope = managementScope(req, requestedDepartment(req) || {});
+   return {
+     projectIds: scope.projectIds,
+-    names: scope.names ? [...scope.names] : null
++    names: scope.names ? [...scope.names] : null,
++    // S2 / I9：数据质量与驾驶舱共用 dailyScope 分母，需要知道当前部门范围
++    departmentIds: scope.departmentIds ? [...scope.departmentIds] : null
+   };
+ }
+ 
+@@ -10137,16 +10139,18 @@ app.get(
+             .map((row) => row.name)
+         )
+       : null;
++    // S2 / I9：部门档位先解析一次，日报列表过滤与顶部覆盖率共用同一部门范围
++    const scopeDepartmentId =
++      scope === 'department' && canViewDept
++        ? assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null)
++        : null;
++    const departmentIds = scopeDepartmentId
++      ? includeSubParam(req)
++        ? visibleDepartmentIds(req.actor, req, scopeDepartmentId)
++        : [Number(scopeDepartmentId)]
++      : [];
+     let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+     if (scope === 'department' && canViewDept) {
+-      const departmentId =
+-        assertDepartmentAllowed(req, req.query.departmentId) ??
+-        (req.user?.departmentId ?? null);
+-      const departmentIds = departmentId
+-        ? includeSubParam(req)
+-          ? visibleDepartmentIds(req.actor, req, departmentId)
+-          : [Number(departmentId)]
+-        : [];
+       reports = reports.filter(
+         (report) =>
+           report.author === req.actorName ||
+@@ -10158,7 +10162,15 @@ app.get(
+     const today = toDateStr();
+     const currentDayReport =
+       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
+-    const projects = scopeProjects(req, projectRows());
++    // 顶部覆盖率与驾驶舱 / 人员与报表 / 团队健康共用 dailyScope 应报人分母
++    const coverageScope = departmentIds.length ? null : managementScope(req, {});
++    const coverageNames = departmentIds.length
++      ? dailyScope(departmentIds).names
++      : coverageScope.departmentIds
++        ? dailyScope(coverageScope.departmentIds).names
++        : coverageScope.global
++          ? dailyScope(null).names
++          : coverageScope.names || new Set();
+     const departmentId = req.user?.departmentId ?? null;
+     const department = departmentId
+       ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
+@@ -10170,7 +10182,7 @@ app.get(
+       reports,
+       currentDayReport,
+       canViewAll: canViewAll || Boolean(authors),
+-      coverage: dailyCoverageSummary(today, projects),
++      coverage: dailyCoverageSummary(today, coverageNames),
+       counts: {
+         all: reports.length,
+         draft: reports.filter((report) => report.status === 'draft').length,
+@@ -11528,9 +11540,23 @@ app.get(
+       )
+       .all()
+       .filter((row) => isMember(row.proposer));
++    const tasksByProject = new Map();
++    for (const task of tasks) {
++      const list = tasksByProject.get(Number(task.projectId)) || [];
++      list.push(task);
++      tasksByProject.set(Number(task.projectId), list);
++    }
+     const projects = projectRows()
+       .filter((row) => inScopeProject(row.id) && isMember(row.owner))
+-      .map((row) => projectWithContext(row, tasks));
++      .map((row) => {
++        // S2 / I11：驾驶舱项目进度改取「叶子任务 BAC 加权确认进度」，与部门看板、项目详情一致
++        const rollup = rollupProject(tasksByProject.get(Number(row.id)) || []);
++        return {
++          ...projectWithContext(row, tasks),
++          confirmedProgress: rollup.confirmedProgress,
++          progressWeight: rollup.weight
++        };
++      });
+     const issues = scopeIssues(
+       req,
+       issueRows()
+diff --git a/server/management-view.js b/server/management-view.js
+index 656762e..fecf2bc 100644
+--- a/server/management-view.js
++++ b/server/management-view.js
+@@ -1,7 +1,9 @@
+ import { configValue, db } from './db.js';
+ import { addDays, formatDate, parseDate } from './earned-value.js';
+ import { isCalendarWorkday, weekCapacity } from './calendar.js';
+-import { computeProjectHealth } from './health.js';
++import { computeProjectHealth, acceptanceTimeliness } from './health.js';
++import { dailyScope } from './daily-department.js';
++import { rollupProject } from './work-progress.js';
+ 
+ /**
+  * 阶段三管理视图聚合：团队健康矩阵、资源负荷、工时投向、变更与风险、数据质量。
+@@ -63,7 +65,11 @@ export function teamHealthOverview(date = today(), { projectIds = null } = {}) {
+   const rows = projects.map((project) => {
+     const health = computeProjectHealth(project.id, { date });
+     const notes = db.prepare('SELECT * FROM projectHealthNotes WHERE projectId = ?').get(project.id) || null;
+-    const bac = number(health?.earned?.bac);
++    // S2 / I11：经营视图项目进度与看板、项目详情同口径（叶子任务 BAC 加权确认进度）；
++    // EVM 的 EV/BAC 仍在 health.earned 内保留，仅用于健康度计算与解释。
++    const progress = rollupProject(
++      db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id)
++    ).confirmedProgress;
+     return {
+       projectId: project.id,
+       code: project.code,
+@@ -73,7 +79,7 @@ export function teamHealthOverview(date = today(), { projectIds = null } = {}) {
+       priority: project.priority,
+       startDate: project.startDate,
+       endDate: project.endDate,
+-      progress: bac > 0 ? round((number(health.earned.ev) / bac) * 100, 1) : 0,
++      progress,
+       score: health?.score ?? 0,
+       level: health?.level || 'yellow',
+       rawLevel: health?.rawLevel || 'yellow',
+@@ -343,9 +349,8 @@ export function effortMix({ from, to, names = null } = {}) {
+   };
+ }
+ 
+-export function dataQuality(date = today(), { names = null, projectIds = null } = {}) {
++export function dataQuality(date = today(), { names = null, projectIds = null, departmentIds = null } = {}) {
+   const windowDays = Math.max(1, number(configValue('healthReportWindowDays', 5)));
+-  const allowName = nameFilter(names);
+   const days = [];
+   let cursor = date;
+   let guard = 0;
+@@ -355,18 +360,27 @@ export function dataQuality(date = today(), { names = null, projectIds = null }
+     guard += 1;
+   }
+   days.reverse();
+-  const members = db
+-    .prepare(`SELECT name FROM systemUsers WHERE status = 'active' ORDER BY name`)
+-    .all()
+-    .map((row) => row.name)
+-    .filter(allowName);
++  // S2 / I9：日报提交率与驾驶舱、人员与报表共用 dailyScope 分母：
++  // 部门范围取「部门内启用账号且至少参与一个进行中项目」，全局取全量同口径，项目档取可见参与人。
++  const reporterNames = departmentIds?.length
++    ? dailyScope(departmentIds).names
++    : names
++      ? new Set(names)
++      : dailyScope(null).names;
++  const activeNames = new Set(
++    db
++      .prepare("SELECT name FROM systemUsers WHERE status = 'active'")
++      .all()
++      .map((row) => row.name)
++  );
++  const members = [...reporterNames].filter((name) => activeNames.has(name)).sort();
+   const reports = db
+     .prepare(
+       `SELECT author, reportDate FROM dailyReports
+        WHERE submittedAt IS NOT NULL AND reportDate >= ? AND reportDate <= ?`
+     )
+     .all(days[0], days[days.length - 1])
+-    .filter((row) => allowName(row.author));
++    .filter((row) => reporterNames.has(row.author));
+   const submitted = new Set(reports.map((row) => `${row.author}|${row.reportDate}`));
+   const rows = members.map((name) => {
+     const submittedDays = days.filter((day) => submitted.has(`${name}|${day}`)).length;
+@@ -385,33 +399,12 @@ export function dataQuality(date = today(), { names = null, projectIds = null }
+     )
+     .all()
+     .filter((item) => !projectIds || projectIds.has(Number(item.projectId)));
+-  const timelyDays = Math.max(1, number(configValue('healthAcceptanceTimelyDays', 3)));
+-  const workdaysSince = (value) => {
+-    if (!value) return 0;
+-    let total = 0;
+-    let pointer = addDays(String(value).slice(0, 10), 1);
+-    while (pointer <= date) {
+-      if (isCalendarWorkday(pointer)) total += 1;
+-      pointer = addDays(pointer, 1);
+-    }
+-    return total;
+-  };
+-  let decided = 0;
+-  let timely = 0;
+-  const pending = [];
+-  for (const item of acceptances) {
+-    if (item.result === 'pending') {
+-      const waiting = workdaysSince(item.appliedAt);
+-      if (waiting > timelyDays) {
+-        decided += 1;
+-        pending.push({ ...item, waiting });
+-      }
+-    } else {
+-      decided += 1;
+-      const used = workdaysSince(item.appliedAt) - workdaysSince(item.reviewedAt);
+-      if (used <= timelyDays) timely += 1;
+-    }
+-  }
++  // S2 / I9：验收及时率与健康度「数据」维度共用 health.acceptanceTimeliness，单一实现
++  const acceptance = acceptanceTimeliness(acceptances, {
++    date,
++    timelyDays: configValue('healthAcceptanceTimelyDays', 3)
++  });
++  const overduePending = acceptance.late.filter((entry) => entry.kind === 'pending');
+   const totalSubmitted = rows.reduce((sum, row) => sum + row.submittedDays, 0);
+   const totalExpected = rows.reduce((sum, row) => sum + row.expectedDays, 0);
+   return {
+@@ -425,20 +418,20 @@ export function dataQuality(date = today(), { names = null, projectIds = null }
+       members: rows.sort((a, b) => a.rate - b.rate)
+     },
+     acceptance: {
+-      timelyDays,
+-      decided,
+-      timely,
+-      rate: decided > 0 ? round(timely / decided, 3) : null,
+-      overduePending: pending.length,
+-      items: pending
+-        .sort((a, b) => b.waiting - a.waiting)
++      timelyDays: acceptance.timelyDays,
++      decided: acceptance.decided,
++      timely: acceptance.timely,
++      rate: acceptance.rate === null ? null : round(acceptance.rate, 3),
++      overduePending: overduePending.length,
++      items: overduePending
++        .sort((a, b) => b.days - a.days)
+         .slice(0, 8)
+-        .map((item) => ({
++        .map(({ item, days: waiting }) => ({
+           id: item.id,
+           taskId: item.taskId,
+           projectId: item.projectId,
+           title: item.title,
+-          waiting: item.waiting,
++          waiting,
+           applicant: item.applicant,
+           // S0-4：/acceptances 已下线，验收处理回到项目详情的「待验收」区块
+           link: `/projects/${item.projectId}`
+diff --git a/server/management.js b/server/management.js
+index 394164d..d7a065e 100644
+--- a/server/management.js
++++ b/server/management.js
+@@ -78,6 +78,17 @@ function projectBlock(projects, today) {
+   const dueSoon = open.filter(
+     (project) => project.endDate && project.endDate >= today && daysBetween(today, project.endDate) <= 14
+   );
++  // S2 / I11：对外项目进度唯一口径 = 叶子任务 BAC 加权确认进度（与部门看板、项目详情同源）
++  const confirmedOf = (project) => Number(project.confirmedProgress ?? project.progress ?? 0);
++  const weightOf = (project) => Number(project.progressWeight) || 0;
++  const weightTotal = running.reduce((sum, project) => sum + weightOf(project), 0);
++  const weightedProgress = weightTotal
++    ? Math.round(
++        running.reduce((sum, project) => sum + confirmedOf(project) * weightOf(project), 0) / weightTotal
++      )
++    : running.length
++      ? Math.round(running.reduce((sum, project) => sum + confirmedOf(project), 0) / running.length)
++      : 0;
+   const pipeline = [...overdue, ...dueSoon]
+     .map((project) => ({
+       id: project.id,
+@@ -85,7 +96,7 @@ function projectBlock(projects, today) {
+       name: project.name,
+       owner: project.owner,
+       status: project.status,
+-      progress: project.progress,
++      progress: confirmedOf(project),
+       endDate: project.endDate,
+       daysLeft: project.endDate ? daysBetween(today, project.endDate) : null,
+       health: project.health || null
+@@ -102,9 +113,8 @@ function projectBlock(projects, today) {
+     aborted: projects.filter((project) => project.status === 'aborted').length,
+     open: open.length,
+     completionRate: rate(projects.filter((project) => project.status === 'completed').length, projects.length),
+-    averageProgress: running.length
+-      ? Math.round(running.reduce((sum, project) => sum + project.progress, 0) / running.length)
+-      : 0,
++    // 与部门看板 metrics.progress.weighted 同一公式：Σ(BAC×确认进度)/ΣBAC
++    averageProgress: weightedProgress,
+     overdueProjects: overdue.length,
+     pipeline: pipeline.slice(0, 6)
+   };
+diff --git a/server/work-progress.js b/server/work-progress.js
+index b56940f..5aa28b5 100644
+--- a/server/work-progress.js
++++ b/server/work-progress.js
+@@ -166,11 +166,15 @@ export function confirmedProgressOf(task, cap = getConfig('confirmProgressCap'))
+   return Math.min(selfProgressOf(task), Number(cap) || 90);
+ }
+ 
+-/** 按 BAC 加权汇总一组叶子任务，BAC 为 0 时退回 estimateDays 权重。 */
++/**
++ * 按 BAC 加权汇总一组叶子任务，BAC 为 0 时退回 estimateDays 权重。
++ * 对外项目进度唯一口径：确认进度 = Σ(叶子任务确认进度 × BAC) / ΣBAC（S2 / I11）。
++ * weight 为聚合权重，供多项目再汇总时复用，避免页面各自简单平均。
++ */
+ export function rollupProject(tasks) {
+   const leaves = leafTasks(tasks || []);
+   if (!leaves.length) {
+-    return { total: 0, bac: 0, ac: 0, remaining: 0, selfProgress: 0, confirmedProgress: 0 };
++    return { total: 0, bac: 0, ac: 0, remaining: 0, weight: 0, selfProgress: 0, confirmedProgress: 0 };
+   }
+   let weightTotal = 0;
+   let selfWeighted = 0;
+@@ -192,6 +196,7 @@ export function rollupProject(tasks) {
+     bac: Math.round(bac * 100) / 100,
+     ac: Math.round(ac * 100) / 100,
+     remaining: Math.round(remaining * 100) / 100,
++    weight: Math.round(weightTotal * 100) / 100,
+     selfProgress: weightTotal > 0 ? clampProgress(selfWeighted / weightTotal) : 0,
+     confirmedProgress: weightTotal > 0 ? clampProgress(confirmedWeighted / weightTotal) : 0
+   };
+diff --git a/src/components/ManagementCockpit.tsx b/src/components/ManagementCockpit.tsx
+index e24e8a6..11c540f 100644
+--- a/src/components/ManagementCockpit.tsx
++++ b/src/components/ManagementCockpit.tsx
+@@ -270,7 +270,7 @@ export function CockpitSummary({
+         { metric: '项目完成率', value: `${projects.completionRate}%` },
+         { metric: '在途 / 全部项目', value: `${projects.open}/${projects.total}` },
+         { metric: '逾期项目', value: projects.overdueProjects },
+-        { metric: '项目平均进度', value: `${projects.averageProgress}%` },
++        { metric: '平均确认进度', value: `${projects.averageProgress}%` },
+         { metric: '任务完成率', value: `${tasks.completionRate}%` },
+         { metric: '逾期任务', value: tasks.overdue },
+         { metric: '阻塞任务', value: tasks.blocked },
+@@ -350,8 +350,8 @@ export function CockpitPanels({
+             <div className="cockpit-split-side">
+               <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
+               <p className="cockpit-note">
+-                项目平均进度 {projects.averageProgress}%（项目自报进度简单平均），叶子任务完成{' '}
+-                {tasks.completionRate}%；看板「平均确认进度」按叶子任务 BAC 加权，两者口径不同。
++                平均确认进度 {projects.averageProgress}%：进行中项目的叶子任务按 BAC 加权确认进度汇总，
++                与部门看板、项目详情同一口径；叶子任务完成 {tasks.completionRate}%。
+               </p>
+             </div>
+           </div>
+@@ -421,8 +421,9 @@ export function CockpitPanels({
+           />
+           <p className="cockpit-note">
+             {reports.missing.length
+-              ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}`
++              ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}。`
+               : '全员今日日报已提交。'}
++            应报人 = 所选部门内启用账号且至少参与一个进行中项目，与「人员与报表」「团队健康·数据质量」同一分母。
+           </p>
+         </CockpitCard>
+ 
+diff --git a/src/pages/Board.tsx b/src/pages/Board.tsx
+index 4011032..b995c6b 100644
+--- a/src/pages/Board.tsx
++++ b/src/pages/Board.tsx
+@@ -645,7 +645,7 @@ export default function Board({
+             <MetricCard label="活跃 Issue" value={String(metrics!.issues.active ?? metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 待验证 ${metrics!.issues.pendingVerify ?? 0} · 阻塞 ${metrics!.issues.blocking}`} title="口径：open + 进行中 + 重开（含窗口筛选）；驾驶舱「未关闭」为 open + 进行中，不含重开与待验证，数值可能不同。" tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
+           </div>
+           <div className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2">
+-            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} title="口径：按叶子任务 BAC 加权汇总；驾驶舱「项目平均进度」为各项目自报进度的简单平均，两者数值不同。" />
++            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} title="口径：叶子任务 BAC 加权确认进度；与驾驶舱「平均确认进度」、项目详情同口径。" />
+             <MetricCard label="验收积压" value={String(metrics!.acceptance.pending)} hint={`影响 ${metrics!.acceptance.projects} 个项目`} />
+             <MetricCard label="任务风险" value={String(metrics!.tasks.overdue + metrics!.tasks.blocked)} hint={`逾期 ${metrics!.tasks.overdue} · 阻塞 ${metrics!.tasks.blocked}`} tone={metrics!.tasks.blocked ? 'warning' : 'neutral'} />
+             <MetricCard label="周状态覆盖" value={pct(metrics!.statusUpdate.coverage)} hint={`${metrics!.statusUpdate.done} 个项目已更新`} />
+diff --git a/src/pages/DepartmentReports.tsx b/src/pages/DepartmentReports.tsx
+index 2d8aa9f..0b0d6b5 100644
+--- a/src/pages/DepartmentReports.tsx
++++ b/src/pages/DepartmentReports.tsx
+@@ -272,10 +272,10 @@ export default function DepartmentReports() {
+         <div className="flex flex-col gap-[16px]">
+           <div className="grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
+             {[
+-              ['应报人数', totals?.people ?? 0, '有项目的启用账号'],
++              ['应报人数', totals?.people ?? 0, '启用账号且参与进行中项目'],
+               ['提交人次', totals?.submitted ?? 0, `应报 ${totals?.expectedDays ?? 0} 人次`],
+               ['迟报', totals?.late ?? 0, '晚于报告日提交'],
+-              ['覆盖率', `${Math.round((totals?.coverage ?? 0) * 100)}%`, `缺报 ${totals?.missing ?? 0} 人次`]
++              ['覆盖率', `${Math.round((totals?.coverage ?? 0) * 100)}%`, `已交人次 / 应报人次（缺报 ${totals?.missing ?? 0}）`]
+             ].map(([label, value, hint]) => (
+               <div className="rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)]" key={String(label)}>
+                 <span className="text-[11px] text-[color:var(--ink-500)]">{label}</span>
+diff --git a/src/pages/Reports.tsx b/src/pages/Reports.tsx
+index c90e2b3..eb55538 100644
+--- a/src/pages/Reports.tsx
++++ b/src/pages/Reports.tsx
+@@ -350,6 +350,9 @@ export default function Reports() {
+           </em>
+         </div>
+       </div>
++      <p className="mb-[18px] mt-[-6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
++        应报人 = 你可见范围内启用账号且至少参与一个进行中项目；部门视图按所选部门统计，与驾驶舱、人员与报表、团队健康同一分母。
++      </p>
+ 
+       {coverage && coverage.missingNames.length > 0 && (
+         <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[901px]:items-start">
+diff --git a/src/pages/TeamHealth.tsx b/src/pages/TeamHealth.tsx
+index a0b422c..4a36934 100644
+--- a/src/pages/TeamHealth.tsx
++++ b/src/pages/TeamHealth.tsx
+@@ -351,7 +351,12 @@ export default function TeamHealth() {
+                     tone={row.lifecycle ? 'info' : LEVEL_TONE[row.level]}
+                     className="flex-1"
+                   />
+-                  <em className={rowProgressValueClass}>{row.progress}%</em>
++                  <em
++                    className={rowProgressValueClass}
++                    title="确认进度：叶子任务 BAC 加权，与部门看板、项目详情同口径"
++                  >
++                    {row.progress}%
++                  </em>
+                 </span>
+               </button>
+               <div className={rowMetaClass}>
+@@ -603,7 +608,8 @@ export default function TeamHealth() {
+           <div className={panelHeadClass}>
+             <h3 className={panelTitleClass}>数据质量</h3>
+             <span className={mutedClass}>
+-              近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率
++              近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率；应报人 =
++              所选部门内启用账号且至少参与一个进行中项目（与驾驶舱、人员与报表同一分母）。
+             </span>
+           </div>
+           {overview.data && (
