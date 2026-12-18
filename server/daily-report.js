@@ -10,6 +10,7 @@ import {
   taskStats,
   taskView
 } from './domain.js';
+import { enrichDailyReport } from './daily-department.js';
 
 const PRIORITY_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
@@ -97,7 +98,7 @@ export function dailyReportView(report) {
     Number(report.totalHours) ||
     viewItems.reduce((sum, item) => sum + (Number(item.hours) || 0), 0) +
       nonProject.reduce((sum, item) => sum + (Number(item.hours) || 0), 0);
-  return {
+  return enrichDailyReport({
     ...report,
     totalHours,
     projectIds: reportProjectIds(report.id),
@@ -108,10 +109,10 @@ export function dailyReportView(report) {
     itemCount: items.length,
     completedCount: items.filter((item) => item.completed).length,
     late: isLateReport(report)
-  };
+  });
 }
 
-export function listDailyReports({ actorName, canViewAll }) {
+export function listDailyReports({ actorName, canViewAll, authors = null }) {
   const rows = db
     .prepare(
       `SELECT r.*,
@@ -122,7 +123,9 @@ export function listDailyReports({ actorName, canViewAll }) {
        ORDER BY r.reportDate DESC, r.id DESC`
     )
     .all();
-  const scoped = canViewAll ? rows : rows.filter((row) => row.author === actorName);
+  const scoped = canViewAll
+    ? rows
+    : rows.filter((row) => row.author === actorName || Boolean(authors?.has(row.author)));
   const links = db
     .prepare('SELECT reportId, projectId FROM dailyReportProjects ORDER BY projectId')
     .all();
@@ -134,6 +137,9 @@ export function listDailyReports({ actorName, canViewAll }) {
   });
   return scoped.map((row) => ({
     ...row,
+    department: row.departmentId
+      ? { id: Number(row.departmentId), name: row.departmentNameSnapshot || '' }
+      : null,
     projectIds: byReport.get(row.id) ?? [],
     completedCount: Number(row.completedCount) || 0,
     itemCount: Number(row.itemCount) || 0,
@@ -288,7 +294,7 @@ export function generateDailyDraft({ reportDate, projectIds }) {
     });
   });
   const selectedIds = new Set(sections.map((section) => section.projectId));
-  db.prepare(`SELECT * FROM issues WHERE status IN ('open', 'in_progress') ORDER BY severity, dueDate`)
+  db.prepare(`SELECT * FROM issues WHERE status IN ('open', 'in_progress', 'reopened') ORDER BY severity, dueDate`)
     .all()
     .filter((issue) => selectedIds.has(issue.projectId))
     .forEach((issue) => {

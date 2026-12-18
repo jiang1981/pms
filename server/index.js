@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, nextCode, notify, uploadsDir } from './db.js';
+import { db, nextCode, notify, uploadsDir, beginSqlTrace, endSqlTrace, beginConfigSnapshot, endConfigSnapshot } from './db.js';
 import {
   dailyCoverageSummary,
   dailyReportDetail,
@@ -14,6 +14,124 @@ import {
   projectDailyCoverage,
   projectDailyReports
 } from './daily-report.js';
+import {
+  canViewDepartmentDaily,
+  departmentDailyCsv,
+  departmentDailySummary,
+  makeupHint,
+  resolveAuthorDepartment,
+  buildSubmittedSnapshot,
+  visibleDepartmentIds
+} from './daily-department.js';
+import { p3Flag, p3Switches } from './p3-flags.js';
+import { p4Flag } from './p4-flags.js';
+import { p5Flag, p5GateMode } from './p5-flags.js';
+import {
+  artifactForDownload,
+  artifactSummaryOfVersion,
+  deleteArtifact,
+  listArtifacts,
+  uploadArtifact,
+  verifyArtifact
+} from './artifact-service.js';
+import {
+  assertReleaseEnabled,
+  channelPointersOfSoftware,
+  createRelease,
+  deployRelease,
+  listReleases,
+  pauseRelease,
+  preflightRelease,
+  releaseDetail,
+  releaseSummaryOfVersion,
+  resumeRelease,
+  rollbackRelease,
+  rolloutRelease,
+  submitRelease,
+  updateRelease,
+  upgradeCounters,
+  withdrawRelease
+} from './upgrade-release-service.js';
+import {
+  checkForDevice,
+  createDevice,
+  createDeviceGroup,
+  deviceAuth,
+  deviceDetail,
+  enrollDevice,
+  heartbeatDevice,
+  issueEnrollmentToken,
+  listDeviceGroups,
+  listDevices,
+  releaseCoverage,
+  reportDeploymentResult,
+  revokeDeviceTokens,
+  rotateDeviceToken,
+  sendDeviceDownload,
+  sweepOfflineDevices,
+  updateDevice,
+  updateDeviceGroup
+} from './device-service.js';
+import {
+  batchItems,
+  buildScopedWorkItems,
+  countsPayload,
+  doneItem,
+  listWorkItems,
+  patchItemState,
+  restoreItem,
+  snoozeItem,
+  sourcesPayload,
+  workItemHistory,
+  workbenchPayload
+} from './workbench-service.js';
+import {
+  confirmWeeklyReport,
+  exportWeeklyReport,
+  generateWeeklyReport,
+  listWeeklyReports,
+  listWeeklyRuns,
+  lockWeeklyReport,
+  objectWeeklyReport,
+  pendingConfirmations,
+  projectReportPeriods,
+  publishWeeklyReport,
+  regenerateWeeklyReport,
+  reopenWeeklyReport,
+  remindWeeklyReport,
+  resolveWeeklyObjection,
+  updateProjectReportCycle,
+  updateWeeklyNarrative,
+  weeklyReportDetail,
+  projectCycleOf
+} from './weekly-report.js';
+import { startWeeklyScheduler } from './weekly-scheduler.js';
+import { startP5RetentionScheduler } from './p5-retention.js';
+import {
+  CLOSE_REASONS,
+  EVIDENCE_KINDS,
+  ISSUE_STATUSES,
+  addIssueEvidence,
+  assertIssueFeatureEnabled,
+  canPerform,
+  deleteIssueEvidence,
+  issueActions,
+  issueById,
+  issueCountsOf,
+  listIssueEvidences,
+  resolveVerifier,
+  scanIssueSla,
+  slaSummaryOf,
+  startIssueSlaScheduler,
+  testLeadsOf,
+  transitionIssue
+} from './issue-service.js';
+import { computeSlaDeadlines, isIssueOverdue, slaView } from './issue-sla.js';
+import { p15Flag, p15Switches } from './p15-flags.js';
+import { mcpContractGuard } from './mcp-tools.js';
+import { createWorkspaceRouter } from './workspace-routes.js';
+import { startWorkspaceScheduler } from './workspace-service.js';
+import { periodKeyOfDate } from './weekly-period.js';
 import {
   evaluateAlerts,
   handleAlert,
@@ -52,7 +170,13 @@ import {
   syncBacFromEstimate,
   updateConfig
 } from './work-progress.js';
-import { NOTIFY_CHANNELS, channelStatus, channelSummary, dispatchNotification } from './notification-service.js';
+import {
+  NOTIFY_CHANNELS,
+  channelStatus,
+  channelSummary,
+  dispatchNotification,
+  startNotificationOutboxScheduler
+} from './notification-service.js';
 import {
   ATTACHMENT_EXTENSIONS,
   MAX_ATTACHMENT_BYTES,
@@ -116,16 +240,31 @@ import {
   withdrawProjectStartup
 } from './project-lifecycle.js';
 import {
+  blockingIssueCount,
+  closeCheck,
+  executeTransition,
+  projectCapabilities,
+  projectTransitions,
+  projectVersionOf,
+  unmetMilestoneCount
+} from './project-state-machine.js';
+import {
   assertChangeVisible,
+  assertDepartmentAllowed,
   assertIssueVisible,
   assertProjectOwned,
   assertProjectVisible,
   assertRequirementVisible,
   assertSoftwareVisible,
+  canViewAllDaily,
+  canViewAllProjects,
   dataScopeOf,
+  departmentNameOf,
   hasGlobalScope,
   isProjectOwner,
+  isProjectVisibleTo,
   relatedChangeIds,
+  requireProjectVisible,
   scopeHint,
   scopeIssues,
   scopeProjects,
@@ -133,6 +272,108 @@ import {
   scopeSoftware
 } from './data-scope.js';
 import { approvalBlock, managementOverview } from './management.js';
+import {
+  auditSecret,
+  cleanupMcpArtifacts,
+  enforceServiceTokenReadonly,
+  enforceTokenScopes,
+  ensureServiceToken,
+  issueToken,
+  listTokens,
+  mcpCallAudit,
+  revokeToken,
+  revokeUserTokens
+} from './mcp-auth.js';
+import {
+  authContext,
+  changePasswordForUser,
+  csrfTokenOf,
+  endSession,
+  ensureCsrfCookie,
+  login,
+  menusFor,
+  provisionAccount,
+  requireCsrf,
+  requirePasswordChanged,
+  requireSession,
+  revokeUserSessions,
+  startSession,
+  startSessionCleanup,
+  userPayload,
+  userRowById
+} from './auth.js';
+import { hashPassword, randomPassword } from './password.js';
+import {
+  boardProjects,
+  isPagedQuery,
+  listProjects,
+  projectListItem,
+  queryError
+} from './projects-query.js';
+import { isActiveMember, listActiveMembers } from './members.js';
+import { auditContext, auditWrite, contextOf, emitActivity, listActivity } from './audit-write.js';
+import { loadProjectSummary, loadProjectSummaries } from './project-summary.js';
+import {
+  appendCheckpoint,
+  createMilestone,
+  deleteMilestone,
+  deriveMilestones,
+  listCheckpoints,
+  listMilestones,
+  updateMilestone
+} from './milestone-service.js';
+import { getStatusUpdates, upsertStatusUpdate } from './status-updates.js';
+import { p2Flag } from './p2-flags.js';
+import { buildBoardProjectDrill, buildDepartmentBoard, exportDepartmentBoard, resolveBoardScope } from './board-service.js';
+import {
+  createManagementCheckin,
+  getManagementCheckins,
+  runManagementCheckinReminders
+} from './management-checkin-service.js';
+import {
+  addProjectRequirement,
+  buildEntityLinks,
+  createEntityLink,
+  deleteEntityLink,
+  listProjectRequirements,
+  removeProjectRequirement,
+  validateIssueLinks
+} from './entity-links.js';
+import {
+  allowedBizTypesOf,
+  approve,
+  byBusiness,
+  cancel,
+  createDelegation,
+  createInstance,
+  getFlow,
+  getInstance,
+  getInstanceEvents,
+  inbox,
+  listDelegations,
+  listFlows,
+  listInstances,
+  previewCandidates,
+  reject,
+  remind,
+  removeDelegation,
+  resetFlow,
+  saveFlow,
+  skip,
+  transfer,
+  validateFlowDraft,
+  withdraw
+} from './approval-service.js';
+import { FLOW_CATALOG } from './approval-flow-catalog.js';
+import {
+  syncLatestAcceptance,
+  syncLegacyBusiness,
+  syncProjectChanges,
+  syncRequirementChanges,
+  syncSoftwareReview
+} from './approval-legacy.js';
+import systemAdminRouter from './system-admin.js';
+import { startApprovalScheduler } from './approval-service.js';
 import { computeProjectHealth, recordAllHealth, recordHealth, saveHealthNote } from './health.js';
 import { classifyRows } from './evidence.js';
 import { buildRetrospective } from './retrospective.js';
@@ -163,6 +404,7 @@ import {
   PERMISSION_META,
   actorView,
   can,
+  canManageProject,
   mergePermissions,
   normalizeDataScope,
   normalizePermissions,
@@ -188,6 +430,7 @@ import {
   recalcTaskDatesForProject,
   requirementDisplayStatus,
   safeJson,
+  setMemberNameSource,
   taskView,
   unknownMemberName,
   viewProject
@@ -202,9 +445,38 @@ import {
 } from './date.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// D2：任务/变更/验收的责任人校验统一走启用账号名单（与 /api/members 同源）
+setMemberNameSource(() =>
+  db
+    .prepare("SELECT name FROM systemUsers WHERE status = 'active' AND COALESCE(isService, 0) = 0")
+    .all()
+    .map((row) => row.name)
+);
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
+// 反向代理/HTTPS 场景下由 x-forwarded-proto 判断 Secure Cookie。
+// B4：只信任显式配置的跳数/网段（默认仅 loopback），不再使用 true，避免 X-Forwarded-For 伪造 req.ip。
+const trustProxyRaw = String(process.env.PMS_TRUST_PROXY ?? '').trim();
+const trustProxyValue =
+  trustProxyRaw === ''
+    ? 'loopback'
+    : /^(false|0|no)$/i.test(trustProxyRaw)
+      ? false
+      : /^(true|1|yes)$/i.test(trustProxyRaw)
+        ? true
+        : /^\d+$/.test(trustProxyRaw)
+          ? Number(trustProxyRaw)
+          : trustProxyRaw;
+app.set('trust proxy', trustProxyValue);
+// P1.5：Issue 证据走独立 JSON 解析（配置上限 20MB，留出 base64 膨胀余量），
+// 先于全局 16MB 解析器注册；后续 body-parser 检测到已解析会跳过。
+app.use((req, res, next) => {
+  if (req.method === 'POST' && /^\/api\/issues\/[^/]+\/evidences\/?$/.test(req.path)) {
+    return express.json({ limit: '64mb' })(req, res, next);
+  }
+  return next();
+});
 app.use(express.json({ limit: '16mb' }));
 
 const route = (handler) => (req, res, next) => {
@@ -215,32 +487,161 @@ const route = (handler) => (req, res, next) => {
   }
 };
 
-function actorName(req) {
-  const raw = (req.get('x-pms-user') || '').trim();
-  if (!raw) return CURRENT_USER.name;
-  try {
-    return decodeURIComponent(raw) || CURRENT_USER.name;
-  } catch {
-    return raw;
-  }
-}
-
-app.use('/api', (req, res, next) => {
-  req.actorName = actorName(req);
-  req.actor = actorView(db, req.actorName);
-  next();
-});
+/**
+ * P0a 身份链路：会话优先，dual/header 模式下允许受信网段的 header 兜底。
+ * 业务路由统一用 req.actor / req.actorName；缺失身份不再回落到默认用户。
+ */
+app.use('/api', mcpCallAudit);
+app.use('/api', authContext);
+// 服务令牌只读：kind=service 对所有写接口一律 403 TOKEN_READONLY（不依赖 MCP 客户端拦截）
+app.use('/api', enforceServiceTokenReadonly);
+app.use('/api', enforceTokenScopes);
+// MCP 工具契约：V2 开关、confirm、幂等、乐观锁与限流
+app.use('/api', mcpContractGuard);
+app.use('/api', requireSession);
+app.use('/api', requireCsrf);
+app.use('/api', requirePasswordChanged);
+// P1：审计上下文只 enrich 不落库；旧审批链写完后投影到统一实例
+app.use('/api', auditContext);
+app.use('/api', legacyApprovalBridge);
+// P2.5：临时工作区（只接受 Bearer 令牌；总开关关闭时统一 404）
+app.use('/api/workspaces', createWorkspaceRouter());
 
 /**
- * 附件下载是浏览器直接打开链接，不会携带 x-pms-user。
- * 链接上用 ?user= 声明当前身份（与身份切换器同级别的客户端声明，不是新增信任来源），
- * 仅附件下载路由使用；带该参数时按声明身份做可见性校验。
+ * P0b：所有 `/api/projects/:id/**` 子资源统一走项目可见性。
+ * 非数字 id（如 changes / attachments / quick）直接放行，交给各自路由。
+ * 不可见与不存在都返回 404 PROJECT_NOT_FOUND，不泄露项目存在性。
  */
-function withAttachmentViewer(req) {
-  const claimed = text(req.query.user);
-  if (!claimed) return req;
-  return { actorName: claimed, actor: actorView(db, claimed) };
-}
+app.use('/api/projects/:id', (req, res, next) => {
+  const projectId = Number(req.params.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) return next();
+  try {
+    requireProjectVisible(req, projectId);
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** ---------------- P0a 认证接口 ---------------- */
+
+app.post(
+  '/api/auth/login',
+  route((req, res) => {
+    const body = req.body || {};
+    const username = text(body.username).slice(0, 64);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!username || !password) {
+      throw httpError(400, '请输入账号与密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    if (password.length > 72) {
+      throw httpError(400, '密码最多 72 位', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = login({ username, password, remember: Boolean(body.remember), req });
+    const payload = startSession(req, res, result);
+    const workspace = resolveWorkspace(result.user.id, result.user.activeTeamId);
+    payload.workspace = workspace;
+    // 主部门（P0b）优先；没有主部门时退回当前团队所属部门
+    if (!payload.user.departmentName) payload.user.departmentName = workspace.current?.deptName ?? null;
+    audit(
+      { name: result.user.name },
+      'auth_login',
+      result.user.name,
+      `会话登录 ${result.session.id} · ${result.user.roleLabel}`
+    );
+    res.json(payload);
+  })
+);
+
+app.post(
+  '/api/auth/logout',
+  route((req, res) => {
+    // B2：令牌不得登出/换出浏览器会话；无会话时幂等返回 200（I10）
+    if (req.authMode === 'token') {
+      throw httpError(403, '令牌不能调用登出接口', { code: 'TOKEN_NOT_ALLOWED' });
+    }
+    const actor = req.actor;
+    endSession(req, res);
+    if (actor) audit(actor, 'auth_logout', actor.name, '退出当前会话');
+    res.json({ ok: true });
+  })
+);
+
+app.get(
+  '/api/auth/me',
+  route((req, res) => {
+    if (req.authMode === 'token') {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        user: userPayload(req.user),
+        session: { expiresAt: null, idleExpiresAt: null, csrfToken: null },
+        auth: { mode: 'token', tokenId: req.tokenId, scopes: req.tokenScopes || [] }
+      });
+      return;
+    }
+    const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+    const user = userPayload(req.user);
+    if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
+    // F1：CSRF Cookie 与会话同寿命，缺失时补发，保证长时间在线后写操作不会永久 403
+    const csrfToken = ensureCsrfCookie(req, res, req.session);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      user,
+      session: {
+        expiresAt: req.session?.absoluteExpiresAt || null,
+        idleExpiresAt: req.session?.idleExpiresAt || null,
+        csrfToken
+      },
+      auth: { mode: req.authMode || 'session', expiresAt: req.session?.absoluteExpiresAt || null }
+    });
+  })
+);
+
+app.post(
+  '/api/auth/change-password',
+  route((req, res) => {
+    const body = req.body || {};
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!currentPassword || !newPassword) {
+      throw httpError(400, '请填写当前密码与新密码', { code: 'CREDENTIALS_REQUIRED' });
+    }
+    const result = changePasswordForUser(req.user, {
+      currentPassword,
+      newPassword,
+      req,
+      res,
+      sessionId: req.session?.sessionId
+    });
+    audit({ name: req.user.name }, 'auth_change_password', req.user.name, '修改登录密码');
+    res.json({ ok: true, ...result });
+  })
+);
+
+/** 只读成员目录：负责人/指派人选择器数据源（F3），排除停用与服务账号 */
+app.get(
+  '/api/menus',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ menus: menusFor(req.user) });
+  })
+);
+
+/** P0b：部门字典（列表/看板部门筛选用），登录即可读，不含成员明细 */
+app.get(
+  '/api/departments',
+  route((req, res) => {
+    const departments = db
+      .prepare(
+        `SELECT d.id, d.name, d.parentId, d.managerId, u.name AS managerName
+         FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId
+         ORDER BY d.id`
+      )
+      .all();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ departments });
+  })
+);
 
 function assertPermission(req, permission) {
   if (can(req.actor, permission)) return;
@@ -271,12 +672,8 @@ const ISSUE_TYPES = {
   dependency: { label: '外部依赖' }
 };
 
-const ISSUE_STATUS = {
-  open: { label: '待处理', tone: 'warning' },
-  in_progress: { label: '处理中', tone: 'info' },
-  resolved: { label: '已解决', tone: 'success' },
-  closed: { label: '已关闭', tone: 'neutral' }
-};
+// P1.5：六态状态机（open/in_progress/resolved/verified/closed/reopened）
+const ISSUE_STATUS = ISSUE_STATUSES;
 
 const SOFTWARE_STATUS = {
   pending: { label: '待发布', tone: 'warning' },
@@ -299,9 +696,16 @@ const LICENSE_TYPES = ['永久授权', '订阅授权', '试用授权', '开源�
 function issueRows() {
   return db
     .prepare(
-      `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus
+      `SELECT i.*, p.code AS projectCode, p.name AS projectName, p.status AS projectStatus,
+              p.departmentId AS departmentId,
+              r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
+              t.title AS taskTitle, t.status AS taskStatus,
+              v.version AS versionLabel, v.status AS versionStatus
        FROM issues i
        LEFT JOIN projects p ON p.id = i.projectId
+       LEFT JOIN requirements r ON r.id = i.requirementId
+       LEFT JOIN tasks t ON t.id = i.taskId
+       LEFT JOIN softwareVersions v ON v.id = i.softwareVersionId
        ORDER BY i.updatedAt DESC`
     )
     .all();
@@ -309,20 +713,51 @@ function issueRows() {
 
 function issueView(issue) {
   const today = toDateStr();
-  const active = issue.status === 'open' || issue.status === 'in_progress';
+  const sla = slaView(issue);
   return {
     ...issue,
     reporterMember: memberOf(issue.reporter),
     ownerMember: memberOf(issue.owner),
+    verifierMember: issue.verifier ? memberOf(issue.verifier) : null,
     typeLabel: ISSUE_TYPES[issue.type]?.label || '风险',
     statusMeta: ISSUE_STATUS[issue.status] || ISSUE_STATUS.open,
-    isOverdue: Boolean(active && issue.dueDate && issue.dueDate < today),
-    daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null
+    slaStatus: sla.status,
+    slaLabel: sla.label,
+    sla,
+    isOverdue: isIssueOverdue(issue),
+    daysLeft: issue.dueDate ? daysBetween(today, issue.dueDate) : null,
+    evidenceCount: Number(issue.evidenceCount || 0),
+    // 关联摘要供列表/详情直接渲染，避免首屏再发 links 请求
+    links: {
+      requirement: issue.requirementId
+        ? {
+            id: Number(issue.requirementId),
+            code: issue.requirementCode || '',
+            title: issue.requirementTitle || '',
+            status: issue.requirementStatus || ''
+          }
+        : null,
+      task: issue.taskId
+        ? {
+            id: Number(issue.taskId),
+            title: issue.taskTitle || '',
+            status: issue.taskStatus || '',
+            projectId: issue.projectId ?? null
+          }
+        : null,
+      version: issue.softwareVersionId
+        ? {
+            id: Number(issue.softwareVersionId),
+            version: issue.versionLabel || '',
+            status: issue.versionStatus || ''
+          }
+        : null
+    }
   };
 }
 
 function projectIssues(req, projectId) {
-  const rank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+  const rank = { open: 0, reopened: 1, in_progress: 2, resolved: 3, verified: 4, closed: 5 };
   return scopeIssues(req, issueRows().map(issueView))
     .filter((issue) => issue.projectId === projectId)
     .sort(
@@ -433,7 +868,10 @@ function versionView(version, reviews = []) {
     reviewerMember: version.reviewer ? memberOf(version.reviewer) : null,
     reviews,
     review: latest,
-    activeNode: latest?.activeNode ?? null
+    activeNode: latest?.activeNode ?? null,
+    // P5a：版本详情的制品/发布摘要（契约 §8.6）
+    artifacts: artifactSummaryOfVersion(version.id),
+    releases: p5Flag('release') ? releaseSummaryOfVersion(version.id) : null
   };
 }
 
@@ -460,7 +898,15 @@ function softwareDetail(id) {
   const software = softwareRows().find((item) => item.id === Number(id));
   if (!software) return null;
   const reviewMap = reviewsByVersion(software.id);
-  return { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  const detail = { ...softwareView(software), versions: softwareVersionsOf(software.id, reviewMap) };
+  // P5a：软件详情补通道指针与发布摘要（关闭发布开关时不暴露）
+  if (p5Flag('release')) {
+    detail.channelPointers = channelPointersOfSoftware(software.id);
+    detail.releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE softwareId = ?').get(software.id).count || 0
+    );
+  }
+  return detail;
 }
 
 function projectRows() {
@@ -871,6 +1317,9 @@ app.get('/api/meta', (req, res) => {
 app.get(
   '/api/overview',
   route((req, res) => {
+    // P4a：保留一版供回滚；新前端改读 /api/workbench（契约 §8.2）
+    res.setHeader('Deprecation', 'true');
+    res.setHeader('Link', '</api/workbench>; rel="successor-version"');
     const weekStart = startOfWeek();
     const weekEnd = endOfWeek();
     const weekStartMs = new Date(`${weekStart}T00:00:00`).getTime();
@@ -951,7 +1400,7 @@ app.get(
 
     const activeIssues = scopeIssues(
       req,
-      issueRows().map(issueView).filter((issue) => issue.status === 'open' || issue.status === 'in_progress')
+      issueRows().map(issueView).filter((issue) => ['open', 'in_progress', 'reopened'].includes(issue.status))
     );
     const issueRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
     const highlightedIssues = [...activeIssues]
@@ -1318,6 +1767,8 @@ app.get(
         ? ''
         : '工作台只统计与你相关的需求、项目、任务、Issue 与日报，待你评审或审批的条目会始终可见。',
       approvals: approvalBlock(actorName, today),
+      // P5a：待我审批的升级发布 / 生效中的升级（P4 来源之外的单列计数）
+      upgrade: p5Flag('release') ? upgradeCounters(actorName) : null,
       generatedAt: new Date().toISOString()
     });
   })
@@ -1809,6 +2260,14 @@ app.post(
       assertSoftwareVisible(req, sw.softwareId);
     }
 
+    // 契约 §4.2 create_requirement_draft：可选关联项目（必须可见）
+    const projectId = body.projectId ? Number(body.projectId) : null;
+    if (projectId) {
+      const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
+      if (!project) throw httpError(404, '关联项目不存在');
+      assertProjectVisible(req, projectId);
+    }
+
     // 需求与评审链路要一起落库，选人校验不过时不能留下没有节点的「评审中」需求
     let requirement;
     db.exec('BEGIN');
@@ -1817,8 +2276,8 @@ app.post(
         .prepare(
           `INSERT INTO requirements
          (code, title, description, category, priority, source, proposer, businessValue, acceptanceCriteria,
-          expectedDate, docName, docStored, docSize, docUrl, softwareVersionId, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          expectedDate, docName, docStored, docSize, docUrl, softwareVersionId, projectId, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -1836,6 +2295,7 @@ app.post(
           doc?.size ?? null,
           doc ? '' : docUrl,
           softwareVersionId,
+          projectId,
           status,
           now,
           now
@@ -1873,7 +2333,7 @@ app.get(
     const record = db.prepare('SELECT id, docName FROM requirements WHERE docStored = ?').get(storedName);
     if (!record) throw httpError(404, '需求文档不存在');
     // 凭存储名反查需求后按需求可见性校验（参与该需求，或该需求所属项目可见）
-    assertRequirementVisible(withAttachmentViewer(req), record.id);
+    assertRequirementVisible(req, record.id);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始需求文档已不在服务器上');
     res.download(file, record.docName || storedName, (error) => {
@@ -2939,12 +3399,26 @@ app.patch(
       }
     }
 
+    // 关联项目：PATCH 仅在 body 显式带 projectId 时更新，且必须可见
+    let nextProjectId = requirement.projectId ?? null;
+    if (Object.prototype.hasOwnProperty.call(body, 'projectId')) {
+      if (body.projectId == null || body.projectId === '') {
+        nextProjectId = null;
+      } else {
+        const parsedProjectId = Number(body.projectId);
+        const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(parsedProjectId);
+        if (!project) throw httpError(404, '关联项目不存在');
+        assertProjectVisible(req, parsedProjectId);
+        nextProjectId = parsedProjectId;
+      }
+    }
+
     const now = new Date().toISOString();
     db.prepare(
       `UPDATE requirements
        SET title = ?, description = ?, category = ?, priority = ?, source = ?, businessValue = ?,
            acceptanceCriteria = ?, expectedDate = ?, docName = ?, docStored = ?, docSize = ?, docUrl = ?,
-           softwareVersionId = ?, updatedAt = ?
+           softwareVersionId = ?, projectId = ?, updatedAt = ?
        WHERE id = ?`
     ).run(
       title,
@@ -2960,6 +3434,7 @@ app.patch(
       nextDoc.size,
       nextDoc.url,
       nextSoftwareVersionId,
+      nextProjectId,
       now,
       requirement.id
     );
@@ -3031,15 +3506,69 @@ app.post(
 );
 
 // ---------------- Projects ----------------
+/**
+ * P2e/P2 验收：真实 SQL 计数。
+ * 只统计 GET /api/projects 与 /api/projects/board 的完整请求（含列表上下文、健康度、摘要聚合），
+ * 回传 meta.summarySqlCount；未开启 PMS_P2_SQL_TRACE 时不产生额外开销。
+ */
+const SQL_TRACE_ENABLED = String(process.env.PMS_P2_SQL_TRACE || '') === '1';
+
+app.use(['/api/projects', '/api/projects/board'], (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  // 配置快照：每请求只读一次 appConfig
+  beginConfigSnapshot();
+  const tracing = SQL_TRACE_ENABLED;
+  if (tracing) beginSqlTrace();
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    endConfigSnapshot();
+    if (tracing) req.__requestSqlCount = endSqlTrace();
+  };
+  const originalJson = res.json.bind(res);
+  res.json = (body) => {
+    close();
+    if (tracing && body && typeof body === 'object' && !Array.isArray(body)) {
+      body.meta = {
+        ...(body.meta || {}),
+        summarySqlCount: req.__summarySqlCount ?? 0,
+        requestSqlCount: req.__requestSqlCount ?? 0
+      };
+    }
+    return originalJson(body);
+  };
+  res.on('finish', close);
+  next();
+});
+
 app.get(
   '/api/projects',
   route((req, res) => {
+    // P1 分页模式：带 page 或任一新参数时走 projects-query；只带 status 的旧链接保持旧行为
+    if (isPagedQuery(req.query)) {
+      const payload = listProjects(req, req.query);
+      // P2b/P2e 评审：列表项并入同一 ProjectSummary，与详情/看板逐字段 0 差异；批量装配避免逐项查询
+      const models = loadProjectSummaries(
+        req,
+        payload.items.map((item) => item.id)
+      );
+      const summaryById = new Map(models.map((model) => [Number(model.summary.id), model.summary]));
+      payload.items = payload.items.map((item) => ({
+        ...item,
+        summary: summaryById.get(Number(item.id)) ?? null
+      }));
+      payload.projects = payload.items;
+      res.json(payload);
+      return;
+    }
     const status = text(req.query.status);
     const tasks = allTasks();
     const activeChanges = activeChangeMap(req);
     let projects = scopeProjects(
       req,
       projectRows()
+        .filter((project) => !project.archivedAt)
         .map((project) => projectWithContext(project, tasks))
         .map((project) => ({ ...project, activeChange: activeChanges.get(project.id) ?? null }))
     ).sort((a, b) => {
@@ -3048,6 +3577,11 @@ app.get(
     });
     if (status && status !== 'all') {
       projects = projects.filter((project) => project.status === status);
+    }
+    // P0b：旧链接也支持 departmentId，越权规则与新列表一致
+    const departmentId = assertDepartmentAllowed(req, req.query.departmentId);
+    if (departmentId) {
+      projects = projects.filter((project) => Number(project.departmentId) === departmentId);
     }
     const coverage = projectCoverageMap(projects, toDateStr());
     projects = projects.map((project) => ({
@@ -3058,7 +3592,340 @@ app.get(
     for (const key of Object.keys(PROJECT_STATUS)) {
       counts[key] = projects.filter((project) => project.status === key).length;
     }
-    res.json({ projects, counts, canViewAll: hasGlobalScope(req) });
+    res.json({
+      projects,
+      counts,
+      dataScope: dataScopeOf(req),
+      canViewAll: canViewAllProjects(req)
+    });
+  })
+);
+
+// P1 静态路由必须声明在 GET /api/projects/:id 之前，否则 board 会被 :id 捕获
+app.get(
+  '/api/projects/board',
+  route((req, res) => {
+    const payload = boardProjects(req, req.query);
+    // P2e：看板卡片与列表/详情共用同一 ProjectSummary，逐字段 0 差异
+    const ids = payload.groups.flatMap((group) => group.items.map((item) => item.id));
+    const models = loadProjectSummaries(req, ids);
+    const summaryById = new Map(models.map((model) => [Number(model.summary.id), model.summary]));
+    payload.groups = payload.groups.map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({ ...item, summary: summaryById.get(Number(item.id)) ?? null }))
+    }));
+    res.json(payload);
+  })
+);
+
+const QUICK_TASK_TITLES = ['项目立项', '方案设计', '代码开发', '集成测试'];
+
+/**
+ * P0b：项目归属部门。
+ * 默认取负责人部门，负责人无部门时取操作人部门；dataScope=all 可显式指定任意部门，
+ * 其他档位指定别的部门一律 403 DEPARTMENT_FORBIDDEN。
+ */
+function resolveProjectDepartment(req, requested, ownerName) {
+  const ownerRow = db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(ownerName);
+  const actorDepartment = req.user?.departmentId ?? null;
+  const fallback = ownerRow?.departmentId ?? actorDepartment ?? null;
+  if (!canViewAllProjects(req)) {
+    // F3：非全局档位不得借外部门负责人绕过 DEPARTMENT_FORBIDDEN
+    if (ownerRow?.departmentId != null && Number(ownerRow.departmentId) !== Number(actorDepartment)) {
+      throw queryError(403, 'DEPARTMENT_FORBIDDEN', '负责人不属于你所在部门，不能跨部门创建项目', {
+        field: 'owner'
+      });
+    }
+    if (requested !== undefined && requested !== null && String(requested).trim() !== '') {
+      const target = Number(requested);
+      if (!Number.isInteger(target) || target !== Number(actorDepartment)) {
+        throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+      }
+    }
+  }
+  if (requested === undefined || requested === null || String(requested).trim() === '') return fallback;
+  const id = Number(requested);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw queryError(400, 'INVALID_ARGUMENT', 'departmentId 取值不合法', { field: 'departmentId' });
+  }
+  if (!db.prepare('SELECT id FROM departments WHERE id = ?').get(id)) {
+    throw queryError(404, 'DEPARTMENT_NOT_FOUND', '部门不存在', { field: 'departmentId' });
+  }
+  if (!canViewAllProjects(req) && Number(actorDepartment) !== id) {
+    throw queryError(403, 'DEPARTMENT_FORBIDDEN', '无权把项目归属到其他部门', { field: 'departmentId' });
+  }
+  return id;
+}
+
+function quickDate(value, field) {
+  if (!hasQuickValue(value)) return null;
+  const raw = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(new Date(`${raw}T00:00:00`).getTime())) {
+    throw queryError(400, 'INVALID_ARGUMENT', `${field}格式不正确，应为 YYYY-MM-DD`, { field });
+  }
+  return raw;
+}
+
+function hasQuickValue(value) {
+  return value !== undefined && value !== null && String(value).trim() !== '';
+}
+
+app.post(
+  '/api/projects/quick',
+  route((req, res) => {
+    if (!can(req.actor, 'project:create')) {
+      throw queryError(403, 'FORBIDDEN', '当前角色没有创建项目的权限');
+    }
+    const body = req.body || {};
+    const name = text(body.name);
+    if (name.length < 2 || name.length > 80) {
+      throw queryError(400, 'PROJECT_NAME_REQUIRED', '项目名称长度需在 2–80 个字符', { field: 'name' });
+    }
+    const owner = text(body.owner) || req.actorName;
+    if (!isActiveMember(owner)) {
+      throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
+    }
+    const priority = text(body.priority) || 'P2';
+    if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
+      throw queryError(400, 'INVALID_PRIORITY', `优先级 ${priority} 不合法`, { field: 'priority' });
+    }
+    const description = text(body.description);
+    const goal = text(body.goal);
+    if (description.length > 500) {
+      throw queryError(400, 'INVALID_ARGUMENT', '项目概述最多 500 个字符', { field: 'description' });
+    }
+    if (goal.length > 500) {
+      throw queryError(400, 'INVALID_ARGUMENT', '项目目标最多 500 个字符', { field: 'goal' });
+    }
+    const template = text(body.template) || 'standard';
+    if (template !== 'standard' && template !== 'blank') {
+      throw queryError(400, 'INVALID_TEMPLATE', 'template 只支持 standard / blank', { field: 'template' });
+    }
+    const startDate = quickDate(body.startDate, 'startDate');
+    const endDate = quickDate(body.endDate, 'endDate');
+    if (startDate && endDate && endDate < startDate) {
+      throw queryError(400, 'INVALID_DATE_RANGE', '结束日期不能早于开始日期', { field: 'endDate' });
+    }
+    if (template === 'blank' && (startDate || endDate)) {
+      throw queryError(400, 'INVALID_TEMPLATE_FIELDS', '空白模板不创建任务，不能填写日期', { field: 'startDate' });
+    }
+
+    const now = new Date().toISOString();
+    const code = nextCode('projects', 'PM', new Date().getFullYear());
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
+    let projectId = null;
+    let createdTasks = 0;
+
+    db.exec('BEGIN');
+    try {
+      const inserted = db
+        .prepare(
+          `INSERT INTO projects
+           (code, name, description, goal, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, 'planning', ?, NULL, NULL, ?, ?)`
+        )
+        .run(code, name, description, goal, owner, departmentId, priority, now, now);
+      projectId = Number(inserted.lastInsertRowid);
+
+      if (template === 'standard') {
+        const insertTask = db.prepare(
+          `INSERT INTO tasks
+           (projectId, parentId, title, description, assignee, assignees, priority, estimateDays, startDate, dueDate,
+            progress, status, blocked, blocker, sortOrder, createdAt, updatedAt)
+           VALUES (?, NULL, ?, '', ?, ?, ?, 1, ?, ?, 0, 'todo', 0, '', ?, ?, ?)`
+        );
+        QUICK_TASK_TITLES.forEach((title, index) => {
+          insertTask.run(
+            projectId,
+            title,
+            owner,
+            JSON.stringify([owner]),
+            priority,
+            startDate,
+            endDate,
+            index + 1,
+            now,
+            now
+          );
+          createdTasks += 1;
+        });
+      }
+
+      recalcProjectDates(projectId);
+      audit(req.actor, 'create_project', code, `快速创建（${template}，${createdTasks} 个任务）`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    res.status(201).json({
+      project: projectListItem(req, projectId),
+      createdTasks,
+      redirect: `/projects/${projectId}`
+    });
+  })
+);
+
+app.post(
+  '/api/projects/bulk',
+  route((req, res) => {
+    if (!can(req.actor, 'project:settings')) {
+      throw queryError(403, 'FORBIDDEN', '当前角色没有批量调整项目的权限');
+    }
+    const body = req.body || {};
+    if (!Array.isArray(body.ids)) {
+      throw queryError(400, 'INVALID_ARGUMENT', 'ids 必须是数组', { field: 'ids' });
+    }
+    const ids = [];
+    for (const raw of body.ids) {
+      const id = Number(raw);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw queryError(400, 'INVALID_ARGUMENT', 'ids 含非法项目编号', { field: 'ids' });
+      }
+      if (!ids.includes(id)) ids.push(id);
+    }
+    if (!ids.length) {
+      throw queryError(400, 'INVALID_ARGUMENT', '请至少选择一个项目', { field: 'ids' });
+    }
+    if (ids.length > 100) {
+      throw queryError(400, 'BULK_LIMIT_EXCEEDED', '一次最多批量处理 100 个项目', { field: 'ids' });
+    }
+
+    const action = text(body.action);
+    if (!['set_owner', 'set_priority', 'archive', 'unarchive'].includes(action)) {
+      throw queryError(400, 'INVALID_ARGUMENT', 'action 只支持 set_owner / set_priority / archive / unarchive', {
+        field: 'action'
+      });
+    }
+    let owner = null;
+    let priority = null;
+    if (action === 'set_owner') {
+      owner = text(body.owner);
+      if (!owner) throw queryError(400, 'INVALID_OWNER', '请选择新的负责人', { field: 'owner' });
+      if (!isActiveMember(owner)) {
+        throw queryError(400, 'INVALID_OWNER', `负责人 ${owner} 不是启用的成员`, { field: 'owner' });
+      }
+    }
+    if (action === 'set_priority') {
+      priority = text(body.priority);
+      if (!['P0', 'P1', 'P2', 'P3'].includes(priority)) {
+        throw queryError(400, 'INVALID_PRIORITY', `优先级 ${priority || '（空）'} 不合法`, { field: 'priority' });
+      }
+    }
+
+    const succeeded = [];
+    const failed = [];
+    const now = new Date().toISOString();
+    const reject = (project, errorCode, message) => {
+      failed.push({
+        id: project.id,
+        projectCode: project.code,
+        name: project.name,
+        errorCode,
+        message
+      });
+    };
+
+    for (const id of ids) {
+      const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+      // 不可见项目与不存在项目统一 404，避免通过批量接口探测项目是否存在
+      if (!project || !isProjectVisibleTo(req.actor, id)) {
+        failed.push({
+          id,
+          projectCode: null,
+          name: null,
+          errorCode: 'PROJECT_NOT_FOUND',
+          message: '项目不存在或不在你的可见范围'
+        });
+        continue;
+      }
+      if (!canManageProject(req.actor, project)) {
+        reject(project, 'FORBIDDEN', '只有项目负责人或全局数据范围可以调整该项目');
+        continue;
+      }
+
+      // P0b：非 all 档位的新负责人必须与项目同部门，跨部门调整逐项失败
+      if (action === 'set_owner' && !canViewAllProjects(req)) {
+        const newOwnerDepartment =
+          db.prepare('SELECT departmentId FROM systemUsers WHERE name = ?').get(owner)?.departmentId ?? null;
+        if (project.departmentId !== null && Number(newOwnerDepartment) !== Number(project.departmentId)) {
+          reject(project, 'FORBIDDEN', '新负责人不属于项目所在部门，跨部门调整需系统管理员操作');
+          continue;
+        }
+      }
+
+      const archived = Boolean(project.archivedAt);
+      if (action === 'set_owner' || action === 'set_priority') {
+        if (archived) {
+          reject(project, 'PROJECT_ARCHIVED', '项目已归档，请先恢复');
+          continue;
+        }
+        if (action === 'set_owner' && project.status !== 'planning') {
+          reject(project, 'PROJECT_LOCKED', '项目已启动，调整负责人请发起项目变更');
+          continue;
+        }
+        if (action === 'set_priority' && isProjectClosed(project.status)) {
+          reject(project, 'PROJECT_LOCKED', '项目已进入终态，不能调整优先级');
+          continue;
+        }
+      }
+      if (action === 'archive' && !isProjectClosed(project.status)) {
+        reject(project, 'PROJECT_NOT_ARCHIVABLE', '只有已完成或已中止的项目可以归档');
+        continue;
+      }
+
+      let changed = false;
+      db.exec('BEGIN');
+      try {
+        if (action === 'set_owner') {
+          changed = project.owner !== owner;
+          if (changed) {
+            db.prepare('UPDATE projects SET owner = ?, updatedAt = ? WHERE id = ?').run(owner, now, id);
+          }
+        } else if (action === 'set_priority') {
+          changed = project.priority !== priority;
+          if (changed) {
+            db.prepare('UPDATE projects SET priority = ?, updatedAt = ? WHERE id = ?').run(priority, now, id);
+          }
+        } else if (action === 'archive') {
+          changed = !archived;
+          if (changed) {
+            db.prepare('UPDATE projects SET archivedAt = ?, archivedBy = ?, updatedAt = ? WHERE id = ?').run(
+              now,
+              req.actorName,
+              now,
+              id
+            );
+          }
+        } else {
+          changed = archived;
+          if (changed) {
+            db.prepare(
+              'UPDATE projects SET archivedAt = NULL, archivedBy = NULL, updatedAt = ? WHERE id = ?'
+            ).run(now, id);
+          }
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      succeeded.push({ id, projectCode: project.code, name: project.name, changed });
+    }
+
+    const changedCount = succeeded.filter((item) => item.changed).length;
+    if (changedCount) {
+      audit(req.actor, `bulk_${action}`, `projects:${ids.join(',')}`, `批量操作成功 ${changedCount} 项`);
+    }
+    res.json({
+      action,
+      requested: ids.length,
+      changed: changedCount,
+      unchanged: succeeded.length - changedCount,
+      succeeded,
+      failed
+    });
   })
 );
 
@@ -3080,6 +3947,10 @@ app.post(
     if (name.length < 2) throw httpError(400, '请填写项目名称');
     // 负责人缺省时取当前操作人，避免落到与操作者无关的全局默认账号
     const owner = text(body.owner) || req.actorName;
+    // R-B1：详细创建同样校验负责人是启用成员，避免任意字符串落库
+    if (!isActiveMember(owner)) {
+      throw httpError(400, `项目负责人 ${owner} 不是启用的成员`, { field: 'owner' });
+    }
     const startDate = parseDateInput(body.startDate, '开始日期');
     const endDate = parseDateInput(body.endDate, '结束日期');
     requireDateRange(startDate, endDate);
@@ -3105,6 +3976,7 @@ app.post(
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
+    const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
 
     // 两步向导第二步的任务分解：可选入参，未传时保持原「自动生成 4 个一级任务」行为。
     // 显式传空数组视为用户删空了任务，直接拒绝，避免创建出没有任务的项目。
@@ -3133,8 +4005,8 @@ app.post(
           }
           // 任务责任人必须来自花名册；一级任务未填时沿用项目负责人，子任务沿用操作人（与运行期拆解规则一致）
           const providedAssignee = text(item.assignee);
-          if (providedAssignee && !MEMBERS.some((member) => member.name === providedAssignee)) {
-            throw httpError(400, `任务责任人 ${providedAssignee} 不是有效成员`);
+          if (providedAssignee && !isActiveMember(providedAssignee)) {
+            throw httpError(400, `任务责任人 ${providedAssignee} 不是启用的成员`);
           }
           return {
             title,
@@ -3167,8 +4039,8 @@ app.post(
       result = db
         .prepare(
           `INSERT INTO projects
-           (code, name, description, goal, requirementId, mergedRequirementIds, owner, status, priority, startDate, endDate, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (code, name, description, goal, requirementId, mergedRequirementIds, owner, departmentId, status, priority, startDate, endDate, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           code,
@@ -3178,6 +4050,7 @@ app.post(
           requirementId,
           JSON.stringify(mergedIds),
           owner,
+          departmentId,
           Object.keys(PROJECT_STATUS).includes(body.status) ? body.status : 'planning',
           priority,
           startDate,
@@ -3252,6 +4125,16 @@ app.post(
           `UPDATE requirements SET status = 'converted', projectId = ?, updatedAt = ? WHERE id = ?`
         ).run(result.lastInsertRowid, now, row.id);
       }
+
+      // P2d：关系表是唯一关系源，旧列同时双写一个迭代（契约 T2）
+      const linkRequirement = db.prepare(
+        `INSERT OR IGNORE INTO projectRequirements
+         (projectId, requirementId, isPrimary, linkedBy, note, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, '', ?, ?)`
+      );
+      linked.forEach((row, index) => {
+        linkRequirement.run(result.lastInsertRowid, row.id, index === 0 ? 1 : 0, req.actorName, now, now);
+      });
 
       // 项目日期由任务日期派生：先自底向上收敛父任务，再按所有任务的最早开始/最晚截止更新项目
       recalcTaskDatesForProject(result.lastInsertRowid);
@@ -3575,7 +4458,7 @@ function decorateWorkTree(nodes, maps) {
   });
 }
 
-function projectPayload(req, projectId) {
+function projectPayload(req, projectId, { includeTasks = true } = {}) {
   const project = db
     .prepare(
       `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle, r.status AS requirementStatus,
@@ -3593,7 +4476,7 @@ function projectPayload(req, projectId) {
   const mergedRequirements = mergedRequirementRows(project);
   const docs = projectDocumentsView(project, mergedRequirements);
   const rollup = rollupProject(tasks);
-  decorateWorkTree(viewed.tasks, workMapsFor(tasks));
+  if (includeTasks) decorateWorkTree(viewed.tasks, workMapsFor(tasks));
   const acceptanceRows = db
     .prepare(
       `SELECT a.*, t.title AS taskTitle, t.projectId FROM taskAcceptances a
@@ -3610,6 +4493,9 @@ function projectPayload(req, projectId) {
   return {
     project: {
       ...viewed,
+      ...(includeTasks ? {} : { tasks: undefined }),
+      departmentId: project.departmentId ?? null,
+      departmentName: departmentNameOf(project.departmentId),
       progress: rollup.confirmedProgress,
       selfProgress: rollup.selfProgress,
       confirmedProgress: rollup.confirmedProgress,
@@ -3706,18 +4592,38 @@ app.post(
     assertProjectChangeAllowed(project.id);
 
     const body = req.body || {};
+    submitProjectChange(req, project, { body });
+    res.status(201).json(projectPayload(req, project.id));
+  })
+);
+
+/**
+ * P2a：项目变更创建抽成可复用函数，旧 /changes 与 transition 的 change_period/change_structure 共用。
+ * allowDefaultChain=true 时（状态机入口）未传审批链/通知人，按流程定义默认候选自动补齐。
+ */
+function submitProjectChange(req, project, { body = {}, allowDefaultChain = false } = {}) {
     const reason = text(body.reason);
     if (reason.length < 4) throw httpError(400, '请填写变更原因，说明为什么要调整项目周期、任务分解或项目状态');
     const applicant = req.actorName;
     if (!MEMBERS.some((member) => member.name === applicant)) throw httpError(400, '变更发起人不是有效成员');
     const notifiers = uniqueNames(body.notifiers);
+    if (!notifiers.length && allowDefaultChain) notifiers.push(...uniqueNames([project.owner, applicant]));
     if (!notifiers.length) throw httpError(400, '请至少选择一位变更通知人');
     for (const name of notifiers) {
       if (!MEMBERS.some((member) => member.name === name)) throw httpError(400, `通知人 ${name} 不是有效成员`);
     }
 
     const chain = changeChain(project);
-    const inputs = Array.isArray(body.nodes) ? body.nodes : [];
+    const inputs = Array.isArray(body.nodes) && body.nodes.length
+      ? body.nodes
+      : allowDefaultChain
+        ? chain.map((role) => ({
+            roleKey: role.key,
+            reviewers: role.defaultReviewers?.length
+              ? role.defaultReviewers
+              : role.candidates?.slice(0, 1).map((candidate) => candidate.name) || []
+          }))
+        : [];
     if (inputs.length !== chain.length) {
       throw httpError(400, `变更审批链需包含 ${chain.map((role) => role.label).join('、')} 共 ${chain.length} 个节点`);
     }
@@ -3777,6 +4683,7 @@ app.post(
 
     const now = new Date().toISOString();
     const code = nextCode('projectChanges', 'PC', new Date().getFullYear());
+    let changeId = 0;
     db.exec('BEGIN');
     try {
       // 事务内再查一次，保证并发重复提交也只有一个能落库
@@ -3797,7 +4704,7 @@ app.post(
           triggerId || null,
           now
         );
-      const changeId = Number(created.lastInsertRowid);
+      changeId = Number(created.lastInsertRowid);
       const insertNode = db.prepare(`
         INSERT INTO projectChangeNodes
         (changeId, roleKey, roleLabel, sequence, nodeType, reviewers, decision, createdAt)
@@ -3863,9 +4770,12 @@ app.post(
       throw error;
     }
 
-    res.status(201).json(projectPayload(req, project.id));
-  })
-);
+    const created = db.prepare('SELECT * FROM projectChanges WHERE id = ?').get(changeId);
+    const firstNode = db
+      .prepare('SELECT roleKey FROM projectChangeNodes WHERE changeId = ? ORDER BY sequence LIMIT 1')
+      .get(changeId);
+    return { ...created, id: changeId, code, currentNode: firstNode?.roleKey || null, items };
+}
 
 app.post(
   '/api/projects/changes/:changeId/nodes/:nodeId/decision',
@@ -3957,6 +4867,12 @@ app.post(
             })),
             reviewer
           );
+          // P2b 评审：变更生效后同步/清理派生里程碑（新增任务补里程碑，删除任务取消里程碑）
+          deriveMilestones(project.id, {
+            actor: reviewer,
+            actorId: req.user?.id ?? null,
+            requestId: req.auditContext?.requestId || ''
+          });
           const approvedCount = latest.filter((item) => item.decision === 'approved').length;
           const path = latest.map((item) => item.roleLabel).join(' → ');
           db.prepare(
@@ -3990,6 +4906,171 @@ app.post(
     }
 
     res.json(projectPayload(req, project.id));
+  })
+);
+
+/** P1.5 项目成员（含 test_lead 设定）：负责人维护，用于解析默认验证人 */
+function projectMemberRows(projectId) {
+  return db
+    .prepare(
+      `SELECT m.*, u.status AS accountStatus, u.employeeId
+       FROM projectMembers m LEFT JOIN systemUsers u ON u.name = m.userName
+       WHERE m.projectId = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'test_lead' THEN 2 ELSE 3 END, m.id`
+    )
+    .all(Number(projectId));
+}
+
+function assertProjectMemberManage(req, projectId) {
+  const project = db.prepare('SELECT id, owner, name FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw httpError(404, '项目不存在');
+  assertProjectVisible(req, project.id);
+  if (
+    project.owner !== req.actorName &&
+    !can(req.actor, 'system:audit') &&
+    !can(req.actor, 'system:team')
+  ) {
+    throw httpError(403, '只有项目负责人或系统管理员可以维护项目成员');
+  }
+  return project;
+}
+
+app.get(
+  '/api/projects/:id/members',
+  route((req, res) => {
+    const project = db.prepare('SELECT id, owner FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在');
+    assertProjectVisible(req, project.id);
+    const members = projectMemberRows(project.id).map((row) => ({
+      ...row,
+      roleLabel: { owner: '项目负责人', manager: '项目经理', test_lead: '测试负责人', member: '项目成员' }[row.role] || row.role
+    }));
+    const testLeadNames = new Set(
+      members.filter((row) => row.role === 'test_lead').map((row) => row.userName)
+    );
+    // 候选含项目成员（用于把成员提升为 test_lead）与非成员（直接加入）
+    const candidates = db
+      .prepare("SELECT name, employeeId FROM systemUsers WHERE status = 'active' AND COALESCE(isService, 0) = 0 ORDER BY name")
+      .all()
+      .filter((row) => !testLeadNames.has(row.name));
+    res.json({
+      members,
+      candidates,
+      testLeads: members.filter((row) => row.role === 'test_lead').map((row) => row.userName),
+      canManage:
+        project.owner === req.actorName ||
+        can(req.actor, 'system:audit') ||
+        can(req.actor, 'system:team')
+    });
+  })
+);
+
+app.post(
+  '/api/projects/:id/members',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const userName = text(req.body?.userName);
+    const role = text(req.body?.role) === 'test_lead' ? 'test_lead' : 'member';
+    if (!userName) throw httpError(400, '请选择成员');
+    const user = db
+      .prepare("SELECT id FROM systemUsers WHERE name = ? AND status = 'active'")
+      .get(userName);
+    if (!user) throw httpError(404, '成员不存在或已停用');
+    const exists = db
+      .prepare('SELECT id, role FROM projectMembers WHERE projectId = ? AND userName = ?')
+      .get(project.id, userName);
+    const now = new Date().toISOString();
+    if (exists) {
+      if (exists.role === 'owner') throw httpError(400, '项目负责人不能在此调整');
+      db.prepare('UPDATE projectMembers SET role = ?, updatedAt = ? WHERE id = ?').run(role, now, exists.id);
+    } else {
+      db.prepare(
+        `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(project.id, Number(user.id), userName, role, req.actorName, now, now);
+    }
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_added',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `新增项目成员 ${userName}（${role}）`
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: userName, role, action: 'added', name: project.name }
+    });
+    res.status(201).json({ members: projectMemberRows(project.id) });
+  })
+);
+
+app.patch(
+  '/api/projects/:id/members/:memberId',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const row = db
+      .prepare('SELECT * FROM projectMembers WHERE id = ? AND projectId = ?')
+      .get(Number(req.params.memberId), project.id);
+    if (!row) throw httpError(404, '项目成员不存在');
+    if (row.role === 'owner') throw httpError(400, '项目负责人角色不能在此调整');
+    const role = text(req.body?.role);
+    if (!['member', 'test_lead'].includes(role)) throw httpError(400, '角色只能是成员或测试负责人');
+    if (role === row.role) return res.json({ members: projectMemberRows(project.id) });
+    const now = new Date().toISOString();
+    db.prepare('UPDATE projectMembers SET role = ?, updatedAt = ? WHERE id = ?').run(role, now, row.id);
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_role_changed',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `${row.userName} 角色 ${row.role} → ${role}`,
+      before: { role: row.role },
+      after: { role }
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: row.userName, role, action: 'role_changed', name: project.name }
+    });
+    res.json({ members: projectMemberRows(project.id) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/members/:memberId',
+  route((req, res) => {
+    const project = assertProjectMemberManage(req, req.params.id);
+    const row = db
+      .prepare('SELECT * FROM projectMembers WHERE id = ? AND projectId = ?')
+      .get(Number(req.params.memberId), project.id);
+    if (!row) throw httpError(404, '项目成员不存在');
+    if (row.role === 'owner') throw httpError(400, '项目负责人不能移除');
+    db.prepare('DELETE FROM projectMembers WHERE id = ?').run(row.id);
+    auditWrite({
+      ...req.auditContext,
+      action: 'project_member_removed',
+      entityType: 'project',
+      entityId: String(project.id),
+      detail: `移除项目成员 ${row.userName}`
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'project.member_changed',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { member: row.userName, role: row.role, action: 'removed', name: project.name }
+    });
+    res.json({ members: projectMemberRows(project.id) });
   })
 );
 
@@ -4096,12 +5177,451 @@ app.get(
   '/api/projects/:id',
   route((req, res) => {
     assertProjectVisible(req, req.params.id);
-    res.json(projectPayload(req, req.params.id));
+    // P2a：默认返回头 + ProjectSummary（包体可控）；?full=1 保留一个迭代的旧结构
+    const full = String(req.query.full ?? '') === '1' || String(req.query.full) === 'true';
+    const model = loadProjectSummary(req, req.params.id);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    if (full) {
+      res.json({
+        ...projectPayload(req, req.params.id),
+        summary: model.summary,
+        capabilities: model.capabilities,
+        actions: model.actions,
+        nextActions: model.nextActions,
+        version: model.version
+      });
+      return;
+    }
+    res.json({
+      ...projectPayload(req, req.params.id, { includeTasks: false }),
+      summary: model.summary,
+      capabilities: model.capabilities,
+      actions: model.actions,
+      nextActions: model.nextActions,
+      version: model.version,
+      full: false
+    });
   })
 );
 
-function requireEditableProject(req) {
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+/**
+ * P2 架构验收 2：任务页签独立接口。
+ * 详情默认只回头/summary（不含任务树），任务树按页签单独拉取，避免首屏背全量任务。
+ */
+app.get(
+  '/api/projects/:id/tasks',
+  route((req, res) => {
+    assertProjectVisible(req, req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const tasks = allTasks().filter((task) => task.projectId === project.id);
+    const viewed = viewProject(project, tasks, {
+      withTree: true,
+      health: computeProjectHealth(project.id)
+    });
+    decorateWorkTree(viewed.tasks, workMapsFor(tasks));
+    const rollup = rollupProject(tasks);
+    res.json({
+      projectId: project.id,
+      items: viewed.tasks,
+      tasks: viewed.tasks,
+      count: tasks.length,
+      taskStats: viewed.taskStats,
+      rollup: {
+        bac: rollup.bac,
+        ac: rollup.ac,
+        remaining: rollup.remaining,
+        confirmedProgress: rollup.confirmedProgress,
+        selfProgress: rollup.selfProgress
+      },
+      isLocked: isProjectLocked(project),
+      structureLocked: isTaskStructureLocked(project)
+    });
+  })
+);
+
+/** A5：概览页签的最小数据集（结论 + 下一步 + 今日待办 + 最近动态） */
+app.get(
+  '/api/projects/:id/overview',
+  route((req, res) => {
+    const model = loadProjectSummary(req, req.params.id);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const acceptances = db
+      .prepare(
+        `SELECT a.id, a.taskId, a.applicant, a.appliedAt, t.title AS taskTitle
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE t.projectId = ? AND a.result = 'pending' ORDER BY a.appliedAt ASC LIMIT 5`
+      )
+      .all(Number(req.params.id));
+    const myTasks = db
+      .prepare(
+        `SELECT id, title, dueDate, progress, status FROM tasks
+         WHERE projectId = ? AND progress < 100 AND (assignee = ? OR assignees LIKE ?)
+         ORDER BY dueDate IS NULL, dueDate LIMIT 5`
+      )
+      .all(Number(req.params.id), req.actorName, `%${req.actorName}%`);
+    const recentActivity = listActivity({ projectId: Number(req.params.id), limit: 5 });
+    res.json({
+      project: model.head,
+      summary: model.summary,
+      verdict: model.summary.verdict,
+      nextActions: model.nextActions,
+      capabilities: model.capabilities,
+      today: {
+        acceptances,
+        myTasks,
+        startup: startupState(Number(req.params.id), req.actorName)
+      },
+      recentActivity
+    });
+  })
+);
+
+/**
+ * P2e 交付页签：验收收件箱 + 文档 + 版本，三块独立返回。
+ * 批量验收沿用 /api/acceptances/:id/decision，本接口只下发可选动作。
+ */
+app.get(
+  '/api/projects/:id/delivery',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+    if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const merged = mergedRequirementRows(project);
+    const docs = projectDocumentsView(project, merged);
+    const acceptanceRows = db
+      .prepare(
+        `SELECT a.*, t.title AS taskTitle, t.assignee, t.confirmedProgress
+         FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+         WHERE t.projectId = ? AND a.result IN ('pending', 'returned')
+         ORDER BY a.appliedAt DESC`
+      )
+      .all(projectId);
+    const checklistStmt = db.prepare(
+      'SELECT id, name, weight, isDod, checked FROM taskChecklistItems WHERE taskId = ? ORDER BY sortOrder, id'
+    );
+    const today = toDateStr();
+    const decorate = (row) => {
+      const checklist = checklistStmt.all(row.taskId);
+      const evidence = classifyRows(safeJson(row.evidence, []));
+      return {
+        ...row,
+        evidence,
+        evidenceCount: evidence.length,
+        missingEvidence: evidence.length === 0,
+        checklist,
+        daysWaiting: row.appliedAt ? Math.max(0, daysBetween(String(row.appliedAt).slice(0, 10), today)) : 0,
+        applicantMember: memberOf(row.applicant)
+      };
+    };
+    const pending = acceptanceRows.filter((row) => row.result === 'pending').map(decorate);
+    const returned = acceptanceRows.filter((row) => row.result === 'returned').map(decorate);
+    const approvedCount = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId
+           WHERE t.projectId = ? AND a.result = 'approved'`
+        )
+        .get(projectId).count || 0
+    );
+    const canDecide =
+      isProjectOwner(req, projectId) || hasGlobalScope(req) || can(req.actor, 'project:task');
+    const writable = !['completed', 'aborted'].includes(project.status);
+    const versions = stageVersionRows(projectId);
+    res.json({
+      project: {
+        id: project.id,
+        code: project.code,
+        name: project.name,
+        status: project.status,
+        owner: project.owner
+      },
+      acceptance: {
+        pending,
+        returned,
+        counts: { pending: pending.length, returned: returned.length, approved: approvedCount },
+        capabilities: { decide: Boolean(canDecide && writable), bulk: Boolean(canDecide && writable) }
+      },
+      documents: docs.documents,
+      manualDocCount: docs.manualCount,
+      versions,
+      capabilities: {
+        uploadDocument: Boolean(isProjectOwner(req, projectId) && writable),
+        registerVersion: Boolean(isProjectOwner(req, projectId) && project.status === 'completed'),
+        approveVersion: can(req.actor, 'software:review')
+      }
+    });
+  })
+);
+
+const ACTIVITY_GROUP_TYPES = {
+  milestone: ['milestone.created', 'milestone.updated', 'milestone.cancelled', 'milestone.checkpoint', 'milestone.achieved', 'milestone.missed'],
+  checkin: ['management_checkin.created', 'management_checkin.due', 'management_checkin.overdue'],
+  status: ['project.status_update'],
+  task: ['task.created', 'task.updated', 'task.deleted', 'task.progress', 'task.blocked', 'task.unblocked'],
+  acceptance: ['acceptance.applied', 'acceptance.approved', 'acceptance.returned', 'acceptance.cancelled'],
+  issue: ['issue.created', 'issue.updated', 'issue.resolved', 'issue.closed', 'issue.linked', 'issue.unlinked'],
+  version: ['version.created', 'version.updated', 'version.released', 'requirement.version_linked', 'requirement.version_unlinked'],
+  approval: ['approval.created', 'approval.rejected', 'approval.withdrawn', 'approval.cancelled', 'approval.transferred', 'approval.escalated', 'approval.reminded', 'approval.node.notified', 'approval.delegation.created'],
+  requirement: ['project.requirement_linked', 'project.requirement_unlinked'],
+  project: ['project.transition', 'project.paused', 'project.resumed', 'project.closed', 'project.aborted', 'project.restarted', 'project.status_changed'],
+  // 旧 ?tab=changes 重定向到 types=change：聚合状态迁移与审批类事件
+  change: ['project.transition', 'project.paused', 'project.resumed', 'project.closed', 'project.aborted', 'project.restarted', 'project.status_changed', 'approval.created', 'approval.rejected', 'approval.withdrawn', 'approval.cancelled', 'approval.transferred', 'approval.escalated']
+};
+const ACTIVITY_GROUP_ORDER = ['milestone', 'checkin', 'status', 'task', 'acceptance', 'issue', 'version', 'approval', 'requirement', 'project', 'change'];
+const ACTIVITY_TYPE_GROUP = new Map(
+  Object.entries(ACTIVITY_GROUP_TYPES).flatMap(([group, types]) => types.map((type) => [type, group]))
+);
+const ACTIVITY_TYPE_LABELS = {
+  'milestone.created': '里程碑创建',
+  'milestone.updated': '里程碑更新',
+  'milestone.cancelled': '里程碑关闭',
+  'milestone.checkpoint': '里程碑点检',
+  'milestone.achieved': '里程碑达成',
+  'milestone.missed': '里程碑延期',
+  'management_checkin.created': '部门点检',
+  'management_checkin.due': '点检待办',
+  'management_checkin.overdue': '点检逾期',
+  'project.status_update': '周状态',
+  'project.transition': '状态迁移',
+  'project.paused': '项目暂停',
+  'project.resumed': '项目恢复',
+  'project.closed': '项目结项',
+  'project.aborted': '项目中止',
+  'project.restarted': '项目重启',
+  'project.status_changed': '状态变更',
+  'project.requirement_linked': '关联需求',
+  'project.requirement_unlinked': '解除需求',
+  'issue.linked': 'Issue 关联',
+  'issue.unlinked': 'Issue 解除关联'
+};
+const ACTIVITY_GROUP_LABELS = {
+  milestone: '里程碑',
+  checkin: '点检',
+  status: '周报·周状态',
+  task: '任务',
+  acceptance: '验收',
+  issue: 'Issue',
+  version: '版本',
+  approval: '审批',
+  requirement: '需求',
+  project: '项目',
+  change: '变更'
+};
+
+function activityGroupOf(type) {
+  if (ACTIVITY_TYPE_GROUP.has(type)) return ACTIVITY_TYPE_GROUP.get(type);
+  const prefix = String(type || '').split('.')[0];
+  return ACTIVITY_GROUP_ORDER.includes(prefix) ? prefix : 'project';
+}
+
+function activityTarget(projectId, type, payload) {
+  const group = activityGroupOf(type);
+  if (group === 'issue' && payload.issueId) return { type: 'issue', id: payload.issueId, link: `/issues/${payload.issueId}` };
+  if (type === 'project.requirement_linked' || type === 'project.requirement_unlinked') {
+    const requirementId = payload.requirementId;
+    return requirementId
+      ? { type: 'requirement', id: requirementId, link: `/requirements/${requirementId}` }
+      : { type: 'project', id: projectId, link: `/projects/${projectId}` };
+  }
+  if (group === 'milestone') {
+    return { type: 'milestone', id: payload.milestoneId ?? null, link: `/projects/${projectId}?tab=tasks&view=milestone` };
+  }
+  if (group === 'version') return { type: 'version', id: payload.versionId ?? null, link: `/software?projectId=${projectId}` };
+  if (group === 'task') return { type: 'task', id: payload.taskId ?? null, link: `/projects/${projectId}?tab=tasks` };
+  if (group === 'acceptance') return { type: 'acceptance', id: payload.acceptanceId ?? null, link: `/projects/${projectId}?tab=delivery` };
+  if (group === 'approval') return { type: 'approval', id: payload.approvalId ?? null, link: `/projects/${projectId}?tab=overview` };
+  if (group === 'checkin' || group === 'status') return { type: 'project', id: projectId, link: `/projects/${projectId}?tab=overview` };
+  return { type: 'project', id: projectId, link: `/projects/${projectId}` };
+}
+
+function activitySummary(type, payload) {
+  if (type === 'project.status_update') return payload.summary || payload.state || '';
+  if (type === 'management_checkin.created') return `${payload.periodStart || ''} 点检结论 ${payload.conclusion || '—'}`;
+  if (type === 'milestone.checkpoint') return `${payload.result || ''} · 信心 ${payload.confidence || '—'}`;
+  if (type === 'project.transition') return `${payload.from || ''} → ${payload.to || ''}`;
+  if (type.startsWith('approval.')) return payload.message || payload.reason || payload.flowKey || '';
+  if (type === 'issue.linked' || type === 'issue.unlinked') {
+    return `${payload.field || ''} ${payload.entityType || ''}${payload.entityId ? `#${payload.entityId}` : ''}`;
+  }
+  return payload.summary || payload.name || payload.title || '';
+}
+
+/** P2e 动态页签：统一事件流 + 日报二级视图，类型/时间/人筛选 */
+app.get(
+  '/api/projects/:id/activity',
+  route((req, res) => {
+    const projectId = Number(req.params.id);
+    const model = loadProjectSummary(req, projectId);
+    if (!model) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    const view = String(req.query.view) === 'daily' ? 'daily' : 'all';
+    const range = ['7', '30', '90'].includes(String(req.query.range)) ? Number(req.query.range) : null;
+    const since = range ? offsetDate(-(range - 1)) : null;
+    const person = String(req.query.person || '').trim().slice(0, 60);
+    const types = String(req.query.types || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => ACTIVITY_GROUP_ORDER.includes(item));
+    // 只看本链路：需求 → 项目 → 变更/审批 → Issue → 验收 → 版本
+    const linked = String(req.query.linked || '') === '1';
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const size = Math.min(Math.max(Number(req.query.size) || 50, 1), 100);
+
+    const baseWhere = ['(projectId = ? OR (scopeType = ? AND scopeId = ?))'];
+    const baseArgs = [projectId, 'project', String(projectId)];
+    if (since) {
+      baseWhere.push('createdAt >= ?');
+      baseArgs.push(`${since}T00:00:00.000Z`);
+    }
+    if (person) {
+      baseWhere.push('actor = ?');
+      baseArgs.push(person);
+    }
+    let typeClause = '';
+    const typeArgs = [];
+    const linkedGroups = ['requirement', 'project', 'change', 'approval', 'issue', 'acceptance', 'version'];
+    const effectiveTypes = linked
+      ? types.length
+        ? types.filter((group) => linkedGroups.includes(group))
+        : linkedGroups
+      : types;
+    const allTypes = effectiveTypes.length
+      ? effectiveTypes.flatMap((group) => ACTIVITY_GROUP_TYPES[group] || [])
+      : [];
+    if (linked && !allTypes.length) {
+      typeClause = ' AND 1 = 0';
+    } else if (!linked && types.length) {
+      if (!allTypes.length) {
+        typeClause = ' AND 1 = 0';
+      } else {
+        typeClause = ` AND type IN (${allTypes.map(() => '?').join(',')})`;
+        typeArgs.push(...allTypes);
+      }
+    } else if (linked && allTypes.length) {
+      typeClause = ` AND type IN (${allTypes.map(() => '?').join(',')})`;
+      typeArgs.push(...allTypes);
+    }
+    const whereSql = `WHERE ${baseWhere.join(' AND ')}${typeClause}`;
+    const total = Number(
+      db.prepare(`SELECT COUNT(*) AS count FROM activityEvents ${whereSql}`).get(...baseArgs, ...typeArgs).count || 0
+    );
+    const offset = (page - 1) * size;
+    const rows = db
+      .prepare(`SELECT * FROM activityEvents ${whereSql} ORDER BY createdAt DESC, id DESC LIMIT ? OFFSET ?`)
+      .all(...baseArgs, ...typeArgs, size, offset);
+    const items = rows.map((row) => {
+      const payload = safeJson(row.payload, {});
+      const group = activityGroupOf(row.type);
+      return {
+        id: row.id,
+        type: row.type,
+        group,
+        groupLabel: ACTIVITY_GROUP_LABELS[group] || group,
+        typeLabel: ACTIVITY_TYPE_LABELS[row.type] || ACTIVITY_GROUP_LABELS[group] || row.type,
+        actor: row.actor,
+        actorType: row.actorType,
+        at: row.createdAt,
+        summary: activitySummary(row.type, payload),
+        target: activityTarget(projectId, row.type, payload),
+        backfilled: Boolean(payload.backfilled || payload.sourceTable || row.type === 'activity.backfilled')
+      };
+    });
+
+    const actorRows = db
+      .prepare(
+        `SELECT actor, COUNT(*) AS count FROM activityEvents ${whereSql}
+         GROUP BY actor ORDER BY count DESC LIMIT 20`
+      )
+      .all(...baseArgs, ...typeArgs);
+    const payload = {
+      view,
+      project: model.head,
+      summary: model.summary,
+      items,
+      total,
+      page,
+      size,
+      truncated: offset + rows.length < total,
+      filters: {
+        types: types.length ? types : ACTIVITY_GROUP_ORDER,
+        typeOptions: ACTIVITY_GROUP_ORDER.map((key) => ({ key, label: ACTIVITY_GROUP_LABELS[key] })),
+        range: range || 0,
+        person,
+        linked
+      },
+      people: actorRows.map((row) => ({ name: row.actor, count: Number(row.count) })),
+      days: []
+    };
+    if (view === 'daily') {
+      const dailyLimit = Math.min(Math.max(Number(req.query.days) || 14, 1), 30);
+      const reportRows = db
+        .prepare(
+          `SELECT r.id, r.reportDate, r.author, r.submittedAt, r.summary, r.completed, r.blockers, r.nextPlan, r.totalHours,
+                  p.summary AS projectSummary, p.plan AS projectPlan
+           FROM dailyReports r JOIN dailyReportProjects p ON p.reportId = r.id
+           WHERE p.projectId = ? AND r.status = 'submitted'
+           ORDER BY r.reportDate DESC, r.author LIMIT ?`
+        )
+        .all(projectId, dailyLimit * 8);
+      const visibleReports = canViewProjectDaily(req, projectId)
+        ? reportRows
+        : reportRows.filter((row) => row.author === req.actorName);
+      const keep = visibleReports.slice(0, dailyLimit * 4);
+      const reportIds = keep.map((row) => Number(row.id));
+      const itemRows = reportIds.length
+        ? db
+            .prepare(
+              `SELECT i.reportId, i.taskId, t.title AS taskTitle, i.hours, i.remainingAfter, i.progressBefore, i.progressAfter, i.entryStatus, i.note
+               FROM dailyReportItems i LEFT JOIN tasks t ON t.id = i.taskId
+               WHERE i.projectId = ? AND i.reportId IN (${reportIds.map(() => '?').join(',')})`
+            )
+            .all(projectId, ...reportIds)
+        : [];
+      const itemsByReport = new Map();
+      for (const row of itemRows) {
+        const list = itemsByReport.get(Number(row.reportId)) || [];
+        list.push(row);
+        itemsByReport.set(Number(row.reportId), list);
+      }
+      const dayMap = new Map();
+      for (const row of keep) {
+        const date = row.reportDate;
+        if (!dayMap.has(date)) dayMap.set(date, []);
+        dayMap.get(date).push({
+          id: row.id,
+          author: row.author,
+          submittedAt: row.submittedAt,
+          summary: row.projectSummary || row.summary || '',
+          completed: row.completed || '',
+          blockers: row.blockers || '',
+          nextPlan: row.nextPlan || row.projectPlan || '',
+          totalHours: Number(row.totalHours) || 0,
+          items: (itemsByReport.get(Number(row.id)) || []).map((item) => ({
+            taskId: item.taskId,
+            taskTitle: item.taskTitle,
+            hours: Number(item.hours) || 0,
+            remainingAfter: item.remainingAfter,
+            progressBefore: item.progressBefore,
+            progressAfter: item.progressAfter,
+            entryStatus: item.entryStatus,
+            note: item.note || ''
+          }))
+        });
+      }
+      payload.days = [...dayMap.entries()]
+        .sort((a, b) => String(b[0]).localeCompare(String(a[0])))
+        .map(([date, entries]) => ({
+          date,
+          entries,
+          people: Array.from(new Set(entries.map((entry) => entry.author))),
+          itemCount: entries.reduce((sum, entry) => sum + entry.items.length, 0)
+        }));
+    }
+    res.json(payload);
+  })
+);
+
+function requireEditableProject(req) {  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!project) throw httpError(404, '项目不存在');
   assertProjectOwned(req, project.id);
   return project;
@@ -4241,12 +5761,62 @@ app.post(
       applicant: req.actorName,
       evidence
     });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'acceptance.applied',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        acceptanceId: acceptance.id,
+        taskId: task.id,
+        taskTitle: task.title,
+        name: task.title,
+        summary: `提交完成申请「${task.title}」`
+      }
+    });
     res.status(201).json({
       acceptance: { ...acceptance, evidence: classifyRows(safeJson(acceptance.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id))
     });
   })
 );
+
+/**
+ * P2a（Q2=A）：自动完成条件满足但存在未达成里程碑或阻塞 Issue 时，不直接置为已完成，
+ * 而以项目负责人身份发起 projectClose 结项审批，由人工判断。
+ */
+function escalateAutoClose(req, projectId, operator = '') {
+  if (!unmetMilestoneCount(projectId) && !blockingIssueCount(projectId)) return null;
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project || project.status !== 'in_progress' || activeStartupRound(project.id)) return null;
+  const leaves = leafTasks(db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id));
+  if (!leaves.length || leaves.some((task) => Number(task.progress) < 100)) return null;
+  const owner = project.owner || operator;
+  if (!owner) return null;
+  const ownerReq = { ...req, actorName: owner };
+  try {
+    const result = executeTransition(
+      ownerReq,
+      project,
+      {
+        action: 'complete',
+        reason: '任务已全部完成，但存在未达成里程碑或阻塞 Issue，自动转结项审批'
+      },
+      {}
+    );
+    if (result.body.mode === 'approval') {
+      return { escalated: true, approvalId: result.body.approval?.id ?? null, projectId: project.id };
+    }
+  } catch (error) {
+    // P2a 修复：有阻塞项时流程不可用必须显式失败，不能回落成 completed 绕过审批
+    throw httpError(409, 'AUTO_CLOSE_APPROVAL_UNAVAILABLE', `自动转结项审批失败：${String(error?.message || error).slice(0, 200)}`, {
+      projectId: project.id
+    });
+  }
+  return null;
+}
 
 app.post(
   '/api/acceptances/:id/decision',
@@ -4266,15 +5836,51 @@ app.post(
       reason: text(req.body?.reason),
       reviewer: req.actorName
     });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: result === 'approved' ? 'acceptance.approved' : 'acceptance.returned',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        acceptanceId: acceptance.id,
+        taskId: task.id,
+        taskTitle: task.title,
+        name: task.title,
+        summary:
+          result === 'approved'
+            ? `验收通过「${task.title}」`
+            : `验收退回「${task.title}」：${text(req.body?.reason)}`,
+        reason: text(req.body?.reason)
+      }
+    });
     let autoCompleted = null;
+    let autoCloseError = null;
     if (result === 'approved') {
-      const auto = syncProjectAutoComplete(task.projectId, req.actorName);
-      if (auto) autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+      let escalated = null;
+      try {
+        escalated = escalateAutoClose(req, task.projectId, req.actorName);
+      } catch (escalateError) {
+        // 审批流程不可用时保持项目进行中，并把明确错误码回给前端
+        autoCloseError = {
+          code: escalateError.code || 'AUTO_CLOSE_APPROVAL_UNAVAILABLE',
+          message: escalateError.message
+        };
+      }
+      const auto = escalated || autoCloseError ? null : syncProjectAutoComplete(task.projectId, req.actorName);
+      if (auto?.blocked) {
+        autoCloseError = { code: auto.code, message: auto.message };
+      } else if (auto) {
+        autoCompleted = { projectId: auto.project.id, projectName: auto.project.name };
+      }
+      if (escalated) autoCompleted = { ...escalated, projectName: project?.name || '' };
     }
     res.json({
       acceptance: { ...decided, evidence: classifyRows(safeJson(decided.evidence, [])) },
       task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)),
-      autoCompleted
+      autoCompleted,
+      autoCloseError
     });
   })
 );
@@ -4345,7 +5951,7 @@ function assertProjectReviewer(req, projectId) {
  */
 function canReadReportContent(req, author, projectId) {
   if (author && author === req.actorName) return true;
-  if (hasGlobalScope(req) || can(req.actor, 'daily:viewAll')) return true;
+  if (hasGlobalScope(req) || canViewAllDaily(req)) return true;
   return Boolean(projectId) && isProjectOwner(req, projectId);
 }
 
@@ -4655,7 +6261,7 @@ function canReadAlert(req, row) {
     }
   }
   if (row.targetType === 'member') {
-    if (hasGlobalScope(req) || can(req.actor, 'team:view') || can(req.actor, 'daily:viewAll')) {
+    if (hasGlobalScope(req) || can(req.actor, 'team:view') || canViewAllDaily(req)) {
       return true;
     }
     return row.memberName === req.actorName;
@@ -4705,8 +6311,9 @@ app.post(
     assertPermission(req, 'system:audit');
     const date = parseDateInput(req.body?.date, '评估日期') || toDateStr();
     const result = evaluateAlerts({ date });
+    const managementCheckins = runManagementCheckinReminders({ date });
     audit(req.actor, 'run_alerts', date, `新建 ${result.created}，更新 ${result.updated}，升级 ${result.escalated}`);
-    res.json(result);
+    res.json({ ...result, managementCheckins });
   })
 );
 
@@ -4799,7 +6406,7 @@ app.get(
       }))
       .find((entry) => entry.doc);
     if (!target) throw httpError(404, '项目文档不存在');
-    assertProjectVisible(withAttachmentViewer(req), target.projectId);
+    assertProjectVisible(req, target.projectId);
     const file = path.join(uploadsDir, storedName);
     if (!fs.existsSync(file)) throw httpError(404, '原始项目文档已不在服务器上');
     res.download(file, text(target.doc.docName) || storedName, (error) => {
@@ -5078,7 +6685,355 @@ app.post(
 app.post(
   '/api/projects/:id/status',
   route(() => {
-    throw httpError(405, '项目状态需通过项目变更审批流转，请发起「项目变更」并由审批链确认');
+    // P2a：旧入口永久退场，统一指向 transition；不再以 405 让前端猜
+    throw httpError(410, '项目状态已统一到 POST /api/projects/:id/transition，请按服务端下发的 actions 调用', {
+      code: 'PROJECT_STATUS_GONE',
+      details: { useTransition: '/api/projects/:id/transition' }
+    });
+  })
+);
+
+/** 读取项目并校验可管理入口（状态机统一入口） */
+function projectForTransition(req) {
+  if (!p2Flag('state')) {
+    throw httpError(503, '项目状态机已关闭（PMS_P2_STATE=0）', { code: 'P2_STATE_DISABLED' });
+  }
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+  assertProjectVisible(req, project.id);
+  return project;
+}
+
+app.post(
+  '/api/projects/:id/transition',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    const action = String(req.body?.action || '');
+    // P2a 修复：直接动作的状态、version、审计与事件同一事务；审计失败整体回滚
+    const transactional = ['pause', 'resume'].includes(action);
+    if (transactional) db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = executeTransition(req, project, req.body || {}, {
+        createChange: (request, target, input) =>
+          submitProjectChange(request, target, {
+            body: {
+              ...(input.body || {}),
+              reason: input.reason,
+              items: input.items,
+              notifiers: input.body?.notifiers
+            },
+            allowDefaultChain: true
+          })
+      });
+      if (transactional) db.exec('COMMIT');
+      res.status(result.httpStatus).json({
+        ...result.body,
+        transitions: projectTransitions(req, db.prepare('SELECT * FROM projects WHERE id = ?').get(project.id))
+      });
+    } catch (error) {
+      if (transactional) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          /* 保留原始错误 */
+        }
+      }
+      throw error;
+    }
+  })
+);
+
+app.get(
+  '/api/projects/:id/transitions',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    res.json(projectTransitions(req, project));
+  })
+);
+
+app.post(
+  '/api/projects/:id/close-check',
+  route((req, res) => {
+    const project = projectForTransition(req);
+    res.json({ ...closeCheck(project.id), capabilities: projectCapabilities(req, project) });
+  })
+);
+
+/** P2b：里程碑与点检；管理动作限负责人或 project:settings */
+function milestoneManageAllowed(req, project) {
+  return isProjectOwner(req, project.id) || can(req.actor, 'project:settings');
+}
+
+function milestoneProject(req) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+  if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+  return project;
+}
+
+// P2c 部门看板：关闭 PMS_P2_BOARD 后整体 404，已有点检数据保留
+app.use('/api/board', (req, res, next) => {
+  if (p2Flag('board')) return next();
+  next(httpError(404, '部门看板已关闭', { code: 'P2_BOARD_DISABLED' }));
+});
+app.use('/api/management-checkins', (req, res, next) => {
+  if (p2Flag('board')) return next();
+  next(httpError(404, '双周点检已关闭', { code: 'P2_BOARD_DISABLED' }));
+});
+
+app.get(
+  '/api/board/departments/:departmentId',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildDepartmentBoard(req, req.params.departmentId, req.query));
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/projects/:projectId',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(
+      buildBoardProjectDrill(req, req.params.departmentId, req.params.projectId, {
+        includeSub: String(req.query.includeSub ?? '1') !== '0'
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/checkins',
+  route((req, res) => {
+    const access = resolveBoardScope(req, req.params.departmentId, {
+      includeSub: String(req.query.includeSub ?? '1') !== '0'
+    });
+    res.json(
+      getManagementCheckins({
+        departmentId: access.department.id,
+        projectId: req.query.projectId || null,
+        periodStart: req.query.periodStart || null,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/board/departments/:departmentId/export',
+  route((req, res) => {
+    const result = exportDepartmentBoard(req, req.params.departmentId, req.query);
+    const file = `board-${result.board.department.name}-${toDateStr().replace(/-/g, '')}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file)}`);
+    res.send(result.body);
+  })
+);
+
+app.get(
+  '/api/management-checkins',
+  route((req, res) => {
+    if (!req.query.departmentId) {
+      throw httpError(400, '请指定部门', { code: 'INVALID_ARGUMENT', field: 'departmentId' });
+    }
+    const access = resolveBoardScope(req, req.query.departmentId, {
+      includeSub: String(req.query.includeSub ?? '1') !== '0'
+    });
+    res.json(
+      getManagementCheckins({
+        departmentId: access.department.id,
+        projectId: req.query.projectId || null,
+        periodStart: req.query.periodStart || null,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/management-checkins',
+  route((req, res) => {
+    res.status(201).json(createManagementCheckin(req, req.body || {}));
+  })
+);
+
+// P2d 可追溯链路：关闭 PMS_P2_TRACE 后新入口整体 404，已产生的数据保留
+app.use('/api/entities', (req, res, next) => {
+  if (p2Flag('trace')) return next();
+  next(httpError(404, '可追溯链路已关闭', { code: 'P2_TRACE_DISABLED' }));
+});
+app.use('/api/projects/:id/requirements', (req, res, next) => {
+  if (p2Flag('trace')) return next();
+  next(httpError(404, '可追溯链路已关闭', { code: 'P2_TRACE_DISABLED' }));
+});
+
+app.get(
+  '/api/entities/:type/:id/links',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(buildEntityLinks(req, req.params.type, req.params.id, req.query));
+  })
+);
+
+app.post(
+  '/api/entities/:type/:id/links',
+  route((req, res) => {
+    res.status(201).json({
+      link: createEntityLink(req, req.params.type, req.params.id, req.body || {})
+    });
+  })
+);
+
+app.delete(
+  '/api/entities/:type/:id/links/:linkId',
+  route((req, res) => {
+    deleteEntityLink(req, req.params.type, req.params.id, req.params.linkId);
+    res.status(204).end();
+  })
+);
+
+app.get(
+  '/api/projects/:id/requirements',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listProjectRequirements(req, req.params.id));
+  })
+);
+
+app.post(
+  '/api/projects/:id/requirements',
+  route((req, res) => {
+    res.status(201).json({ link: addProjectRequirement(req, req.params.id, req.body || {}) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/requirements/:requirementId',
+  route((req, res) => {
+    removeProjectRequirement(req, req.params.id, req.params.requirementId);
+    res.status(204).end();
+  })
+);
+
+// P2 回滚开关：关闭后新入口整体不可用，已产生的数据保留
+app.use('/api/projects/:id/milestones', (req, res, next) => {
+  if (p2Flag('milestone')) return next();
+  next(httpError(404, '里程碑功能已关闭', { code: 'P2_MILESTONE_DISABLED' }));
+});
+app.use('/api/projects/:id/status-updates', (req, res, next) => {
+  if (p2Flag('milestone')) return next();
+  next(httpError(404, '项目周状态功能已关闭', { code: 'P2_MILESTONE_DISABLED' }));
+});
+
+function assertMilestoneManage(req, project) {
+  if (milestoneManageAllowed(req, project)) return;
+  throw httpError(403, '只有项目负责人或具备项目设置权限的角色可以维护里程碑', { code: 'FORBIDDEN' });
+}
+
+function serviceContext(req) {
+  return {
+    actor: req.actorName,
+    actorId: req.user?.id ?? null,
+    requestId: req.auditContext?.requestId || '',
+    ip: req.auditContext?.ip || ''
+  };
+}
+
+app.get(
+  '/api/projects/:id/milestones',
+  route((req, res) => {
+    res.json(listMilestones(req.params.id));
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones/derive',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json(deriveMilestones(project.id, serviceContext(req)));
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.status(201).json({ milestone: createMilestone(project.id, req.body || {}, serviceContext(req)) });
+  })
+);
+
+app.patch(
+  '/api/projects/:id/milestones/:milestoneId',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json({ milestone: updateMilestone(project.id, req.params.milestoneId, req.body || {}, serviceContext(req)) });
+  })
+);
+
+app.delete(
+  '/api/projects/:id/milestones/:milestoneId',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.json(deleteMilestone(project.id, req.params.milestoneId, serviceContext(req)));
+  })
+);
+
+app.get(
+  '/api/projects/:id/milestones/:milestoneId/checkpoints',
+  route((req, res) => {
+    res.json(
+      listCheckpoints(req.params.id, req.params.milestoneId, {
+        page: Number(req.query.page) || 1,
+        size: Number(req.query.size) || 20
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/projects/:id/milestones/:milestoneId/checkpoints',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    assertMilestoneManage(req, project);
+    res.status(201).json(appendCheckpoint(project.id, req.params.milestoneId, req.body || {}, serviceContext(req)));
+  })
+);
+
+/** P2b：项目周状态（一句话叙事，不覆盖健康分） */
+function statusUpdateAllowed(req, project) {
+  if (milestoneManageAllowed(req, project)) return true;
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ? AND role = 'manager'")
+      .get(Number(project.id), req.actorName)
+  );
+}
+
+app.get(
+  '/api/projects/:id/status-updates',
+  route((req, res) => {
+    res.json(
+      getStatusUpdates(req.params.id, {
+        scope: req.query.scope === 'history' ? 'history' : 'latest',
+        page: Number(req.query.page) || 1,
+        size: Number(req.query.size) || 10
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/projects/:id/status-updates',
+  route((req, res) => {
+    const project = milestoneProject(req);
+    if (!statusUpdateAllowed(req, project)) {
+      throw httpError(403, '只有项目负责人、项目经理或具备项目设置权限的角色可以更新周状态', { code: 'FORBIDDEN' });
+    }
+    res.json(upsertStatusUpdate(project.id, req.body || {}, serviceContext(req)));
   })
 );
 
@@ -5165,6 +7120,23 @@ app.post(
       sender: req.actorName,
       link: `/projects/${project.id}`
     });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(project.id),
+      projectId: project.id,
+      type: 'task.created',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        title,
+        name: title,
+        summary: `新建任务「${title}」`,
+        assignee: owners.assignee || '',
+        parentId: parentId || null
+      },
+      createdAt: now
+    });
     res.status(201).json({ task });
   })
 );
@@ -5233,7 +7205,72 @@ app.patch(
     );
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
+    // P2b：任务行内更新支持阻塞状态（进度仍由剩余工时/日报写回，不新增进度通道）
+    if (body.blocked !== undefined) {
+      const blocked = body.blocked ? 1 : 0;
+      db.prepare('UPDATE tasks SET blocked = ?, blocker = ?, blockedAt = ?, updatedAt = ? WHERE id = ?').run(
+        blocked,
+        blocked ? text(body.blocker) : '',
+        blocked ? now : null,
+        now,
+        task.id
+      );
+    }
     saveTaskWorkSetup(task.id, body, owners);
+    // P2b 评审：叶子任务可挂到手工里程碑，挂载变更写事件，进度仍只读
+    if (body.milestoneId !== undefined) {
+      const raw = body.milestoneId === null || body.milestoneId === '' ? null : Number(body.milestoneId);
+      let milestone = null;
+      if (raw) {
+        milestone = db
+          .prepare('SELECT * FROM projectMilestones WHERE id = ? AND projectId = ?')
+          .get(raw, task.projectId);
+        if (!milestone) throw httpError(404, '里程碑不存在', { code: 'MILESTONE_NOT_FOUND' });
+        if (milestone.status === 'cancelled') {
+          throw httpError(409, '里程碑已取消，不能挂载任务', { code: 'MILESTONE_CANCELLED' });
+        }
+        const childCount = Number(
+          db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count
+        );
+        if (childCount) {
+          throw httpError(409, '只有叶子任务可以挂到里程碑', { code: 'MILESTONE_TASK_NOT_LEAF' });
+        }
+      }
+      if ((task.milestoneId ?? null) !== raw) {
+        db.prepare('UPDATE tasks SET milestoneId = ?, updatedAt = ? WHERE id = ?').run(raw, now, task.id);
+        emitActivity({
+          scopeType: 'project',
+          scopeId: String(task.projectId),
+          projectId: task.projectId,
+          type: raw ? 'milestone.task_linked' : 'milestone.task_unlinked',
+          actor: req.actorName,
+          actorType: 'user',
+          payload: { taskId: task.id, milestoneId: raw, before: task.milestoneId ?? null },
+          createdAt: now
+        });
+      }
+    }
+    // P2b：一级任务的名称/日期同步到派生里程碑（已达成/已关闭的不动）
+    if (!task.parentId) {
+      const synced = db
+        .prepare(
+          `UPDATE projectMilestones
+             SET name = ?, dueDate = ?, baselineDate = COALESCE(baselineDate, ?), weight = ?, updatedAt = ?
+           WHERE projectId = ? AND derivedTaskId = ? AND status NOT IN ('achieved', 'cancelled')`
+        )
+        .run(title, dueDate, dueDate, Number(db.prepare('SELECT bacHours FROM tasks WHERE id = ?').get(task.id).bacHours) || 0, now, task.projectId, task.id);
+      if (Number(synced.changes)) {
+        emitActivity({
+          scopeType: 'project',
+          scopeId: String(task.projectId),
+          projectId: task.projectId,
+          type: 'milestone.updated',
+          actor: req.actorName,
+          actorType: 'user',
+          payload: { milestoneTaskId: task.id, name: title, dueDate, source: 'derived', syncedFromTask: true }
+        });
+      }
+    }
     const before = assigneesOf(task);
     const after = safeJson(owners.assignees, []);
     const added = after.filter((name) => !before.includes(name));
@@ -5247,6 +7284,22 @@ app.patch(
         link: `/projects/${task.projectId}`
       });
     }
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.updated',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        title,
+        name: title,
+        summary: `更新任务「${title}」`,
+        blocked: body.blocked !== undefined ? Boolean(body.blocked) : Boolean(task.blocked)
+      },
+      createdAt: now
+    });
     res.json({ task: taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)) });
   })
 );
@@ -5265,10 +7318,203 @@ app.delete(
     }
     const children = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE parentId = ?').get(task.id).count;
     if (children > 0) throw httpError(409, '请先删除该任务下的子任务');
+    // P2b：派生任务删除时同步里程碑——无点检硬删，有点检/已达成转 cancelled
+    const derived = db
+      .prepare('SELECT * FROM projectMilestones WHERE projectId = ? AND derivedTaskId = ?')
+      .get(task.projectId, task.id);
+    if (derived) {
+      const checkpoints = db
+        .prepare('SELECT COUNT(*) AS count FROM milestoneCheckpoints WHERE milestoneId = ?')
+        .get(derived.id).count;
+      if (checkpoints > 0 || derived.status === 'achieved') {
+        db.prepare("UPDATE projectMilestones SET status = 'cancelled', updatedAt = ? WHERE id = ?").run(
+          new Date().toISOString(),
+          derived.id
+        );
+      } else {
+        db.prepare('DELETE FROM projectMilestones WHERE id = ?').run(derived.id);
+      }
+      emitActivity({
+        scopeType: 'project',
+        scopeId: String(task.projectId),
+        projectId: task.projectId,
+        type: 'milestone.cancelled',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: { milestoneId: derived.id, name: derived.name, dueDate: derived.dueDate, source: 'derived', reason: 'task_deleted' }
+      });
+    }
     db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id);
     recalcTaskDatesForProject(task.projectId);
     recalcProjectDates(task.projectId);
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.deleted',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: { taskId: task.id, title: task.title, name: task.title, summary: `删除任务「${task.title}」` }
+    });
     res.json({ ok: true });
+  })
+);
+
+/** MCP 契约：任务详情（只读） */
+app.get(
+  '/api/tasks/:id',
+  route((req, res) => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(req.params.id));
+    if (!task) throw httpError(404, '任务不存在');
+    requireProjectVisible(req, task.projectId);
+    const project = db
+      .prepare('SELECT id, code, name, status, owner FROM projects WHERE id = ?')
+      .get(task.projectId);
+    // 契约 §4.1 get_task：任务字段 + 里程碑 + 验收状态 + 最近日报
+    const milestones = listMilestones(task.projectId).items.filter(
+      (item) => Number(item.derivedTaskId) === Number(task.id)
+    );
+    const acceptance =
+      db.prepare('SELECT * FROM taskAcceptances WHERE taskId = ? ORDER BY id DESC LIMIT 1').get(task.id) ?? null;
+    const recentDailyReports = db
+      .prepare(
+        `SELECT i.id, i.reportId, i.progressBefore, i.progressAfter, i.note, i.blocker, i.completed, i.createdAt,
+                r.reportDate, r.author
+         FROM dailyReportItems i JOIN dailyReports r ON r.id = i.reportId
+         WHERE i.taskId = ? ORDER BY i.id DESC LIMIT 3`
+      )
+      .all(task.id);
+    res.json({
+      task: taskView(task),
+      project: project || null,
+      milestones,
+      acceptance,
+      recentDailyReports
+    });
+  })
+);
+
+/**
+ * MCP 契约：任务进度写入（剩余工作 + 状态），复用 work-progress 的 recompute 服务。
+ * 禁止写入 0 剩余/完成态：完成必须走验收/完成申请，MCP 只做「有变化才更新」。
+ */
+app.patch(
+  '/api/tasks/:id/progress',
+  route((req, res) => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(req.params.id));
+    if (!task) throw httpError(404, '任务不存在');
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
+    if (!project) throw httpError(404, '项目不存在');
+    requireProjectVisible(req, task.projectId);
+    const ownerScope = isProjectOwner(req, task.projectId);
+    const assigneeScope = isTaskAssignee(task, req.actorName);
+    if (!ownerScope && !assigneeScope) {
+      throw httpError(403, '只有项目负责人或任务责任人可以更新任务进度', {
+        code: 'TASK_PROGRESS_FORBIDDEN'
+      });
+    }
+    assertProjectWritable(project, '更新任务进度');
+    // 契约 §6.2：存在待处理验收时禁止再写进度，避免验收前后进度互相覆盖
+    const pendingAcceptance =
+      task.acceptanceStatus === 'pending' ||
+      Boolean(
+        db
+          .prepare("SELECT id FROM taskAcceptances WHERE taskId = ? AND result = 'pending' ORDER BY id DESC LIMIT 1")
+          .get(task.id)
+      );
+    if (pendingAcceptance) {
+      throw httpError(409, '任务存在待处理验收，验收完成前不能更新进度', {
+        code: 'TASK_ACCEPTANCE_PENDING'
+      });
+    }
+    const body = req.body || {};
+    const remainingRaw = body.remainingHours;
+    let remaining = null;
+    if (remainingRaw !== undefined && remainingRaw !== null && String(remainingRaw).trim() !== '') {
+      remaining = Number(remainingRaw);
+      if (!Number.isFinite(remaining) || remaining < 0) {
+        throw httpError(400, '剩余工作必须是大于 0 的数字', { code: 'VALIDATION_ERROR' });
+      }
+      if (remaining <= 0) {
+        throw httpError(400, 'MCP 不能把任务写为 0 剩余/完成，请走完成申请与验收', {
+          code: 'TASK_COMPLETION_FORBIDDEN'
+        });
+      }
+    }
+    const statusInput = text(body.status);
+    if (statusInput && !['todo', 'in_progress', 'blocked'].includes(statusInput)) {
+      throw httpError(400, 'MCP 只能写待开始/进行中/阻塞，完成需走验收', {
+        code: 'TASK_COMPLETION_FORBIDDEN'
+      });
+    }
+    if (remaining === null && !statusInput) {
+      throw httpError(400, '请提供 remainingHours 或 status', { code: 'VALIDATION_ERROR' });
+    }
+    const now = new Date().toISOString();
+    const note = text(body.note).slice(0, 200);
+    const nextStatus = statusInput || (task.status === 'blocked' ? 'in_progress' : task.status || 'in_progress');
+    const blocked = nextStatus === 'blocked' ? 1 : 0;
+    const blocker = blocked ? note : '';
+    db.prepare(
+      `UPDATE tasks SET remainingHours = ?, status = ?, blocked = ?, blocker = ?, blockedAt = ?, updatedAt = ? WHERE id = ?`
+    ).run(
+      remaining === null ? task.remainingHours : remaining,
+      nextStatus,
+      blocked,
+      blocker,
+      blocked ? now : null,
+      now,
+      task.id
+    );
+    try {
+      db.prepare(
+        `INSERT INTO checkins (taskId, progress, previousProgress, note, blocker, author, createdAt, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'mcp')`
+      ).run(
+        task.id,
+        Number(task.progress) || 0,
+        Number(task.progress) || 0,
+        note || `MCP 更新：剩余 ${remaining ?? task.remainingHours ?? '-'} 小时 / ${nextStatus}`,
+        blocker,
+        req.actorName,
+        now
+      );
+    } catch {
+      /* 流水写入失败不阻断进度更新 */
+    }
+    try {
+      recomputeTask(task.id);
+      recomputeProject(task.projectId);
+    } catch {
+      /* 重算失败由后续日报/看板任务兜底 */
+    }
+    const refreshed = taskView(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id));
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(task.projectId),
+      projectId: task.projectId,
+      type: 'task.progress_updated',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        taskId: task.id,
+        name: task.title,
+        summary: `MCP 更新任务「${task.title}」进度`,
+        remainingHours: remaining ?? task.remainingHours,
+        status: nextStatus,
+        note
+      }
+    });
+    auditWrite({
+      ...contextOf(req),
+      action: 'task_progress_updated',
+      entityType: 'task',
+      entityId: String(task.id),
+      detail: `MCP 更新进度：剩余 ${remaining ?? task.remainingHours ?? '-'} 小时，状态 ${nextStatus}`,
+      before: { remainingHours: task.remainingHours, status: task.status },
+      after: { remainingHours: remaining ?? task.remainingHours, status: nextStatus }
+    });
+    res.json({ task: refreshed, expectedUpdatedAt: refreshed.updatedAt });
   })
 );
 
@@ -5279,18 +7525,28 @@ app.get(
     const status = text(req.query.status) || 'all';
     const q = text(req.query.q).toLowerCase();
     const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const verifier = text(req.query.verifier);
+    const slaFilter = text(req.query.slaStatus);
+    const overdueOnly = ['1', 'true', 'yes'].includes(String(req.query.overdue || '').toLowerCase());
     const allIssues = scopeIssues(req, issueRows().map(issueView));
 
     let issues = allIssues;
-    if (status !== 'all') {
+    if (status === 'active') {
+      issues = issues.filter((issue) => ['open', 'in_progress', 'reopened'].includes(issue.status));
+    } else if (status === 'pendingVerify') {
+      issues = issues.filter((issue) => issue.status === 'resolved');
+    } else if (status !== 'all') {
       issues = issues.filter((issue) => issue.status === status);
     }
-    if (projectId) {
-      issues = issues.filter((issue) => issue.projectId === projectId);
-    }
+    if (projectId) issues = issues.filter((issue) => issue.projectId === projectId);
+    if (departmentId) issues = issues.filter((issue) => Number(issue.departmentId) === departmentId);
+    if (verifier) issues = issues.filter((issue) => issue.verifier === verifier);
+    if (slaFilter) issues = issues.filter((issue) => issue.slaStatus === slaFilter);
+    if (overdueOnly) issues = issues.filter((issue) => issue.isOverdue);
     if (q) {
       issues = issues.filter((issue) =>
-        [issue.title, issue.code, issue.description, issue.owner, issue.reporter, issue.projectName]
+        [issue.title, issue.code, issue.description, issue.owner, issue.reporter, issue.verifier, issue.projectName]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
@@ -5298,12 +7554,12 @@ app.get(
       );
     }
 
-    const statusRank = { open: 0, in_progress: 1, resolved: 2, closed: 3 };
+    const statusRank = { open: 0, reopened: 1, in_progress: 2, resolved: 3, verified: 4, closed: 5 };
     const severityRank = { P0: 0, P1: 1, P2: 2, P3: 3 };
     issues = [...issues].sort((a, b) => {
       const rankDiff = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
       if (rankDiff) return rankDiff;
-      if (a.status === 'open' || a.status === 'in_progress') {
+      if (['open', 'in_progress', 'reopened'].includes(a.status)) {
         const severityDiff = (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9);
         if (severityDiff) return severityDiff;
         const dueDiff = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
@@ -5312,24 +7568,30 @@ app.get(
       return b.updatedAt.localeCompare(a.updatedAt);
     });
 
-    const weekStartMs = new Date(`${startOfWeek()}T00:00:00`).getTime();
-    const counts = {
-      all: allIssues.length,
-      open: allIssues.filter((issue) => issue.status === 'open').length,
-      in_progress: allIssues.filter((issue) => issue.status === 'in_progress').length,
-      resolved: allIssues.filter((issue) => issue.status === 'resolved').length,
-      closed: allIssues.filter((issue) => issue.status === 'closed').length,
-      active: allIssues.filter((issue) => issue.status === 'open' || issue.status === 'in_progress').length,
-      critical: allIssues.filter(
-        (issue) => (issue.status === 'open' || issue.status === 'in_progress') && issue.severity === 'P0'
-      ).length,
-      overdue: allIssues.filter((issue) => issue.isOverdue).length,
-      resolvedThisWeek: allIssues.filter(
-        (issue) => issue.resolvedAt && new Date(issue.resolvedAt).getTime() >= weekStartMs
-      ).length
-    };
+    // 计数口径与工作台/看板/周报同源（契约 §7）
+    const counts = issueCountsOf(allIssues);
 
-    res.json({ issues, counts, scopeNote: scopeHint(req, 'issue') });
+    res.json({
+      issues,
+      counts,
+      switches: p15Switches(),
+      scopeNote: scopeHint(req, 'issue')
+    });
+  })
+);
+
+/** P1.5 SLA 汇总（契约 I8）：必须定义在 /api/issues/:id 之前 */
+app.get(
+  '/api/issues/sla/summary',
+  route((req, res) => {
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const projectId = req.query.projectId ? Number(req.query.projectId) : null;
+    const severity = text(req.query.severity);
+    let rows = scopeIssues(req, issueRows().map(issueView));
+    if (departmentId) rows = rows.filter((issue) => Number(issue.departmentId) === departmentId);
+    if (projectId) rows = rows.filter((issue) => issue.projectId === projectId);
+    if (severity) rows = rows.filter((issue) => issue.severity === severity);
+    res.json({ ...slaSummaryOf(rows), switches: p15Switches() });
   })
 );
 
@@ -5340,11 +7602,84 @@ app.get(
     if (!issue) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, issue.id);
     // 备注与处理记录随详情一起返回，避免详情页再发请求；可见性已在上方校验。
+    const view = issueView(issue);
     res.json({
-      issue: issueView(issue),
+      issue: view,
       notes: issueNotesView(issue.id),
-      events: issueEventsView(issue.id)
+      events: issueEventsView(issue.id),
+      evidences: listIssueEvidences(issue.id),
+      sla: slaView(issue),
+      actions: issueActions(issue, req.actorName, req.actor),
+      verifierOptions: testLeadsOf(issue.projectId),
+      permissions: Object.fromEntries(
+        ['issue:update', 'issue:verify', 'issue:close', 'issue:reopen'].map((key) => [key, can(req.actor, key)])
+      ),
+      switches: p15Switches()
     });
+  })
+);
+
+/** P1.5 统一状态流转（契约 I5） */
+app.post(
+  '/api/issues/:id/transition',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const body = req.body || {};
+    const result = transitionIssue({
+      issue,
+      action: text(body.action),
+      body,
+      req,
+      actorName: req.actorName
+    });
+    const fresh = issueRows().find((item) => item.id === issue.id);
+    res.json({
+      issue: issueView(fresh),
+      applied: result.applied,
+      effects: result.effects,
+      actions: result.actions ?? issueActions(fresh, req.actorName, req.actor)
+    });
+  })
+);
+
+/** P1.5 证据上传（契约 I6）：JSON base64；multipart 由前端读取后转 base64 */
+app.post(
+  '/api/issues/:id/evidences',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const result = addIssueEvidence({
+      issue,
+      actorName: req.actorName,
+      actor: req.actor,
+      body: req.body || {},
+      req
+    });
+    res.status(201).json(result);
+  })
+);
+
+/** P1.5 证据软删（契约 I7）：仅上传人/管理员 */
+app.delete(
+  '/api/issues/:id/evidences/:evidenceId',
+  route((req, res) => {
+    assertIssueFeatureEnabled();
+    const issue = issueById(req.params.id);
+    if (!issue) throw httpError(404, 'Issue 不存在');
+    assertIssueVisible(req, issue.id);
+    const result = deleteIssueEvidence({
+      issue,
+      evidenceId: req.params.evidenceId,
+      actorName: req.actorName,
+      actor: req.actor,
+      req
+    });
+    res.json(result);
   })
 );
 
@@ -5365,6 +7700,14 @@ app.post(
       if (!project) throw httpError(404, '关联项目不存在');
       assertProjectVisible(req, projectId);
     }
+    // 链路字段：只传任务时自动补项目；需求必须已关联项目；版本跨项目仅提示不阻断
+    const links = validateIssueLinks(req, {
+      projectId,
+      requirementId: body.requirementId,
+      taskId: body.taskId,
+      softwareVersionId: body.softwareVersionId
+    });
+    projectId = links.projectId;
 
     const now = new Date().toISOString();
     const code = nextCode('issues', 'ISS', new Date().getFullYear());
@@ -5372,39 +7715,114 @@ app.post(
     const owner = text(body.owner) || req.actorName;
     // 提出人固定取当前会话用户，作为后续「只有提出人能编辑」的判定依据。
     const reporter = req.actorName;
+    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
+    // P1.5：验证人默认项目 test_lead，无则提出人；开关关闭时不强制验证人
+    const verifierInfo = p15Flag('issue')
+      ? resolveVerifier({ projectId, reporter, owner, explicit: body.verifier })
+      : { verifier: text(body.verifier) || reporter, verifierId: null, source: 'disabled' };
+    const deadlines = computeSlaDeadlines({ createdAt: now, severity });
+    const ownerId =
+      db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null;
     const result = db
       .prepare(
         `INSERT INTO issues
-         (code, projectId, title, description, type, severity, status, owner, reporter, dueDate,
-          resolution, resolvedAt, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, '', NULL, ?, ?)`
+         (code, projectId, requirementId, taskId, softwareVersionId, title, description, type, severity, status, owner, ownerId,
+          reporter, verifier, verifierId, dueDate, resolution, resolvedAt,
+          responseDueAt, resolveDueAt, slaStatus, reopenCount, evidenceCount, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, '', NULL, ?, ?, 'ok', 0, 0, ?, ?)`
       )
       .run(
         code,
         projectId,
+        links.requirementId,
+        links.taskId,
+        links.softwareVersionId,
         title,
         description,
         Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : 'risk',
-        ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1',
+        severity,
         owner,
+        ownerId,
         reporter,
+        verifierInfo.verifier,
+        verifierInfo.verifierId,
         parseDateInput(body.dueDate, '目标解决日期'),
+        deadlines.responseDueAt,
+        deadlines.resolveDueAt,
         now,
         now
       );
+    if (links.requirementId || links.taskId || links.softwareVersionId) {
+      emitActivity({
+        scopeType: 'issue',
+        scopeId: String(result.lastInsertRowid),
+        projectId,
+        type: 'issue.linked',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: {
+          target: {
+            type: links.requirementId ? 'requirement' : links.taskId ? 'task' : 'version',
+            id: links.requirementId || links.taskId || links.softwareVersionId
+          },
+          requirementId: links.requirementId,
+          taskId: links.taskId,
+          softwareVersionId: links.softwareVersionId
+        },
+        createdAt: now
+      });
+      auditWrite({
+        ...req.auditContext,
+        action: 'link_issue_entity',
+        entityType: 'issue',
+        entityId: String(result.lastInsertRowid),
+        detail: `创建时关联需求 ${links.requirementId || '-'} / 任务 ${links.taskId || '-'} / 版本 ${links.softwareVersionId || '-'}`
+      });
+    }
 
     const issue = issueRows().find((item) => item.id === Number(result.lastInsertRowid));
     logIssueEvent(Number(result.lastInsertRowid), req.actorName, 'create', {
       toValue: 'open',
       detail: title
     });
-    const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : 'P1';
-    notifyTeam([owner], {
+    dispatchNotification({
+      recipients: [owner],
+      channels: p15Flag('im') ? ['inbox', 'im'] : ['inbox'],
       kind: 'issue_assigned',
       title: `Issue 待处理：${code} ${title}`,
       body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
       sender: req.actorName,
-      link: `/issues/${Number(result.lastInsertRowid)}`
+      link: `/issues/${Number(result.lastInsertRowid)}`,
+      extra: {
+        app: 'pms',
+        event: 'issue_assigned',
+        issue: {
+          id: Number(result.lastInsertRowid),
+          code,
+          title,
+          severity,
+          status: 'open',
+          url: `/issues/${Number(result.lastInsertRowid)}`
+        }
+      }
+    });
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(projectId || ''),
+      projectId,
+      type: 'issue.created',
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        issueId: Number(result.lastInsertRowid),
+        code,
+        title,
+        name: title,
+        summary: `提报 Issue ${code}「${title}」`,
+        severity,
+        owner
+      },
+      createdAt: now
     });
     res.status(201).json({ issue: issueView(issue) });
   })
@@ -5413,22 +7831,123 @@ app.post(
 app.patch(
   '/api/issues/:id',
   route((req, res) => {
-    const existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(req.params.id);
+    let existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(req.params.id);
     if (!existing) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, existing.id);
     const body = req.body || {};
+    const p15On = p15Flag('issue');
 
-    // 编辑信息（标题、描述、类别、优先级、日期、关联项目、负责人）只允许提出人操作；
-    // 状态流转与解决说明属于协作动作，仍按 issue:update 权限放行。
-    const INFO_FIELDS = ['title', 'description', 'type', 'severity', 'projectId', 'dueDate', 'owner'];
+    // P1.5 契约 D1/I4：旧 PATCH 的 status 保留一版兼容映射，内部走与 transition 相同的动作与校验。
+    // 开关关闭时退回旧四态直接更新；非法迁移统一 409 ISSUE_STATUS_CONFLICT。
+    const LEGACY_STATUS_ACTIONS = {
+      open: { in_progress: 'start', closed: 'close' },
+      reopened: { in_progress: 'start', closed: 'close' },
+      in_progress: { resolved: 'resolve', closed: 'close' },
+      resolved: { verified: 'verify', open: 'reopen', reopened: 'reopen' },
+      verified: { closed: 'close', open: 'reopen', reopened: 'reopen' },
+      closed: { open: 'reopen', reopened: 'reopen' }
+    };
+    const EDIT_FIELDS_FOR_STATUS = [
+      'title',
+      'description',
+      'type',
+      'severity',
+      'projectId',
+      'dueDate',
+      'owner',
+      'requirementId',
+      'taskId',
+      'softwareVersionId',
+      'verifier'
+    ];
+    let legacyStatus = null;
+    if (body.status !== undefined) {
+      const target = text(body.status);
+      if (!p15On) {
+        // 开关关闭：保留旧四态，不经过 transition
+        if (!['open', 'in_progress', 'resolved', 'closed'].includes(target)) {
+          throw httpError(409, `不支持的目标状态「${target}」，可用 open/in_progress/resolved/closed`, {
+            code: 'ISSUE_STATUS_CONFLICT'
+          });
+        }
+        legacyStatus = target;
+        delete body.status;
+      } else if (target === existing.status) {
+        delete body.status;
+        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
+          return res.json({ issue: issueView(issueRows().find((item) => item.id === existing.id)), applied: false, actions: [] });
+        }
+      } else {
+        const action = LEGACY_STATUS_ACTIONS[existing.status]?.[target];
+        if (!action) {
+          throw httpError(
+            409,
+            `不支持从「${existing.status}」直接改为「${target}」，请使用 /api/issues/:id/transition 与状态动作`,
+            { code: 'ISSUE_STATUS_CONFLICT' }
+          );
+        }
+        const result = transitionIssue({
+          issue: existing,
+          action,
+          body: {
+            ...body,
+            reason: text(body.reason) || text(body.closeReason) || text(body.resolution)
+          },
+          req,
+          actorName: req.actorName
+        });
+        existing = db.prepare('SELECT * FROM issues WHERE id = ?').get(existing.id);
+        if (!EDIT_FIELDS_FOR_STATUS.some((field) => body[field] !== undefined)) {
+          const fresh = issueRows().find((item) => item.id === existing.id);
+          return res.json({ issue: issueView(fresh), applied: result.applied, actions: result.actions });
+        }
+        // 状态已由 transition 落库，后续只处理随附的信息字段，避免重复写状态/解决说明
+        delete body.status;
+        delete body.resolution;
+        delete body.reason;
+      }
+    }
+
+    // 字段级权限：提出人可编辑信息但不能改负责人；负责人只能改描述/严重度；
+    // 改 owner/verifier 仅测试负责人或项目负责人。
+    const INFO_FIELDS = [
+      'title',
+      'description',
+      'type',
+      'severity',
+      'projectId',
+      'dueDate',
+      'requirementId',
+      'taskId',
+      'softwareVersionId'
+    ];
+    const ASSIGN_FIELDS = ['owner', 'verifier'];
+    const OWNER_EDITABLE = ['description', 'severity'];
     const touchesInfo = INFO_FIELDS.some((field) => body[field] !== undefined);
+    const touchesAssign = ASSIGN_FIELDS.some((field) => body[field] !== undefined);
     const ownerInput = text(body.owner);
-    const touchesCollaboration = body.status !== undefined || body.resolution !== undefined;
+    const touchesCollaboration = body.resolution !== undefined;
+    const isReporter = req.actorName === existing.reporter;
+    const isIssueOwner = req.actorName === existing.owner;
+    const projectRow = existing.projectId
+      ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(existing.projectId)
+      : null;
+    const isTestLead = testLeadsOf(existing.projectId).includes(req.actorName);
+    const isProjectOwner = Boolean(projectRow && projectRow.owner === req.actorName);
+    const canAssign = isTestLead || isProjectOwner;
+    const ownerTouchesBeyondEditable = INFO_FIELDS.some(
+      (field) => body[field] !== undefined && !OWNER_EDITABLE.includes(field)
+    );
 
-    if (touchesInfo && req.actorName !== existing.reporter) {
+    if (touchesAssign && !canAssign) {
+      throw httpError(403, '只有测试负责人或项目负责人可以调整 Issue 负责人/验证人');
+    }
+    if (touchesInfo && !isReporter && !canAssign && !(isIssueOwner && !ownerTouchesBeyondEditable)) {
       throw httpError(
         403,
-        `只有 Issue 提出人（${existing.reporter}）可以编辑 Issue 信息，你可以继续推进状态流转`
+        isIssueOwner
+          ? 'Issue 负责人只能修改描述与严重度，其他信息请由提出人、测试负责人或项目负责人修改'
+          : `只有 Issue 提出人（${existing.reporter}）、测试负责人或项目负责人可以编辑 Issue 信息`
       );
     }
     if (touchesCollaboration) assertPermission(req, 'issue:update');
@@ -5449,34 +7968,92 @@ app.patch(
 
     const type = Object.keys(ISSUE_TYPES).includes(body.type) ? body.type : existing.type;
     const severity = ['P0', 'P1', 'P2', 'P3'].includes(body.severity) ? body.severity : existing.severity;
-    const status = Object.keys(ISSUE_STATUS).includes(body.status) ? body.status : existing.status;
+    // 状态：P1.5 开启时只能由 transition 落库；开关关闭时沿用旧四态直接更新。
+    let status = existing.status;
+    if (legacyStatus) status = legacyStatus;
+    // 链路字段：与创建同一套校验；只改关联项时项目保持不变
+    const links = validateIssueLinks(req, body, existing);
+    projectId = links.projectId;
     // 负责人：提交值优先；未提交时保持原值，不随关联项目变化而覆盖。
     const owner = ownerInput || existing.owner;
+    const ownerId =
+      owner !== existing.owner
+        ? db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(owner)?.id ?? null
+        : existing.ownerId ?? null;
+    // 验证人转派：权限已在上方按 test_lead / 项目负责人收敛
+    let verifier = existing.verifier || '';
+    let verifierId = existing.verifierId ?? null;
+    if (body.verifier !== undefined) {
+      const project = existing.projectId
+        ? db.prepare('SELECT owner FROM projects WHERE id = ?').get(existing.projectId)
+        : null;
+      const next = text(body.verifier);
+      if (next && next !== verifier) {
+        const user = db
+          .prepare("SELECT id FROM systemUsers WHERE name = ? AND status = 'active'")
+          .get(next);
+        if (!user) throw httpError(400, `验证人「${next}」不存在或已停用`);
+        const member =
+          !existing.projectId ||
+          Boolean(
+            db
+              .prepare('SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ?')
+              .get(existing.projectId, next)
+          ) ||
+          project?.owner === next;
+        if (!member) throw httpError(400, `验证人「${next}」不是该项目成员`);
+        verifier = next;
+        verifierId = Number(user.id);
+      }
+    }
     const dueDate =
       body.dueDate !== undefined ? parseDateInput(body.dueDate, '目标解决日期') : existing.dueDate;
     const resolution = body.resolution !== undefined ? text(body.resolution) : existing.resolution;
-    if ((status === 'resolved' || status === 'closed') && !resolution) {
+    if (!p15On && (status === 'resolved' || status === 'closed') && !resolution) {
       throw httpError(400, '请先填写解决说明，再关闭这个 Issue');
     }
 
     const now = new Date().toISOString();
-    const isSettled = status === 'resolved' || status === 'closed';
+    const settledStatuses = ['resolved', 'verified', 'closed'];
+    const isSettled = settledStatuses.includes(status);
     const resolvedAt = isSettled ? existing.resolvedAt || now : null;
+    // 严重度变化 → 重算 SLA 截止（以最近一次重开或创建时间为起点）
+    let responseDueAt = existing.responseDueAt ?? null;
+    let resolveDueAt = existing.resolveDueAt ?? null;
+    if (severity !== existing.severity) {
+      const deadlines = computeSlaDeadlines({
+        createdAt: existing.createdAt,
+        severity,
+        from: existing.reopenedAt || existing.createdAt
+      });
+      responseDueAt = deadlines.responseDueAt;
+      resolveDueAt = deadlines.resolveDueAt;
+    }
 
     db.prepare(
-      `UPDATE issues SET projectId = ?, title = ?, description = ?, type = ?, severity = ?, status = ?,
-       owner = ?, dueDate = ?, resolution = ?, resolvedAt = ?, updatedAt = ? WHERE id = ?`
+      `UPDATE issues SET projectId = ?, requirementId = ?, taskId = ?, softwareVersionId = ?,
+       title = ?, description = ?, type = ?, severity = ?, status = ?,
+       owner = ?, ownerId = ?, verifier = ?, verifierId = ?, dueDate = ?, resolution = ?, resolvedAt = ?,
+       responseDueAt = ?, resolveDueAt = ?, updatedAt = ? WHERE id = ?`
     ).run(
       projectId,
+      links.requirementId,
+      links.taskId,
+      links.softwareVersionId,
       title,
       description,
       type,
       severity,
       status,
       owner,
+      ownerId,
+      verifier,
+      verifierId,
       dueDate,
       resolution,
       resolvedAt,
+      responseDueAt,
+      resolveDueAt,
       now,
       existing.id
     );
@@ -5490,7 +8067,10 @@ app.patch(
       type: '类型',
       severity: '严重程度',
       projectId: '关联项目',
-      dueDate: '目标解决日期'
+      dueDate: '目标解决日期',
+      requirementId: '关联需求',
+      taskId: '关联任务',
+      softwareVersionId: '修复版本'
     };
     const infoChanges = [];
     if (title !== existing.title) infoChanges.push(INFO_LABELS.title);
@@ -5499,14 +8079,65 @@ app.patch(
     if (severity !== existing.severity) infoChanges.push(INFO_LABELS.severity);
     if (projectId !== existing.projectId) infoChanges.push(INFO_LABELS.projectId);
     if (dueDate !== existing.dueDate) infoChanges.push(INFO_LABELS.dueDate);
+    if ((links.requirementId ?? null) !== (existing.requirementId ?? null)) infoChanges.push(INFO_LABELS.requirementId);
+    if ((links.taskId ?? null) !== (existing.taskId ?? null)) infoChanges.push(INFO_LABELS.taskId);
+    if ((links.softwareVersionId ?? null) !== (existing.softwareVersionId ?? null)) {
+      infoChanges.push(INFO_LABELS.softwareVersionId);
+    }
     if (infoChanges.length) {
       logIssueEvent(existing.id, req.actorName, 'update', { detail: infoChanges.join('、') });
+    }
+    if (
+      (links.requirementId ?? null) !== (existing.requirementId ?? null) ||
+      (links.taskId ?? null) !== (existing.taskId ?? null) ||
+      (links.softwareVersionId ?? null) !== (existing.softwareVersionId ?? null)
+    ) {
+      emitActivity({
+        scopeType: 'issue',
+        scopeId: String(existing.id),
+        projectId,
+        type: 'issue.linked',
+        actor: req.actorName,
+        actorType: 'user',
+        payload: {
+          target: {
+            type: links.requirementId && links.requirementId !== existing.requirementId
+              ? 'requirement'
+              : links.taskId && links.taskId !== existing.taskId
+                ? 'task'
+                : 'version',
+            id: (links.requirementId !== existing.requirementId ? links.requirementId : null) ||
+              (links.taskId !== existing.taskId ? links.taskId : null) ||
+              links.softwareVersionId
+          },
+          requirementId: links.requirementId,
+          taskId: links.taskId,
+          softwareVersionId: links.softwareVersionId
+        },
+        createdAt: now
+      });
+      auditWrite({
+        ...req.auditContext,
+        action: 'link_issue_entity',
+        entityType: 'issue',
+        entityId: String(existing.id),
+        detail: `关联变更：${infoChanges.filter((label) =>
+          ['关联需求', '关联任务', '修复版本'].includes(label)
+        ).join('、') || '链路字段'}`
+      });
     }
     if (owner !== existing.owner) {
       logIssueEvent(existing.id, req.actorName, 'owner', {
         field: 'owner',
         fromValue: existing.owner,
         toValue: owner
+      });
+    }
+    if (verifier !== existing.verifier) {
+      logIssueEvent(existing.id, req.actorName, 'verifier', {
+        field: 'verifier',
+        fromValue: existing.verifier || '',
+        toValue: verifier
       });
     }
     if (body.resolution !== undefined && resolution !== existing.resolution) {
@@ -5526,12 +8157,26 @@ app.patch(
 
     const issueLink = `/issues/${existing.id}`;
     if (owner !== existing.owner) {
-      notifyTeam([owner], {
+      dispatchNotification({
+        recipients: [owner],
+        channels: p15Flag('im') ? ['inbox', 'im'] : ['inbox'],
         kind: 'issue_assigned',
         title: `Issue 待处理：${existing.code} ${title}`,
         body: `${req.actorName} 把该 Issue 指派给你（${severity}），请及时跟进。`,
         sender: req.actorName,
-        link: issueLink
+        link: issueLink,
+        extra: {
+          app: 'pms',
+          event: 'issue_assigned',
+          issue: {
+            id: existing.id,
+            code: existing.code,
+            title,
+            severity,
+            status: existing.status,
+            url: issueLink
+          }
+        }
       });
     }
     if (isSettled && existing.status !== status) {
@@ -5543,6 +8188,33 @@ app.patch(
         link: issueLink
       });
     }
+    const issueEventType =
+      existing.status === status
+        ? 'issue.updated'
+        : status === 'resolved'
+          ? 'issue.resolved'
+          : status === 'closed'
+            ? 'issue.closed'
+            : 'issue.updated';
+    emitActivity({
+      scopeType: 'project',
+      scopeId: String(projectId || ''),
+      projectId,
+      type: issueEventType,
+      actor: req.actorName,
+      actorType: 'user',
+      payload: {
+        issueId: existing.id,
+        code: existing.code,
+        title,
+        name: title,
+        summary:
+          existing.status === status
+            ? `更新 Issue ${existing.code}「${title}」`
+            : `Issue ${existing.code} 状态 ${existing.status} → ${status}`,
+        status
+      }
+    });
     res.json({ issue: issueView(issue) });
   })
 );
@@ -6307,11 +8979,15 @@ app.get(
       )
       .all(...args);
     const limit = Number(req.query.limit) > 0 ? Number(req.query.limit) : rows.length;
+    const summaryMode = text(req.query.summary) === '1';
     res.json({
-      notifications: rows.slice(0, limit).map(notificationView),
+      notifications: rows.slice(0, summaryMode ? Math.min(limit, 5) : limit).map(notificationView),
       unread: unreadCount(req),
       recipient,
-      total: rows.length
+      total: rows.length,
+      ...(summaryMode
+        ? { summary: { unread: unreadCount(req), total: rows.length, latest: Math.min(rows.length, 5) } }
+        : {})
     });
   })
 );
@@ -6373,7 +9049,13 @@ app.post(
       'UPDATE controlSoftware SET currentVersion = ?, status = ?, updatedAt = ? WHERE id = ?'
     ).run(version.version, nextStatus, now, software.id);
 
-    res.json({ software: softwareDetail(software.id) });
+    res.json({
+      software: softwareDetail(software.id),
+      // 台账发布只更新版本状态；正式部署必须创建升级发布并走 upgradePublish 审批
+      hint: p5Flag('release')
+        ? '台账发布已完成；正式部署请创建升级发布并提交审批'
+        : '台账发布已完成'
+    });
   })
 );
 
@@ -6389,6 +9071,21 @@ app.delete(
     if (version.status === 'reviewing') {
       throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
     }
+    // P5a：有制品或发布单的版本不能直接删除，避免制品文件成为孤儿
+    const artifactCount = Number(
+      db
+        .prepare("SELECT COUNT(*) AS count FROM softwareArtifacts WHERE versionId = ? AND status != 'deleted'")
+        .get(version.id).count || 0
+    );
+    if (artifactCount) {
+      throw httpError(409, '请先删除该版本的制品，再删除版本', { code: 'ARTIFACT_IN_USE' });
+    }
+    const releaseCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM upgradeReleases WHERE versionId = ?').get(version.id).count || 0
+    );
+    if (releaseCount) {
+      throw httpError(409, '该版本已有升级发布单，不能删除', { code: 'RELEASE_STATUS_CONFLICT' });
+    }
     db.prepare('DELETE FROM softwareVersions WHERE id = ?').run(version.id);
     db
       .prepare('UPDATE controlSoftware SET updatedAt = ? WHERE id = ?')
@@ -6397,18 +9094,425 @@ app.delete(
   })
 );
 
+/* ---------------- P5a 制品（契约 §3.6 / A1–A5） ---------------- */
+function p5Context(req) {
+  return {
+    actor: req.actorName,
+    permissions: req.actor?.permissions || [],
+    ctx: {
+      ...contextOf(req),
+      permissions: req.actor?.permissions || [],
+      departmentId: req.actor?.departmentId ?? null,
+      dataScope: req.actor?.dataScope
+    }
+  };
+}
+
+function assertArtifactVisible(req, artifactId) {
+  const id = assertNumericId(artifactId, '制品不存在', 'ARTIFACT_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM softwareArtifacts WHERE id = ?').get(id);
+  if (!row) throw httpError(404, '制品不存在', { code: 'ARTIFACT_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/software/:id/versions/:versionId/artifacts',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertSoftwareVisible(req, req.params.id);
+    res.json(listArtifacts(req.params.id, req.params.versionId));
+  })
+);
+
+app.post('/api/software/:id/versions/:versionId/artifacts', (req, res, next) => {
+  try {
+    assertPermission(req, 'upgrade:artifact');
+    assertSoftwareVisible(req, req.params.id);
+  } catch (error) {
+    return next(error);
+  }
+  const { actor, ctx } = p5Context(req);
+  uploadArtifact(req, { softwareId: req.params.id, versionId: req.params.versionId, actor, ctx })
+    .then((artifact) => res.status(201).json({ artifact }))
+    .catch(next);
+});
+
+app.post(
+  '/api/artifacts/:id/verify',
+  (req, res, next) => {
+    try {
+      assertPermission(req, 'upgrade:artifact');
+      assertArtifactVisible(req, req.params.id);
+    } catch (error) {
+      return next(error);
+    }
+    const { actor, ctx } = p5Context(req);
+    verifyArtifact(req.params.id, { actor, ctx })
+      .then((artifact) => res.json({ artifact }))
+      .catch(next);
+  }
+);
+
+app.delete(
+  '/api/artifacts/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:artifact');
+    assertArtifactVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    const hard = String(req.query.hard || '') === '1';
+    res.json(deleteArtifact(req.params.id, { hard, actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/artifacts/:id/download',
+  route((req, res, next) => {
+    assertPermission(req, 'upgrade:view');
+    assertArtifactVisible(req, req.params.id);
+    const { artifact, absolutePath } = artifactForDownload(req.params.id);
+    res.sendFile(
+      absolutePath,
+      {
+        etag: false,
+        headers: {
+          ETag: `"${artifact.sha256}"`,
+          'X-Checksum-Sha256': artifact.sha256,
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(artifact.fileName)}"`,
+          'Cache-Control': 'private, max-age=0'
+        }
+      },
+      (error) => {
+        if (error && !res.headersSent) next(error);
+      }
+    );
+  })
+);
+
+/* ---------------- P5a 发布单（契约 §4 / B1–B11） ---------------- */
+function visibleSoftwareIdSet(req) {
+  if (hasGlobalScope(req)) return null;
+  return new Set(scopeSoftware(req, softwareRows().map((row) => ({ id: row.id }))).map((row) => row.id));
+}
+
+function assertNumericId(value, message, code) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw httpError(404, message, { code });
+  return id;
+}
+
+function assertReleaseVisible(req, id) {
+  const releaseId = assertNumericId(id, '发布单不存在', 'RELEASE_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM upgradeReleases WHERE id = ?').get(releaseId);
+  if (!row) throw httpError(404, '发布单不存在', { code: 'RELEASE_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(
+      listReleases(req.query, { visibleSoftwareIds: visibleSoftwareIdSet(req) })
+    );
+  })
+);
+
+app.get(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertReleaseEnabled();
+    assertReleaseVisible(req, req.params.id);
+    res.json(releaseDetail(req.params.id));
+  })
+);
+
+/** P5c：发布表单提交前门禁预检（只读，不落库） */
+app.post(
+  '/api/upgrade/releases/preflight',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    const { permissions } = p5Context(req);
+    res.json(preflightRelease(req.body || {}, { permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    if (!Number(req.body?.softwareId)) {
+      throw httpError(400, '请选择软件与版本', { code: 'VALIDATION_ERROR' });
+    }
+    assertSoftwareVisible(req, req.body.softwareId);
+    const { actor, ctx, permissions } = p5Context(req);
+    const detail = createRelease(req.body || {}, { actor, ctx, permissions });
+    res.status(201).json(detail);
+  })
+);
+
+app.patch(
+  '/api/upgrade/releases/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(updateRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/submit',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.status(202).json(
+      submitRelease(req.params.id, req.body || {}, {
+        actor,
+        ctx,
+        permissions,
+        actorType: ctx.actorType
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/deploy',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(deployRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollout',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rolloutRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/pause',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(pauseRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/resume',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(resumeRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/rollback',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:rollback');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(rollbackRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+app.post(
+  '/api/upgrade/releases/:id/withdraw',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:release');
+    assertReleaseVisible(req, req.params.id);
+    const { actor, ctx, permissions } = p5Context(req);
+    res.json(withdrawRelease(req.params.id, req.body || {}, { actor, ctx, permissions }));
+  })
+);
+
+/* ---------------- P5b 设备、设备组、设备侧与覆盖（契约 §5 / C1–D3 / E1–E6 / F1） ---------------- */
+function assertDeviceVisible(req, id) {
+  const deviceId = assertNumericId(id, '设备不存在', 'DEVICE_NOT_FOUND');
+  const row = db.prepare('SELECT softwareId FROM upgradeDevices WHERE id = ?').get(deviceId);
+  if (!row) throw httpError(404, '设备不存在', { code: 'DEVICE_NOT_FOUND' });
+  assertSoftwareVisible(req, row.softwareId);
+  return row;
+}
+
+app.get(
+  '/api/upgrade/devices',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(listDevices(req.query, { visibleSoftwareIds: visibleSoftwareIdSet(req) }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertSoftwareVisible(req, req.body?.softwareId);
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(createDevice(req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/devices/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertDeviceVisible(req, req.params.id);
+    res.json(deviceDetail(req.params.id));
+  })
+);
+
+app.patch(
+  '/api/upgrade/devices/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.json(updateDevice(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices/:id/enrollment-token',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(issueEnrollmentToken(req.params.id, { actor, ctx, label: req.body?.label }));
+  })
+);
+
+app.post(
+  '/api/upgrade/devices/:id/tokens/revoke',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    assertDeviceVisible(req, req.params.id);
+    const { actor, ctx } = p5Context(req);
+    res.json(revokeDeviceTokens(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/device-groups',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    res.json(listDeviceGroups(req.query));
+  })
+);
+
+app.post(
+  '/api/upgrade/device-groups',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    const { actor, ctx } = p5Context(req);
+    res.status(201).json(createDeviceGroup(req.body || {}, { actor, ctx }));
+  })
+);
+
+app.patch(
+  '/api/upgrade/device-groups/:id',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:device');
+    const { actor, ctx } = p5Context(req);
+    res.json(updateDeviceGroup(req.params.id, req.body || {}, { actor, ctx }));
+  })
+);
+
+app.get(
+  '/api/upgrade/releases/:id/coverage',
+  route((req, res) => {
+    assertPermission(req, 'upgrade:view');
+    assertReleaseVisible(req, req.params.id);
+    res.json(releaseCoverage(req.params.id));
+  })
+);
+
+/** E1：enroll 只用 enrollment token，不接受浏览器会话或 API 令牌 */
+app.post(
+  '/api/upgrade/enroll',
+  route((req, res) => {
+    if (req.user) throw httpError(403, '浏览器会话不能调用设备侧接口', { code: 'UPGRADE_FORBIDDEN' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(enrollDevice(req.body || {}, { ip: req.ip }));
+  })
+);
+
+/** E2：检查更新 */
+app.get(
+  '/api/upgrade/check',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(checkForDevice(req.device, { softwareId: req.query.softwareId }));
+  })
+);
+
+/** E3：设备下载（Range/ETag/限速） */
+app.get(
+  '/api/upgrade/download/:artifactId',
+  deviceAuth,
+  (req, res, next) => {
+    try {
+      sendDeviceDownload(req, res, req.device, req.params.artifactId);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/** E4：心跳 */
+app.post(
+  '/api/upgrade/heartbeat',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(heartbeatDevice(req.device, req.body || {}));
+  })
+);
+
+/** E5：安装结果 */
+app.post(
+  '/api/upgrade/deployments/:id/result',
+  deviceAuth,
+  route((req, res) => {
+    res.json(reportDeploymentResult(req.device, req.params.id, req.body || {}));
+  })
+);
+
+/** E6：轮换 access token */
+app.post(
+  '/api/upgrade/token/rotate',
+  deviceAuth,
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(rotateDeviceToken(req.device, req.body || {}));
+  })
+);
+
 app.delete(
   '/api/issues/:id',
   route((req, res) => {
-    const issue = db.prepare('SELECT id, reporter FROM issues WHERE id = ?').get(req.params.id);
+    const issue = db.prepare('SELECT id FROM issues WHERE id = ?').get(req.params.id);
     if (!issue) throw httpError(404, 'Issue 不存在');
     assertIssueVisible(req, issue.id);
-    // 删除与「编辑信息」口径一致：只允许提出人，管理员 / issue:update 持有者也不放行。
-    if (req.actorName !== issue.reporter) {
-      throw httpError(403, `只有 Issue 提出人（${issue.reporter}）可以删除这个 Issue`);
-    }
-    db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
-    res.json({ ok: true });
+    // 契约 §5：Issue 不开放删除；历史问题保留可追溯性，关闭请走 /transition 的 close 动作。
+    throw httpError(405, 'Issue 不支持删除，请使用状态流转关闭该 Issue', {
+      code: 'ISSUE_DELETE_DISABLED'
+    });
   })
 );
 
@@ -6494,6 +9598,18 @@ app.post(
       });
     }
 
+    // P1.5：负责人评论视为首次响应，停止响应 SLA 计时
+    if (issue.owner === req.actorName && !issue.firstResponseAt) {
+      db.prepare('UPDATE issues SET firstResponseAt = ?, updatedAt = ? WHERE id = ?').run(
+        now,
+        now,
+        issue.id
+      );
+      db.prepare(
+        `INSERT INTO issueEvents (issueId, actor, action, field, fromValue, toValue, detail, createdAt)
+         VALUES (?, ?, 'status', 'firstResponseAt', NULL, ?, '负责人评论视为首次响应', ?)`
+      ).run(issue.id, req.actorName, now, now);
+    }
     audit(req.actor, 'add_issue_note', `Issue#${issue.id}`, content.slice(0, 60));
     const note = db.prepare('SELECT * FROM issueNotes WHERE id = ?').get(noteId);
     res.status(201).json({ note: issueNoteView(note) });
@@ -6940,19 +10056,81 @@ function assertDailyReportProjectAccess(req, projectIds) {
   });
 }
 
+/** 部门负责人：管辖部门 id（departments.managerId） */
+function managedDepartmentIdsOf(req) {
+  const userId = req.user?.id;
+  if (!userId) return [];
+  return db
+    .prepare('SELECT id FROM departments WHERE managerId = ?')
+    .all(Number(userId))
+    .map((row) => Number(row.id));
+}
+
+/** 日报可见口径：全局/看全部/项目负责人/项目所属部门负责人，口径在日报列表与动态页统一 */
+function canViewProjectDaily(req, projectId) {
+  if (hasGlobalScope(req) || canViewAllDaily(req) || isProjectOwner(req, projectId)) return true;
+  const managed = managedDepartmentIdsOf(req);
+  if (!managed.length) return false;
+  const row = db.prepare('SELECT departmentId FROM projects WHERE id = ?').get(Number(projectId));
+  return Boolean(row?.departmentId) && managed.includes(Number(row.departmentId));
+}
+
 app.get(
   '/api/daily-reports',
   route((req, res) => {
-    const canViewAll = hasGlobalScope(req) || can(req.actor, 'daily:viewAll');
-    const reports = listDailyReports({ actorName: req.actorName, canViewAll });
+    const scope = ['mine', 'review', 'department'].includes(String(req.query.scope || ''))
+      ? String(req.query.scope)
+      : 'mine';
+    if (scope === 'department' && !p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
+    const canViewAll = hasGlobalScope(req) || canViewAllDaily(req);
+    const canViewDept =
+      p3Flag('dept_daily') && canViewDepartmentDaily(req.actor, req);
+    if (scope === 'department' && !canViewDept) {
+      throw httpError(403, '你的角色没有本部门日报视图权限', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const managed = canViewAll ? [] : managedDepartmentIdsOf(req);
+    // 部门负责人可查看本部门所有人的日报（R5），与项目动态日报视图同一口径
+    const authors = managed.length
+      ? new Set(
+          db
+            .prepare(
+              `SELECT name FROM systemUsers WHERE departmentId IN (${managed.map(() => '?').join(',')})`
+            )
+            .all(...managed)
+            .map((row) => row.name)
+        )
+      : null;
+    let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
+    if (scope === 'department' && canViewDept) {
+      const departmentId =
+        assertDepartmentAllowed(req, req.query.departmentId) ??
+        (req.user?.departmentId ?? null);
+      const departmentIds = departmentId ? visibleDepartmentIds(req.actor, req, departmentId) : [];
+      reports = reports.filter(
+        (report) =>
+          report.author === req.actorName ||
+          (report.departmentId && departmentIds.includes(Number(report.departmentId)))
+      );
+      // 部门视图不展示他人草稿（契约 D11）
+      reports = reports.filter((report) => report.author === req.actorName || report.status !== 'draft');
+    }
     const today = toDateStr();
     const currentDayReport =
       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
     const projects = scopeProjects(req, projectRows());
+    const departmentId = req.user?.departmentId ?? null;
+    const department = departmentId
+      ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
+      : null;
     res.json({
+      scope,
+      department,
+      canViewDept,
       reports,
       currentDayReport,
-      canViewAll,
+      canViewAll: canViewAll || Boolean(authors),
       coverage: dailyCoverageSummary(today, projects),
       counts: {
         all: reports.length,
@@ -6979,6 +10157,57 @@ app.get(
   })
 );
 
+/** P3-D3：部门日报汇总（应报/已交/迟报/缺报），按 dataScope 只读本部门 */
+app.get(
+  '/api/daily-reports/department-summary',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
+    assertPermission(req, 'daily:viewDept');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    res.json(departmentDailySummary({ departmentId, from, to, departmentIds: visibleDepartmentIds(req.actor, req, departmentId) }));
+  })
+);
+
+/** P3-D4：部门日报导出 CSV */
+app.get(
+  '/api/daily-reports/export',
+  route((req, res) => {
+    if (!p3Flag('dept_daily')) {
+      throw httpError(404, '部门日报视图未启用', { code: 'DAILY_DEPT_DISABLED' });
+    }
+    assertPermission(req, 'daily:viewDept');
+    assertPermission(req, 'daily:export');
+    if (!canViewDepartmentDaily(req.actor, req)) {
+      throw httpError(403, '你的数据范围不包含部门日报', { code: 'DAILY_DEPT_FORBIDDEN' });
+    }
+    const departmentId =
+      assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
+    if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
+    const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
+    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    requireDateRange(from, to);
+    const csv = departmentDailyCsv({
+      departmentId,
+      from,
+      to,
+      departmentIds: visibleDepartmentIds(req.actor, req, departmentId)
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="daily-reports-${from}-${to}.csv"`);
+    res.send(csv);
+  })
+);
+
 /** 项目维度单日日报：项目内成员当天提交的日报及项目级小结/计划。 */
 app.get(
   '/api/projects/:id/daily-reports',
@@ -6989,13 +10218,12 @@ app.get(
     const date = parseDateInput(req.query.date, '日报日期') || toDateStr();
     const data = projectDailyReports(projectId, date);
     if (!data) throw httpError(404, '项目不存在');
-    // 沿用日报权限口径：非全局 / 非 viewAll / 非项目负责人只看本人内容
-    const canReadAll =
-      hasGlobalScope(req) || can(req.actor, 'daily:viewAll') || isProjectOwner(req, projectId);
+    // 沿用日报权限口径：全局 / 看全部 / 项目负责人 / 项目所属部门负责人可读全员
+    const canReadAll = canViewProjectDaily(req, projectId);
     if (!canReadAll) {
       data.reports = data.reports.filter((report) => report.author === req.actorName);
     }
-    res.json({ ...data, canWrite: can(req.actor, 'daily:write') });
+    res.json({ ...data, canReadAll, canWrite: can(req.actor, 'daily:write') });
   })
 );
 
@@ -7085,10 +10313,19 @@ app.get(
       .prepare('SELECT projectId FROM dailyReportProjects WHERE reportId = ?')
       .all(report.id)
       .map((row) => row.projectId);
+    // P3-D2：部门视图可只读查看本部门已提交日报，草稿仍只限本人
+    const deptReadable = (() => {
+      if (!p3Flag('dept_daily') || report.author === req.actorName || report.status === 'draft') return false;
+      if (!canViewDepartmentDaily(req.actor, req) || !report.departmentId) return false;
+      // B2：必须校验访问者归属，department 档不能凭被访问报表的部门Id越权
+      assertDepartmentAllowed(req, report.departmentId);
+      return true;
+    })();
     if (
       report.author !== req.actorName &&
+      !deptReadable &&
       !hasGlobalScope(req) &&
-      !can(req.actor, 'daily:viewAll') &&
+      !canViewAllDaily(req) &&
       !reportProjectIds.some((projectId) => isProjectOwner(req, projectId))
     ) {
       throw httpError(403, `角色「${req.actor.roleLabel}」的数据范围仅包含本人日报`);
@@ -7352,9 +10589,37 @@ app.post(
         db
           .prepare('SELECT COALESCE(SUM(hours), 0) AS hours FROM dailyReportNonProject WHERE reportId = ?')
           .get(report.id).hours;
+      // P3：提交时冻结部门、条目与进度变化快照；补交上一期写 late/makeupForPeriod
+      const submitDate = toDateStr();
+      const late = report.reportDate < submitDate;
+      const department = resolveAuthorDepartment(report.author);
+      const makeupProject = projectIds.length
+        ? db.prepare('SELECT * FROM projects WHERE id = ?').get(projectIds[0])
+        : null;
+      const makeupForPeriod = late && makeupProject
+        ? periodKeyOfDate(report.reportDate, projectCycleOf(makeupProject))
+        : '';
+      const snapshot = buildSubmittedSnapshot(
+        { ...report, status: 'submitted', submittedAt: now },
+        { department, makeupForPeriod, backfilled: false }
+      );
       db.prepare(
-        "UPDATE dailyReports SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0 WHERE id = ?"
-      ).run(now, now, totalHours, report.id);
+        `UPDATE dailyReports
+         SET status = 'submitted', submittedAt = ?, updatedAt = ?, totalHours = ?, reapplyPending = 0,
+             departmentId = ?, departmentNameSnapshot = ?, submittedSnapshot = ?, lateFlag = ?,
+             makeupForPeriod = ?, revision = revision + 1
+         WHERE id = ?`
+      ).run(
+        now,
+        now,
+        totalHours,
+        department?.id ?? report.departmentId ?? null,
+        department?.name ?? report.departmentNameSnapshot ?? '',
+        JSON.stringify(snapshot),
+        late ? 1 : 0,
+        makeupForPeriod,
+        report.id
+      );
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
@@ -7413,8 +10678,13 @@ app.post(
         link: `/daily-reports/${report.id}`
       }
     );
+    const submittedRow = db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id);
     res.json({
-      report: dailyReportView(db.prepare('SELECT * FROM dailyReports WHERE id = ?').get(report.id)),
+      report: dailyReportView(submittedRow),
+      makeup: makeupHint(submittedRow),
+      department: submittedRow.departmentId
+        ? { id: Number(submittedRow.departmentId), name: submittedRow.departmentNameSnapshot || '' }
+        : null,
       effects,
       baselineChanges,
       autoCompleted: autoCompleted.map((item) => ({
@@ -7439,6 +10709,272 @@ app.delete(
   })
 );
 
+// ---------------- P3 周报（契约 §7） ----------------
+function assertWeeklyEnabled() {
+  if (!p3Flag('weekly')) throw httpError(404, '周报功能未启用', { code: 'WEEKLY_DISABLED' });
+}
+
+app.get(
+  '/api/weekly-reports/pending-confirmations',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(pendingConfirmations({ id: req.user?.id ?? null, name: req.actorName }));
+  })
+);
+
+app.get(
+  '/api/weekly-reports/runs',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:admin');
+    res.json(
+      listWeeklyRuns({
+        status: req.query.status,
+        periodKey: req.query.periodKey,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const scope = String(req.query.scope || 'mine');
+    if (scope === 'department') assertPermission(req, 'weekly:viewDept');
+    const actor = {
+      ...(req.actor || {}),
+      id: req.user?.id ?? req.actor?.id ?? null,
+      name: req.actorName,
+      departmentId: req.user?.departmentId ?? req.actor?.departmentId ?? null
+    };
+    res.json(
+      listWeeklyReports(actor, {
+        scope,
+        projectId: req.query.projectId,
+        departmentId: req.query.departmentId,
+        periodKey: req.query.periodKey,
+        status: req.query.status,
+        page: req.query.page,
+        size: req.query.size
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id/export',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const format = String(req.query.format || 'md').toLowerCase() === 'csv' ? 'csv' : 'md';
+    const result = exportWeeklyReport(req.params.id, format, { req });
+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
+    res.send(result.content);
+  })
+);
+
+app.get(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(weeklyReportDetail(req.params.id, { revision: req.query.revision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/generate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const body = req.body || {};
+    if (body.projectId) {
+      try {
+        return res.json(
+          generateWeeklyReport({
+            projectId: body.projectId,
+            periodKey: body.periodKey,
+            periodStart: body.periodStart,
+            trigger: 'manual',
+            generatedBy: 'manual',
+            req
+          })
+        );
+      } catch (error) {
+        if (error.status) throw error;
+        throw httpError(500, `周报生成失败：${error.message}`, { code: 'WEEKLY_GENERATION_FAILED' });
+      }
+    }
+    assertPermission(req, 'weekly:admin');
+    const today = toDateStr();
+    const projects = db
+      .prepare("SELECT * FROM projects WHERE status IN ('in_progress', 'on_hold') ORDER BY id LIMIT 200")
+      .all();
+    const results = projects.map((project) => {
+      try {
+        const outcome = generateWeeklyReport({
+          projectId: project.id,
+          periodKey: body.periodKey,
+          periodStart: body.periodStart,
+          trigger: 'manual',
+          generatedBy: 'manual',
+          req
+        });
+        return { projectId: project.id, result: outcome.result, reportId: outcome.report?.id };
+      } catch (error) {
+        return { projectId: project.id, result: 'failed', error: error.message, code: error.code };
+      }
+    });
+    return res.json({ date: today, results });
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/regenerate',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      regenerateWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.patch(
+  '/api/weekly-reports/:id',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateWeeklyNarrative(req.params.id, {
+        summary: req.body?.summary,
+        nextPlan: req.body?.nextPlan,
+        risksNarrative: req.body?.risksNarrative,
+        expectedRevision: req.body?.expectedRevision,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/publish',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(publishWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/confirm',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(confirmWeeklyReport(req.params.id, { revision: req.body?.revision, note: req.body?.note, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/object',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      objectWeeklyReport(req.params.id, {
+        revision: req.body?.revision,
+        itemId: req.body?.itemId,
+        reason: req.body?.reason,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/objections/:objectionId/resolve',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      resolveWeeklyObjection(req.params.id, req.params.objectionId, {
+        status: req.body?.status,
+        resolution: req.body?.resolution,
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/lock',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(lockWeeklyReport(req.params.id, { expectedRevision: req.body?.expectedRevision, req }));
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/reopen',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      reopenWeeklyReport(req.params.id, {
+        reason: req.body?.reason,
+        regenerate: Boolean(req.body?.regenerate),
+        req
+      })
+    );
+  })
+);
+
+app.post(
+  '/api/weekly-reports/:id/remind',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(remindWeeklyReport(req.params.id, { req }));
+  })
+);
+
+app.put(
+  '/api/projects/:id/report-cycle',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    res.json(
+      updateProjectReportCycle(req.params.id, {
+        cycle: req.body?.cycle,
+        anchorDate: req.body?.anchorDate,
+        expectedVersion: req.body?.expectedVersion,
+        req
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/projects/:id/report-periods',
+  route((req, res) => {
+    assertWeeklyEnabled();
+    assertPermission(req, 'weekly:view');
+    const count = Number(req.query.count) || 6;
+    res.json({ periods: projectReportPeriods(req.params.id, count), switches: p3Switches() });
+  })
+);
+
 app.get('/api/dashboard/range', (req, res) => {
   res.json({
     weekStart: startOfWeek(),
@@ -7446,6 +10982,135 @@ app.get('/api/dashboard/range', (req, res) => {
     rangeLabel: dateRangeLabel(startOfWeek(), endOfWeek())
   });
 });
+
+// ---------------- P4a 我的工作（契约 §8） ----------------
+// 开关关闭时整组接口 404，前端回旧工作台；数据保留，重新开启继续生效。
+app.use(['/api/workbench', '/api/work-items'], (req, res, next) => {
+  if (p4Flag('workbench')) return next();
+  next(httpError(404, '工作台未启用', { code: 'WORKBENCH_DISABLED' }));
+});
+
+function workbenchActor(req) {
+  // req.actor 是展示视图，不含 userId；个人状态按 systemUsers.id 归属
+  return { ...(req.actor || {}), id: req.user?.id ?? null };
+}
+
+function workbenchScopeOf(req) {
+  const scope = ['self', 'team', 'department'].includes(String(req.query.scope))
+    ? String(req.query.scope)
+    : 'self';
+  if (scope === 'self') return scope;
+  if (!p4Flag('manager_view')) {
+    throw httpError(403, '团队工作台未启用', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  assertPermission(req, 'workbench:viewTeam');
+  const dataScope = req.actor?.dataScope;
+  if (!['department', 'departmentAndSub', 'all'].includes(dataScope)) {
+    throw httpError(403, '当前数据范围不能查看团队工作台', { code: 'WORKBENCH_SCOPE_FORBIDDEN' });
+  }
+  return scope;
+}
+
+app.get(
+  '/api/workbench',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    const view = String(req.query.view) === 'list' ? 'list' : 'quadrants';
+    const payload = workbenchPayload(workbenchActor(req), { scope, view, manager: workbenchActor(req) });
+    // P5a：升级计数单独挂在 counts 之外，保持 P4「total = 四象限之和 = 来源之和」不变量
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
+  })
+);
+
+app.get(
+  '/api/workbench/sources',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(sourcesPayload(workbenchActor(req)));
+  })
+);
+
+app.get(
+  '/api/work-items/counts',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const scope = workbenchScopeOf(req);
+    const payload = countsPayload(workbenchActor(req), { scope, manager: workbenchActor(req) });
+    payload.upgrade = p5Flag('release') ? upgradeCounters(req.actorName) : null;
+    res.json(payload);
+  })
+);
+
+app.get(
+  '/api/work-items/history',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    const requested = Number(req.query.userId);
+    if (Number.isInteger(requested) && requested > 0 && requested !== Number(req.user?.id)) {
+      assertPermission(req, 'workbench:admin');
+    }
+    res.json(
+      workItemHistory(workbenchActor(req), {
+        state: req.query.state,
+        from: req.query.from,
+        to: req.query.to,
+        page: req.query.page,
+        size: req.query.size,
+        userId: Number.isInteger(requested) && requested > 0 ? requested : null
+      })
+    );
+  })
+);
+
+app.get(
+  '/api/work-items',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(listWorkItems(workbenchActor(req), req.query));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/snooze',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(snoozeItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/done',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(doneItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/:key/restore',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(restoreItem(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.patch(
+  '/api/work-items/:key/state',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(patchItemState(workbenchActor(req), req.params.key, req.body || {}, req));
+  })
+);
+
+app.post(
+  '/api/work-items/batch',
+  route((req, res) => {
+    assertPermission(req, 'workbench:view');
+    res.json(batchItems(workbenchActor(req), req.body || {}, req));
+  })
+);
 
 // ---------------- Team (团队管理) ----------------
 function teamMemberNames() {
@@ -7526,6 +11191,7 @@ function teamViews(scope = null) {
        FROM teamMembers m
        JOIN systemUsers u ON u.id = m.userId
        JOIN systemRoles r ON r.id = u.roleId
+       WHERE COALESCE(u.isService, 0) = 0
        ORDER BY m.teamId, m.id`
     )
     .all();
@@ -7534,7 +11200,7 @@ function teamViews(scope = null) {
       `SELECT u.id AS userId, u.name, u.employeeId, u.status AS accountStatus,
               r.label AS roleLabel, r.key AS roleKey
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.id NOT IN (SELECT userId FROM teamMembers)
+       WHERE u.id NOT IN (SELECT userId FROM teamMembers) AND COALESCE(u.isService, 0) = 0
        ORDER BY u.id`
     )
     .all();
@@ -7878,51 +11544,84 @@ function resolveWorkspace(userId, activeTeamId) {
 }
 
 function sessionPayload(req) {
-  const accounts = db
+  const workspace = resolveWorkspace(req.user.id, req.user.activeTeamId);
+  const permissionsVersion = (() => {
+    const roleUpdated = db.prepare('SELECT updatedAt FROM systemRoles WHERE id = ?').get(req.user.roleId)?.updatedAt || '';
+    const userUpdated = req.user.updatedAt || '';
+    const menuUpdated = db.prepare('SELECT MAX(updatedAt) AS value FROM menus').get()?.value || '';
+    return [roleUpdated, userUpdated, menuUpdated].sort().filter(Boolean).pop() || null;
+  })();
+  const user = userPayload(req.user);
+  if (!user.departmentName) user.departmentName = workspace.current?.deptName ?? null;
+  // 花名册角色目录：只用于展示成员角色标签，不包含账号状态与会话信息
+  const memberRoles = db
     .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey, r.label AS roleLabel
+      `SELECT u.name, r.label AS roleLabel
        FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-       WHERE u.status = 'active'
-       ORDER BY u.id`
+       WHERE u.status = 'active' ORDER BY u.id`
     )
     .all();
-  const profileRow = db
-    .prepare(
-      `SELECT u.employeeId, u.email, u.createdAt, u.lastActiveAt, r.label AS roleLabel,
-              u.id AS userId, u.activeTeamId
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId WHERE u.name = ?`
-    )
-    .get(req.actorName);
-
-  const workspace = profileRow
-    ? resolveWorkspace(profileRow.userId, profileRow.activeTeamId)
-    : { current: null, teams: [] };
 
   return {
     actor: req.actor,
-    profile: profileRow
-      ? {
-          employeeId: profileRow.employeeId || '',
-          email: profileRow.email || '',
-          roleLabel: profileRow.roleLabel || req.actor.roleLabel,
-          createdAt: profileRow.createdAt || '',
-          lastActiveAt: profileRow.lastActiveAt || ''
-        }
-      : null,
+    user,
+    profile: {
+      employeeId: req.user.employeeId || '',
+      email: req.user.email || '',
+      roleLabel: req.user.roleLabel,
+      departmentId: req.user.departmentId ?? null,
+      departmentName: user.departmentName ?? null,
+      createdAt: req.user.createdAt || '',
+      lastActiveAt: req.user.lastActiveAt || ''
+    },
     workspace,
     permissionGroups: PERMISSION_GROUPS,
-    permissions: ALL_PERMISSIONS,
-    accounts
+    // P1：permissions = 有效权限码数组；permissionGroups 才是目录
+    permissions: mergePermissions(req.user.rolePermissions, req.user.extraPermissions),
+    permissionsVersion,
+    menus: menusFor(req.user),
+    // P2/P3 分阶段开关：关闭时前端同步隐藏入口（P2d/P3 UI 评审）
+    // weekly 与 deptDaily 相互独立：只关一个时另一个入口与页签仍可用
+    features: {
+      state: p2Flag('state'),
+      board: p2Flag('board'),
+      trace: p2Flag('trace'),
+      milestone: p2Flag('milestone'),
+      weekly: p3Flag('weekly'),
+      deptDaily: p3Flag('dept_daily'),
+      // P4a：工作台开关随会话下发，前端 P4b 据此决定入口与只读态
+      workbench: p4Flag('workbench'),
+      workbenchState: p4Flag('state'),
+      managerView: p4Flag('manager_view'),
+      mergeInbox: p4Flag('merge_inbox'),
+      // P5a：制品与发布开关随会话下发，前端据此隐藏入口
+      upgradeArtifact: p5Flag('artifact'),
+      upgradeRelease: p5Flag('release'),
+      upgradeGateMode: p5GateMode(),
+      // P5b：设备侧能力开关
+      upgradeService: p5Flag('upgrade'),
+      upgradeDeviceTokens: p5Flag('device_tokens'),
+      upgradeRollback: p5Flag('rollback'),
+      upgradeRange: p5Flag('range'),
+      upgradeAutoPause: p5Flag('auto_pause')
+    },
+    auth: {
+      mode: req.authMode,
+      expiresAt: req.session?.absoluteExpiresAt || null,
+      idleExpiresAt: req.session?.idleExpiresAt || null
+    },
+    memberRoles
   };
 }
 
 app.get(
   '/api/session',
   route((req, res) => {
-    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE name = ?').run(
+    db.prepare('UPDATE systemUsers SET lastActiveAt = ? WHERE id = ?').run(
       new Date().toISOString(),
-      req.actorName
+      req.user.id
     );
+    res.setHeader('Cache-Control', 'no-store');
     res.json(sessionPayload(req));
   })
 );
@@ -7935,8 +11634,7 @@ app.post(
     const targetId = Number(teamId);
     if (!targetId || !Number.isFinite(targetId)) throw httpError(400, 'teamId 必填');
 
-    const userRow = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(req.actorName);
-    if (!userRow) throw httpError(404, '用户不存在');
+    const userRow = { id: req.user.id };
 
     const member = db
       .prepare('SELECT teamId FROM teamMembers WHERE userId = ? AND teamId = ?')
@@ -8021,326 +11719,301 @@ app.get(
   })
 );
 
-const BUILTIN_ROLE_ORDER = BUILTIN_ROLES.map((role) => role.key);
-
-function roleRowsWithMembers() {
-  const roles = db
-    .prepare("SELECT * FROM systemRoles ORDER BY CASE scope WHEN 'system' THEN 0 ELSE 1 END, id")
-    .all()
-    .map(roleView)
-    .sort((a, b) => {
-      const ai = BUILTIN_ROLE_ORDER.indexOf(a.key);
-      const bi = BUILTIN_ROLE_ORDER.indexOf(b.key);
-      if (ai !== -1 && bi !== -1) return ai - bi;
-      if (ai !== -1) return -1;
-      if (bi !== -1) return 1;
-      return a.id - b.id;
-    });
-  const users = db
-    .prepare(
-      `SELECT u.name, u.status, r.key AS roleKey
-       FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId`
-    )
-    .all();
-  return roles.map((role) => {
-    const members = users.filter((user) => user.roleKey === role.key);
-    return {
-      ...role,
-      members,
-      memberCount: members.length,
-      activeCount: members.filter((member) => member.status === 'active').length
-    };
-  });
-}
-
-function rbacPayload() {
+// ---------------- P1 审批引擎（approval-engine §11） ----------------
+function approvalCtx(req) {
   return {
-    permissionGroups: PERMISSION_GROUPS,
-    roles: roleRowsWithMembers(),
-    users: db
-      .prepare(
-        `SELECT u.*, r.key AS roleKey, r.label AS roleLabel, r.permissions AS rolePermissions
-         FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
-         ORDER BY u.id`
-      )
-      .all()
-      .map((row) => {
-        const extraPermissions = normalizePermissions(row.extraPermissions);
-        return {
-          id: row.id,
-          name: row.name,
-          employeeId: row.employeeId || '',
-          email: row.email || '',
-          roleId: row.roleId,
-          roleKey: row.roleKey,
-          roleLabel: row.roleLabel,
-          extraPermissions,
-          permissionKeys: mergePermissions(row.rolePermissions, extraPermissions),
-          status: row.status,
-          lastActiveAt: row.lastActiveAt,
-          inRoster: MEMBERS.some((member) => member.name === row.name)
-        };
-      }),
-    audit: db
-      .prepare('SELECT * FROM systemAuditLogs ORDER BY createdAt DESC, id DESC LIMIT 200')
-      .all()
+    actor: req.actor,
+    actorId: req.user?.id ?? null,
+    actorName: req.actorName,
+    actorType: 'user',
+    ip: req.ip,
+    requestId: req.auditContext?.requestId || ''
   };
 }
 
+/** 令牌不能做审批写动作（契约 §0 第 7 条） */
+function assertApprovalWrite(req) {
+  if (req.authMode === 'token') {
+    throw httpError(403, '令牌不能执行审批写动作，请由人工在页面处理', { code: 'TOKEN_NOT_ALLOWED' });
+  }
+}
+
+/** 各流程发起所需业务权限（B1，与旧 URL 的入口口径对齐） */
+const APPROVAL_CREATE_PERMISSIONS = {
+  requirementReview: ['requirement:create'],
+  projectChange: ['project:change'],
+  softwareRelease: ['software:review'],
+  taskAcceptance: ['project:task'],
+  projectInitiation: ['project:create'],
+  upgradePublish: ['software:release']
+};
+
+/**
+ * 创建审批的业务鉴权（B1）：flowKey↔bizType 白名单 + 发起权限 + 业务实体可见性。
+ * 越权与实体不可见分别返回 403 / 404，避免通过统一审批入口绕过旧业务入口。
+ */
+function assertApprovalCreateAllowed(req, body = {}) {
+  const flowKey = text(body.flowKey);
+  const flowEntry = FLOW_CATALOG[flowKey];
+  if (!flowEntry) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
+  const bizType = text(body.bizType) || flowEntry.bizType;
+  if (!allowedBizTypesOf(flowKey).includes(bizType)) {
+    throw httpError(400, `审批流「${flowEntry.label}」不能用于业务类型 ${bizType}`, {
+      code: 'APPROVAL_BIZ_MISMATCH'
+    });
+  }
+  const required = APPROVAL_CREATE_PERMISSIONS[flowKey] || [];
+  if (required.length && !required.some((permission) => can(req.actor, permission))) {
+    throw httpError(403, `角色「${req.actor.roleLabel}」没有发起该审批的权限`, { code: 'FORBIDDEN' });
+  }
+  const bizId = Number(body.bizId);
+  if (!Number.isInteger(bizId) || bizId <= 0) return;
+  if (bizType === 'requirement') {
+    assertRequirementVisible(req, bizId);
+  } else if (bizType === 'requirementChange') {
+    const row = db.prepare('SELECT requirementId FROM requirementChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '需求变更不存在', { code: 'NOT_FOUND' });
+    assertRequirementVisible(req, row.requirementId);
+  } else if (bizType === 'project') {
+    requireProjectVisible(req, bizId);
+  } else if (bizType === 'projectChange') {
+    const row = db.prepare('SELECT projectId FROM projectChanges WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '项目变更不存在', { code: 'NOT_FOUND' });
+    requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'taskAcceptance') {
+    const row = db
+      .prepare('SELECT t.projectId FROM taskAcceptances a LEFT JOIN tasks t ON t.id = a.taskId WHERE a.id = ?')
+      .get(bizId);
+    if (!row) throw httpError(404, '验收单不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  } else if (bizType === 'softwareVersion') {
+    const row = db.prepare('SELECT projectId FROM softwareVersions WHERE id = ?').get(bizId);
+    if (!row) throw httpError(404, '版本不存在', { code: 'NOT_FOUND' });
+    if (row.projectId) requireProjectVisible(req, row.projectId);
+  }
+}
+
+function idempotencyKeyOf(req) {
+  return text(req.get('Idempotency-Key') || req.get('idempotency-key'));
+}
+
+function canReadFlows(req) {
+  return ['system:flow', 'system:role', 'system:user'].some((permission) => can(req.actor, permission));
+}
+
 app.get(
-  '/api/system/rbac',
+  '/api/system/approval-flows',
   route((req, res) => {
-    if (!can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
-      throw httpError(403, `角色「${req.actor.roleLabel}」无法访问系统设置`);
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有查看审批流的权限`, { code: 'FORBIDDEN' });
     }
-    res.json({ ...rbacPayload(), actor: req.actor });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listFlows());
+  })
+);
+
+app.get(
+  '/api/system/approval-flows/:flowKey/candidates',
+  route((req, res) => {
+    assertPermission(req, 'system:flow');
+    res.json(previewCandidates({ ...req.query, flowKey: text(req.params.flowKey) }, approvalCtx(req)));
   })
 );
 
 app.post(
-  '/api/system/roles',
+  '/api/system/approval-flows/:flowKey/validate',
   route((req, res) => {
-    assertPermission(req, 'system:role');
-    const body = req.body || {};
-    const label = text(body.label);
-    if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const permissions = normalizeRolePermissions(body.permissions);
-    if (!permissions.length) throw httpError(400, '至少需要勾选一项权限');
-    const key = (() => {
-      const input = text(body.key);
-      if (!input) return `custom-${Date.now().toString(36)}`;
-      if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,40}$/.test(input)) {
-        throw httpError(400, '角色标识需为 2-41 位字母、数字、下划线或短横线，且以字母开头');
-      }
-      return input;
-    })();
-    if (db.prepare('SELECT id FROM systemRoles WHERE key = ?').get(key)) {
-      throw httpError(409, '该角色标识已存在');
-    }
-
-    const now = new Date().toISOString();
-    const dataScope = normalizeDataScope(body.dataScope);
-    const result = db
-      .prepare(
-        `INSERT INTO systemRoles (key, label, description, scope, dataScope, permissions, createdAt, updatedAt)
-         VALUES (?, ?, ?, 'custom', ?, ?, ?, ?)`
-      )
-      .run(key, label, text(body.description), dataScope, JSON.stringify(permissions), now, now);
-    const role = roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(result.lastInsertRowid));
-    audit(req.actor, 'create_role', role.label, `授予 ${permissions.length} 项权限，数据范围 ${dataScope}`);
-    res.status(201).json({ role, ...rbacPayload() });
+    assertPermission(req, 'system:flow');
+    res.json(validateFlowDraft(text(req.params.flowKey), req.body || {}));
   })
 );
 
-app.patch(
-  '/api/system/roles/:id',
+app.get(
+  '/api/system/approval-flows/:flowKey',
   route((req, res) => {
-    assertPermission(req, 'system:role');
-    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '角色不存在');
-    const body = req.body || {};
-
-    const label = body.label === undefined ? existing.label : text(body.label);
-    if (label.length < 2) throw httpError(400, '请填写角色名称');
-    const permissions =
-      body.permissions === undefined
-        ? normalizeRolePermissions(existing.permissions, existing)
-        : normalizeRolePermissions(body.permissions, existing);
-    if (!permissions.length) throw httpError(400, '角色至少需要保留一项权限');
-    const dataScope =
-      body.dataScope === undefined
-        ? normalizeDataScope(existing.dataScope)
-        : normalizeDataScope(body.dataScope, normalizeDataScope(existing.dataScope));
-
-    const memberCount = db
-      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
-      .get(existing.id).count;
-    if (existing.key === 'admin' && !permissions.includes('system:role')) {
-      throw httpError(409, '系统管理员必须保留「角色与权限设置」权限，否则无人可以继续配置');
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有查看审批流的权限`, { code: 'FORBIDDEN' });
     }
-    if (existing.key !== 'admin' && permissions.includes('system:role') && memberCount === 0) {
-      throw httpError(409, `「${label}」还没有成员，请先在用户管理中分配成员再开放系统设置权限`);
-    }
-
-    db.prepare(
-      'UPDATE systemRoles SET label = ?, description = ?, dataScope = ?, permissions = ?, updatedAt = ? WHERE id = ?'
-    ).run(
-      label,
-      body.description === undefined ? existing.description : text(body.description),
-      dataScope,
-      JSON.stringify(permissions),
-      new Date().toISOString(),
-      existing.id
-    );
-
-    const before = normalizePermissions(existing.permissions);
-    const added = permissions.filter((key) => !before.includes(key));
-    const removed = before.filter((key) => !permissions.includes(key));
-    const detail = [
-      added.length ? `新增 ${added.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-      removed.length ? `移除 ${removed.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-      normalizeDataScope(existing.dataScope) !== dataScope
-        ? `数据范围 ${normalizeDataScope(existing.dataScope)} → ${dataScope}`
-        : ''
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    audit(req.actor, 'update_role', label, detail || '更新角色名称或说明');
-    res.json({ role: roleView(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.id)), ...rbacPayload() });
+    res.json(getFlow(text(req.params.flowKey)));
   })
 );
 
-app.delete(
-  '/api/system/roles/:id',
+app.put(
+  '/api/system/approval-flows/:flowKey',
   route((req, res) => {
-    assertPermission(req, 'system:role');
-    const existing = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '角色不存在');
-    if (existing.scope === 'system') throw httpError(409, '内置角色不能删除，可以调整权限或另建自定义角色');
-    const memberCount = db
-      .prepare('SELECT COUNT(*) AS count FROM systemUsers WHERE roleId = ?')
-      .get(existing.id).count;
-    if (memberCount > 0) throw httpError(409, `「${existing.label}」下还有 ${memberCount} 位成员，请先重新分配`);
-    db.prepare('DELETE FROM systemRoles WHERE id = ?').run(existing.id);
-    audit(req.actor, 'delete_role', existing.label, '删除自定义角色');
-    res.json(rbacPayload());
+    assertPermission(req, 'system:flow');
+    res.json(saveFlow(text(req.params.flowKey), req.body || {}, approvalCtx(req)));
   })
 );
 
 app.post(
-  '/api/system/users',
+  '/api/system/approval-flows/:flowKey/reset',
   route((req, res) => {
-    assertPermission(req, 'system:user');
-    const body = req.body || {};
-    const name = text(body.name);
-    if (name.length < 2) throw httpError(400, '请填写成员姓名');
-    const role = db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
-    if (!role) throw httpError(400, '请选择角色');
-    if (db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(name)) {
-      throw httpError(409, `${name} 已有账号，请直接调整角色或状态`);
-    }
-    const now = new Date().toISOString();
-    const extraPermissions =
-      body.extraPermissions === undefined ? [] : normalizeUserExtraPermissions(body.extraPermissions);
-    const result = db
-      .prepare(
-        `INSERT INTO systemUsers (name, employeeId, email, roleId, extraPermissions, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`
-      )
-      .run(
-        name,
-        text(body.employeeId),
-        text(body.email),
-        role.id,
-        JSON.stringify(extraPermissions),
-        now,
-        now
-      );
-    audit(
-      req.actor,
-      'create_user',
-      name,
-      `分配角色「${role.label}」${extraPermissions.length ? ` · 附加 ${extraPermissions.length} 项权限` : ''}`
-    );
-    const created = db
-      .prepare('SELECT * FROM systemUsers WHERE id = ?')
-      .get(result.lastInsertRowid);
-    res.status(201).json({ user: { ...created, roleKey: role.key, roleLabel: role.label }, ...rbacPayload() });
+    assertPermission(req, 'system:flow');
+    res.json(resetFlow(text(req.params.flowKey), approvalCtx(req)));
   })
 );
 
-app.patch(
-  '/api/system/users/:id',
+app.post(
+  '/api/approvals',
   route((req, res) => {
-    assertPermission(req, 'system:user');
-    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '账号不存在');
-    if (existing.name === req.actorName) {
-      throw httpError(409, '不能调整当前登录账号的角色或状态，请让另一位管理员代为操作');
-    }
-
+    assertApprovalWrite(req);
     const body = req.body || {};
-    const role = body.roleId === undefined
-      ? db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(existing.roleId)
-      : db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(Number(body.roleId));
-    if (!role) throw httpError(400, '请选择角色');
-
-    const status = body.status === undefined ? existing.status : text(body.status);
-    if (!['active', 'disabled'].includes(status)) throw httpError(400, '账号状态只能是启用或停用');
-
-    const heldAdminRole = Boolean(
-      db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId)
+    assertApprovalCreateAllowed(req, body);
+    const result = createInstance(
+      { ...body, idempotencyKey: idempotencyKeyOf(req) || text(body.idempotencyKey) },
+      approvalCtx(req)
     );
-    const keepsAdminAccess = role.key === 'admin' && status === 'active';
-    if (heldAdminRole && !keepsAdminAccess && activeAdminCount(existing.id) === 0) {
-      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
-    }
+    res.status(result.replayed ? 200 : 201).json(result);
+  })
+);
 
-    const extraPermissions =
-      body.extraPermissions === undefined
-        ? normalizeUserExtraPermissions(existing.extraPermissions)
-        : normalizeUserExtraPermissions(body.extraPermissions);
+app.get(
+  '/api/approvals/inbox',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(inbox(req.actor, req.query));
+  })
+);
 
-    db.prepare(
-      'UPDATE systemUsers SET employeeId = ?, email = ?, roleId = ?, extraPermissions = ?, status = ?, updatedAt = ? WHERE id = ?'
-    ).run(
-      body.employeeId === undefined ? existing.employeeId : text(body.employeeId),
-      body.email === undefined ? existing.email : text(body.email),
-      role.id,
-      JSON.stringify(extraPermissions),
-      status,
-      new Date().toISOString(),
-      existing.id
-    );
+app.get(
+  '/api/approvals/by-business/:bizType/:bizId',
+  route((req, res) => {
+    res.json(byBusiness(text(req.params.bizType), Number(req.params.bizId), req.actor, req.query));
+  })
+);
 
-    const previousRole = db.prepare('SELECT label FROM systemRoles WHERE id = ?').get(existing.roleId)?.label || '';
-    const previousExtra = normalizePermissions(existing.extraPermissions);
-    const addedExtra = extraPermissions.filter((key) => !previousExtra.includes(key));
-    const removedExtra = previousExtra.filter((key) => !extraPermissions.includes(key));
-    audit(
-      req.actor,
-      'update_user',
-      existing.name,
-      [
-        previousRole && previousRole !== role.label ? `角色 ${previousRole} → ${role.label}` : `角色保持 ${role.label}`,
-        existing.status !== status ? `状态 ${existing.status === 'active' ? '启用' : '停用'} → ${status === 'active' ? '启用' : '停用'}` : '',
-        addedExtra.length ? `附加 ${addedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : '',
-        removedExtra.length ? `取消附加 ${removedExtra.map((key) => PERMISSION_META[key].label).join('、')}` : ''
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    );
-    res.json(rbacPayload());
+app.get(
+  '/api/approvals',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listInstances(req.query, req.actor));
+  })
+);
+
+app.get(
+  '/api/approvals/:id/events',
+  route((req, res) => {
+    res.json(getInstanceEvents(Number(req.params.id), req.actor));
+  })
+);
+
+app.get(
+  '/api/approvals/:id',
+  route((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getInstance(Number(req.params.id), req.actor));
+  })
+);
+
+const APPROVAL_ACTIONS = {
+  approve,
+  reject,
+  skip,
+  withdraw,
+  remind,
+  transfer,
+  cancel
+};
+
+for (const [action, handler] of Object.entries(APPROVAL_ACTIONS)) {
+  app.post(
+    `/api/approvals/:id/${action}`,
+    route((req, res) => {
+      if (action !== 'remind') assertApprovalWrite(req);
+      const body = { ...(req.body || {}), idempotencyKey: idempotencyKeyOf(req) || text(req.body?.idempotencyKey) };
+      res.json(handler(Number(req.params.id), body, approvalCtx(req)));
+    })
+  );
+}
+
+app.get(
+  '/api/approval-delegations',
+  route((req, res) => {
+    res.json(listDelegations(req.actor));
+  })
+);
+
+app.post(
+  '/api/approval-delegations',
+  route((req, res) => {
+    res.status(201).json(createDelegation(req.body || {}, approvalCtx(req)));
   })
 );
 
 app.delete(
-  '/api/system/users/:id',
+  '/api/approval-delegations/:id',
   route((req, res) => {
-    assertPermission(req, 'system:user');
-    const existing = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(req.params.id);
-    if (!existing) throw httpError(404, '账号不存在');
-    if (existing.name === req.actorName) throw httpError(409, '不能删除当前登录账号');
-    if (MEMBERS.some((member) => member.name === existing.name)) {
-      throw httpError(409, `${existing.name} 在成员花名册中，建议改为「停用」以保留流程留痕`);
-    }
-    if (db.prepare("SELECT id FROM systemRoles WHERE id = ? AND key = 'admin'").get(existing.roleId) && activeAdminCount(existing.id) === 0) {
-      throw httpError(409, '系统需要保留至少一位启用状态的系统管理员');
-    }
-    db.prepare('DELETE FROM systemUsers WHERE id = ?').run(existing.id);
-    audit(req.actor, 'delete_user', existing.name, '删除账号');
-    res.json(rbacPayload());
+    res.json(removeDelegation(Number(req.params.id), approvalCtx(req)));
   })
 );
 
-// ---------------- Approval flows ----------------
+// ---------------- 旧审批流配置门面（6.8：旧 URL 保持可用） ----------------
+const LEGACY_FLOW_KEY_MAP = {
+  requirementReview: 'requirement',
+  projectChange: 'projectChange',
+  softwareRelease: 'softwareRelease'
+};
+
+function legacyFlow(flow) {
+  return {
+    key: LEGACY_FLOW_KEY_MAP[flow.flowKey] || flow.flowKey,
+    flowKey: flow.flowKey,
+    label: flow.label,
+    version: flow.version,
+    description: flow.description || '',
+    modified: Boolean(flow.modified),
+    defaults: [],
+    steps: flow.steps.map((step) => ({
+      key: step.stepKey,
+      stepKey: step.stepKey,
+      label: step.label,
+      sequence: step.sequence,
+      duty: '',
+      focus: '',
+      candidateSource: step.candidateSource === 'projectOwner' ? 'projectOwner' : 'member',
+      requiredPermission: step.requiredPermission || '',
+      defaultReviewers: step.defaultReviewers || [],
+      skippable: Boolean(step.skippable),
+      active: step.active !== false,
+      nodeType: step.nodeType,
+      checklist: step.checklist || [],
+      evidence: step.evidence || { attachmentRequired: '', trial: 'none' },
+      running: step.running || 0,
+      candidates: []
+    }))
+  };
+}
+
+function legacyFlowsPayload() {
+  const payload = listFlows();
+  return {
+    flows: payload.flows.filter((flow) => LEGACY_FLOW_KEY_MAP[flow.flowKey]).map(legacyFlow),
+    members: payload.members,
+    permissionOptions: payload.permissionOptions
+  };
+}
+
+function legacyFlowView(flowKey) {
+  const payload = listFlows();
+  const flow = payload.flows.find((item) => item.flowKey === flowKey);
+  return flow ? legacyFlow(flow) : null;
+}
+
+function i18nFlowKey(input) {
+  const value = text(input);
+  if (FLOW_CATALOG[value]) return value;
+  const found = Object.entries(LEGACY_FLOW_KEY_MAP).find(([, alias]) => alias === value);
+  return found ? found[0] : value;
+}
+
 app.get(
   '/api/system/flows',
   route((req, res) => {
-    if (!can(req.actor, 'system:flow') && !can(req.actor, 'system:role') && !can(req.actor, 'system:user')) {
-      throw httpError(403, '角色「' + req.actor.roleLabel + '」没有「审批流设置」权限');
+    if (!canReadFlows(req)) {
+      throw httpError(403, `角色「${req.actor.roleLabel}」没有「审批流设置」权限`);
     }
-    res.json(flowsPayload());
+    res.json(legacyFlowsPayload());
   })
 );
 
@@ -8348,22 +12021,34 @@ app.patch(
   '/api/system/flows/:flowKey',
   route((req, res) => {
     assertPermission(req, 'system:flow');
-    const flowKey = text(req.params.flowKey);
-    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
+    const flowKey = i18nFlowKey(req.params.flowKey);
+    if (!FLOW_CATALOG[flowKey]) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
     const body = req.body || {};
-    if (!Array.isArray(body.steps)) throw httpError(400, '请提交完整的节点列表');
-    let result;
+    if (!Array.isArray(body.steps)) throw httpError(400, '请提交完整的节点列表', { code: 'APPROVAL_FLOW_INVALID' });
     try {
-      result = saveFlowSteps(flowKey, body.steps);
+      saveFlow(
+        flowKey,
+        {
+          steps: body.steps.map((step) => ({
+            stepKey: step.stepKey ?? step.key,
+            label: step.label,
+            nodeType: step.nodeType,
+            candidateSource: step.candidateSource === 'member' ? 'specified' : step.candidateSource,
+            defaultReviewers: step.defaultReviewers,
+            requiredPermission: step.requiredPermission,
+            skippable: step.skippable,
+            checklist: step.checklist,
+            evidence: step.evidence
+          }))
+        },
+        approvalCtx(req)
+      );
     } catch (error) {
-      if (error.status === 400) throw httpError(400, error.message);
-      if (error.status === 409) throw httpError(409, error.message);
+      if (error.code === 'APPROVAL_FLOW_INVALID') throw httpError(400, error.message, { code: error.code });
+      if (error.code === 'APPROVAL_STEP_IN_USE') throw httpError(409, error.message, { code: error.code });
       throw error;
     }
-    const before = result.previous.map((step) => `${step.sequence}.${step.label}`).join(' → ');
-    const after = flowView(flowKey).steps.map((step) => `${step.sequence}.${step.label}`).join(' → ');
-    audit(req.actor, 'update_flow', FLOW_META[flowKey].label, `${before} ⇒ ${after}`);
-    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+    res.json({ flow: legacyFlowView(flowKey), flows: legacyFlowsPayload().flows });
   })
 );
 
@@ -8371,13 +12056,70 @@ app.post(
   '/api/system/flows/:flowKey/reset',
   route((req, res) => {
     assertPermission(req, 'system:flow');
-    const flowKey = text(req.params.flowKey);
-    if (!FLOW_META[flowKey]) throw httpError(404, '审批流不存在');
-    resetFlowSteps(flowKey);
-    audit(req.actor, 'reset_flow', FLOW_META[flowKey].label, '恢复默认节点链路');
-    res.json({ flow: flowView(flowKey), flows: flowsPayload().flows });
+    const flowKey = i18nFlowKey(req.params.flowKey);
+    if (!FLOW_CATALOG[flowKey]) throw httpError(404, '审批流不存在', { code: 'APPROVAL_FLOW_NOT_FOUND' });
+    resetFlow(flowKey, approvalCtx(req));
+    res.json({ flow: legacyFlowView(flowKey), flows: legacyFlowsPayload().flows });
   })
 );
+
+// ---------------- 旧业务审批链 → 统一实例投影 ----------------
+const LEGACY_SYNC_ROUTES = [
+  [/^\/api\/requirements\/(\d+)\/review-flow$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/review-nodes\/\d+\/decision$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/withdraw$/, (m) => () => syncLegacyBusiness('requirement', Number(m[1]))],
+  [/^\/api\/requirements\/(\d+)\/change$/, (m) => () => syncRequirementChanges(Number(m[1]))],
+  [/^\/api\/requirements\/changes\/(\d+)\/nodes\/\d+\/decision$/, (m) => () => syncLegacyBusiness('requirementChange', Number(m[1]))],
+  [/^\/api\/requirements\/changes\/(\d+)\/withdraw$/, (m) => () => syncLegacyBusiness('requirementChange', Number(m[1]))],
+  [/^\/api\/projects\/(\d+)\/changes$/, (m) => () => syncProjectChanges(Number(m[1]))],
+  [/^\/api\/projects\/changes\/(\d+)\/(?:nodes\/\d+\/decision|withdraw)$/, (m) => () => syncLegacyBusiness('projectChange', Number(m[1]))],
+  [/^\/api\/software\/\d+\/versions\/(\d+)\/review-flow$/, (m) => () => syncLegacyBusiness('softwareVersion', Number(m[1]))],
+  [/^\/api\/software\/reviews\/(\d+)\/nodes\/\d+\/decision$/, (m) => () => syncSoftwareReview(Number(m[1]))],
+  [/^\/api\/tasks\/(\d+)\/apply-complete$/, (m) => () => syncLatestAcceptance(Number(m[1]))],
+  [/^\/api\/acceptances\/(\d+)\/decision$/, (m) => () => syncLegacyBusiness('taskAcceptance', Number(m[1]))]
+];
+
+/** 旧业务接口写完后，把旧表链路投影到统一实例（灰度期双读，P2 再切主写） */
+function legacyApprovalBridge(req, res, next) {
+  // 回滚开关：PMS_APPROVAL_ENGINE=legacy 时停止投影，旧链路完全独立运行
+  if ((process.env.PMS_APPROVAL_ENGINE || 'unified') === 'legacy') return next();
+  if (req.method !== 'POST') return next();
+  const pathname = req.originalUrl.split('?')[0];
+  let job = null;
+  for (const [pattern, factory] of LEGACY_SYNC_ROUTES) {
+    const matched = pattern.exec(pathname);
+    if (!matched) continue;
+    job = factory(matched);
+    break;
+  }
+  if (!job) return next();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    try {
+      job();
+    } catch (error) {
+      // 投影失败不能静默：落审计留痕，供启动对账与人工排查（I2）
+      console.error('[approval] 旧链路投影失败：', error);
+      try {
+        db.prepare(
+          'INSERT INTO systemAuditLogs (actor, action, target, detail, createdAt) VALUES (?, ?, ?, ?, ?)'
+        ).run(
+          'system',
+          'approval.projection_failed',
+          pathname,
+          String(error?.message || error).slice(0, 500),
+          new Date().toISOString()
+        );
+      } catch {
+        /* 审计也失败时只保留控制台日志 */
+      }
+    }
+  });
+  next();
+}
+
+// ---------------- P1 系统管理 36 接口 ----------------
+app.use(systemAdminRouter);
 
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
@@ -8396,9 +12138,18 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || (String(error.message).includes('UNIQUE constraint') ? 409 : 500);
   if (status >= 500) console.error(error);
-  res.status(status).json({
+  if (error.headers && typeof error.headers === 'object') {
+    for (const [name, value] of Object.entries(error.headers)) res.setHeader(name, value);
+  }
+  const payload = {
     message: status >= 500 ? '服务暂时不可用，请稍后重试' : error.message
-  });
+  };
+  // P1 接口带 code；未知异常统一 INTERNAL_ERROR，旧接口保持只有 message 的兼容行为
+  const code = error.code || (status >= 500 ? 'INTERNAL_ERROR' : undefined);
+  if (code) payload.code = code;
+  if (error.field) payload.field = error.field;
+  if (error.details) payload.details = error.details;
+  res.status(status).json(payload);
 });
 
 /**
@@ -8449,6 +12200,28 @@ repairDuplicateReportApplications();
 backfillProjectBaselines();
 startSnapshotScheduler();
 startAlertScheduler();
+startSessionCleanup();
+startApprovalScheduler();
+startNotificationOutboxScheduler();
+startWeeklyScheduler();
+startP5RetentionScheduler();
+startIssueSlaScheduler();
+ensureServiceToken();
+// 启动即生成/加载审计签名密钥，保证 MCP 客户端启动时能读到同一密钥
+auditSecret();
+// P2.5：临时工作区启动对账 + 定时清理（开关关闭时只打日志，不建目录）
+startWorkspaceScheduler();
+
+if (p5Flag('upgrade')) {
+  const deviceSweepTimer = setInterval(() => {
+    try {
+      sweepOfflineDevices();
+    } catch (error) {
+      console.error('[upgrade] 设备离线扫描失败：', error?.message || error);
+    }
+  }, 5 * 60 * 1000);
+  deviceSweepTimer.unref?.();
+}
 
 app.listen(PORT, () => {
   console.log(`PMS API running at http://localhost:${PORT}`);

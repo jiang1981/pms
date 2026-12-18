@@ -413,7 +413,8 @@ export function Modal({
   subtitle,
   children,
   footer,
-  width = 640
+  width = 640,
+  dismissible = true
 }: {
   open: boolean;
   onClose: () => void;
@@ -422,21 +423,35 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** B3：一次性明文等场景禁止遮罩/Esc 关闭 */
+  dismissible?: boolean;
 }) {
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && !dismissible) return;
         if (!next) onClose();
       }}
     >
-      <DialogContent style={{ maxWidth: width }}>
+      <DialogContent
+        style={{ maxWidth: width }}
+        onEscapeKeyDown={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (!dismissible) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <div>
             <DialogTitle>{title}</DialogTitle>
             {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
           </div>
-          <DialogCloseButton className="-mt-[2px]" />
+          {dismissible ? <DialogCloseButton className="-mt-[2px]" /> : null}
         </DialogHeader>
         <DialogBody>{children}</DialogBody>
         {footer && <DialogFooter>{footer}</DialogFooter>}
@@ -452,7 +467,10 @@ export function ConfirmDialog({
   title,
   description,
   confirmText = '确认删除',
-  loading = false
+  loading = false,
+  tone = 'danger',
+  confirmDisabled = false,
+  children
 }: {
   open: boolean;
   onClose: () => void;
@@ -461,6 +479,10 @@ export function ConfirmDialog({
   description: string;
   confirmText?: string;
   loading?: boolean;
+  /** 非破坏性操作使用 primary；默认保持原有 danger 观感 */
+  tone?: 'danger' | 'primary';
+  confirmDisabled?: boolean;
+  children?: ReactNode;
 }) {
   return (
     <Modal
@@ -473,7 +495,11 @@ export function ConfirmDialog({
           <Button variant="ghost" onClick={onClose} disabled={loading}>
             取消
           </Button>
-          <Button variant="danger" onClick={onConfirm} disabled={loading}>
+          <Button
+            variant={tone === 'danger' ? 'danger' : 'primary'}
+            onClick={onConfirm}
+            disabled={loading || confirmDisabled}
+          >
             {loading ? <Loader2 size={15} className="spin" /> : null}
             {confirmText}
           </Button>
@@ -486,6 +512,7 @@ export function ConfirmDialog({
         </span>
         <p>{description}</p>
       </div>
+      {children ? <div className="mt-[14px]">{children}</div> : null}
     </Modal>
   );
 }
@@ -550,13 +577,27 @@ export function LoadingBlock({ label = '正在加载数据…' }: { label?: stri
   );
 }
 
+function localizedError(message: string): string {
+  const value = String(message || '').trim();
+  if (!value) return '加载失败，请稍后重试';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(value)) {
+    return '网络异常，请检查网络连接后重试';
+  }
+  if (/timeout|timed out/i.test(value)) return '请求超时，请稍后重试';
+  if (/401|unauthorized|未登录/i.test(value)) return '登录已过期，请重新登录';
+  if (/403|forbidden/i.test(value)) return '没有访问权限，请联系管理员';
+  if (/404|not found/i.test(value)) return '数据不存在或已被删除';
+  if (/\b5\d\d\b|internal server error/i.test(value)) return '服务暂时不可用，请稍后重试';
+  return value;
+}
+
 export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="error-block">
       <AlertTriangle size={22} />
       <div>
         <strong>数据加载失败</strong>
-        <p>{message}</p>
+        <p>{localizedError(message)}</p>
       </div>
       {onRetry && (
         <button className="btn btn-secondary btn-sm" onClick={onRetry}>

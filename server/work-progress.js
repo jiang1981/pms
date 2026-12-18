@@ -1,4 +1,4 @@
-import { db } from './db.js';
+import { configEntries, db } from './db.js';
 import { toDateStr } from './date.js';
 import { leafTasks } from './domain.js';
 import { pvEvFor } from './earned-value.js';
@@ -43,7 +43,29 @@ export const DEFAULT_CONFIG = {
   // 阶段四：IM 通道
   imWebhookUrl: '',
   imWebhookType: 'generic',
-  imTimeoutMs: 3000
+  imTimeoutMs: 3000,
+  imWebhookSecret: '',
+  // P1.5：Issue SLA / 证据 / 自动关闭（PUT /api/config 可调）
+  issueSlaP0ResponseMinutes: 30,
+  issueSlaP0ResolveMinutes: 240,
+  issueSlaP1ResponseMinutes: 120,
+  issueSlaP1ResolveMinutes: 1440,
+  issueSlaP2ResponseMinutes: 480,
+  issueSlaP2ResolveMinutes: 4320,
+  issueSlaP3ResponseMinutes: 1440,
+  issueSlaP3ResolveMinutes: 3780,
+  issueSlaP0Calendar: 'workday',
+  issueSlaWorkStartHour: 9,
+  issueSlaWorkEndHour: 18,
+  issueSlaAtRiskPercent: 80,
+  issueSlaEscalateDeptDays: 1,
+  issueSlaEscalateAdminDays: 2,
+  issueSlaAutoCloseWorkdays: 3,
+  issueSlaReopenWindowDays: 30,
+  issueEvidenceMaxBytes: 20971520,
+  issueEvidenceMaxCount: 10,
+  issueEvidenceTotalBytes: 104857600,
+  issueEvidenceAllowArchive: 0
 };
 
 export const MEASURE_METHODS = {
@@ -55,15 +77,9 @@ export const MEASURE_METHODS = {
 };
 
 export function configMap() {
-  const rows = db.prepare('SELECT key, value FROM appConfig').all();
   const result = { ...DEFAULT_CONFIG };
-  for (const row of rows) {
-    try {
-      result[row.key] = JSON.parse(row.value);
-    } catch {
-      result[row.key] = row.value;
-    }
-  }
+  // 优先复用请求级配置快照，避免逐项目整表读取 appConfig
+  for (const [key, value] of configEntries()) result[key] = value;
   return result;
 }
 
@@ -557,6 +573,7 @@ export function decideAcceptance(id, { result, reason = '', reviewer }) {
   if (acceptance.result !== 'pending') {
     const error = new Error('该验收已处理');
     error.status = 409;
+    error.code = 'ACCEPTANCE_ALREADY_DECIDED';
     throw error;
   }
   if (!['approved', 'returned'].includes(result)) {

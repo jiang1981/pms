@@ -14,7 +14,11 @@ export type ProjectStatus = 'planning' | 'in_progress' | 'on_hold' | 'aborted' |
 export type ProjectSubState = 'startup_confirming' | 'change_reviewing' | 'running';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type IssueType = 'risk' | 'bug' | 'blocker' | 'dependency';
-export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'verified' | 'closed' | 'reopened';
+export type IssueSlaStatus = 'ok' | 'at_risk' | 'breached' | 'paused' | 'not_applicable';
+export type IssueCloseReason = 'fixed' | 'duplicate' | 'wontfix' | 'invalid';
+export type IssueEvidenceKind = 'screenshot' | 'log' | 'report' | 'other';
+export type IssueAction = 'start' | 'resolve' | 'verify' | 'close' | 'reopen';
 export type SoftwareStatus = 'pending' | 'trial' | 'published' | 'retired';
 export type SoftwareVersionStatus =
   | 'pending'
@@ -32,6 +36,21 @@ export interface Member {
   color: string;
   /** 账号（姓名拼音全拼），与 systemUsers.employeeId 对应 */
   employeeId?: string;
+  /** P0b：主部门，用于创建项目时按部门收敛负责人候选 */
+  departmentId?: number | null;
+  departmentName?: string | null;
+}
+
+/** `/api/members` 返回的成员目录行（R-S7：单一类型来源） */
+export interface MemberDirectoryRow {
+  id: number;
+  name: string;
+  employeeId?: string | null;
+  email?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  roleKey?: string;
+  roleLabel?: string;
 }
 
 export interface Health {
@@ -151,7 +170,18 @@ export interface IssueEvent {
   id: number;
   issueId: number;
   actor: string;
-  action: 'create' | 'status' | 'resolution' | 'owner' | 'update';
+  action:
+    | 'create'
+    | 'status'
+    | 'resolution'
+    | 'owner'
+    | 'update'
+    | 'verify'
+    | 'close'
+    | 'reopen'
+    | 'verifier'
+    | 'evidence'
+    | 'sla_remind';
   field: string | null;
   fromValue: string | null;
   toValue: string | null;
@@ -382,6 +412,7 @@ export interface Task {
   isCritical?: boolean;
   source?: 'plan' | 'ad_hoc';
   acceptanceStatus?: AcceptanceStatus;
+  milestoneId?: number | null;
   checklist?: TaskChecklistItem[];
   dependencies?: TaskDependency[];
   workAssignees?: TaskWorkAssignee[];
@@ -466,6 +497,206 @@ export interface Project {
     late: number;
     pending: boolean;
   } | null;
+}
+
+/* ---------------- 项目列表 P1（增量类型，不改动 Project） ---------------- */
+
+export type ProjectListSort =
+  | 'attention'
+  | 'updatedAt'
+  | 'createdAt'
+  | 'dueDate'
+  | 'progress'
+  | 'name'
+  | 'owner'
+  | 'priority';
+
+export type ProjectMineView = 'owner' | 'involved' | 'approvals' | 'risk';
+
+export interface ProjectListQuery {
+  page?: number;
+  size?: number;
+  view?: 'summary';
+  status?: string;
+  owner?: string;
+  priority?: string;
+  health?: string;
+  q?: string;
+  mine?: ProjectMineView | '1' | '';
+  archived?: '0' | '1' | 'all';
+  sort?: ProjectListSort;
+  order?: 'asc' | 'desc';
+  /** P0b：部门筛选；非 all 数据范围只能传本部门 */
+  departmentId?: number;
+}
+
+export interface ProjectCapabilities {
+  edit: boolean;
+  changeOwner: boolean;
+  changePriority: boolean;
+  archive: boolean;
+  unarchive: boolean;
+}
+
+export interface ProjectHealthSummary {
+  score: number | null;
+  level: 'green' | 'yellow' | 'red';
+  key: string;
+  label: string;
+  tone: Tone;
+  lifecycle: boolean;
+  notesMissing: boolean;
+  pendingChange: {
+    level: string;
+    retained: string;
+    since: string;
+    workdays: number;
+    message: string;
+  } | null;
+}
+
+export interface ProjectPendingAction {
+  type: 'change' | 'startup';
+  label: string;
+  since: string;
+  link: string;
+}
+
+export interface ProjectActiveChange {
+  id: number;
+  code: string;
+  status: ChangeStatus;
+  applicant: string;
+  createdAt: string;
+  itemCount: number;
+  currentNode: { roleLabel: string; waitingDays: number } | null;
+}
+
+export interface ProjectListItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  goal: string;
+  requirementId: number | null;
+  owner: string;
+  status: ProjectStatus;
+  subState: ProjectSubState | null;
+  subStateLabel: string;
+  subStateTone: Tone;
+  changeReviewing: boolean;
+  priority: Priority;
+  startDate: string | null;
+  endDate: string | null;
+  progress: number;
+  selfProgress: number;
+  confirmedProgress: number;
+  expectedProgress: number;
+  health: ProjectHealthSummary;
+  taskStats: TaskStats;
+  daysLeft: number | null;
+  myRole: string | null;
+  mergedCount: number;
+  /** P0b：项目归属部门 */
+  departmentId: number | null;
+  departmentName: string | null;
+  activeChange: ProjectActiveChange | null;
+  pendingForMe: ProjectPendingAction | null;
+  riskReasons: string[];
+  dailyCoverage: {
+    date: string;
+    expected: number;
+    submitted: number;
+    missing: number;
+    missingNames: string[];
+    late: number;
+    pending: boolean;
+  } | null;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  capabilities: ProjectCapabilities;
+  /** P2e：列表/看板项统一携带同一 ProjectSummary */
+  summary?: ProjectSummaryView;
+}
+
+export interface ProjectListCounts {
+  all: number;
+  planning: number;
+  in_progress: number;
+  on_hold: number;
+  aborted: number;
+  completed: number;
+}
+
+export interface ProjectListResponse {
+  items: ProjectListItem[];
+  projects: ProjectListItem[];
+  page: number;
+  size: number;
+  total: number;
+  counts: ProjectListCounts;
+  /** P0b：当前会话的数据范围；canViewAll 仅 all 档位为 true */
+  dataScope?: DataScope;
+  canViewAll: boolean;
+  query: ProjectListQuery & { mine?: string; q?: string; status?: string; priority?: string; health?: string };
+}
+
+export interface ProjectBoardGroup {
+  key: ProjectStatus;
+  label: string;
+  count: number;
+  hasMore: boolean;
+  items: ProjectListItem[];
+}
+
+export interface ProjectBoardResponse {
+  groups: ProjectBoardGroup[];
+  totals: ProjectListCounts;
+  dataScope?: DataScope;
+  canViewAll: boolean;
+  query: ProjectListQuery & { groupBy: 'status'; limit: number };
+}
+
+export interface ProjectQuickCreateInput {
+  name: string;
+  owner?: string;
+  priority?: Priority;
+  description?: string;
+  goal?: string;
+  template?: 'standard' | 'blank';
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+export interface ProjectQuickCreateResponse {
+  project: ProjectListItem;
+  createdTasks: number;
+  redirect: string;
+}
+
+export interface ProjectBulkItem {
+  id: number;
+  projectCode: string | null;
+  name: string | null;
+  changed: boolean;
+}
+
+export interface ProjectBulkFailure {
+  id: number;
+  projectCode: string | null;
+  name: string | null;
+  errorCode: string;
+  message: string;
+}
+
+export interface ProjectBulkResponse {
+  action: 'set_owner' | 'set_priority' | 'archive' | 'unarchive';
+  requested: number;
+  changed: number;
+  unchanged: number;
+  succeeded: ProjectBulkItem[];
+  failed: ProjectBulkFailure[];
 }
 
 export interface LaunchCheck {
@@ -555,6 +786,34 @@ export interface Checkin {
   projectId?: number;
 }
 
+export interface IssueEvidence {
+  id: number;
+  issueId: number;
+  kind: IssueEvidenceKind;
+  kindLabel: string;
+  fileName: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  note: string;
+  uploadedBy: string;
+  createdAt: string;
+  status: 'active' | 'deleted';
+  url: string;
+}
+
+export interface IssueSlaView {
+  status: IssueSlaStatus;
+  label: string;
+  calendar: 'workday' | '24x7';
+  responseDueAt: string | null;
+  resolveDueAt: string | null;
+  firstResponseAt: string | null;
+  responseRemainingMinutes: number | null;
+  resolveRemainingMinutes: number | null;
+}
+
 export interface Issue {
   id: number;
   code: string;
@@ -580,6 +839,31 @@ export interface Issue {
   statusMeta: { label: string; tone: Tone };
   isOverdue: boolean;
   daysLeft: number | null;
+  requirementId?: number | null;
+  taskId?: number | null;
+  softwareVersionId?: number | null;
+  links?: IssueLinkSummary;
+  /** P1.5 闭环字段 */
+  verifier: string;
+  verifierId: number | null;
+  verifierMember?: Member | null;
+  verifiedAt: string | null;
+  verifiedBy: string;
+  closedAt: string | null;
+  closedBy: string;
+  closeReason: IssueCloseReason | '';
+  reopenedAt: string | null;
+  reopenedBy: string;
+  reopenReason: string;
+  reopenCount: number;
+  responseDueAt: string | null;
+  resolveDueAt: string | null;
+  firstResponseAt: string | null;
+  slaStatus: IssueSlaStatus;
+  slaLabel: string;
+  sla: IssueSlaView;
+  evidenceCount: number;
+  departmentId?: number | null;
 }
 
 export interface IssueCounts {
@@ -587,11 +871,19 @@ export interface IssueCounts {
   open: number;
   in_progress: number;
   resolved: number;
+  verified: number;
   closed: number;
+  reopened: number;
   active: number;
+  pendingVerify: number;
+  verifiedPendingClose: number;
   critical: number;
+  p0p1: number;
   overdue: number;
+  breached: number;
   resolvedThisWeek: number;
+  verifiedThisWeek: number;
+  closedThisWeek: number;
 }
 
 export interface TrialField {
@@ -717,6 +1009,26 @@ export interface SoftwareVersion {
   reviews?: SoftwareReview[];
   review?: SoftwareReview | null;
   activeNode?: ReviewNode | null;
+  /** P5a：版本制品摘要（artifactCount/signedCount/sizeBytes/artifactMissing） */
+  artifacts?: {
+    artifactCount: number;
+    signedCount: number;
+    sizeBytes: number;
+    artifactMissing: boolean;
+  } | null;
+  /** P5a：版本发布摘要；PMS_P5_RELEASE 关闭时为 null */
+  releases?: {
+    releaseCount: number;
+    releaseCounts: Record<string, number>;
+    latestRelease: {
+      id: number;
+      code: string;
+      status: string;
+      statusLabel: string;
+      rolloutPercent: number;
+      channel: string;
+    } | null;
+  } | null;
 }
 
 export interface ControlSoftware {
@@ -864,6 +1176,14 @@ export interface DailyReport {
   completedCount: number;
   averageProgress: number;
   late: boolean;
+  /** P3：提交时冻结的部门快照 */
+  department?: NamedRef | null;
+  departmentId?: number | null;
+  departmentNameSnapshot?: string;
+  submittedSnapshot?: Record<string, unknown>;
+  lateFlag?: number;
+  makeupForPeriod?: string;
+  makeup?: DailyMakeupHint | null;
 }
 
 export interface TaskAcceptance {
@@ -1610,6 +1930,286 @@ export interface PendingRequirementChange {
   requirementTitle: string;
 }
 
+export type MilestoneStatus = 'planned' | 'in_progress' | 'achieved' | 'missed' | 'cancelled';
+export type MilestoneConfidence = 'high' | 'medium' | 'low';
+export type CheckpointResult = 'on_track' | 'at_risk' | 'achieved' | 'missed';
+
+export interface MilestoneCheckpoint {
+  id: number;
+  milestoneId: number;
+  projectId: number;
+  checkDate: string;
+  result: CheckpointResult;
+  confidence: MilestoneConfidence;
+  progressSnapshot: number;
+  note: string;
+  actions: string;
+  actor: string;
+  actorId: number | null;
+  source: string;
+  createdAt: string;
+}
+
+export interface ProjectMilestone {
+  id: number;
+  projectId: number;
+  name: string;
+  description: string;
+  status: MilestoneStatus;
+  source: 'derived' | 'manual';
+  derivedTaskId: number | null;
+  dueDate: string | null;
+  baselineDate: string | null;
+  actualDate: string | null;
+  owner: string;
+  weight: number;
+  confidence: MilestoneConfidence;
+  sortOrder: number;
+  progress: number;
+  leafCount: number;
+  acceptedCount: number;
+  leafTasks: {
+    id: number;
+    title: string;
+    status: string;
+    assignee: string;
+    confirmedProgress: number;
+    dueDate: string | null;
+  }[];
+  lastCheckpoint: Pick<MilestoneCheckpoint, 'checkDate' | 'result' | 'confidence' | 'actor' | 'note'> | null;
+  checkinDue: string;
+  nextAction: string;
+  note: string;
+  achievedAt: string | null;
+  achievedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MilestoneListPayload {
+  items: ProjectMilestone[];
+  summary: {
+    total: number;
+    achieved: number;
+    missed: number;
+    dueSoon: number;
+    nextDueDate: string | null;
+    nextName: string | null;
+  };
+}
+
+export interface ProjectStatusUpdate {
+  id: number;
+  projectId: number;
+  periodStart: string;
+  periodEnd: string;
+  state: 'on_track' | 'at_risk' | 'off_track';
+  summary: string;
+  risks: string;
+  nextSteps: string;
+  healthSource: string;
+  narrativeState: string;
+  actor: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StatusUpdateSummary {
+  latestState: ProjectStatusUpdate['state'] | null;
+  latestSummary: string;
+  updatedAt: string | null;
+  due: boolean;
+  overdue: boolean;
+  periodStart: string;
+  periodEnd: string;
+  expectedAt: string;
+  options?: { key: 'previous' | 'current'; label: string; periodStart: string; periodEnd: string }[];
+  latest: {
+    state: ProjectStatusUpdate['state'];
+    summary: string;
+    periodStart: string;
+    updatedAt: string;
+  } | null;
+}
+
+export interface ProjectStatusUpdatePayload {
+  item: ProjectStatusUpdate | null;
+  window: { periodStart: string; periodEnd: string; expectedAt: string; overdueAt: string; due: boolean; overdue: boolean };
+  summary: StatusUpdateSummary;
+}
+
+export interface ProjectSummaryView {
+  id: number;
+  code: string;
+  name: string;
+  owner: string;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  archivedAt?: string | null;
+  status: string;
+  statusLabel: string;
+  subState?: string | null;
+  subStateLabel?: string;
+  priority?: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  daysLeft?: number | null;
+  progress: { confirmed: number; self: number; expected: number | null };
+  health?: { tone: string; label: string; score?: number } | null;
+  taskStats?: { total: number; done: number; overdue: number };
+  milestoneStats?: {
+    total: number;
+    achieved: number;
+    missed: number;
+    dueSoon: number;
+    nextDueDate?: string | null;
+    nextName?: string | null;
+  };
+  issueStats?: {
+    open: number;
+    active?: number;
+    blocking: number;
+    overdue: number;
+    breached?: number;
+    p0p1: number;
+    pendingVerify?: number;
+    verified?: number;
+  };
+  acceptance?: { pending: number; returned: number };
+  checkin?: {
+    status: 'done' | 'due' | 'overdue' | 'not_required';
+    periodStart?: string;
+    periodEnd?: string;
+    due?: string;
+    lastAt?: string | null;
+    lastBy?: string | null;
+    revision?: number;
+    conclusion?: string | null;
+  };
+  statusUpdate?: StatusUpdateSummary;
+  verdict?: { tone: string; label: string; title: string; detail: string };
+  nextActions?: { key: string; label: string; href: string; tone: string }[];
+  capabilities?: Record<string, boolean>;
+  actions?: { action: string; label: string; enabled: boolean; reason?: string; mode: string }[];
+  version?: number;
+}
+
+export interface DepartmentBoardCard {
+  id: number;
+  code: string;
+  name: string;
+  departmentId: number | null;
+  departmentName: string | null;
+  owner: string;
+  status: string;
+  statusLabel: string;
+  subState?: string | null;
+  progress: { confirmed: number; self: number; expected: number };
+  health: { score: number; level: 'green' | 'yellow' | 'red' | 'neutral'; label: string };
+  milestone: { total: number; achieved: number; nextDueDate?: string | null; nextName?: string | null };
+  checkin: { status: string; statusLabel: string; lastAt?: string | null; lastBy?: string | null; due?: string | null };
+  issue: { open: number; p0p1: number; overdue: number; blocking: number };
+  statusUpdate: { state: string | null; summary: string; updatedAt: string | null; due: boolean; overdue: boolean };
+  nextAction: { key: string; label: string; href?: string; tone?: string } | null;
+  daysLeft: number | null;
+  endDate: string | null;
+  updatedAt: string;
+  version: number;
+  summary: ProjectSummaryView;
+}
+
+export interface ManagementCheckin {
+  id: number;
+  projectId: number;
+  periodStart: string;
+  periodEnd: string;
+  revision: number;
+  conclusion: 'on_track' | 'at_risk' | 'off_track';
+  conclusionLabel: string;
+  risks: string;
+  actions: string;
+  nextSteps: string;
+  note: string;
+  progressSnapshot: { confirmed?: number; self?: number; expected?: number; taskDone?: number; taskTotal?: number };
+  healthSnapshot: { score?: number; level?: string; reasons?: string[] };
+  milestoneSnapshot: { total?: number; achieved?: number; missed?: number };
+  issueSnapshot: { open?: number; blocking?: number; overdue?: number };
+  checkinBy: string;
+  createdAt: string;
+}
+
+export interface DepartmentBoardResponse {
+  department: { id: number; name: string; parentId: number | null; manager: string | null; status: string };
+  scope: { dataScope: string; departmentIds: number[]; includeSub: boolean; canViewAll: boolean; note: string };
+  period: { start: string; end: string; cycle: string; checkinDue: string; overdue: boolean; active: boolean };
+  metrics: {
+    projects: { total: number; planning: number; in_progress: number; on_hold: number; completed: number; aborted: number; active: number };
+    onTimeRate: number | null;
+    risk: { red: number; yellow: number; top: { id: number; code: string; name: string; level: string; score: number }[] };
+    progress: { weighted: number | null; buckets: number[] };
+    milestones: { achieved: number; missed: number; rate: number | null; dueSoon: number };
+    checkins: { coverage: number | null; done: number; due: number; overdue: number; total: number; periodStart: string; periodEnd: string; checkinDue: string; status?: string };
+    issues: {
+      open: number;
+      active: number;
+      p0p1: number;
+      overdue: number;
+      breached: number;
+      pendingVerify: number;
+      verified: number;
+      blocking: number;
+    };
+    acceptance: { pending: number; projects: number };
+    statusUpdate: { coverage: number | null; done: number };
+    tasks: { overdue: number; blocked: number };
+    generatedAt: string;
+    /** 时间窗：current=当前双周（不过滤），30/60/90/custom 影响里程碑/Issue/验收 */
+    window?: { key: string; from: string; to: string; applied: boolean };
+    freshness: string | null;
+    basis?: 'filtered' | 'all';
+    filtered?: boolean;
+  };
+  lanes: { key: string; label: string; count: number; hasMore: boolean; items: DepartmentBoardCard[] }[];
+  query: Record<string, unknown>;
+  capabilities: { recordCheckin: boolean; export: boolean };
+  generatedAt: string;
+}
+
+export interface BoardProjectDrill {
+  project: {
+    id: number;
+    code: string;
+    name: string;
+    owner: string;
+    status: string;
+    subState?: string | null;
+    progress: { confirmed: number; self: number; expected: number | null };
+    daysLeft: number | null;
+    version: number;
+    summary: ProjectSummaryView;
+  };
+  health: {
+    score?: number;
+    level: string;
+    label?: string;
+    reasons: Array<string | { code?: string; label?: string; message?: string; count?: number; href?: string }>;
+    dimensions?: { key: string; label: string; score: number }[];
+  };
+  evm: { bac: number; ac: number; pv: number; ev: number; spi: number | null; cpi: number | null; eac: number; forecastFinishDate?: string } | null;
+  issues: { counts: Record<string, number>; recent: { id: number; code: string; title: string; severity: string; status: string }[] };
+  milestones: { summary: ProjectSummaryView['milestoneStats']; items: ProjectMilestone[] };
+  checkins: { status: string; due: string; recent: ManagementCheckin[] };
+  statusUpdate: StatusUpdateSummary;
+  links: {
+    requirements: { id: number; code: string; title: string }[];
+    versions: { id: number; version: string; status: string }[];
+    issues: { count: number };
+  };
+  currentSnapshot: Record<string, unknown> & { snapshotVersion?: string; snapshotRevision?: number };
+  capabilities: { recordCheckin: boolean; openProject: boolean };
+}
+
 export interface ProjectDetailData {
   project: Project;
   checkins: Checkin[];
@@ -1624,10 +2224,134 @@ export interface ProjectDetailData {
   pendingRequirementChanges: PendingRequirementChange[];
   pendingAcceptances: TaskAcceptance[];
   startup: ProjectStartupState;
+  /** P2a：详情头 + 概览骨架，服务端统一装配 */
+  summary?: ProjectSummaryView;
+  capabilities?: Record<string, boolean>;
+  nextActions?: ProjectSummaryView['nextActions'];
+  actions?: ProjectSummaryView['actions'];
+  version?: number;
 }
 
-export interface PermissionMeta {
-  key: string;
+/** P2 架构验收：任务页签独立接口（详情默认不再下发任务树） */
+export interface ProjectTasksPayload {
+  projectId: number;
+  items: Task[];
+  tasks: Task[];
+  count: number;
+  taskStats: TaskStats;
+  rollup: {
+    bac: number;
+    ac: number;
+    remaining: number;
+    confirmedProgress: number;
+    selfProgress: number;
+  };
+  isLocked: boolean;
+  structureLocked: boolean;
+}
+
+/** P2e 概览页签：结论 + 下一步 + 今日待办 + 最近动态 */
+export interface ProjectOverviewPayload {
+  project: ProjectSummaryView | Project;
+  summary: ProjectSummaryView;
+  verdict?: ProjectSummaryView['verdict'];
+  nextActions: ProjectSummaryView['nextActions'];
+  capabilities: Record<string, boolean>;
+  today: {
+    acceptances: { id: number; taskId: number; taskTitle: string; applicant: string; appliedAt: string }[];
+    myTasks: { id: number; title: string; dueDate?: string | null; progress: number; status: TaskStatus }[];
+    startup: ProjectStartupState | null;
+  };
+  recentActivity: {
+    id: number;
+    type: string;
+    actor: string;
+    actorType?: string;
+    createdAt: string;
+    payload?: Record<string, unknown>;
+  }[];
+}
+
+/** P2e 交付页签：验收收件箱 + 文档 + 版本 */
+export interface ProjectDeliveryPayload {
+  project: { id: number; code: string; name: string; status: string; owner: string };
+  acceptance: {
+    pending: (TaskAcceptance & { taskTitle: string; assignee?: string; daysWaiting?: number })[];
+    returned: (TaskAcceptance & { taskTitle: string; assignee?: string; daysWaiting?: number })[];
+    counts: { pending: number; returned: number; approved: number };
+    capabilities: { decide: boolean; bulk: boolean };
+  };
+  documents: ProjectDocument[];
+  manualDocCount: number;
+  versions: RequirementStageVersion[];
+  capabilities: {
+    uploadDocument: boolean;
+    registerVersion: boolean;
+    approveVersion: boolean;
+  };
+}
+
+/** P2e 动态页签：统一事件流 + 日报二级视图 */
+export interface ProjectActivityEvent {
+  id: number;
+  type: string;
+  group: string;
+  groupLabel: string;
+  typeLabel: string;
+  actor: string;
+  actorType: string;
+  at: string;
+  summary: string;
+  target: { type: string; id?: number | null; link: string };
+  backfilled: boolean;
+}
+
+export interface ProjectActivityDay {
+  date: string;
+  people: string[];
+  itemCount: number;
+  entries: {
+    id: number;
+    author: string;
+    submittedAt?: string | null;
+    summary: string;
+    completed: string;
+    blockers: string;
+    nextPlan: string;
+    totalHours: number;
+    items: {
+      taskId: number;
+      taskTitle: string;
+      hours: number;
+      remainingAfter?: number | null;
+      progressBefore?: number | null;
+      progressAfter?: number | null;
+      entryStatus?: string;
+      note?: string;
+    }[];
+  }[];
+}
+
+export interface ProjectActivityPayload {
+  view: 'all' | 'daily';
+  project: ProjectSummaryView;
+  summary: ProjectSummaryView;
+  items: ProjectActivityEvent[];
+  total: number;
+  page: number;
+  size: number;
+  truncated: boolean;
+  filters: {
+    types: string[];
+    typeOptions: { key: string; label: string }[];
+    range: number;
+    person: string;
+  };
+  people: { name: string; count: number }[];
+  days: ProjectActivityDay[];
+}
+
+export interface PermissionMeta {  key: string;
   label: string;
   hint: string;
   group: string;
@@ -1641,7 +2365,8 @@ export interface PermissionGroup {
   permissions: PermissionMeta[];
 }
 
-export type DataScope = 'all' | 'owned' | 'involved' | 'self';
+/** 五档数据范围：all / department / owned / involved / self（P0b 起前端与服务端一致） */
+export type DataScope = 'all' | 'department' | 'owned' | 'involved' | 'self';
 
 export interface Actor {
   name: string;
@@ -1650,7 +2375,9 @@ export interface Actor {
   roleLabel: string;
   dataScope: DataScope;
   permissions: string[];
-  accountStatus: 'active' | 'disabled' | 'unassigned';
+  departmentId: number | null;
+  departmentName: string | null;
+  accountStatus: 'active' | 'disabled' | 'unassigned' | 'service';
 }
 
 export interface AccountOption {
@@ -1664,8 +2391,52 @@ export interface SessionProfile {
   employeeId: string;
   email: string;
   roleLabel: string;
+  /** P0b 后为真实主部门；P0a 先返回 null */
+  departmentId?: number | null;
+  departmentName?: string | null;
   createdAt: string;
   lastActiveAt: string;
+}
+
+/** 服务端下发的菜单节点；path 为空表示纯分组 */
+export interface MenuNode {
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey?: string;
+  sortOrder?: number;
+  permissionKeys: string[];
+  permissionMode?: 'any' | 'all';
+  children: MenuNode[];
+}
+
+/** 会话用户：登录接口与 /api/auth/me 的返回结构 */
+export interface AuthUser {
+  id: number;
+  name: string;
+  username: string;
+  roleKey: string;
+  roleLabel: string;
+  dataScope: DataScope;
+  permissions: string[];
+  departmentId: number | null;
+  departmentName: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface AuthSessionInfo {
+  expiresAt: string | null;
+  idleExpiresAt: string | null;
+  csrfToken?: string;
+}
+
+export interface LoginResult {
+  user: AuthUser;
+  session: AuthSessionInfo;
+  menus: MenuNode[];
+  workspace: Workspace;
 }
 
 export interface WorkspaceTeam {
@@ -1694,11 +2465,16 @@ export interface SessionInbox {
 
 export interface SessionData {
   actor: Actor;
+  user: AuthUser;
   profile: SessionProfile | null;
   workspace: Workspace;
   permissionGroups: PermissionGroup[];
   permissions: string[];
-  accounts: AccountOption[];
+  menus: MenuNode[];
+  features?: Record<string, boolean>;
+  auth: { mode: 'session' | 'header' | null; expiresAt: string | null; idleExpiresAt: string | null };
+  /** 花名册角色目录：只用于展示成员角色标签，不含账号状态 */
+  memberRoles: { name: string; roleLabel: string }[];
 }
 
 export interface RoleView {
@@ -2494,3 +3270,705 @@ export interface NotifyChannelStatus {
 }
 
 
+
+/* ------------------------------------------------------------------ */
+/* P1 系统管理（契约 pms-p1-system-contract）                          */
+/* ------------------------------------------------------------------ */
+
+/** P1 五档数据范围 */
+export type DataScopeV2 = 'all' | 'departmentAndSub' | 'department' | 'project' | 'self';
+
+export interface DataScopeOption {
+  key: DataScopeV2;
+  label: string;
+  hint: string;
+}
+
+export interface TokenScopeOption {
+  key: string;
+  label: string;
+  hint: string;
+}
+
+export interface SystemUserRowV2 {
+  id: number;
+  name: string;
+  username: string;
+  employeeId: string;
+  email: string;
+  roleId: number;
+  roleKey: string;
+  roleLabel: string;
+  departmentId: number | null;
+  departmentName: string | null;
+  status: 'active' | 'disabled' | 'service';
+  dataScope: DataScopeV2;
+  extraPermissions: string[];
+  permissionKeys: string[];
+  /** 服务端按全量启用账号计算的最后管理员标记 */
+  lastAdmin: boolean;
+  isService: boolean;
+  mustChangePassword: boolean;
+  lastActiveAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  offboardedAt: string | null;
+  offboardedBy: string;
+  offboardReason: string;
+  inRoster: boolean;
+}
+
+export interface UserImpact {
+  ownedProjects: { id: number; code: string; name: string; status: string }[];
+  openTasks: number;
+  pendingApprovals: number;
+  managedDepartments: { id: number; name: string }[];
+  ownedIssues: number;
+  projectMemberships: number;
+  tokens: number;
+  sessions: number;
+}
+
+export interface AuditRowV2 {
+  id: number;
+  actor: string;
+  actorId: number | null;
+  actorType: string;
+  action: string;
+  target: string;
+  entityType: string;
+  entityId: string;
+  detail: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  ip: string;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface UserDetailPayload {
+  user: SystemUserRowV2;
+  impact: UserImpact;
+  blocking: boolean;
+  audit: AuditRowV2[];
+}
+
+export interface DepartmentOption {
+  id: number;
+  name: string;
+  parentId?: number | null;
+  managerId?: number | null;
+  managerName?: string | null;
+}
+
+export interface MenuRow {
+  id: number;
+  key: string;
+  parentKey: string | null;
+  label: string;
+  path: string | null;
+  icon: string | null;
+  groupKey: string;
+  type: 'group' | 'page' | 'action';
+  permissionKeys: string[];
+  permissionMode: 'any' | 'all';
+  sortOrder: number;
+  visible: boolean;
+  status: 'active' | 'disabled';
+  roleIds: number[];
+  roleKeys: string[];
+  roleLabels: string[];
+  bindingHint: string;
+  createdAt: string;
+  updatedAt: string;
+  children?: MenuRow[];
+}
+
+export interface MenuPayload {
+  items: MenuRow[];
+  tree: MenuRow[];
+  /** L6：服务端下发的图标白名单 */
+  iconOptions?: string[];
+}
+
+export interface TokenRow {
+  id: number;
+  name: string;
+  tokenPrefix: string;
+  userId: number;
+  userName: string;
+  kind: string;
+  scopes: string[];
+  status: 'active' | 'expired' | 'revoked';
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedBy: string;
+  revokeReason: string;
+  lastUsedAt: string | null;
+  rotatedFrom: number | null;
+  createdAt: string;
+}
+
+export interface TokenIssuePayload {
+  ok: boolean;
+  id: number;
+  token: { id: number; name: string; tokenPrefix: string; scopes: string[]; expiresAt: string };
+  plaintext: string;
+  warning: string;
+  note?: string;
+}
+
+export interface ApprovalFlowStepV2 {
+  stepKey: string;
+  label: string;
+  sequence: number;
+  nodeType: 'approval' | 'notify';
+  candidateSource:
+    | 'role'
+    | 'permission'
+    | 'projectMember'
+    | 'departmentManager'
+    | 'projectOwner'
+    | 'initiator'
+    | 'specified';
+  candidateRoleKeys: string[];
+  candidatePermissions: string[];
+  candidateProjectRoles: string[];
+  defaultReviewers: string[];
+  requiredPermission: string;
+  approvalMode: 'any';
+  skippable: boolean;
+  checklist: string[];
+  evidence: FlowEvidence;
+  timeoutHours: number;
+  remindIntervalHours: number;
+  maxRemind: number;
+  active: boolean;
+  running?: number;
+}
+
+export interface ApprovalFlowV2 {
+  flowKey: string;
+  label: string;
+  description: string;
+  bizType: string;
+  version: number;
+  enabled: boolean;
+  maxSteps: number;
+  allowSelfApprove: boolean;
+  allowSkip: boolean;
+  modified: boolean;
+  updatedAt: string;
+  steps: ApprovalFlowStepV2[];
+}
+
+export interface ApprovalFlowsPayload {
+  flows: ApprovalFlowV2[];
+  permissionOptions: { key: string; label: string }[];
+  members: { name: string; role: string }[];
+}
+
+export interface LegacyMirrorResult {
+  status: 'mirrored' | 'skipped' | 'no-legacy';
+  reason?: string;
+}
+
+/* ---------- P2d 可追溯链路 ---------- */
+
+export type EntityType =
+  | 'requirement'
+  | 'project'
+  | 'task'
+  | 'issue'
+  | 'version'
+  | 'milestone'
+  | 'software'
+  | 'approval';
+
+export interface EntityRef {
+  type: EntityType;
+  id: number;
+  code?: string | null;
+  title: string;
+  status?: string | null;
+  href: string;
+  projectId?: number | null;
+}
+
+export interface EntityLinkItem extends EntityRef {
+  relation: string;
+  direction: 'in' | 'out';
+  meta: Record<string, unknown>;
+}
+
+export interface EntityLinkGroups {
+  type: EntityType;
+  count: number;
+}
+
+export interface EntityLinksPayload {
+  root: EntityRef;
+  links: EntityLinkItem[];
+  groups: EntityLinkGroups[];
+  total: number;
+  page: number;
+  size: number;
+  truncated: boolean;
+  permissions: { canLink: boolean; canUnlink: boolean };
+  generatedAt: string;
+}
+
+export interface EntityGraphPayload {
+  root: EntityRef;
+  nodes: (EntityRef & { depth: number })[];
+  edges: { from: string; to: string; relation: string }[];
+  truncated: boolean;
+  limits: { maxNodes: number; maxEdges: number };
+}
+
+export interface ProjectRequirementItem {
+  requirementId: number;
+  code: string;
+  title: string;
+  status: string;
+  isPrimary: boolean;
+  proposer: string;
+  expectedDate: string | null;
+  linkedBy: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface ProjectRequirementsPayload {
+  items: ProjectRequirementItem[];
+  primaryRequirementId: number | null;
+  legacy: { requirementId: number | null; mergedRequirementIds: number[]; inSync: boolean };
+  permissions: { canLink: boolean; canUnlink: boolean };
+}
+
+/** Issue 关联摘要随详情/列表一起返回 */
+export interface IssueLinkSummary {
+  requirement: { id: number; code: string; title: string; status: string } | null;
+  task: { id: number; title: string; status: string; projectId: number | null } | null;
+  version: { id: number; version: string; status: string } | null;
+}
+
+/* ---------------- P3 周报与部门日报 ---------------- */
+
+export interface NamedRef {
+  id: number;
+  name: string;
+}
+
+/** 日报补交提示：提交后按该期周报状态返回可执行文案（契约 §3.4） */
+export interface DailyMakeupHint {
+  isMakeup: boolean;
+  periodKey: string;
+  weeklyReportId: number | null;
+  weeklyStatus: 'missing' | WeeklyReportStatus;
+  hint: string;
+  href: string;
+}
+
+export interface DailyReportsPayload {
+  scope: 'mine' | 'review' | 'department';
+  department: NamedRef | null;
+  canViewDept: boolean;
+  reports: DailyReport[];
+  currentDayReport: DailyReport | null;
+  canViewAll: boolean;
+  coverage: DailyCoverageSummary;
+  counts: { all: number; draft: number; submitted: number; today: number };
+}
+
+export interface DepartmentDailyPerson {
+  userId: number;
+  name: string;
+  departmentId: number;
+  expectedDays: number;
+  submitted: number;
+  late: number;
+  missing: number;
+  lastSubmittedAt: string | null;
+}
+
+export interface DepartmentDailySummary {
+  department: NamedRef;
+  from: string;
+  to: string;
+  people: DepartmentDailyPerson[];
+  summary: {
+    people: number;
+    expectedDays: number;
+    submitted: number;
+    late: number;
+    missing: number;
+    coverage: number;
+  };
+}
+
+export type WeeklyReportStatus = 'draft' | 'pending_confirm' | 'confirmed' | 'locked';
+
+export type WeeklySection =
+  | 'completed'
+  | 'delayed'
+  | 'blocked'
+  | 'acceptance'
+  | 'issues'
+  | 'milestones'
+  | 'risks'
+  | 'carryOver';
+
+export type WeeklySourceType =
+  | 'task'
+  | 'acceptance'
+  | 'issue'
+  | 'milestone'
+  | 'dailyReport'
+  | 'checkin'
+  | 'statusUpdate'
+  | 'health'
+  | 'manual';
+
+export interface WeeklyConfirmProgress {
+  total: number;
+  confirmed: number;
+  objected: number;
+  pending: number;
+}
+
+export interface WeeklyStatsSnapshot {
+  empty?: boolean;
+  progress?: { confirmed?: number; self?: number; expected?: number };
+  tasks?: { done?: number; total?: number };
+  acceptance?: { pending?: number };
+  issues?: { open?: number; p0p1?: number };
+  milestones?: { achieved?: number; total?: number };
+  [key: string]: unknown;
+}
+
+export interface WeeklyNarrativeMeta {
+  source: 'auto_prefill' | 'human';
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface WeeklyReportListItem {
+  id: number;
+  projectId: number;
+  departmentId: number | null;
+  department: NamedRef | null;
+  projectCode: string;
+  projectName: string;
+  projectOwner: string;
+  periodType: 'weekly' | 'biweekly';
+  periodKey: string;
+  periodStart: string;
+  periodEnd: string;
+  revision: number;
+  isCurrent: boolean;
+  status: WeeklyReportStatus;
+  summary: string;
+  nextPlan: string;
+  risksNarrative: string;
+  narrativeMeta: Record<string, WeeklyNarrativeMeta>;
+  statsSnapshot: WeeklyStatsSnapshot;
+  generateDueAt: string | null;
+  confirmDeadlineAt: string | null;
+  generatedAt: string | null;
+  generatedBy: string;
+  publishedAt: string | null;
+  confirmedAt: string | null;
+  lockedAt: string | null;
+  reopenedAt: string | null;
+  reopenReason: string;
+  createdAt: string;
+  updatedAt: string;
+  confirmProgress: WeeklyConfirmProgress;
+  objections: number;
+  overdue: boolean;
+}
+
+export interface WeeklyReportItem {
+  id: number;
+  section: WeeklySection;
+  title: string;
+  detail: string;
+  owner: string;
+  status: string;
+  occurredAt: string | null;
+  link: { type: WeeklySourceType; id: string; label: string } | null;
+  snapshot: Record<string, unknown>;
+}
+
+export interface WeeklyConfirmation {
+  userId: number;
+  userName: string;
+  role: 'task_assignee' | 'project_owner' | 'fallback' | string;
+  status: 'pending' | 'confirmed' | 'objected';
+  confirmedAt: string | null;
+  objectionId: number | null;
+  note: string;
+}
+
+export interface WeeklyObjection {
+  id: number;
+  reportId: number;
+  revision: number;
+  itemId: number | null;
+  raisedBy: string;
+  raisedById: number | null;
+  reason: string;
+  status: 'open' | 'resolved' | 'rejected';
+  resolvedBy: string;
+  resolution: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface WeeklyCapabilities {
+  canEditNarrative: boolean;
+  canPublish: boolean;
+  canRegenerate: boolean;
+  canLock: boolean;
+  canReopen: boolean;
+  canConfirm: boolean;
+  canObject: boolean;
+  canExport: boolean;
+}
+
+export interface WeeklyVersion {
+  id: number;
+  revision: number;
+  status: WeeklyReportStatus;
+  isCurrent: boolean;
+  createdAt: string;
+  lockedAt: string | null;
+}
+
+export interface WeeklyReportDetailPayload {
+  report: WeeklyReportListItem & {
+    openObjections: number;
+    allConfirmed: boolean;
+  };
+  items: WeeklyReportItem[];
+  confirmations: WeeklyConfirmation[];
+  objections: WeeklyObjection[];
+  capabilities: WeeklyCapabilities;
+  versions: WeeklyVersion[];
+  links: {
+    project: { id: number; code: string; name: string };
+    dailyReports: number;
+    milestones: number;
+  };
+}
+
+export interface WeeklyReportsPayload {
+  items: WeeklyReportListItem[];
+  page: number;
+  size: number;
+  total: number;
+  summary?: {
+    total: number;
+    pending: number;
+    overdue: number;
+    objected: number;
+  };
+}
+
+export interface WeeklyPendingConfirmation {
+  id: number;
+  projectId: number;
+  projectCode: string;
+  projectName: string;
+  periodKey: string;
+  status: WeeklyReportStatus;
+  confirmStatus: 'pending' | 'objected';
+  deadline: string | null;
+  overdue: boolean;
+  remainingConfirmers: number;
+  objections: number;
+  href: string;
+}
+
+export interface WeeklyPendingPayload {
+  items: WeeklyPendingConfirmation[];
+  summary: { pending: number; overdue: number; objected: number };
+}
+
+export interface ProjectReportPeriod {
+  periodKey: string;
+  periodStart: string;
+  periodEnd: string;
+  generateDueAt: string;
+  confirmDeadlineAt: string;
+  isCurrent: boolean;
+  closed: boolean;
+}
+
+export interface ProjectReportPeriodsPayload {
+  periods: ProjectReportPeriod[];
+  switches: { weekly: boolean; deptDaily: boolean; scheduler: boolean };
+}
+
+/* ---------------- P4 我的工作（契约 §3–§6） ---------------- */
+
+export type WorkItemQuadrant = 'q1_do' | 'q2_schedule' | 'q3_quick' | 'q4_later';
+export type WorkItemSourceKey =
+  | 'task'
+  | 'approval'
+  | 'acceptance'
+  | 'issue'
+  | 'weekly'
+  | 'milestone'
+  | 'dept_checkin'
+  | 'alert'
+  | 'daily';
+export type WorkItemLifecycle = 'active' | 'snoozed' | 'done';
+
+export interface WorkItemStateView {
+  snoozedUntil: string | null;
+  doneAt: string | null;
+  note: string;
+  state: WorkItemLifecycle;
+  updatedAt: string | null;
+}
+
+export interface WorkItemProject {
+  id: number;
+  code: string;
+  name: string;
+  health: 'green' | 'yellow' | 'red' | string;
+}
+
+export interface WorkItem {
+  key: string;
+  source: WorkItemSourceKey;
+  sourceId: string;
+  sources: WorkItemSourceKey[];
+  typeLabel: string;
+  title: string;
+  subtitle: string;
+  project: WorkItemProject | null;
+  owner: string;
+  actorRole: string;
+  dueAt: string | null;
+  overdueDays: number;
+  waitingDays: number;
+  priority: string | null;
+  severity: string | null;
+  importance: number;
+  urgency: number;
+  score: number;
+  quadrant: WorkItemQuadrant;
+  autoQuadrant: WorkItemQuadrant;
+  quadrantSource: 'auto' | 'manual';
+  rank: number | null;
+  reasons: string[];
+  actions: string[];
+  href: string;
+  sourceVersion: string;
+  state: WorkItemStateView;
+  reappeared?: boolean;
+  member?: { id: number; name: string };
+  meta: Record<string, unknown>;
+  updatedAt: string | null;
+}
+
+export interface WorkItemCounts {
+  total: number;
+  q1: number;
+  q2: number;
+  q3: number;
+  q4: number;
+  overdue: number;
+  dueToday: number;
+  snoozed: number;
+  doneToday: number;
+  unreadNotifications: number;
+  bySource: Record<string, number>;
+}
+
+export interface WorkItemSourceStatus {
+  key: WorkItemSourceKey;
+  label: string;
+  count: number;
+  status: 'ok' | 'error' | 'disabled';
+  error: string | null;
+}
+
+export interface WorkbenchScope {
+  key: 'self' | 'team' | 'department';
+  label: string;
+  readOnly: boolean;
+}
+
+export interface WorkbenchQuadrant {
+  key: WorkItemQuadrant;
+  label: string;
+  count: number;
+  items: WorkItem[];
+}
+
+export interface WorkbenchPayload {
+  scope: WorkbenchScope;
+  counts: WorkItemCounts;
+  sources: WorkItemSourceStatus[];
+  generatedAt: string;
+  quadrants?: WorkbenchQuadrant[];
+  items?: WorkItem[];
+}
+
+export interface WorkItemCountsPayload {
+  scope: WorkbenchScope;
+  counts: WorkItemCounts;
+  generatedAt: string;
+}
+
+export interface WorkItemListPayload {
+  items: WorkItem[];
+  page: number;
+  size: number;
+  total: number;
+  state: WorkItemLifecycle;
+  counts: WorkItemCounts;
+}
+
+export interface WorkItemHistoryItem {
+  key: string;
+  source: WorkItemSourceKey;
+  sourceId: string;
+  sources: WorkItemSourceKey[];
+  typeLabel: string;
+  title: string;
+  subtitle: string;
+  project: WorkItemProject | null;
+  dueAt: string | null;
+  href: string;
+  note: string;
+  state: WorkItemStateView;
+  doneAt: string | null;
+  snoozedUntil: string | null;
+  updatedAt: string | null;
+}
+
+export interface WorkItemHistoryPayload {
+  state: 'done' | 'snoozed';
+  items: WorkItemHistoryItem[];
+  page: number;
+  size: number;
+  total: number;
+  retentionDays: number;
+}
+
+export interface WorkItemActionResult {
+  key: string;
+  state: WorkItemStateView;
+}
+
+export interface WorkItemBatchResult {
+  action: 'snooze' | 'move' | 'restore' | 'done';
+  total: number;
+  succeeded: string[];
+  failed: { key: string; code: string; message: string }[];
+}

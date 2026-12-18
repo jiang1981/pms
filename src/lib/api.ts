@@ -1,4 +1,3 @@
-import { getIdentity } from './identity';
 import type {
   Alert,
   AlertRunResult,
@@ -10,17 +9,30 @@ import type {
   FlowView,
   FlowNodeType,
   Issue,
+  IssueAction,
+  IssueCloseReason,
   IssueCounts,
   IssueEvent,
+  IssueEvidence,
+  IssueEvidenceKind,
   IssueNote,
   IssueNoteReply,
+  IssueSlaView,
+  IssueStatus,
   LaunchCheck,
   NotifyChannelResult,
   OverviewData,
   DataScope,
   DailyCoverage,
   DailyCoverageSummary,
+  DailyMakeupHint,
   DailyReport,
+  DailyReportsPayload,
+  DepartmentDailySummary,
+  ProjectReportPeriodsPayload,
+  WeeklyPendingPayload,
+  WeeklyReportDetailPayload,
+  WeeklyReportsPayload,
   DailyReportDetailSection,
   DailyReportDraft,
   DailyReportEvidence,
@@ -30,11 +42,29 @@ import type {
   EarnedValue,
   MeasureMethod,
   Project,
+  ProjectBulkResponse,
   ProjectCockpitData,
   ProjectDailyReportDay,
   ProjectDetailData,
+  ProjectTasksPayload,
+  ProjectOverviewPayload,
+  ProjectDeliveryPayload,
+  ProjectActivityPayload,
+  ProjectMilestone,
+  MilestoneCheckpoint,
+  MilestoneListPayload,
+  ProjectStatusUpdatePayload,
+  ProjectStatusUpdate,
   ProjectDocument,
+  ProjectListQuery,
+  ProjectListResponse,
+  ProjectBoardResponse,
+  DepartmentBoardResponse,
+  BoardProjectDrill,
+  ManagementCheckin,
   ProjectMetrics,
+  ProjectQuickCreateInput,
+  ProjectQuickCreateResponse,
   ProjectSnapshot,
   ProjectStartupState,
   ProjectStatus,
@@ -58,6 +88,11 @@ import type {
   RoleView,
   SessionData,
   SessionInbox,
+  AuthUser,
+  AuthSessionInfo,
+  LoginResult,
+  MenuNode,
+  MemberDirectoryRow,
   SoftwareCounts,
   Task,
   TeamCockpitData,
@@ -72,34 +107,168 @@ import type {
   DataQualityData,
   ChangesRisksData,
   RetrospectiveData,
-  NotifyChannelStatus
+  NotifyChannelStatus,
+  WorkbenchPayload,
+  WorkItemBatchResult,
+  WorkItemCounts,
+  WorkItemCountsPayload,
+  WorkItemHistoryPayload,
+  WorkItemLifecycle,
+  WorkItemListPayload,
+  WorkItemQuadrant,
+  WorkItemSourceStatus,
+  WorkItemStateView
 } from './types';
+import type {
+  ApprovalFlowV2,
+  ApprovalFlowsPayload,
+  AuditRowV2,
+  DataScopeOption,
+  DepartmentOption,
+  EntityGraphPayload,
+  EntityLinksPayload,
+  EntityType,
+  LegacyMirrorResult,
+  MenuPayload,
+  MenuRow,
+  PermissionGroup,
+  ProjectRequirementsPayload,
+  SystemUserRowV2,
+  TokenIssuePayload,
+  TokenRow,
+  TokenScopeOption,
+  UserDetailPayload,
+  UserImpact
+} from './types';
+import type {
+  ArtifactsPayload,
+  CoveragePayload,
+  DeviceDetailPayload,
+  DeviceGroup,
+  DeviceListPayload,
+  P5Artifact,
+  ReleaseDetailPayload,
+  ReleaseListPayload,
+  UpgradeDevice,
+  UpgradeRelease
+} from './upgrade-types';
 
 export class ApiError extends Error {
   status: number;
+  /** P1 接口错误码；旧接口可能为空 */
+  code?: string;
+  field?: string;
+  details?: unknown;
+  /** 423/429 等限流响应的剩余等待秒数 */
+  retryAfter?: number;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    payload?: { code?: string; field?: string; details?: unknown } | null,
+    retryAfter?: number
+  ) {
     super(message);
     this.status = status;
+    this.code = payload?.code;
+    this.field = payload?.field;
+    this.details = payload?.details;
+    this.retryAfter = retryAfter;
   }
 }
 
-async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const identity = getIdentity();
+/** 读取非 HttpOnly 的 CSRF Cookie，写请求需要回填到 x-pms-csrf */
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const value = part.trim();
+    if (value.startsWith(prefix)) return decodeURIComponent(value.slice(prefix.length));
+  }
+  return '';
+}
+
+/** 当前会话的 CSRF 令牌（来自 /api/auth/me 或会话响应），Cookie 缺失时兜底 */
+let csrfToken = '';
+/** single-flight：并发 403 只补发一次 /auth/me，避免多标签互相覆盖令牌（R-I1） */
+let csrfInFlight: Promise<string> | null = null;
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token || '';
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = '';
+  csrfInFlight = null;
+}
+
+async function refreshCsrf(): Promise<string> {
+  if (csrfInFlight) return csrfInFlight;
+  const attempt = (async () => {
+    try {
+      const response = await fetch('/api/auth/me', { credentials: 'include' });
+      if (!response.ok) return '';
+      const payload = await response.json().catch(() => null);
+      const token = String(payload?.session?.csrfToken || readCookie('pms_csrf') || '');
+      if (token) csrfToken = token;
+      return token;
+    } catch {
+      return '';
+    }
+  })();
+  csrfInFlight = attempt;
+  try {
+    return await attempt;
+  } finally {
+    if (csrfInFlight === attempt) csrfInFlight = null;
+  }
+}
+
+const AUTH_PATHS = ['/api/auth/login', '/api/auth/me', '/api/auth/logout', '/api/auth/change-password'];
+
+async function request<T>(url: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {})
+  };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = readCookie('pms_csrf') || csrfToken;
+    if (csrf) headers['x-pms-csrf'] = csrf;
+  }
+
   const response = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(identity ? { 'x-pms-user': encodeURIComponent(identity) } : {}),
-      ...(options.headers || {})
-    }
+    credentials: 'include',
+    headers
   });
 
   const contentType = response.headers.get('content-type') || '';
   const payload = contentType.includes('application/json') ? await response.json() : null;
 
   if (!response.ok) {
-    throw new ApiError(payload?.message || '请求失败，请稍后重试', response.status);
+    const retryAfterHeader = Number(response.headers.get('retry-after') || payload?.details?.retryAfter);
+    const error = new ApiError(
+      payload?.message || '请求失败，请稍后重试',
+      response.status,
+      payload,
+      Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader : undefined
+    );
+
+    // 会话失效：登录/鉴权接口自身除外，其余接口统一派发事件由 SessionProvider 跳登录
+    if (response.status === 401 && !AUTH_PATHS.includes(url.split('?')[0])) {
+      window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+    }
+    // CSRF 已过期：先向 /api/auth/me 换取新令牌（服务端同时续期 Cookie），拿到后才重试一次
+    if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry && method !== 'GET') {
+      const token = await refreshCsrf();
+      if (!token) {
+        // 刷新失败统一交给会话层跳登录（R-I2），避免停在"已登录"假象里反复失败
+        window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+        throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
+      }
+      return request<T>(url, options, false);
+    }
+    throw error;
   }
   return payload as T;
 }
@@ -109,6 +278,62 @@ function json(method: string, body?: unknown): RequestInit {
     method,
     body: body === undefined ? undefined : JSON.stringify(body)
   };
+}
+
+/** 导出类接口：同源 Cookie 鉴权，按 Content-Disposition 落盘 */
+async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const response = await fetch(url, { credentials: 'include' });
+  if (!response.ok) {
+    const payload = response.headers.get('content-type')?.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null;
+    throw new ApiError(payload?.message || '导出失败，请稍后重试', response.status, payload);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const matched = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  const filename = matched ? decodeURIComponent(matched[1].trim()) : fallbackName;
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(href);
+}
+
+/** multipart 上传：沿用 Cookie + CSRF，不设置 Content-Type，交给浏览器生成 boundary。 */
+async function uploadRequest<T>(url: string, form: FormData, allowRetry = true): Promise<T> {
+  const csrf = readCookie('pms_csrf') || csrfToken;
+  const response = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: csrf ? { 'x-pms-csrf': csrf } : {},
+    body: form
+  });
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json') ? await response.json().catch(() => null) : null;
+  if (!response.ok) {
+    const error = new ApiError(payload?.message || '上传失败，请稍后重试', response.status, payload);
+    if (response.status === 401) window.dispatchEvent(new CustomEvent('pms:unauthorized'));
+    if (response.status === 403 && error.code === 'CSRF_FAILED' && allowRetry) {
+      const token = await refreshCsrf();
+      if (!token) throw new ApiError('安全令牌已失效，请重新登录', 401, { code: 'SESSION_EXPIRED' });
+      return uploadRequest<T>(url, form, false);
+    }
+    throw error;
+  }
+  return payload as T;
+}
+
+function queryOf(params: Record<string, string | number | undefined | null>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : '';
 }
 
 export interface RequirementInput {
@@ -182,6 +407,8 @@ export interface TaskInput {
   deliverableUrl?: string;
   isCritical?: boolean;
   source?: 'plan' | 'ad_hoc';
+  blocked?: boolean;
+  blocker?: string;
   checklist?: TaskChecklistInput[];
   dependsOn?: number[];
 }
@@ -370,6 +597,52 @@ export interface AccountInput {
   status?: 'active' | 'disabled';
 }
 
+/** P1 用户创建/编辑入参（system-admin §S1–S9） */
+export interface SystemUserInput {
+  name?: string;
+  username?: string;
+  employeeId?: string;
+  email?: string;
+  roleId?: number;
+  departmentId?: number | null;
+  extraPermissions?: string[];
+  status?: 'active' | 'disabled';
+  passwordMode?: 'generate' | 'manual';
+  password?: string;
+}
+
+export interface SystemUserQuery {
+  keyword?: string;
+  roleId?: number | null;
+  departmentId?: number | null;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MenuInput {
+  key?: string;
+  parentKey?: string | null;
+  label?: string;
+  path?: string | null;
+  icon?: string;
+  groupKey?: string;
+  type?: 'group' | 'page' | 'action';
+  permissionKeys?: string[];
+  permissionMode?: 'any' | 'all';
+  sortOrder?: number;
+  visible?: boolean;
+  status?: 'active' | 'disabled';
+  roleIds?: number[];
+}
+
+export interface TokenIssueInput {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number;
+}
+
+
 export interface FlowStepInput {
   key: string;
   label: string;
@@ -541,13 +814,98 @@ export const api = {
       json('POST', { content })
     ),
 
-  getProjects: (status?: string) => {
-    const suffix = status && status !== 'all' ? `?status=${status}` : '';
-    return request<{ projects: Project[]; counts: Record<string, number>; canViewAll: boolean }>(
-      `/api/projects${suffix}`
+  getMembers: () => request<{ members: MemberDirectoryRow[] }>('/api/members'),
+  getDepartments: () =>
+    request<{
+      departments: { id: number; name: string; parentId: number | null; managerId: number | null; managerName: string | null }[];
+    }>('/api/departments'),
+  getProjects: (query: ProjectListQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectListResponse>(`/api/projects${suffix}`);
+  },
+  getProjectBoard: (query: ProjectListQuery & { limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectBoardResponse>(`/api/projects/board${suffix}`);
+  },
+  getDepartmentBoard: (departmentId: number | string, query: Record<string, string | number | undefined> = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<DepartmentBoardResponse>(`/api/board/departments/${departmentId}${suffix}`);
+  },
+  getBoardProject: (departmentId: number | string, projectId: number | string, includeSub = true) =>
+    request<BoardProjectDrill>(
+      `/api/board/departments/${departmentId}/projects/${projectId}?includeSub=${includeSub ? 1 : 0}`
+    ),
+  getManagementCheckins: (query: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value === undefined || value === null || String(value) === '') return;
+      params.set(key, String(value));
+    });
+    return request<{ items: ManagementCheckin[]; total: number; page: number; size: number }>(
+      `/api/management-checkins?${params.toString()}`
     );
   },
-  getProject: (id: number | string) => request<ProjectDetailData>(`/api/projects/${id}`),
+  createManagementCheckin: (input: {
+    projectId: number;
+    expectedVersion?: number;
+    expectedSnapshot?: string;
+    conclusion: 'on_track' | 'at_risk' | 'off_track';
+    risks?: string;
+    actions?: string;
+    nextSteps?: string;
+    note?: string;
+  }) => request<{ checkin: ManagementCheckin; revision: number; next: unknown }>('/api/management-checkins', json('POST', input)),
+  quickCreateProject: (input: ProjectQuickCreateInput) =>
+    request<ProjectQuickCreateResponse>('/api/projects/quick', json('POST', input)),
+  bulkProjects: (input: {
+    ids: number[];
+    action: 'set_owner' | 'set_priority' | 'archive' | 'unarchive';
+    owner?: string;
+    priority?: string;
+  }) => request<ProjectBulkResponse>('/api/projects/bulk', json('POST', input)),
+  // P2a：默认精简头 + summary（任务树走 /tasks 页签接口）；?full=1 保留一个迭代的完整详情
+  getProject: (id: number | string, full = false) =>
+    request<ProjectDetailData>(`/api/projects/${id}${full ? '?full=1' : ''}`),
+  /** P2 架构验收：任务页签独立接口，详情默认不再背任务树 */
+  getProjectTasks: (id: number | string) =>
+    request<ProjectTasksPayload>(`/api/projects/${id}/tasks`),
+  /** P2e：概览页签最小数据集 */
+  getProjectOverview: (id: number | string) =>
+    request<ProjectOverviewPayload>(`/api/projects/${id}/overview`),
+  /** P2e：交付页签（验收收件箱 + 文档 + 版本） */
+  getProjectDelivery: (id: number | string) =>
+    request<ProjectDeliveryPayload>(`/api/projects/${id}/delivery`),
+  /** P2e：动态页签（统一事件流 / 日报二级视图） */
+  getProjectActivity: (
+    id: number | string,
+    query: { view?: 'all' | 'daily'; types?: string; range?: number | string; person?: string; linked?: boolean | number | string; size?: number; days?: number } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (query.view) params.set('view', query.view);
+    if (query.types) params.set('types', query.types);
+    if (query.linked) params.set('linked', '1');
+    if (query.range) params.set('range', String(query.range));
+    if (query.person) params.set('person', query.person);
+    if (query.size) params.set('size', String(query.size));
+    if (query.days) params.set('days', String(query.days));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<ProjectActivityPayload>(`/api/projects/${id}/activity${suffix}`);
+  },
   createProject: (input: ProjectInput) =>
     request<{ project: Project }>('/api/projects', json('POST', input)),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
@@ -633,6 +991,76 @@ export const api = {
   updateTask: (id: number, input: TaskInput) =>
     request<{ task: Task }>(`/api/tasks/${id}`, json('PATCH', input)),
   deleteTask: (id: number) => request<{ ok: boolean }>(`/api/tasks/${id}`, json('DELETE')),
+  getMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload>(`/api/projects/${projectId}/milestones`),
+  deriveMilestones: (projectId: number | string) =>
+    request<MilestoneListPayload & { created: number; updated: number }>(
+      `/api/projects/${projectId}/milestones/derive`,
+      json('POST', {})
+    ),
+  createMilestone: (
+    projectId: number | string,
+    input: {
+      name: string;
+      dueDate?: string;
+      description?: string;
+      owner?: string;
+      weight?: number;
+      confidence?: string;
+      note?: string;
+    }
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones`,
+      json('POST', input)
+    ),
+  updateMilestone: (
+    projectId: number | string,
+    milestoneId: number,
+    input: Partial<{
+      name: string;
+      dueDate: string | null;
+      description: string;
+      owner: string;
+      weight: number;
+      confidence: string;
+      note: string;
+    }>
+  ) =>
+    request<{ milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('PATCH', input)
+    ),
+  deleteMilestone: (projectId: number | string, milestoneId: number) =>
+    request<{ deleted: boolean; milestone: ProjectMilestone | null }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}`,
+      json('DELETE')
+    ),
+  getMilestoneCheckpoints: (projectId: number | string, milestoneId: number) =>
+    request<{ items: MilestoneCheckpoint[]; total: number }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`
+    ),
+  addMilestoneCheckpoint: (
+    projectId: number | string,
+    milestoneId: number,
+    input: { result: string; confidence?: string; note?: string; actions?: string; source?: string }
+  ) =>
+    request<{ checkpoint: MilestoneCheckpoint; milestone: ProjectMilestone }>(
+      `/api/projects/${projectId}/milestones/${milestoneId}/checkpoints`,
+      json('POST', input)
+    ),
+  getStatusUpdates: (projectId: number | string, scope: 'latest' | 'history' = 'latest') =>
+    request<
+      ProjectStatusUpdatePayload | { items: ProjectStatusUpdate[]; total: number; window: ProjectStatusUpdatePayload['window'] }
+    >(`/api/projects/${projectId}/status-updates?scope=${scope}`),
+  saveStatusUpdate: (
+    projectId: number | string,
+    input: { state: string; summary: string; risks?: string; nextSteps?: string; periodStart?: string }
+  ) =>
+    request<ProjectStatusUpdatePayload>(
+      `/api/projects/${projectId}/status-updates`,
+      json('POST', input)
+    ),
   getProjectMetrics: (projectId: number | string) =>
     request<ProjectMetrics>(`/api/projects/${projectId}/metrics`),
   getProjectSnapshots: (projectId: number | string, params: { from?: string; to?: string } = {}) => {
@@ -739,21 +1167,125 @@ export const api = {
     ),
 
   getIssues: (
-    params: { status?: string; q?: string; projectId?: number | string } = {}
+    params: {
+      status?: string;
+      q?: string;
+      projectId?: number | string;
+      departmentId?: number;
+      verifier?: string;
+      slaStatus?: string;
+      overdue?: boolean;
+    } = {}
   ) => {
     const query = new URLSearchParams();
     if (params.status && params.status !== 'all') query.set('status', params.status);
     if (params.q) query.set('q', params.q);
     if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.verifier) query.set('verifier', params.verifier);
+    if (params.slaStatus) query.set('slaStatus', params.slaStatus);
+    if (params.overdue) query.set('overdue', '1');
     const suffix = query.toString() ? `?${query.toString()}` : '';
-    return request<{ issues: Issue[]; counts: IssueCounts; scopeNote?: string }>(`/api/issues${suffix}`);
+    return request<{
+      issues: Issue[];
+      counts: IssueCounts;
+      switches?: { issue: boolean; sla: boolean; im: boolean; autoclose: boolean };
+      scopeNote?: string;
+    }>(`/api/issues${suffix}`);
   },
   getIssue: (id: number | string) =>
-    request<{ issue: Issue; notes: IssueNote[]; events: IssueEvent[] }>(`/api/issues/${id}`),
+    request<{
+      issue: Issue;
+      notes: IssueNote[];
+      events: IssueEvent[];
+      evidences: IssueEvidence[];
+      sla: IssueSlaView;
+      actions: IssueAction[];
+      verifierOptions: string[];
+      permissions: Record<string, boolean>;
+    }>(`/api/issues/${id}`),
   createIssue: (input: IssueInput) => request<{ issue: Issue }>('/api/issues', json('POST', input)),
   updateIssue: (id: number | string, input: IssueUpdateInput) =>
-    request<{ issue: Issue }>(`/api/issues/${id}`, json('PATCH', input)),
+    request<{ issue: Issue; applied?: boolean; actions?: IssueAction[] }>(
+      `/api/issues/${id}`,
+      json('PATCH', input)
+    ),
   deleteIssue: (id: number | string) => request<{ ok: boolean }>(`/api/issues/${id}`, json('DELETE')),
+  /** P1.5 统一状态动作 */
+  transitionIssue: (
+    id: number | string,
+    input: {
+      action: IssueAction;
+      expectedStatus?: IssueStatus;
+      resolution?: string;
+      closeReason?: IssueCloseReason;
+      reason?: string;
+      note?: string;
+      evidenceIds?: number[];
+    }
+  ) =>
+    request<{ issue: Issue; applied: boolean; effects: string[]; actions: IssueAction[] }>(
+      `/api/issues/${id}/transition`,
+      json('POST', input)
+    ),
+  addIssueEvidence: (
+    id: number | string,
+    input: { fileName: string; data: string; kind: IssueEvidenceKind; note?: string; mimeType?: string }
+  ) =>
+    request<{ evidence: IssueEvidence; duplicate: boolean; evidenceCount: number }>(
+      `/api/issues/${id}/evidences`,
+      json('POST', input)
+    ),
+  deleteIssueEvidence: (id: number | string, evidenceId: number) =>
+    request<{ ok: boolean; evidenceCount: number }>(
+      `/api/issues/${id}/evidences/${evidenceId}`,
+      json('DELETE')
+    ),
+  getIssueSlaSummary: (params: { departmentId?: number; projectId?: number; severity?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.severity) query.set('severity', params.severity);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<{
+      counts: IssueCounts;
+      response: { avgMinutes: number; breached: number; rate: number };
+      resolve: { avgHours: number; breached: number; rate: number };
+      bySeverity: { severity: string; active: number; breached: number }[];
+      topOverdue: {
+        id: number;
+        code: string;
+        title: string;
+        owner: string;
+        severity: string;
+        status: string;
+        slaStatus: string;
+        resolveDueAt: string | null;
+      }[];
+    }>(`/api/issues/sla/summary${suffix}`);
+  },
+  getProjectMembers: (projectId: number | string) =>
+    request<{
+      members: {
+        id: number;
+        userName: string;
+        role: string;
+        roleLabel: string;
+        accountStatus?: string | null;
+      }[];
+      candidates: { name: string; employeeId?: string }[];
+      testLeads: string[];
+      canManage: boolean;
+    }>(`/api/projects/${projectId}/members`),
+  addProjectMember: (projectId: number | string, input: { userName: string; role?: string }) =>
+    request<{ members: unknown[] }>(`/api/projects/${projectId}/members`, json('POST', input)),
+  updateProjectMember: (projectId: number | string, memberId: number, role: string) =>
+    request<{ members: unknown[] }>(
+      `/api/projects/${projectId}/members/${memberId}`,
+      json('PATCH', { role })
+    ),
+  removeProjectMember: (projectId: number | string, memberId: number) =>
+    request<{ members: unknown[] }>(`/api/projects/${projectId}/members/${memberId}`, json('DELETE')),
 
   getSoftware: (params: { status?: string; category?: string; q?: string; project?: number } = {}) => {
     const query = new URLSearchParams();
@@ -806,14 +1338,167 @@ export const api = {
   deleteSoftware: (id: number | string) =>
     request<{ ok: boolean }>(`/api/software/${id}`, json('DELETE')),
 
-  getDailyReports: () =>
+  /* ---------------- P5 制品、发布、设备、覆盖 ---------------- */
+  getVersionArtifacts: (softwareId: number | string, versionId: number | string) =>
+    request<ArtifactsPayload>(`/api/software/${softwareId}/versions/${versionId}/artifacts`),
+  uploadVersionArtifact: (
+    softwareId: number | string,
+    versionId: number | string,
+    file: File,
+    fields: {
+      platform: string;
+      artifactType: string;
+      signature?: string;
+      signatureAlgo?: string;
+      signerKeyId?: string;
+      clientSha256?: string;
+    }
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== '') form.append(key, String(value));
+    }
+    return uploadRequest<{ artifact: P5Artifact }>(
+      `/api/software/${softwareId}/versions/${versionId}/artifacts`,
+      form
+    );
+  },
+  verifyArtifact: (id: number) =>
+    request<{ artifact: P5Artifact }>(`/api/artifacts/${id}/verify`, json('POST', {})),
+  deleteArtifact: (id: number, hard = false) =>
+    request<{ ok: boolean; artifact: P5Artifact }>(
+      `/api/artifacts/${id}${hard ? '?hard=1' : ''}`,
+      json('DELETE')
+    ),
+  artifactDownloadUrl: (id: number) => `/api/artifacts/${id}/download`,
+
+  getUpgradeReleases: (params: {
+    softwareId?: number;
+    status?: string;
+    channel?: string;
+    platform?: string;
+    q?: string;
+    page?: number;
+    size?: number;
+  } = {}) => request<ReleaseListPayload>(`/api/upgrade/releases${queryOf(params)}`),
+  getUpgradeRelease: (id: number | string) =>
+    request<ReleaseDetailPayload>(`/api/upgrade/releases/${id}`),
+  createUpgradeRelease: (input: {
+    softwareId: number;
+    versionId: number;
+    artifactId: number;
+    platform: string;
+    channel: string;
+    strategy: string;
+    rolloutConfig?: Record<string, unknown>;
+    rolloutPercent?: number;
+    minVersion?: string;
+    releaseNotes?: string;
+    mandatory?: boolean;
+  }) => request<ReleaseDetailPayload>('/api/upgrade/releases', json('POST', input)),
+  updateUpgradeRelease: (id: number | string, input: Record<string, unknown>) =>
+    request<ReleaseDetailPayload>(`/api/upgrade/releases/${id}`, json('PATCH', input)),
+  submitUpgradeRelease: (id: number | string, input: Record<string, unknown> = {}) =>
+    request<{ release: UpgradeRelease; approval: { id: number } }>(
+      `/api/upgrade/releases/${id}/submit`,
+      json('POST', input)
+    ),
+  preflightUpgradeRelease: (input: {
+    softwareId: number;
+    versionId: number;
+    artifactId: number;
+    platform?: string;
+    channel?: string;
+    projectId?: number | null;
+  }) =>
     request<{
-      reports: DailyReport[];
-      currentDayReport: DailyReport | null;
-      counts: { all: number; draft: number; submitted: number; today: number };
-      coverage: DailyCoverageSummary;
-      canViewAll: boolean;
-    }>('/api/daily-reports'),
+      gate: import('./upgrade-types').UpgradeGate;
+      projectId: number | null;
+      version: { id: number; version: string; status: string };
+      artifact: { id: number; fileName: string; platform: string; status: string; signed: boolean };
+    }>('/api/upgrade/releases/preflight', json('POST', input)),
+  deployUpgradeRelease: (
+    id: number | string,
+    input: { override?: boolean; overrideReason?: string } = {}
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/deploy`, json('POST', input)),
+  rolloutUpgradeRelease: (
+    id: number | string,
+    input: { percent: number; reason?: string }
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/rollout`, json('POST', input)),
+  pauseUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/pause`, json('POST', input)),
+  resumeUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/resume`, json('POST', input)),
+  rollbackUpgradeRelease: (
+    id: number | string,
+    input: { targetReleaseId: number; reason?: string }
+  ) => request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/rollback`, json('POST', input)),
+  withdrawUpgradeRelease: (id: number | string, input: { reason?: string } = {}) =>
+    request<{ release: UpgradeRelease }>(`/api/upgrade/releases/${id}/withdraw`, json('POST', input)),
+
+  getUpgradeDevices: (params: {
+    softwareId?: number;
+    status?: string;
+    channel?: string;
+    platform?: string;
+    groupId?: number;
+    presence?: string;
+    q?: string;
+    page?: number;
+    size?: number;
+  } = {}) => request<DeviceListPayload>(`/api/upgrade/devices${queryOf(params)}`),
+  getUpgradeDevice: (id: number | string) => request<DeviceDetailPayload>(`/api/upgrade/devices/${id}`),
+  createUpgradeDevice: (input: {
+    softwareId: number;
+    deviceKey: string;
+    name?: string;
+    platform: string;
+    channel?: string;
+    location?: string;
+    departmentId?: number | null;
+    groupId?: number | null;
+    notes?: string;
+  }) => request<DeviceDetailPayload>('/api/upgrade/devices', json('POST', input)),
+  updateUpgradeDevice: (id: number | string, input: Record<string, unknown>) =>
+    request<DeviceDetailPayload>(`/api/upgrade/devices/${id}`, json('PATCH', input)),
+  issueEnrollmentToken: (id: number | string) =>
+    request<{ enrollmentToken: string; tokenPrefix: string; expiresAt: string }>(
+      `/api/upgrade/devices/${id}/enrollment-token`,
+      json('POST', {})
+    ),
+  revokeDeviceTokens: (id: number | string, input: { tokenId?: number; kind?: string; reason?: string } = {}) =>
+    request<{ revoked: number }>(`/api/upgrade/devices/${id}/tokens/revoke`, json('POST', input)),
+  getDeviceGroups: () => request<{ groups: DeviceGroup[] }>('/api/upgrade/device-groups'),
+  createDeviceGroup: (input: {
+    key: string;
+    name: string;
+    description?: string;
+    ruleType: string;
+    rule?: Record<string, unknown>;
+  }) => request<{ group: DeviceGroup }>('/api/upgrade/device-groups', json('POST', input)),
+  updateDeviceGroup: (id: number, input: Record<string, unknown>) =>
+    request<{ group: DeviceGroup }>(`/api/upgrade/device-groups/${id}`, json('PATCH', input)),
+  getReleaseCoverage: (id: number | string) =>
+    request<CoveragePayload>(`/api/upgrade/releases/${id}/coverage`),
+
+  getDailyReports: (params: { scope?: 'mine' | 'review' | 'department'; departmentId?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<DailyReportsPayload>(`/api/daily-reports${suffix}`);
+  },
+  getDepartmentDailySummary: (params: { from: string; to: string; departmentId?: number }) => {
+    const query = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    return request<DepartmentDailySummary>(`/api/daily-reports/department-summary?${query.toString()}`);
+  },
+  exportDepartmentDaily: (params: { from: string; to: string; departmentId?: number }) => {
+    const query = new URLSearchParams({ from: params.from, to: params.to });
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    return downloadFile(`/api/daily-reports/export?${query.toString()}`, `daily-reports-${params.from}-${params.to}.csv`);
+  },
   getDailyReport: (id: number | string) =>
     request<{ report: DailyReport; projects: DailyReportDetailSection[] }>(
       `/api/daily-reports/${id}`
@@ -835,6 +1520,8 @@ export const api = {
         changed: boolean;
       }[];
       autoCompleted: { projectId: number; projectName: string; releaseHint: string }[] | null;
+      makeup?: DailyMakeupHint | null;
+      department?: { id: number; name: string } | null;
     }>(`/api/daily-reports/${id}/submit`, json('POST')),
   deleteDailyReport: (id: number | string) =>
     request<{ ok: boolean }>(`/api/daily-reports/${id}`, json('DELETE')),
@@ -852,6 +1539,93 @@ export const api = {
     request<ProjectDailyReportDay>(
       `/api/projects/${projectId}/daily-reports?date=${encodeURIComponent(date)}`
     ),
+
+  /* ---------------- P3 周报 ---------------- */
+  getWeeklyReports: (
+    params: {
+      scope?: 'mine' | 'project' | 'department';
+      projectId?: number | string;
+      departmentId?: number | string;
+      periodKey?: string;
+      status?: string;
+      page?: number;
+      size?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.projectId) query.set('projectId', String(params.projectId));
+    if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.periodKey) query.set('periodKey', params.periodKey);
+    if (params.status) query.set('status', params.status);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WeeklyReportsPayload>(`/api/weekly-reports${suffix}`);
+  },
+  getWeeklyReport: (id: number | string, revision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}${revision ? `?revision=${revision}` : ''}`
+    ),
+  getWeeklyPendingConfirmations: () =>
+    request<WeeklyPendingPayload>('/api/weekly-reports/pending-confirmations'),
+  generateWeeklyReport: (input: { projectId: number; periodKey?: string; periodStart?: string }) =>
+    request<{ result: string; report: WeeklyReportDetailPayload['report'] }>(
+      '/api/weekly-reports/generate',
+      json('POST', input)
+    ),
+  regenerateWeeklyReport: (
+    id: number | string,
+    input: { reason: string; expectedRevision?: number }
+  ) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/regenerate`,
+      json('POST', input)
+    ),
+  updateWeeklyNarrative: (
+    id: number | string,
+    input: { summary?: string; nextPlan?: string; risksNarrative?: string; expectedRevision?: number }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}`, json('PATCH', input)),
+  publishWeeklyReport: (id: number | string, expectedRevision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/publish`,
+      json('POST', { expectedRevision })
+    ),
+  // 确认接口返回 { result, report, confirmProgress }；页面据 report.status 区分「等待锁定」与「等待其他责任人」
+  confirmWeeklyReport: (id: number | string, input: { revision: number; note?: string }) =>
+    request<{
+      result: 'confirmed' | 'already';
+      report: WeeklyReportDetailPayload['report'];
+      confirmProgress: WeeklyReportDetailPayload['report']['confirmProgress'];
+    }>(`/api/weekly-reports/${id}/confirm`, json('POST', input)),
+  objectWeeklyReport: (
+    id: number | string,
+    input: { revision: number; itemId?: number | null; reason: string }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/object`, json('POST', input)),
+  resolveWeeklyObjection: (
+    id: number | string,
+    objectionId: number,
+    input: { status: 'accepted' | 'rejected'; resolution: string }
+  ) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/objections/${objectionId}/resolve`,
+      json('POST', input)
+    ),
+  lockWeeklyReport: (id: number | string, expectedRevision?: number) =>
+    request<WeeklyReportDetailPayload>(
+      `/api/weekly-reports/${id}/lock`,
+      json('POST', { expectedRevision })
+    ),
+  reopenWeeklyReport: (
+    id: number | string,
+    input: { reason: string; regenerate?: boolean }
+  ) => request<WeeklyReportDetailPayload>(`/api/weekly-reports/${id}/reopen`, json('POST', input)),
+  remindWeeklyReport: (id: number | string) =>
+    request<{ ok: boolean; reminded?: number }>(`/api/weekly-reports/${id}/remind`, json('POST')),
+  exportWeeklyReport: (id: number | string, format: 'md' | 'csv', filename: string) =>
+    downloadFile(`/api/weekly-reports/${id}/export?format=${format}`, filename),
+  getProjectReportPeriods: (projectId: number | string, count = 6) =>
+    request<ProjectReportPeriodsPayload>(`/api/projects/${projectId}/report-periods?count=${count}`),
 
   getNotifications: (params: { recipient?: string; unread?: boolean; limit?: number } = {}) => {
     const query = new URLSearchParams();
@@ -872,6 +1646,17 @@ export const api = {
     request<{ unread: number }>('/api/notifications/read-all', json('POST')),
 
   getSession: () => request<SessionData>('/api/session'),
+  login: (input: { username: string; password: string; remember?: boolean }) =>
+    request<LoginResult>('/api/auth/login', json('POST', input)),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', json('POST')),
+  getMe: () =>
+    request<{ user: AuthUser; session: AuthSessionInfo }>('/api/auth/me'),
+  changePassword: (input: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean; user: AuthUser; session: AuthSessionInfo }>(
+      '/api/auth/change-password',
+      json('POST', input)
+    ),
+  getMenus: () => request<{ menus: MenuNode[] }>('/api/menus'),
   switchWorkspace: (teamId: number) =>
     request<{ ok: boolean; workspace: Workspace }>('/api/session/workspace', json('POST', { teamId })),
   getSessionInbox: () => request<SessionInbox>('/api/session/inbox'),
@@ -946,25 +1731,278 @@ export const api = {
   updateFlow: (flowKey: string, steps: FlowStepInput[]) =>
     request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}`, json('PATCH', { steps })),
   resetFlow: (flowKey: string) =>
-    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST'))
+    request<{ flow: FlowView; flows: FlowView[] }>(`/api/system/flows/${flowKey}/reset`, json('POST')),
+
+  /* ---------- P1 系统管理：用户 ---------- */
+  listSystemUsers: (query: SystemUserQuery = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{
+      items: SystemUserRowV2[];
+      total: number;
+      page: number;
+      pageSize: number;
+      roles: RoleView[];
+      counts: { total: number; active: number; disabled: number; withRole: number; withoutRole: number; newThisMonth: number };
+    }>(`/api/system/users${suffix ? `?${suffix}` : ''}`);
+  },
+  getSystemUser: (id: number) => request<UserDetailPayload>(`/api/system/users/${id}`),
+  createSystemUser: (input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2; initialPassword: string }>('/api/system/users', json('POST', input)),
+  updateSystemUser: (id: number, input: SystemUserInput) =>
+    request<{ user: SystemUserRowV2 }>(`/api/system/users/${id}`, json('PATCH', input)),
+  resetUserPassword: (id: number, input: { mode: 'generate' | 'manual'; password?: string }) =>
+    request<{
+      ok: boolean;
+      userId: number;
+      initialPassword?: string;
+      mustChangePassword: boolean;
+      sessionsRevoked: number;
+      tokensRevoked: number;
+    }>(`/api/system/users/${id}/reset-password`, json('POST', input)),
+  getUserImpact: (id: number) =>
+    request<{ impact: UserImpact; blocking: boolean }>(`/api/system/users/${id}/impact`),
+  setUserStatus: (
+    id: number,
+    input: { status: 'active' | 'disabled'; reason?: string; transferTo?: number | null; force?: boolean }
+  ) => request<{ user: SystemUserRowV2; status: string }>(`/api/system/users/${id}/status`, json('POST', input)),
+  offboardUser: (id: number, input: { transferTo: number; reason?: string; scope?: string[] }) =>
+    request<{ user: SystemUserRowV2; transferred: unknown; sessionsRevoked: number; tokensRevoked: number }>(
+      `/api/system/users/${id}/offboard`,
+      json('POST', input)
+    ),
+  deleteSystemUser: (id: number) => request<{ ok: boolean }>(`/api/system/users/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：角色与权限 ---------- */
+  listSystemRoles: () =>
+    request<{
+      roles: RoleView[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+    }>('/api/system/roles'),
+  listSystemPermissions: () =>
+    request<{
+      groups: PermissionGroup[];
+      permissionGroups: PermissionGroup[];
+      dataScopes: DataScopeOption[];
+      tokenScopes: TokenScopeOption[];
+      permissions: string[];
+    }>('/api/system/permissions'),
+  createSystemRole: (input: RoleInput) =>
+    request<{ role: RoleView; roles: RoleView[] }>('/api/system/roles', json('POST', input)),
+  updateSystemRole: (id: number, input: Partial<RoleInput>) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}`, json('PATCH', input)),
+  updateRolePermissions: (id: number, input: { permissions: string[]; dataScope?: string }) =>
+    request<{ role: RoleView; roles: RoleView[] }>(`/api/system/roles/${id}/permissions`, json('PUT', input)),
+  deleteSystemRole: (id: number) => request<{ ok: boolean; roles: RoleView[] }>(`/api/system/roles/${id}`, json('DELETE')),
+
+  /* ---------- P1 系统管理：菜单 ---------- */
+  listSystemMenus: () => request<MenuPayload>('/api/system/menus'),
+  createSystemMenu: (input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>('/api/system/menus', json('POST', input)),
+  updateSystemMenu: (id: number, input: MenuInput) =>
+    request<MenuPayload & { menu: MenuRow }>(`/api/system/menus/${id}`, json('PATCH', input)),
+  deleteSystemMenu: (id: number) => request<MenuPayload>(`/api/system/menus/${id}`, json('DELETE')),
+  reorderSystemMenus: (items: { id: number; parentKey: string | null; sortOrder: number }[]) =>
+    request<MenuPayload>('/api/system/menus/order', json('PUT', { items })),
+
+  /* ---------- P1 审批流定义（7 个 flowKey） ---------- */
+  listApprovalFlows: () => request<ApprovalFlowsPayload>('/api/system/approval-flows'),
+  validateApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{
+      ok: boolean;
+      flowKey: string;
+      version: number;
+      issues: { stepKey: string; sequence: number; field: string; code: string; message: string }[];
+    }>(`/api/system/approval-flows/${flowKey}/validate`, json('POST', input)),
+  saveApprovalFlow: (flowKey: string, input: Record<string, unknown>) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}`,
+      json('PUT', input)
+    ),
+  resetApprovalFlow: (flowKey: string) =>
+    request<{ flow: ApprovalFlowV2; legacyMirror: LegacyMirrorResult | null }>(
+      `/api/system/approval-flows/${flowKey}/reset`,
+      json('POST')
+    ),
+
+  /* ---------- P1 令牌 ---------- */
+  listMyTokens: () => request<{ items: TokenRow[] }>('/api/auth/tokens'),
+  issueToken: (input: TokenIssueInput) =>
+    request<TokenIssuePayload>('/api/auth/tokens', json('POST', input)),
+  revokeMyToken: (id: number) => request<{ ok: boolean; id: number }>(`/api/auth/tokens/${id}`, json('DELETE')),
+  rotateToken: (id: number, input: { expiresInDays?: number } = {}) =>
+    request<TokenIssuePayload & { rotatedFrom: number }>(`/api/auth/tokens/${id}/rotate`, json('POST', input)),
+  listAllTokens: (query: { userId?: number; status?: string; expiringInDays?: number; page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: TokenRow[]; total: number; page: number; pageSize: number }>(
+      `/api/system/tokens${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  revokeAdminToken: (id: number, reason: string) =>
+    request<{ ok: boolean; id: number }>(`/api/system/tokens/${id}`, json('DELETE', { reason })),
+
+  listAuditLogs: (query: { page?: number; pageSize?: number; entityType?: string; action?: string } = {}) => {
+    const params = new URLSearchParams();
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    const suffix = params.toString();
+    return request<{ items: AuditRowV2[]; total: number; page: number; pageSize: number }>(
+      `/api/system/audit-logs${suffix ? `?${suffix}` : ''}`
+    );
+  },
+
+  /* ---------- P2d 可追溯链路 ---------- */
+  getEntityLinks: (
+    type: EntityType,
+    id: number | string,
+    query: { types?: string; direction?: 'in' | 'out' | 'both'; page?: number; size?: number } = {}
+  ) => {
+    const params = new URLSearchParams({ depth: '1' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityLinksPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  getEntityGraph: (type: EntityType, id: number | string, query: { types?: string } = {}) => {
+    const params = new URLSearchParams({ depth: '2' });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') params.set(key, String(value));
+    });
+    return request<EntityGraphPayload>(`/api/entities/${type}/${id}/links?${params.toString()}`);
+  },
+  createEntityLink: (
+    type: EntityType,
+    id: number | string,
+    input: { targetType: EntityType; targetId: number; relation: string; note?: string; isPrimary?: boolean }
+  ) => request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+    `/api/entities/${type}/${id}/links`,
+    json('POST', input)
+  ),
+  deleteEntityLink: (
+    type: EntityType,
+    id: number | string,
+    relation: string,
+    targetType: EntityType,
+    targetId: number
+  ) =>
+    request<void>(
+      `/api/entities/${type}/${id}/links/${encodeURIComponent(`${relation}:${targetType}:${targetId}`)}`,
+      json('DELETE')
+    ),
+  getProjectRequirements: (projectId: number | string) =>
+    request<ProjectRequirementsPayload>(`/api/projects/${projectId}/requirements`),
+  addProjectRequirement: (projectId: number | string, input: { requirementId: number; isPrimary?: boolean; note?: string }) =>
+    request<{ link: { relation: string; targetType: EntityType; targetId: number } }>(
+      `/api/projects/${projectId}/requirements`,
+      json('POST', input)
+    ),
+  removeProjectRequirement: (projectId: number | string, requirementId: number) =>
+    request<void>(`/api/projects/${projectId}/requirements/${requirementId}`, json('DELETE')),
+
+  /* ---------------- P4 我的工作（契约 §8.1） ---------------- */
+  getWorkbench: (params: { scope?: string; view?: 'quadrants' | 'list' } = {}) => {
+    const query = new URLSearchParams();
+    if (params.scope) query.set('scope', params.scope);
+    if (params.view) query.set('view', params.view);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkbenchPayload>(`/api/workbench${suffix}`);
+  },
+  getWorkbenchSources: () =>
+    request<{ sources: WorkItemSourceStatus[]; counts: WorkItemCounts; generatedAt: string }>(
+      '/api/workbench/sources'
+    ),
+  getWorkItems: (
+    params: {
+      quadrant?: WorkItemQuadrant | '';
+      source?: string;
+      state?: WorkItemLifecycle;
+      q?: string;
+      page?: number;
+      size?: number;
+    } = {}
+  ) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkItemListPayload>(`/api/work-items${suffix}`);
+  },
+  getWorkItemCounts: (scope = 'self') =>
+    request<WorkItemCountsPayload>(`/api/work-items/counts?scope=${encodeURIComponent(scope)}`),
+  getWorkItemHistory: (
+    params: { state?: 'done' | 'snoozed'; from?: string; to?: string; page?: number; size?: number } = {}
+  ) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') query.set(key, String(value));
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkItemHistoryPayload>(`/api/work-items/history${suffix}`);
+  },
+  snoozeWorkItem: (
+    key: string,
+    body: { preset: '1h' | 'today' | 'tomorrow' | 'next_week' | 'custom'; until?: string; note?: string }
+  ) =>
+    request<{ key: string; state: WorkItemStateView }>(
+      `/api/work-items/${encodeURIComponent(key)}/snooze`,
+      json('POST', body)
+    ),
+  doneWorkItem: (
+    key: string,
+    body: {
+      note?: string;
+      expectedVersion?: string;
+      evidence?: { type: string; url: string }[];
+    } = {}
+  ) =>
+    request<{ key: string; state: WorkItemStateView; result?: unknown }>(
+      `/api/work-items/${encodeURIComponent(key)}/done`,
+      json('POST', body)
+    ),
+  restoreWorkItem: (key: string, body: { clear?: 'done' | 'snooze' | 'quadrant' | 'rank' | 'all' } = {}) =>
+    request<{ key: string; cleared: string; state: WorkItemStateView }>(
+      `/api/work-items/${encodeURIComponent(key)}/restore`,
+      json('POST', body)
+    ),
+  patchWorkItemState: (
+    key: string,
+    body: { quadrant?: WorkItemQuadrant | null; rank?: number | null; expectedUpdatedAt?: string }
+  ) =>
+    request<{
+      key: string;
+      state: WorkItemStateView;
+      quadrant: WorkItemQuadrant;
+      quadrantSource: 'auto' | 'manual';
+    }>(`/api/work-items/${encodeURIComponent(key)}/state`, json('PATCH', body)),
+  batchWorkItems: (body: {
+    action: 'snooze' | 'move' | 'restore' | 'done';
+    keys: string[];
+    payload?: Record<string, unknown>;
+  }) => request<WorkItemBatchResult>('/api/work-items/batch', json('POST', body))
 };
 
 export function attachmentUrl(storedName: string) {
   return `/api/software/attachments/${encodeURIComponent(storedName)}`;
 }
 
-/** 下载链接由浏览器直接打开，不会带 x-pms-user，用 user 参数声明当前身份 */
-function viewerQuery() {
-  const identity = getIdentity();
-  return identity ? `?user=${encodeURIComponent(identity)}` : '';
-}
-
+/** 下载链接由浏览器直接打开，同源请求会自动携带会话 Cookie */
 export function requirementDocUrl(storedName: string) {
-  return `/api/requirements/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/requirements/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export function projectDocUrl(storedName: string) {
-  return `/api/projects/attachments/${encodeURIComponent(storedName)}${viewerQuery()}`;
+  return `/api/projects/attachments/${encodeURIComponent(storedName)}`;
 }
 
 export type { RequirementStatus };

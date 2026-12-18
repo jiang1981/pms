@@ -29,8 +29,12 @@ export const PERMISSION_GROUPS = [
     label: 'Issue 管理',
     hint: '风险、缺陷、阻塞与外部依赖',
     permissions: [
+      { key: 'issue:view', label: '查看 Issue', hint: '查看数据范围内的 Issue、证据与 SLA（P1.5）' },
       { key: 'issue:create', label: '登记 Issue', hint: '上报风险 / 缺陷 / 阻塞 / 依赖' },
-      { key: 'issue:update', label: '处理 Issue', hint: '流转状态并填写处理方案' }
+      { key: 'issue:update', label: '处理 Issue', hint: '接单、流转状态并填写处理方案' },
+      { key: 'issue:verify', label: '验证 Issue', hint: '验证人确认修复结果（不能验证自己负责的 Issue）' },
+      { key: 'issue:close', label: '关闭 Issue', hint: '关闭已验证或不再处理的问题' },
+      { key: 'issue:reopen', label: '重开 Issue', hint: '重开已关闭的 Issue（默认 30 天窗口）' }
     ]
   },
   {
@@ -45,12 +49,56 @@ export const PERMISSION_GROUPS = [
     ]
   },
   {
+    key: 'upgrade',
+    label: '上位机升级',
+    hint: '升级制品、发布单与灰度',
+    permissions: [
+      { key: 'upgrade:view', label: '查看升级', hint: '查看制品、发布单与通道指针' },
+      { key: 'upgrade:artifact', label: '维护制品', hint: '上传、校验与删除升级制品' },
+      { key: 'upgrade:release', label: '发布升级', hint: '创建、提交、部署、放量与暂停发布' },
+      { key: 'upgrade:rollback', label: '回滚版本', hint: '把通道回滚到曾审批通过的制品' },
+      { key: 'upgrade:device', label: '管理升级设备', hint: '注册设备、签发与吊销设备令牌（P5b）' },
+      { key: 'upgrade:override_gate', label: '项目门禁例外', hint: '在“任务全验收、仅差结项”时允许发布例外' }
+    ]
+  },
+  {
     key: 'daily',
     label: '日报管理',
     hint: '日报草稿、提交与团队汇总',
     permissions: [
       { key: 'daily:write', label: '编写日报', hint: '生成草稿并关联项目任务进展' },
-      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' }
+      { key: 'daily:viewAll', label: '查看团队日报', hint: '查看他人日报与整体汇总' },
+      { key: 'daily:viewDept', label: '查看本部门日报', hint: '按数据范围只读本部门全员日报与汇总' },
+      { key: 'daily:export', label: '导出部门日报', hint: '导出本部门日报 CSV（不含绩效字段）' }
+    ]
+  },
+  {
+    key: 'weekly',
+    label: '周报管理',
+    hint: '周报生成、确认、锁定与部门视图',
+    permissions: [
+      { key: 'weekly:view', label: '查看周报', hint: '按数据范围查看参与项目的周报' },
+      { key: 'weekly:viewDept', label: '查看本部门周报', hint: '查看本部门非草稿周报并可导出' },
+      { key: 'weekly:manage', label: '管理周报', hint: '发布、重生成、锁定与催办（项目负责人默认具备）' },
+      { key: 'weekly:admin', label: '周报运维', hint: '跨项目锁定/重开与生成运行记录' }
+    ]
+  },
+  {
+    key: 'workbench',
+    label: '我的工作',
+    hint: '统一待办、四象限与个人处理状态',
+    permissions: [
+      { key: 'workbench:view', label: '进入我的工作', hint: '查看四象限并稍后、完成、移动自己的待办' },
+      { key: 'workbench:viewTeam', label: '查看团队工作台', hint: '按部门范围只读查看成员待办与逾期分布' },
+      { key: 'workbench:admin', label: '工作台运维', hint: '查看全员完成历史与工作台审计' }
+    ]
+  },
+  {
+    key: 'workspace',
+    label: '临时工作区',
+    hint: 'Agent 只读拉取代码与回传设计稿草稿',
+    permissions: [
+      { key: 'workspace:use', label: '使用临时工作区', hint: '创建临时工作区、只读浏览代码并提交设计稿草稿（不能执行、构建或提交代码）' }
     ]
   },
   {
@@ -59,6 +107,7 @@ export const PERMISSION_GROUPS = [
     hint: '部门驾驶舱与团队成员维护',
     permissions: [
       { key: 'team:view', label: '查看经营驾驶舱', hint: '按团队成员口径统计需求、项目、任务与日报' },
+      { key: 'board:view', label: '查看部门看板', hint: '按部门范围查看项目组合、健康度与双周点检' },
       { key: 'team:members', label: '维护团队成员', hint: '在自己所属部门内建立团队、增减成员并设定岗位' }
     ]
   },
@@ -70,7 +119,10 @@ export const PERMISSION_GROUPS = [
       { key: 'system:role', label: '角色与权限设置', hint: '调整角色权限矩阵、新建自定义角色' },
       { key: 'system:user', label: '成员账号管理', hint: '分配角色、启用或停用账号' },
       { key: 'system:team', label: '部门与团队管理', hint: '建立部门、为部门创建团队并跨部门调整归属' },
-      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布的角色链路与证据要求' },
+      { key: 'system:flow', label: '审批流设置', hint: '编辑需求评审、项目变更、软件发布与验收的节点链路与证据要求' },
+      { key: 'system:menu', label: '菜单管理', hint: '维护导航树、排序与可见性' },
+      { key: 'system:token', label: '令牌管理', hint: '查看并吊销全部用户的 API 令牌' },
+      { key: 'system:notify', label: '通知管理', hint: '维护通知模板、偏好与发件箱死信' },
       { key: 'system:audit', label: '查看配置留痕', hint: '查看权限变更历史' }
     ]
   }
@@ -87,12 +139,18 @@ PERMISSION_GROUPS.forEach((group) => {
   });
 });
 
-/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖 */
-export const DATA_SCOPE_KEYS = ['all', 'owned', 'involved', 'self'];
-export const DEFAULT_DATA_SCOPE = 'involved';
+/** 角色级数据范围：一个角色一个档位，不支持用户级覆盖（P1 五档） */
+export const DATA_SCOPE_KEYS = ['all', 'departmentAndSub', 'department', 'project', 'self'];
+export const DEFAULT_DATA_SCOPE = 'project';
+
+/** 旧档位映射：involved→project、owned→self；非法值回落 project */
+export const DATA_SCOPE_ALIASES = { involved: 'project', owned: 'self' };
 
 export function normalizeDataScope(input, fallback = DEFAULT_DATA_SCOPE) {
-  return DATA_SCOPE_KEYS.includes(input) ? input : fallback;
+  const value = String(input || '');
+  const mapped = DATA_SCOPE_ALIASES[value] || value;
+  if (DATA_SCOPE_KEYS.includes(mapped)) return mapped;
+  return DATA_SCOPE_KEYS.includes(fallback) ? fallback : DEFAULT_DATA_SCOPE;
 }
 
 /** 全局可见权限由内置角色承载，不在可勾选权限清单中展示 */
@@ -123,15 +181,14 @@ export function normalizeRolePermissions(input, current = null) {
   return Array.from(new Set([...permissions, ...existingGlobal]));
 }
 
-/** 首次增加 dataScope 列时执行一次：内置全局角色与历史持有 project:viewAll 的角色映射为 all */
+/** 首次增加 dataScope 列时执行一次：系统管理员为 all，团队管理为本部门，其余 involved */
 export function migrateRoleDataScopes(db, now = new Date().toISOString()) {
   const rows = db.prepare('SELECT id, key, permissions FROM systemRoles').all();
   for (const row of rows) {
     const permissions = normalizePermissions(row.permissions);
-    const scope =
-      row.key === 'teamManager' || row.key === 'admin' || permissions.includes('project:viewAll')
-        ? 'all'
-        : 'involved';
+    let scope = 'involved';
+    if (row.key === 'teamManager') scope = 'department';
+    else if (row.key === 'admin' || permissions.includes('project:viewAll')) scope = 'all';
     db.prepare('UPDATE systemRoles SET dataScope = ?, updatedAt = ? WHERE id = ?').run(scope, now, row.id);
   }
 }
@@ -154,8 +211,8 @@ export const BUILTIN_ROLES = [
   {
     key: 'teamManager',
     label: '团队管理',
-    dataScope: 'all',
-    description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看团队口径的经营驾驶舱。',
+    dataScope: 'department',
+    description: '维护本部门团队与成员岗位，主持本室研发排期与版本终审，参与需求评审、立项与项目变更审批，并查看本部门口径的经营驾驶舱。',
     permissions: [
       'requirement:create',
       'requirement:review',
@@ -166,15 +223,22 @@ export const BUILTIN_ROLES = [
       'project:change',
       'project:change:decide',
       'project:viewAll',
+      'issue:view',
       'issue:create',
-      'issue:update',
       'software:manage',
       'software:version',
       'software:review',
       'software:release',
       'daily:write',
       'daily:viewAll',
+      'daily:viewDept',
+      'daily:export',
+      'weekly:view',
+      'weekly:viewDept',
+      'workbench:view',
+      'workbench:viewTeam',
       'team:view',
+      'board:view',
       'team:members'
     ]
   },
@@ -190,11 +254,14 @@ export const BUILTIN_ROLES = [
       'project:task',
       'project:checkin',
       'project:change',
+      'issue:view',
       'issue:create',
       'issue:update',
       'software:version',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -207,10 +274,16 @@ export const BUILTIN_ROLES = [
       'requirement:review',
       'project:checkin',
       'project:change',
+      'issue:view',
       'issue:create',
       'issue:update',
+      'issue:verify',
+      'issue:close',
+      'issue:reopen',
       'software:review',
-      'daily:write'
+      'daily:write',
+      'weekly:view',
+      'workbench:view'
     ]
   },
   {
@@ -218,7 +291,7 @@ export const BUILTIN_ROLES = [
     label: '游客',
     dataScope: 'involved',
     description: '只读浏览与自己相关的需求、项目、Issue 与日报，可登记 Issue、录入需求。',
-    permissions: ['requirement:create', 'issue:create']
+    permissions: ['requirement:create', 'issue:view', 'issue:create', 'weekly:view', 'workbench:view']
   },
   {
     key: 'admin',
@@ -386,6 +459,13 @@ export function actorView(db, name) {
 export function can(actor, permission) {
   if (!permission) return true;
   return actor.permissions.includes(permission);
+}
+
+/** 项目级管理判定：负责人或全局数据范围；供批量操作逐项校验复用。 */
+export function canManageProject(actor, project) {
+  if (!actor || !project) return false;
+  if (normalizeDataScope(actor.dataScope, DEFAULT_DATA_SCOPE) === 'all') return true;
+  return project.owner === actor.name;
 }
 
 export function upgradeRbacGrants(db) {

@@ -1,6 +1,7 @@
-export function httpError(status, message) {
+export function httpError(status, message, extra) {
   const error = new Error(message);
   error.status = status;
+  if (extra) Object.assign(error, extra);
   return error;
 }
 

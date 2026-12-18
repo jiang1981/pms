@@ -1,3 +1,4 @@
+import { getIdentity } from './identity';
 import type {
   AcceptanceStatus,
   AccountOption,
@@ -6,6 +7,8 @@ import type {
   ChangeStatus,
   DailyEntryStatus,
   DataScope,
+  IssueCloseReason,
+  IssueEvidenceKind,
   IssueStatus,
   IssueType,
   MeasureMethod,
@@ -62,6 +65,12 @@ export const DATA_SCOPE_OPTIONS: {
     impact: '可见全公司业务数据'
   },
   {
+    key: 'department',
+    label: '本部门',
+    description: '本部门项目，以及我负责、我承担任务、我参与需求/变更/Issue 的项目。',
+    impact: '部门负责人默认口径，不含其他部门'
+  },
+  {
     key: 'owned',
     label: '我负责的',
     description: '我负责的项目、我承担任务的项目，以及我参与需求所转出的项目。',
@@ -82,11 +91,15 @@ export const DATA_SCOPE_OPTIONS: {
 ];
 
 export function dataScopeLabel(scope: DataScope): string {
-  return DATA_SCOPE_OPTIONS.find((option) => option.key === scope)?.label || '我参与的';
+  return DATA_SCOPE_OPTIONS.find((option) => option.key === scope)?.label || '未知范围';
 }
 
-// 花名册保留姓名、头像色与账号（姓名拼音全拼），人员身份一律取自系统角色
-export const MEMBERS: Member[] = [
+export function isDataScope(value: string): value is DataScope {
+  return DATA_SCOPE_OPTIONS.some((option) => option.key === value);
+}
+
+/** 演示种子仅用于首屏兜底；登录后由 /api/members 覆盖为服务端真实成员目录（F3） */
+const SEED_MEMBERS: Member[] = [
   { name: '陈晨', color: '#2f6b5f', employeeId: 'chenchen' },
   { name: '林一', color: '#5268b0', employeeId: 'linyi' },
   { name: '周扬', color: '#a06a21', employeeId: 'zhouyang' },
@@ -101,12 +114,43 @@ export const MEMBERS: Member[] = [
   { name: '邵宁', color: '#42536b', employeeId: 'shaoning' }
 ];
 
+const MEMBER_COLOR_BY_NAME = new Map(SEED_MEMBERS.map((member) => [member.name, member.color]));
+const FALLBACK_COLORS = ['#2f6b5f', '#5268b0', '#a06a21', '#a45572', '#39748d', '#70624d', '#456f91'];
+
+/** 原地替换，保持各处 `import { MEMBERS }` 的引用仍然有效 */
+export const MEMBERS: Member[] = [...SEED_MEMBERS];
+
+export function setMemberDirectory(
+  rows: { name: string; employeeId?: string | null; departmentId?: number | null; departmentName?: string | null }[]
+): void {
+  if (!Array.isArray(rows) || !rows.length) return;
+  const next = rows.map((row, index) => ({
+    name: row.name,
+    employeeId: row.employeeId || '',
+    departmentId: row.departmentId ?? null,
+    departmentName: row.departmentName ?? null,
+    color: MEMBER_COLOR_BY_NAME.get(row.name) || FALLBACK_COLORS[index % FALLBACK_COLORS.length]
+  }));
+  MEMBERS.splice(0, MEMBERS.length, ...next);
+}
+
 /** 按姓名取账号（姓名拼音全拼）；历史/外部人员不在花名册时返回空字符串 */
 export function employeeIdOf(name: string): string {
   return MEMBERS.find((member) => member.name === name)?.employeeId ?? '';
 }
 
-export const CURRENT_USER = MEMBERS[0];
+/** 当前登录用户：姓名取会话身份，头像色与工号从成员目录动态取（匿名态不冒充任何人） */
+export const CURRENT_USER: Member = {
+  get name() {
+    return getIdentity() || '';
+  },
+  get color() {
+    return MEMBERS.find((member) => member.name === getIdentity())?.color || '#56665e';
+  },
+  get employeeId() {
+    return employeeIdOf(getIdentity());
+  }
+};
 
 export const CATEGORIES = ['业务需求', '产品优化', '技术需求'];
 export const SOURCES = ['客户反馈', '内部提出', '市场调研', '运营反馈'];
@@ -163,7 +207,32 @@ export const ISSUE_STATUS_META: Record<IssueStatus, { label: string; tone: Tone 
   open: { label: '待处理', tone: 'warning' },
   in_progress: { label: '处理中', tone: 'info' },
   resolved: { label: '已解决', tone: 'success' },
-  closed: { label: '已关闭', tone: 'neutral' }
+  verified: { label: '已验证', tone: 'success' },
+  closed: { label: '已关闭', tone: 'neutral' },
+  reopened: { label: '已重开', tone: 'warning' }
+};
+
+/** P1.5 关闭原因与证据类型（与服务端 CLOSE_REASONS / EVIDENCE_KINDS 同源） */
+export const ISSUE_CLOSE_REASONS: { value: IssueCloseReason; label: string }[] = [
+  { value: 'fixed', label: '已修复' },
+  { value: 'duplicate', label: '重复问题' },
+  { value: 'wontfix', label: '不修复' },
+  { value: 'invalid', label: '无效问题' }
+];
+
+export const ISSUE_EVIDENCE_KINDS: { value: IssueEvidenceKind; label: string }[] = [
+  { value: 'screenshot', label: '截图' },
+  { value: 'log', label: '日志' },
+  { value: 'report', label: '报告' },
+  { value: 'other', label: '其他' }
+];
+
+export const ISSUE_SLA_META: Record<string, { label: string; tone: Tone }> = {
+  ok: { label: 'SLA 正常', tone: 'success' },
+  at_risk: { label: '接近超时', tone: 'warning' },
+  breached: { label: 'SLA 已逾期', tone: 'danger' },
+  paused: { label: 'SLA 暂停', tone: 'neutral' },
+  not_applicable: { label: 'SLA 未启用', tone: 'neutral' }
 };
 
 export const SOFTWARE_STATUS_META: Record<SoftwareStatus, { label: string; tone: Tone }> = {
@@ -286,10 +355,10 @@ export function getMember(name?: string | null): Member {
   );
 }
 
-const accountRoles = new Map<string, AccountOption>();
+const accountRoles = new Map<string, { name: string; roleLabel: string }>();
 
-/** 会话加载后写入，人员身份一律取自系统角色 */
-export function setAccountRoles(accounts: AccountOption[]) {
+/** 会话加载后写入成员角色标签，只用于展示，不代表登录身份 */
+export function setAccountRoles(accounts: { name: string; roleLabel: string }[]) {
   accountRoles.clear();
   accounts.forEach((account) => accountRoles.set(account.name, account));
 }

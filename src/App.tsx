@@ -2,26 +2,39 @@ import { lazy, ReactNode, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import Layout from './components/Layout';
+import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
 import { useSession } from './lib/session';
 import { EmptyState, LoadingBlock } from './components/ui';
 
 /* 路由级代码分割：图表与该页专属逻辑只在访问对应页面时下载，
    避免首屏把 ECharts 与全部页面一起塞进单个 1.7MB 的包。 */
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Workbench = lazy(() => import('./pages/Workbench'));
 const Requirements = lazy(() => import('./pages/Requirements'));
 const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
 const Projects = lazy(() => import('./pages/Projects'));
+const BoardPage = lazy(() => import('./pages/Board'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
 const Issues = lazy(() => import('./pages/Issues'));
 const IssueDetail = lazy(() => import('./pages/IssueDetail'));
 const Software = lazy(() => import('./pages/Software'));
 const SoftwareDetail = lazy(() => import('./pages/SoftwareDetail'));
+const UpgradeReleases = lazy(() => import('./pages/UpgradeReleases'));
+const UpgradeReleaseDetail = lazy(() => import('./pages/UpgradeReleaseDetail'));
+const UpgradeDevices = lazy(() => import('./pages/UpgradeDevices'));
+const UpgradeCoverage = lazy(() => import('./pages/UpgradeCoverage'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Reports = lazy(() => import('./pages/Reports'));
 const ReportDetail = lazy(() => import('./pages/ReportDetail'));
+const WeeklyReports = lazy(() => import('./pages/WeeklyReports'));
+const WeeklyReportDetail = lazy(() => import('./pages/WeeklyReportDetail'));
+const DepartmentReports = lazy(() => import('./pages/DepartmentReports'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
 const Flows = lazy(() => import('./pages/Flows'));
+const Menus = lazy(() => import('./pages/Menus'));
+const Tokens = lazy(() => import('./pages/Tokens'));
 const TeamCockpit = lazy(() => import('./pages/TeamCockpit'));
 const TeamMembers = lazy(() => import('./pages/TeamMembers'));
 const DailyReview = lazy(() => import('./pages/DailyReview'));
@@ -104,15 +117,74 @@ function RequirePermission({
   return <>{children}</>;
 }
 
+function RequireAuth({ children }: { children: ReactNode }) {  const { status, user } = useSession();
+  const location = useLocation();
+  if (status === 'loading') {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[var(--page-surface)]">
+        <LoadingBlock label="正在校验登录状态…" />
+      </div>
+    );
+  }
+  if (status === 'anonymous') {
+    const next = `${location.pathname}${location.search}`;
+    return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
+  }
+  if (user?.mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+  return <>{children}</>;
+}
+
+/** P4b：默认落地页改为「我的工作」；PMS_P4_WORKBENCH=0 时保留旧工作台用于回滚 */
+function HomeRoute() {
+  const { features } = useSession();
+  if (features?.workbench === false) return <Dashboard />;
+  return <Navigate to="/workbench" replace />;
+}
+
+function DashboardRoute() {
+  const { features } = useSession();
+  return <Navigate to={features?.workbench === false ? '/' : '/workbench'} replace />;
+}
+
+function WorkbenchRoute() {
+  const { features } = useSession();
+  if (features?.workbench === false) return <Navigate to="/" replace />;
+  return (
+    <RequirePermission permission="workbench:view">
+      <Workbench />
+    </RequirePermission>
+  );
+}
+
 export default function App() {
   return (
     <Suspense fallback={<div className="page"><LoadingBlock label="正在加载页面…" /></div>}>
     <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
+      <Route path="/login" element={<Login />} />
+      <Route
+        path="/change-password"
+        element={
+          <RequireAuth>
+            <ChangePassword />
+          </RequireAuth>
+        }
+      />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<HomeRoute />} />
+        <Route path="dashboard" element={<DashboardRoute />} />
+        <Route path="workbench" element={<WorkbenchRoute />} />
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
+        <Route path="board" element={<BoardPage />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
@@ -134,6 +206,38 @@ export default function App() {
         <Route path="issues/:id" element={<IssueDetail />} />
         <Route path="software" element={<Software />} />
         <Route path="software/:id" element={<SoftwareDetail />} />
+        <Route
+          path="upgrade/releases"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeReleases />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/releases/:id"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeReleaseDetail />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/devices"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeDevices />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="upgrade/coverage"
+          element={
+            <RequirePermission permission="upgrade:view">
+              <UpgradeCoverage />
+            </RequirePermission>
+          }
+        />
         <Route path="notifications" element={<Notifications />} />
         <Route path="daily-reports" element={<Reports />} />
         <Route path="daily-reports/new" element={<LegacyReportEditor />} />
@@ -141,7 +245,11 @@ export default function App() {
         <Route path="projects/:id/retrospective" element={<ProjectRetrospective />} />
         <Route path="daily-reports/:id" element={<ReportDetail />} />
         <Route path="daily-reports/:id/edit" element={<LegacyReportEditor />} />
-        <Route path="reports" element={<Navigate to="/daily-reports" replace />} />
+        {/* P3：/reports 保留为日报入口并承接 ?scope=department；周报与部门视图各自独立路由 */}
+        <Route path="reports" element={<Reports />} />
+        <Route path="reports/weekly" element={<WeeklyReports />} />
+        <Route path="reports/weekly/:id" element={<WeeklyReportDetail />} />
+        <Route path="reports/department" element={<DepartmentReports />} />
         <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route
           path="team/cockpit"
@@ -194,6 +302,15 @@ export default function App() {
             </RequirePermission>
           }
         />
+        <Route
+          path="system/menus"
+          element={
+            <RequirePermission permission="system:menu">
+              <Menus />
+            </RequirePermission>
+          }
+        />
+        <Route path="system/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

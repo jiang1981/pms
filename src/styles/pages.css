@@ -431,7 +431,34 @@
   margin-top: 6px;
 }
 
-@media (max-width: 1081px) {
+/* 820 视口仍保持 4 列（两行），避免 8 项指标变四行把概览高度顶到 1900 以上 */
+@media (max-width: 960px) {
+  /* 概览最近动态最多露出 3 行，事件再多也内部滚动，页面高度不再随事件增长 */
+  .overview-activity-body {
+    max-height: 140px;
+    overflow-y: auto;
+  }
+
+  /* 820 概览高度预算：收紧卡片间距/内边距与今日待办行高，给 900~1000px 内容留余量 */
+  .overview-panel {
+    margin-bottom: 10px;
+  }
+
+  .overview-today-body,
+  .overview-activity-body {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+
+  .overview-today-body ul {
+    gap: 4px;
+  }
+
+  .overview-today-body li > button {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
   .pm-metric-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

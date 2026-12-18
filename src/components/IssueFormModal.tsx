@@ -32,6 +32,7 @@ const emptyForm = {
   type: 'risk' as IssueType,
   severity: 'P1',
   owner: CURRENT_USER.name,
+  verifier: '',
   dueDate: '',
   projectId: ''
 };
@@ -63,6 +64,7 @@ export default function IssueFormModal({
         type: issue.type,
         severity: issue.severity,
         owner: issue.owner,
+        verifier: issue.verifier || '',
         dueDate: issue.dueDate || '',
         projectId: issue.projectId ? String(issue.projectId) : ''
       });
@@ -106,6 +108,10 @@ export default function IssueFormModal({
       setError('请选择负责人');
       return;
     }
+    if (!isEdit && form.verifier && form.verifier === form.owner) {
+      setError('验证人不能与负责人相同，请另选验证人或先设置项目测试负责人');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -114,6 +120,7 @@ export default function IssueFormModal({
         type: form.type,
         severity: form.severity,
         owner: form.owner,
+        verifier: form.verifier || undefined,
         dueDate: form.dueDate,
         projectId: form.projectId ? Number(form.projectId) : null
       };
@@ -211,6 +218,18 @@ export default function IssueFormModal({
               onChange={(value) => update('owner', value as string)}
               mode="single"
               placeholder="输入姓名或角色搜索负责人…"
+            />
+          </FormField>
+          <FormField
+            label="验证人"
+            hint="留空时自动取项目测试负责人；负责人不能验证自己，无可用验证人时请在此指定。"
+          >
+            <MemberPicker
+              members={roster}
+              value={form.verifier}
+              onChange={(value) => update('verifier', value as string)}
+              mode="single"
+              placeholder="自动（项目测试负责人 / 提出人）"
             />
           </FormField>
           {boundProjectId ? (

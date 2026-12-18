@@ -131,11 +131,18 @@ export default function ReportEditorModal({
   reportId: initialReportId = null,
   presetProjectId = 0,
   presetTaskId = 0,
+  presetRemainingHours,
+  presetBlocked,
+  presetBlocker,
   onClose
 }: {
   reportId?: number | null;
   presetProjectId?: number;
   presetTaskId?: number;
+  /** P2e：任务行内保存的剩余工时/阻塞直接带入日报条目，避免二次录入 */
+  presetRemainingHours?: number | null;
+  presetBlocked?: boolean;
+  presetBlocker?: string;
   onClose: () => void;
 }) {
   // 列表页通过 URL 传入待编辑的日报 ID；新建时为 null
@@ -378,7 +385,10 @@ export default function ReportEditorModal({
     });
   };
 
-  const openInline = (task: DailyReportTask) => {
+  const openInline = (
+    task: DailyReportTask,
+    preset?: { remainingAfter?: number | null; blocked?: boolean; blocker?: string }
+  ) => {
     const staged = items[task.id];
     setEditingTask(task.id);
     setInlineError('');
@@ -387,15 +397,17 @@ export default function ReportEditorModal({
       hours: staged ? String(staged.hours || '') : '',
       remainingAfter: staged
         ? staged.remainingAfter
-        : task.remainingHours == null
-          ? ''
-          : String(task.remainingHours),
+        : preset?.remainingAfter != null
+          ? String(preset.remainingAfter)
+          : task.remainingHours == null
+            ? ''
+            : String(task.remainingHours),
       remainingIncreaseReason: staged?.remainingIncreaseReason || '',
       checkedItemIds: staged?.checkedItemIds || [],
       countDelta: staged ? String(staged.countDelta || '') : '',
-      entryStatus: staged?.entryStatus || 'in_progress',
+      entryStatus: staged ? staged.entryStatus : preset?.blocked ? 'blocked' : 'in_progress',
       note: staged?.note || '',
-      blockReason: staged?.blockReason || '',
+      blockReason: staged?.blockReason || (preset?.blocked ? preset?.blocker || '' : ''),
       blockParty: staged?.blockParty || '',
       evidenceUrl: staged?.evidence?.[0]?.url || ''
     });
@@ -474,11 +486,15 @@ export default function ReportEditorModal({
       const task = section.tasks.find((item) => item.id === presetTaskId);
       if (task) {
         presetTaskOpened.current = true;
-        openInline(task);
+        openInline(task, {
+          remainingAfter: presetRemainingHours,
+          blocked: presetBlocked,
+          blocker: presetBlocker
+        });
         break;
       }
     }
-  }, [presetTaskId, sections]);
+  }, [presetTaskId, presetRemainingHours, presetBlocked, presetBlocker, sections]);
 
   const removeItem = (taskId: number) => {
     setItems((current) => {
@@ -678,11 +694,13 @@ export default function ReportEditorModal({
         const result = await api.submitDailyReport(saved.id);
         const changes = result.effects.filter((effect) => effect.changed);
         toast(
-          changes.length
-            ? `日报已提交，${changes
-                .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
-                .join('，')}`
-            : '日报已提交，任务进度已同步到项目'
+          result.makeup?.hint
+            ? result.makeup.hint
+            : changes.length
+              ? `日报已提交，${changes
+                  .map((effect) => `${effect.projectName} ${effect.progressBefore}%→${effect.progressAfter}%`)
+                  .join('，')}`
+              : '日报已提交，任务进度已同步到项目'
         );
         navigate(`/daily-reports/${saved.id}`);
       } else {
@@ -831,6 +849,13 @@ export default function ReportEditorModal({
               </span>
             </div>
           </div>
+
+          {reportDate < today ? (
+            <div className="mt-[13px] rounded-[10px] border border-[var(--info-100)] bg-[var(--info-50)] px-[12px] py-[9px] text-[11px] leading-[1.7] text-[color:var(--info-700)]">
+              <strong className="mr-1 font-semibold">补交上一期说明</strong>
+              提交后按该期周报状态处理：① 周报未生成时，生成会纳入；② 已生成未锁定时，负责人可重新生成，确认进度会重置；③ 已锁定则不写入，可在下一期「上期结转」查看。
+            </div>
+          ) : null}
 
           <div className="mt-[14px] border-x-0 border-b-0 border-t border-dashed border-[var(--line)] pt-[14px]">
             <div className="flex flex-wrap items-center gap-[7px]">
