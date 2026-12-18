@@ -31,7 +31,8 @@ const P5_CONFIG = {
   artifactDiskWatermark: '85',
   artifactEd25519MaxBytes: '268435456',
   upgradeApprovalExpiresDays: '7',
-  upgradeRequireProject: '1',
+  // 契约 §7 规则 4：默认只告警放行；1 为严格模式，需管理员显式开启。
+  upgradeRequireProject: '0',
   upgradeMaxRolloutPercent: '100',
   upgradeFailureRateThreshold: '20',
   upgradeMinSample: '20',
@@ -395,10 +396,27 @@ function ensureDirectories() {
   fs.mkdirSync(artifactsTmpDir(), { recursive: true });
 }
 
+/**
+ * S3.2：`upgradeRequireProject` 曾以 '1' 作为迁移默认值写入，但当时该 key 不在 DEFAULT_CONFIG，
+ * 无法通过 PUT /api/config 修改，因此库里的 '1' 只可能来自旧迁移。
+ * 本次升级一次性放宽为 '0'（契约 §7 规则 4 默认仅告警），此后管理员显式设置的值不再被覆盖。
+ */
+function relaxProjectGateDefault() {
+  const marker = db
+    .prepare("SELECT value FROM schemaMeta WHERE key = 'p5.gate.projectDefault'")
+    .get();
+  if (marker) return;
+  db.prepare(
+    "UPDATE appConfig SET value = '0', updatedAt = ? WHERE key = 'upgradeRequireProject' AND value = '1'"
+  ).run(nowIso());
+  setSchemaValue('p5.gate.projectDefault', 'relaxed');
+}
+
 export function runP5Migrations() {
   createTables();
   enableUpgradeFlow();
   for (const [key, value] of Object.entries(P5_CONFIG)) ensureConfig(key, value);
+  relaxProjectGateDefault();
   for (const [roleKey, permissions] of Object.entries(UPGRADE_ROLE_GRANTS)) {
     for (const permission of permissions) grantPermission(roleKey, permission);
   }

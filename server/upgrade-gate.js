@@ -111,8 +111,9 @@ export function evaluateUpgradeGate(release, context = {}) {
   }
 
   const projectId = release.projectId || version?.projectId || null;
-  // D5：无项目归属默认拦截（upgradeRequireProject=1），只有显式配置为 0 的平台通用软件才放行
-  const requireProject = String(p5Config('upgradeRequireProject', '1')) === '1';
+  // 契约 §7 规则 4：平台通用软件允许发布，无项目归属默认只告警（upgradeRequireProject=0）；
+  // 配置为 1 的严格模式下才作为致命错误拦截。
+  const requireProject = String(p5Config('upgradeRequireProject', '0')) === '1';
   let project = null;
   let close = null;
   if (!projectId) {

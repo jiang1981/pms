@@ -1,7 +1,7 @@
 import { db, nextCode, notify } from './db.js';
 import { httpError } from './validate.js';
 import { auditWrite, emitActivity } from './audit-write.js';
-import { p5Flag } from './p5-flags.js';
+import { p5Flag, p5GateMode } from './p5-flags.js';
 import { p5Config, writeUpgradeEvent } from './artifact-service.js';
 import { evaluateUpgradeGate } from './upgrade-gate.js';
 import { createInstance, loadFlowSteps, withdraw as withdrawApproval, cancel as cancelApproval } from './approval-service.js';
@@ -1180,6 +1180,35 @@ export function rollbackRelease(id, body, context) {
     },
     { permissions: context.permissions || [] }
   );
+  // S3.2：回滚是安全动作，门禁结果必须真正参与决策，而不是只落快照：
+  // - 默认模式：门禁失败降级为 warning，原始错误保留在快照里并写审计，回滚继续；
+  // - 严格模式（PMS_P5_GATE=strict）：必须持有 upgrade:override_gate 才能越过门禁，否则拒绝。
+  const gateMode = p5GateMode();
+  const gatePermission = (context.permissions || []).includes('upgrade:override_gate');
+  if (!gate.ok && gateMode === 'strict' && !gatePermission) {
+    throw fail(409, 'GATE_OVERRIDE_FORBIDDEN', '回滚目标未通过升级门禁；严格模式需要 upgrade:override_gate 权限', {
+      details: { errors: gate.errors.map((item) => item.code) }
+    });
+  }
+  const gateBypassed = !gate.ok;
+  const gateSnapshot = gateBypassed
+    ? {
+        ...gate,
+        ok: true,
+        errors: [],
+        warnings: [
+          ...gate.warnings,
+          ...gate.errors.map((item) => ({ ...item, fatal: false, overridden: true }))
+        ],
+        rollbackBypass: {
+          mode: gateMode,
+          actor: context.actor,
+          reason: String(context.reason || context.ctx?.reason || ''),
+          codes: gate.errors.map((item) => item.code),
+          at: stamp
+        }
+      }
+    : gate;
   let rollbackId;
   try {
     db.exec('BEGIN IMMEDIATE');
@@ -1203,7 +1232,7 @@ export function rollbackRelease(id, body, context) {
         row.channel,
         JSON.stringify({ groupIds: [], deviceIds: [], excludeDeviceIds: [], platforms: [], maxPercent: 100 }),
         target.projectId || null,
-        JSON.stringify(gate),
+        JSON.stringify(gateSnapshot),
         target.mandatory,
         target.minVersion || '',
         `回滚：${row.code} → ${target.code}`,
@@ -1215,7 +1244,7 @@ export function rollbackRelease(id, body, context) {
           strategy: 'percentage',
           rolloutPercent: 100,
           maxPercent: 100,
-          projectGate: gate,
+          projectGate: gateSnapshot,
           rollbackFrom: row.id
         }),
         stamp,
@@ -1243,6 +1272,22 @@ export function rollbackRelease(id, body, context) {
       /* 保留原错误 */
     }
     throw error;
+  }
+  if (gateBypassed) {
+    auditWrite({
+      actor: context.actor,
+      actorId: context.ctx?.actorId ?? null,
+      actorType: context.ctx?.actorType || 'user',
+      action: 'release_rollback_gate_bypass',
+      entityType: 'release',
+      entityId: String(rollbackId),
+      target: code,
+      detail: `回滚门禁未通过（${gate.errors.map((item) => item.code).join('、')}），模式 ${gateMode}，已记录后继续回滚`,
+      before: { gate: { ok: gate.ok, errors: gate.errors.map((item) => item.code) } },
+      after: { bypassed: true, mode: gateMode, hasOverridePermission: gatePermission },
+      requestId: context.ctx?.requestId || '',
+      ip: context.ctx?.ip || ''
+    });
   }
   auditWrite({
     actor: context.actor,

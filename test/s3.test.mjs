@@ -124,17 +124,27 @@ async function waitForHealth(timeoutMs = 60000) {
   throw new Error('等待服务启动超时');
 }
 
+let adminPasswordCache = '';
+
 async function loginAdmin() {
   const adminFile = path.join(DATA_DIR, 'initial-credentials-admin.txt');
   const matched = fs.readFileSync(adminFile, 'utf8').match(/初始密码[：:]\s*(\S+)/);
   assert.ok(matched, '未能解析管理员初始密码');
-  let password = matched[1];
+  let password = adminPasswordCache || matched[1];
   session = { cookies: new Map(), csrf: '' };
   let response = await request('/api/auth/login', {
     method: 'POST',
     body: { username: 'admin', password },
     target: session
   });
+  if (response.status !== 200 && password !== `${matched[1]}z`) {
+    password = `${matched[1]}z`;
+    response = await request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin', password },
+      target: session
+    });
+  }
   assert.equal(response.status, 200, `管理员登录失败：${JSON.stringify(response.json)}`);
   if (response.json.user.mustChangePassword) {
     password = `${password}z`;
@@ -145,6 +155,7 @@ async function loginAdmin() {
     });
     assert.equal(changed.status, 200, '管理员首登改密失败');
   }
+  adminPasswordCache = password;
 }
 
 test.before(async () => {
@@ -187,8 +198,14 @@ test('S3A-1：项目→软件深链统一 ?project=，文案空格与门禁默�
   assert.match(health, /近 \{overview\.data\.dataQuality\.windowDays\} 个工作日提交率/);
 
   const gate = read('server/upgrade-gate.js');
-  assert.match(gate, /upgradeRequireProject', '1'/, '无项目归属默认必须拦截');
-  assert.match(read('server/p5-migration.js'), /upgradeRequireProject: '1'/);
+  // S3.2：契约 §7 规则 4——默认仅告警放行，严格模式（配置=1）才拦截
+  assert.match(gate, /upgradeRequireProject', '0'/, '无项目归属默认只告警');
+  assert.match(read('server/p5-migration.js'), /upgradeRequireProject: '0'/);
+  assert.match(
+    read('server/work-progress.js'),
+    /upgradeRequireProject: 0/,
+    '必须进入 DEFAULT_CONFIG 才能被 PUT /api/config 修改'
+  );
 });
 
 test('S3A-2：看板逾期/阻塞任务按派生确认进度计数，不被未回填镜像列放大', async () => {

@@ -1911,7 +1911,27 @@ export default function ProjectDetail() {
   /** 任务负责人可写日报并在自己的任务下拆子任务；一级任务与状态流转仍由项目负责人维护。 */
   const isProjectManager =
     can('project:settings') && (actor?.dataScope === 'all' || project.owner === actor?.name);
-  const isProjectOwner = Boolean(actor?.name) && (actor?.dataScope === 'all' || project.owner === actor?.name);
+  const isProjectOwner =
+    Boolean(actor?.name) &&
+    (project.owner === actor?.name ||
+      (actor?.dataScope === 'all' && (can('project:settings') || can('project:task'))));
+
+  /** S3.2：立项审批状态与重新提交（驳回/撤回/取消后） */
+  const initiation = data?.initiation;
+  const [initiationSubmitting, setInitiationSubmitting] = useState(false);
+  const resubmitInitiation = async () => {
+    if (!project || initiationSubmitting) return;
+    setInitiationSubmitting(true);
+    try {
+      await api.resubmitProjectInitiation(project.id);
+      toast('已重新提交立项审批', 'success');
+      reload();
+    } catch (error) {
+      toast((error as Error).message, 'error');
+    } finally {
+      setInitiationSubmitting(false);
+    }
+  };
 
   /** 项目日报页签：沿用日报权限口径，非全局 / 非日报管理员 / 非项目负责人只能看本人 */
   const canReadAllReports =
@@ -2927,6 +2947,47 @@ export default function ProjectDetail() {
           ) : null}
         </div>
       </section>
+
+      {initiation?.enabled && initiation.status !== 'approved' && initiation.status !== 'disabled' ? (
+        <div
+          className={`mb-[12px] flex flex-wrap items-center gap-[8px] rounded-[12px] border px-[14px] py-[10px] text-[11.5px] ${
+            initiation.status === 'rejected'
+              ? 'border-[var(--danger-100)] bg-[var(--danger-50)] text-[color:var(--danger-800)]'
+              : initiation.status === 'running'
+                ? 'border-[var(--warning-100)] bg-[var(--warning-50)] text-[color:var(--warning-800)]'
+                : 'border-[var(--line)] bg-[var(--surface-soft)] text-[color:var(--ink-600)]'
+          }`}
+        >
+          <ClipboardCheck size={14} />
+          {initiation.status === 'running' ? (
+            <span>
+              立项审批中：{initiation.steps.map((step) => step.label).join(' → ')}；通过后即可发起启动确认。
+            </span>
+          ) : initiation.status === 'rejected' ? (
+            <span>
+              立项审批已驳回{initiation.reason ? `：${initiation.reason}` : ''}；修正后可由项目负责人重新提交。
+            </span>
+          ) : initiation.status === 'none' ? (
+            <span>该项目还没有立项审批记录。</span>
+          ) : (
+            <span>
+              立项审批已{initiation.status === 'withdrawn' ? '撤回' : '取消'}
+              {initiation.reason ? `：${initiation.reason}` : ''}；可重新提交。
+            </span>
+          )}
+          {initiation.status !== 'running' && isProjectOwner ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm ml-auto"
+              onClick={resubmitInitiation}
+              disabled={initiationSubmitting}
+            >
+              {initiationSubmitting ? <Spinner size={13} /> : null}
+              重新提交立项审批
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <Tabs
         ariaLabel="项目详情视图"

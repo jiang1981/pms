@@ -4266,6 +4266,79 @@ app.post(
   })
 );
 
+/**
+ * S3.2：立项审批重新提交（驳回/撤回/取消后）。
+ * 与创建路径共用预检与候选人解析；项目仍是 planning 且没有在途实例时才可提交。
+ */
+app.post(
+  '/api/projects/:id/initiation',
+  route((req, res) => {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
+    if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+    assertProjectVisible(req, project.id);
+    assertProjectOwned(req, project.id);
+    const flow = getFlow('projectInitiation').flow;
+    if (!flow.enabled) {
+      throw httpError(409, '立项审批流未启用，无需提交', { code: 'INITIATION_DISABLED' });
+    }
+    if (!flow.steps.length) {
+      throw httpError(409, '立项审批流已启用但没有配置节点，请先到系统设置补齐', {
+        code: 'APPROVAL_FLOW_INVALID'
+      });
+    }
+    if (project.status !== 'planning') {
+      throw httpError(409, '只有规划中的项目可以提交立项审批', { code: 'PROJECT_STATUS_CONFLICT' });
+    }
+    const running = db
+      .prepare(
+        "SELECT id FROM approvalInstances WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ? AND status = 'running'"
+      )
+      .get(project.id);
+    if (running) {
+      throw httpError(409, '立项审批已在进行中', { code: 'APPROVAL_ALREADY_RUNNING' });
+    }
+    for (const step of flow.steps) {
+      if (step.nodeType === 'notify') continue;
+      const candidates = resolveCandidates(step, {
+        flowKey: 'projectInitiation',
+        projectId: project.id,
+        departmentId: project.departmentId,
+        initiator: req.actorName,
+        reviewers: [],
+        useDefaults: false
+      });
+      if (!candidates.length) {
+        throw httpError(400, `立项审批节点「${step.label}」没有可用审批人，请检查部门负责人配置`, {
+          code: 'APPROVAL_NO_CANDIDATE'
+        });
+      }
+    }
+    const attempt =
+      Number(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM approvalInstances WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ?"
+          )
+          .get(project.id).count || 0
+      ) + 1;
+    const result = createInstance(
+      {
+        flowKey: 'projectInitiation',
+        bizType: 'project',
+        bizId: project.id,
+        projectId: project.id,
+        departmentId: project.departmentId,
+        title: `${project.code} ${project.name} · 立项（重新提交）`,
+        idempotencyKey: `project-initiation:${project.id}:${attempt}`,
+        nodes: flow.steps.map((step) => ({ stepKey: step.stepKey })),
+        meta: { requirementId: project.requirementId }
+      },
+      approvalCtx(req)
+    );
+    res.status(201).json({ ...projectPayload(req, project.id), approval: result.instance });
+  })
+);
+
 // ---------------- Project change flow ----------------
 
 function changeNodeRows(changeId) {
@@ -4560,6 +4633,36 @@ function decorateWorkTree(nodes, maps) {
   });
 }
 
+/**
+ * S3.2：立项审批状态。创建项目时若立项流启用会同步发起审批，
+ * 详情页据此显示「审批中 / 已驳回 / 已通过」，驳回后允许负责人重新提交。
+ */
+function initiationStateOf(projectId) {
+  const flow = getFlow('projectInitiation').flow;
+  const steps = flow.steps.map((step) => ({ stepKey: step.stepKey, label: step.label }));
+  if (!flow.enabled) {
+    return { enabled: false, status: 'disabled', instanceId: null, reason: '', steps: [] };
+  }
+  const row = db
+    .prepare(
+      `SELECT id, status, startedAt, finishedAt, finishedBy, finishNote
+       FROM approvalInstances
+       WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(Number(projectId));
+  return {
+    enabled: true,
+    status: row?.status || 'none',
+    instanceId: row?.id ?? null,
+    startedAt: row?.startedAt ?? null,
+    finishedAt: row?.finishedAt ?? null,
+    finishedBy: row?.finishedBy ?? null,
+    reason: row?.finishNote || '',
+    steps
+  };
+}
+
 function projectPayload(req, projectId, { includeTasks = true } = {}) {
   const project = db
     .prepare(
@@ -4640,7 +4743,8 @@ function projectPayload(req, projectId, { includeTasks = true } = {}) {
     changeItemTypes: CHANGE_ITEM_TYPES,
     pendingRequirementChanges: pendingRequirementChangeRows(project.id),
     pendingAcceptances,
-    startup: startupState(project.id, req.actorName)
+    startup: startupState(project.id, req.actorName),
+    initiation: initiationStateOf(project.id)
   };
 }
 

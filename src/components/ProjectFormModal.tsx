@@ -648,7 +648,7 @@ export default function ProjectFormModal({
       const ids = requirements.map((item) => item.id);
       // 数组顺序始终「父在前、子在后」，用下标把草稿父子关系交给后端解析成真实 parentId
       const taskIndexByKey = new Map(tasks.map((task, index) => [task.key, index]));
-      const { project } = await api.createProject({
+      const { project, initiationApproval } = await api.createProject({
         ...form,
         name: form.name.trim(),
         requirementId: ids[0] ?? null,
@@ -664,8 +664,10 @@ export default function ProjectFormModal({
           parentIndex: task.parentKey === null ? null : (taskIndexByKey.get(task.parentKey) ?? null)
         }))
       });
+      const baseMessage =
+        ids.length > 1 ? `${ids.length} 条需求已合并立项` : ids.length ? '需求已成功转化为项目' : '项目创建成功';
       toast(
-        ids.length > 1 ? `${ids.length} 条需求已合并立项` : ids.length ? '需求已成功转化为项目' : '项目创建成功',
+        initiationApproval ? `${baseMessage}，已提交立项审批` : baseMessage,
         'success'
       );
       onClose();

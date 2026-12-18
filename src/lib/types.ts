@@ -2210,6 +2210,18 @@ export interface BoardProjectDrill {
   capabilities: { recordCheckin: boolean; openProject: boolean };
 }
 
+/** S3.2：立项审批状态（创建时同步发起，详情页展示与重新提交） */
+export interface ProjectInitiationState {
+  enabled: boolean;
+  status: 'disabled' | 'none' | 'running' | 'approved' | 'rejected' | 'withdrawn' | 'cancelled';
+  instanceId: number | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  finishedBy?: string | null;
+  reason: string;
+  steps: { stepKey: string; label: string }[];
+}
+
 export interface ProjectDetailData {
   project: Project;
   checkins: Checkin[];
@@ -2224,6 +2236,8 @@ export interface ProjectDetailData {
   pendingRequirementChanges: PendingRequirementChange[];
   pendingAcceptances: TaskAcceptance[];
   startup: ProjectStartupState;
+  /** S3.2：立项审批状态 */
+  initiation?: ProjectInitiationState;
   /** P2a：详情头 + 概览骨架，服务端统一装配 */
   summary?: ProjectSummaryView;
   capabilities?: Record<string, boolean>;

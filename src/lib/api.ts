@@ -920,7 +920,16 @@ export const api = {
     return request<ProjectActivityPayload>(`/api/projects/${id}/activity${suffix}`);
   },
   createProject: (input: ProjectInput) =>
-    request<{ project: Project }>('/api/projects', json('POST', input)),
+    request<{ project: Project; initiationApproval?: { id: number; status: string } | null }>(
+      '/api/projects',
+      json('POST', input)
+    ),
+  /** S3.2：立项审批被驳回/撤回后由项目负责人重新提交 */
+  resubmitProjectInitiation: (id: number | string) =>
+    request<{ project: Project; initiation?: import('./types').ProjectInitiationState }>(
+      `/api/projects/${id}/initiation`,
+      json('POST', {})
+    ),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
     request<{ project: Project }>(`/api/projects/${id}`, json('PATCH', input)),
   getLaunchCheck: (id: number | string) =>

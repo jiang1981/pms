@@ -65,7 +65,10 @@ export const DEFAULT_CONFIG = {
   issueEvidenceMaxBytes: 20971520,
   issueEvidenceMaxCount: 10,
   issueEvidenceTotalBytes: 104857600,
-  issueEvidenceAllowArchive: 0
+  issueEvidenceAllowArchive: 0,
+  // P5 升级门禁：0（默认）= 无项目归属仅告警放行；1 = 严格模式拒绝发布。
+  // 契约 §7 规则 4 允许平台通用软件发布，严格拦截只作为可选配置。
+  upgradeRequireProject: 0
 };
 
 export const MEASURE_METHODS = {

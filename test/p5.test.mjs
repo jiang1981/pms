@@ -530,7 +530,7 @@ test('P5-M1：迁移落盘、核心表、配置、三节点审批流与权限', 
   const meta = await querySql("SELECT key, value FROM schemaMeta WHERE key LIKE 'p5.%' ORDER BY key");
   assert.deepEqual(
     meta.map((row) => row.key),
-    ['p5.artifacts', 'p5.device', 'p5.release', 'p5.rollout']
+    ['p5.artifacts', 'p5.device', 'p5.gate.projectDefault', 'p5.release', 'p5.rollout']
   );
   const tables = await querySql(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('softwareArtifacts','upgradeReleases','upgradeChannelVersions','upgradeEvents')"
@@ -963,7 +963,7 @@ test('P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）', as
   assert.equal(abortedBlocked.status, 409);
   assert.equal(abortedBlocked.json.code, 'PROJECT_ABORTED');
 
-  // D5：无项目归属默认拦截（upgradeRequireProject=1），创建后门禁即报错且不能提交
+  // S3.2 / 契约 §7 规则 4：无项目归属默认仅告警放行，严格模式（配置=1）才 409
   await linkVersionProject(ids.versionId, null);
   const noProject = await createRelease({
     softwareId: ids.softwareId,
@@ -971,14 +971,36 @@ test('P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）', as
     artifactId: ids.artifactMain,
     channel: 'beta'
   });
+  assert.equal(noProject.status, 201, JSON.stringify(noProject.json));
   const gateErrors = noProject.json.release.projectGate.errors || [];
-  assert.ok(gateErrors.some((item) => item.code === 'PROJECT_MISSING'), '无项目归属必须是门禁错误');
-  const noProjectSubmit = await api(`/api/upgrade/releases/${noProject.json.release.id}/submit`, {
+  const gateWarnings = noProject.json.release.projectGate.warnings || [];
+  assert.equal(gateErrors.length, 0, '默认模式无项目归属不得阻断');
+  assert.ok(
+    gateWarnings.some((item) => item.code === 'PROJECT_MISSING'),
+    '默认模式必须保留无项目归属告警'
+  );
+  const relaxedSubmit = await api(`/api/upgrade/releases/${noProject.json.release.id}/submit`, {
     method: 'POST',
     body: {}
   });
-  assert.equal(noProjectSubmit.status, 409, JSON.stringify(noProjectSubmit.json));
-  assert.equal(noProjectSubmit.json.code, 'PROJECT_MISSING');
+  assert.equal(relaxedSubmit.status, 202, JSON.stringify(relaxedSubmit.json));
+  await api(`/api/approvals/${relaxedSubmit.json.approval.id}/withdraw`, {
+    method: 'POST',
+    body: { reason: '切换到严格模式验证' }
+  });
+
+  const strictOn = await api('/api/config', {
+    method: 'PUT',
+    body: { key: 'upgradeRequireProject', value: 1 }
+  });
+  assert.equal(strictOn.status, 200, JSON.stringify(strictOn.json));
+  const strictSubmit = await api(`/api/upgrade/releases/${noProject.json.release.id}/submit`, {
+    method: 'POST',
+    body: {}
+  });
+  assert.equal(strictSubmit.status, 409, JSON.stringify(strictSubmit.json));
+  assert.equal(strictSubmit.json.code, 'PROJECT_MISSING');
+  await api('/api/config', { method: 'PUT', body: { key: 'upgradeRequireProject', value: 0 } });
   ids.releaseNoProject = noProject.json.release.id;
 
   // 恢复关联，避免影响后续回滚
@@ -1156,6 +1178,70 @@ test('P5-R6：回滚到曾审批版本，通道指针与当前版本恢复', asy
   });
   assert.equal(notApproved.status, 409);
   assert.equal(notApproved.json.code, 'APPROVAL_REQUIRED');
+});
+
+test('P5-R6b：回滚门禁参与决策——默认告警放行并审计，严格模式缺 override 权限 409', async () => {
+  const pointer = await querySql(
+    `SELECT releaseId FROM upgradeChannelVersions
+     WHERE softwareId = ${ids.softwareId} AND channel = 'stable' AND platform = 'windows-x64' AND status = 'active'`
+  );
+  const currentId = Number(pointer[0]?.releaseId);
+  assert.ok(currentId, 'stable 通道应有 active 发布');
+  // 让回滚目标的项目处于已中止状态，构造门禁失败
+  await execSql(`UPDATE upgradeReleases SET projectId = ${ids.projects.aborted} WHERE id = ${ids.release1}`);
+
+  const relaxed = await api(`/api/upgrade/releases/${currentId}/rollback`, {
+    method: 'POST',
+    body: { targetReleaseId: ids.release1 }
+  });
+  assert.equal(relaxed.status, 200, JSON.stringify(relaxed.json));
+  const snapshot = relaxed.json.release.projectGate;
+  assert.ok(
+    (snapshot.warnings || []).some((item) => item.code === 'PROJECT_ABORTED' && item.overridden),
+    '默认模式应把门禁错误降级为告警'
+  );
+  assert.ok(snapshot.rollbackBypass, '快照需记录门禁旁路');
+  const bypassAudit = await querySql(
+    "SELECT id FROM systemAuditLogs WHERE action = 'release_rollback_gate_bypass' ORDER BY id DESC LIMIT 1"
+  );
+  assert.ok(bypassAudit.length, '门禁旁路必须写审计');
+
+  // 严格模式 + 撤销 override_gate 权限：必须 409，且不得插入新的 deploying 发布单
+  // 注意：管理员权限由迁移在启动时补齐，必须在服务重启后再撤销，才能构造「无权限」场景。
+  const [adminRole] = await querySql("SELECT id, permissions FROM systemRoles WHERE key = 'admin'");
+  const permissions = JSON.parse(adminRole.permissions || '[]');
+  try {
+    await restartServer({ PMS_P5_GATE: 'strict' });
+    await loginAs('admin', adminPassword);
+    const stripped = permissions.filter((item) => item !== 'upgrade:override_gate');
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(stripped)}' WHERE id = ${adminRole.id}`
+    );
+    const nextPointer = await querySql(
+      `SELECT releaseId FROM upgradeChannelVersions
+       WHERE softwareId = ${ids.softwareId} AND channel = 'stable' AND platform = 'windows-x64' AND status = 'active'`
+    );
+    const beforeCount = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+    const denied = await api(
+      `/api/upgrade/releases/${Number(nextPointer[0].releaseId)}/rollback`,
+      { method: 'POST', body: { targetReleaseId: ids.release1 } }
+    );
+    assert.equal(denied.status, 409, JSON.stringify(denied.json));
+    assert.equal(denied.json.code, 'GATE_OVERRIDE_FORBIDDEN');
+    const afterCount = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+    assert.equal(
+      Number(afterCount[0].count),
+      Number(beforeCount[0].count),
+      '门禁拒绝时不得插入 deploying 发布单或切换通道'
+    );
+  } finally {
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(permissions)}' WHERE id = ${adminRole.id}`
+    );
+    await execSql(`UPDATE upgradeReleases SET projectId = ${ids.projects.done} WHERE id = ${ids.release1}`);
+  }
+  await restartServer();
+  await loginAs('admin', adminPassword);
 });
 
 /* ------------------------------ P5b 设备与灰度 ------------------------------ */

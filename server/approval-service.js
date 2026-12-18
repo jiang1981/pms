@@ -98,6 +98,23 @@ function departmentManagerName(departmentId) {
   return lead?.name || '';
 }
 
+/**
+ * S3.2：部门负责人本人发起时不能自审，按上级部门负责人逐级上溯，
+ * 找到的第一位非发起人负责人即为可审批人；到顶仍无则返回空串。
+ */
+function parentDepartmentManagerName(departmentId, initiator = '') {
+  let current = Number(departmentId);
+  for (let depth = 0; depth < 8 && Number.isInteger(current) && current > 0; depth += 1) {
+    const row = db.prepare('SELECT parentId FROM departments WHERE id = ?').get(current);
+    const parentId = Number(row?.parentId);
+    if (!parentId) return '';
+    const name = departmentManagerName(parentId);
+    if (name && name !== initiator) return name;
+    current = parentId;
+  }
+  return '';
+}
+
 function departmentSubtreeIds(departmentId, depth = 0) {
   const id = Number(departmentId);
   if (!Number.isInteger(id) || id <= 0 || depth > 8) return [];
@@ -704,11 +721,19 @@ export function resolveCandidates(step, ctx = {}) {
     }
   } else if (source === 'departmentManager') {
     const name = departmentManagerName(ctx.departmentId);
-    if (name) names = [name];
-    // P2a：项目未归属部门或部门未设负责人时，回落到项目管理权限账号，避免结项链路无人可审
+    if (name && name !== ctx.initiator) names = [name];
+    // 回退 1：负责人本人发起时上溯上级部门负责人；
+    // 回退 2：仍无候选则取项目:settings 账号（管理员），并排除发起人，避免预检通过但发起时被自审规则清空。
+    if (!names.length) {
+      const parent = parentDepartmentManagerName(ctx.departmentId, ctx.initiator);
+      if (parent) names = [parent];
+    }
     if (!names.length) {
       names = accounts
-        .filter((account) => account.permissions.includes('project:settings'))
+        .filter(
+          (account) =>
+            account.permissions.includes('project:settings') && account.name !== ctx.initiator
+        )
         .map((account) => account.name);
     }
   } else if (source === 'projectOwner') {
@@ -786,6 +811,67 @@ export function previewCandidates(query, ctx = {}) {
 /* 业务适配器                                                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * S3.2：立项审批未通过（驳回/撤回/取消）时回滚立项状态：
+ * - 项目保留（可修正后重新提交立项审批），但解除与需求的关联；
+ * - 需求恢复为 approved 且 projectId 置空，可重新转项目；
+ * - 关联关系表 projectRequirements 同步删除，避免残留“已立项”关系。
+ * 项目一旦已离开规划中状态，则只写审计、不做回滚，避免破坏真实进度。
+ */
+function rollbackInitiation(instance, biz, reason) {
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(biz?.id));
+  if (!project) return false;
+  const requirementIds = new Set();
+  if (project.requirementId) requirementIds.add(Number(project.requirementId));
+  for (const id of safeJson(project.mergedRequirementIds, [])) requirementIds.add(Number(id));
+  for (const row of db.prepare('SELECT id FROM requirements WHERE projectId = ?').all(project.id)) {
+    requirementIds.add(Number(row.id));
+  }
+  if (project.status !== 'planning') {
+    auditWrite({
+      actor: instance.finishedBy || 'system',
+      actorId: null,
+      actorType: 'user',
+      action: 'initiation_rollback_skipped',
+      entityType: 'project',
+      entityId: String(project.id),
+      target: project.code,
+      detail: `${reason}；项目状态为「${project.status}」，保留项目与需求关联`,
+      requestId: '',
+      ip: ''
+    });
+    return false;
+  }
+  const stamp = nowIso();
+  db.prepare('DELETE FROM projectRequirements WHERE projectId = ?').run(project.id);
+  db.prepare(
+    "UPDATE projects SET requirementId = NULL, mergedRequirementIds = '[]', updatedAt = ? WHERE id = ?"
+  ).run(stamp, project.id);
+  for (const id of requirementIds) {
+    db.prepare(
+      "UPDATE requirements SET status = 'approved', projectId = NULL, updatedAt = ? WHERE id = ?"
+    ).run(stamp, id);
+  }
+  auditWrite({
+    actor: instance.finishedBy || 'system',
+    actorId: null,
+    actorType: 'user',
+    action: 'initiation_rolled_back',
+    entityType: 'project',
+    entityId: String(project.id),
+    target: project.code,
+    detail: `${reason}；已解除需求关联，需求 ${[...requirementIds].map((id) => `#${id}`).join('、') || '（无）'} 恢复为待立项`,
+    before: {
+      project: { id: project.id, code: project.code, status: project.status },
+      requirementIds: [...requirementIds]
+    },
+    after: { requirementUnlinked: true, requirementStatus: 'approved', projectKept: true },
+    requestId: '',
+    ip: ''
+  });
+  return true;
+}
+
 const ADAPTERS = {
   requirement: {
     load(bizId) {
@@ -862,9 +948,15 @@ const ADAPTERS = {
         db.prepare('UPDATE projects SET initiationApprovedAt = ?, updatedAt = ? WHERE id = ?').run(nowIso(), nowIso(), biz.id);
       }
     },
-    onRejected() {},
-    onWithdrawn() {},
-    onCancelled() {},
+    onRejected(instance, biz, node, note) {
+      rollbackInitiation(instance, biz, `立项审批驳回${note ? `：${note}` : ''}`);
+    },
+    onWithdrawn(instance, biz) {
+      rollbackInitiation(instance, biz, '立项审批撤回');
+    },
+    onCancelled(instance, biz) {
+      rollbackInitiation(instance, biz, '立项审批取消');
+    },
     link(instance, biz) {
       return `/projects/${biz.id}`;
     }
