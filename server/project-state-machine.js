@@ -304,6 +304,22 @@ function canManage(req, project) {
   return isProjectOwner(req, project.id) || can(req.actor, 'project:settings');
 }
 
+/**
+ * S3.6：动作准入与 PROJECT_ACTION_META 单一真相源。
+ * 真实负责人始终可执行；其他账号必须显式持有该动作声明的全部权限，
+ * 不能用 dataScope=all + project:task 折算成负责人。
+ */
+function canRunAction(req, project, meta) {
+  // 复用调用方已取的 project.owner，避免看板聚合按项目重复查库（P2e SQL 预算）
+  const owner =
+    project && project.owner !== undefined
+      ? project.owner
+      : db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(project?.id))?.owner;
+  if (owner === req.actorName) return true;
+  const permissions = Array.isArray(meta?.requiredPermissions) ? meta.requiredPermissions : [];
+  return permissions.length > 0 && permissions.every((permission) => can(req.actor, permission));
+}
+
 function isDepartmentManagerOf(req, project) {
   // P2a 修复：只认 departments.managerId 指定的部门负责人，不再按 dataScope 档位放行
   const userId = req.user?.id ?? null;
@@ -325,9 +341,16 @@ function guardReason(meta, body) {
 function assertCanRun(req, project, action) {
   const meta = PROJECT_ACTION_META[action];
   if (!meta) throw fail(400, 'PROJECT_ACTION_INVALID', `不支持的项目动作：${action || '空'}`);
-  const owner = canManage(req, project);
-  const allowed = action === 'abort' ? owner || isDepartmentManagerOf(req, project) : owner;
-  if (!allowed) throw fail(403, 'FORBIDDEN', '只有项目负责人或具备项目管理权限的成员可以执行该动作');
+  const allowed =
+    canRunAction(req, project, meta) ||
+    (action === 'abort' && isDepartmentManagerOf(req, project));
+  if (!allowed) {
+    throw fail(
+      403,
+      'FORBIDDEN',
+      `执行「${meta.label}」需要项目负责人或 ${meta.requiredPermissions.join(' / ')} 权限`
+    );
+  }
   return meta;
 }
 
@@ -707,6 +730,11 @@ export function projectTransitions(req, project, hints = {}) {
     hints.departmentManager !== undefined
       ? hints.departmentManager
       : isDepartmentManagerOf(req, project);
+  // S3.6：页面下发按动作权限计算，与 executeTransition 的准入保持同一口径
+  const canSettingsAction = canRunAction(req, project, PROJECT_ACTION_META.start);
+  const canChangeAction = canRunAction(req, project, PROJECT_ACTION_META.change_period);
+  const canAbortAction =
+    canRunAction(req, project, PROJECT_ACTION_META.abort) || departmentManager;
   const actions = [];
 
   const push = (action, enabled, extra = {}) => {
@@ -730,18 +758,19 @@ export function projectTransitions(req, project, hints = {}) {
     const blockers = [];
     if (startup) blockers.push({ code: 'STARTUP_IN_PROGRESS', count: 1 });
     for (const message of check.errors) blockers.push({ code: 'LAUNCH_CHECK_FAILED', message });
-    push('start', manager && !blockers.length, {
-      reason: !manager ? '只有项目负责人或项目管理权限可以发起' : blockers.length ? check.errors[0] : '',
+    push('start', canSettingsAction && !blockers.length, {
+      reason: !canSettingsAction ? '只有项目负责人或项目管理权限可以发起' : blockers.length ? check.errors[0] : '',
       blockers
     });
   }
   // pause / resume
   if (project.status === 'in_progress') {
-    const pauseEnabled = manager && !state.changeReviewing && !running.close && state.subState !== 'startup_confirming';
+    const pauseEnabled =
+      canSettingsAction && !state.changeReviewing && !running.close && state.subState !== 'startup_confirming';
     push('pause', pauseEnabled, {
       reason: pauseEnabled
         ? ''
-        : !manager
+        : !canSettingsAction
           ? '只有项目负责人或项目管理权限可以暂停'
           : running.close
             ? '结项审批进行中不能暂停'
@@ -749,13 +778,13 @@ export function projectTransitions(req, project, hints = {}) {
     });
   }
   if (project.status === 'on_hold') {
-    const resumeEnabled = manager && !running.any;
+    const resumeEnabled = canSettingsAction && !running.any;
     push('resume', resumeEnabled, { reason: resumeEnabled ? '' : '还有在途审批，完成后才能恢复' });
   }
   // complete
   if (project.status === 'in_progress' || project.status === 'on_hold') {
     const blockers = close ? close.errors : [];
-    const completeEnabled = manager && !blockers.length && !running.change;
+    const completeEnabled = canSettingsAction && !blockers.length && !running.change;
     push('complete', completeEnabled, {
       reason: completeEnabled
         ? ''
@@ -769,17 +798,17 @@ export function projectTransitions(req, project, hints = {}) {
   }
   // abort
   if (['planning', 'in_progress', 'on_hold'].includes(project.status)) {
-    const abortEnabled = (manager || departmentManager) && !running.close;
+    const abortEnabled = canAbortAction && !running.close;
     push('abort', abortEnabled, { reason: abortEnabled ? '' : '已有在途结项审批' });
   }
   // restart
   if (project.status === 'aborted') {
-    const restartEnabled = manager && !running.close;
+    const restartEnabled = canSettingsAction && !running.close;
     push('restart', restartEnabled, { reason: restartEnabled ? '' : '已有在途结项审批' });
   }
   // change_*
   if (['in_progress', 'on_hold'].includes(project.status)) {
-    const changeEnabled = manager && !running.change && !running.close;
+    const changeEnabled = canChangeAction && !running.change && !running.close;
     const changeReason = changeEnabled
       ? ''
       : running.change
@@ -899,6 +928,13 @@ export function nextActionsOf(req, project, context = {}) {
 
 export function projectCapabilities(req, project, context = {}) {
   const manager = context.manager !== undefined ? context.manager : canManage(req, project);
+  const settingsAction = canRunAction(req, project, PROJECT_ACTION_META.start);
+  const changeAction = canRunAction(req, project, PROJECT_ACTION_META.change_period);
+  const abortAction =
+    canRunAction(req, project, PROJECT_ACTION_META.abort) ||
+    (context.departmentManager !== undefined
+      ? context.departmentManager
+      : isDepartmentManagerOf(req, project));
   const closed = isProjectClosed(project.status);
   const running = context.running !== undefined ? context.running : runningApprovalsOf(project.id);
   const startup = context.startup !== undefined ? context.startup : activeStartupRound(project.id);
@@ -908,33 +944,39 @@ export function projectCapabilities(req, project, context = {}) {
   const enabledOf = (action, fallback) => (context.actions ? actionMap.get(action) === true : fallback);
   return {
     view: true,
-    editSettings: manager && !closed,
+    editSettings: settingsAction && !closed,
     editPlan: manager && project.status === 'planning' && !closed,
     manageTasks: manager && !closed,
     manageMilestones: manager && !closed,
-    start: enabledOf('start', project.status === 'planning' && manager && !startup),
+    start: enabledOf('start', project.status === 'planning' && settingsAction && !startup),
     pause: enabledOf(
       'pause',
-      project.status === 'in_progress' && manager && !startup && !running.close && state.subState !== 'startup_confirming'
+      project.status === 'in_progress' &&
+        settingsAction &&
+        !startup &&
+        !running.close &&
+        state.subState !== 'startup_confirming'
     ),
-    resume: enabledOf('resume', project.status === 'on_hold' && manager && !running.any),
+    resume: enabledOf('resume', project.status === 'on_hold' && settingsAction && !running.any),
     complete: enabledOf(
       'complete',
-      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+      ['in_progress', 'on_hold'].includes(project.status) &&
+        settingsAction &&
+        !running.change &&
+        !running.close
     ),
     abort: enabledOf(
       'abort',
-      ['planning', 'in_progress', 'on_hold'].includes(project.status) &&
-        (manager || (context.departmentManager !== undefined ? context.departmentManager : isDepartmentManagerOf(req, project)))
+      ['planning', 'in_progress', 'on_hold'].includes(project.status) && abortAction
     ),
-    restart: enabledOf('restart', project.status === 'aborted' && manager && !running.close),
+    restart: enabledOf('restart', project.status === 'aborted' && settingsAction && !running.close),
     changePeriod: enabledOf(
       'change_period',
-      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+      ['in_progress', 'on_hold'].includes(project.status) && changeAction && !running.change && !running.close
     ),
     changeStructure: enabledOf(
       'change_structure',
-      ['in_progress', 'on_hold'].includes(project.status) && manager && !running.change && !running.close
+      ['in_progress', 'on_hold'].includes(project.status) && changeAction && !running.change && !running.close
     ),
     recordStatus:
     !closed && (manager || (context.projectManager !== undefined ? context.projectManager : hasProjectManagerRole(req, project.id))),

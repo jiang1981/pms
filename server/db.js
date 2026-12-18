@@ -3276,39 +3276,80 @@ function migrateRequirementFlowDefaults() {
 }
 
 /**
- * S3.3：团队成员与主部门一致性迁移（systemUsers.departmentId 为唯一真相源）。
+ * S3.3/S3.6：团队成员与主部门一致性迁移（systemUsers.departmentId 为唯一真相源）。
  * - 主部门为空、团队有部门：按团队部门补齐（与入队自动补齐同规则）；
  * - 两者都有但不一致：保留主部门，移除该团队成员关系，避免同一人两套部门归属；
+ * - 报告含角色与入队/建号时间，便于人工核对；
+ * - PMS_ORG_MIGRATION_DRY_RUN=1 时只出报告、不改数据、不写 marker；
  * - 幂等：schemaMeta 标记；重复执行不再改动。
  */
+function orgMigrationDryRun() {
+  return ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.PMS_ORG_MIGRATION_DRY_RUN || '').trim().toLowerCase()
+  );
+}
+
 export function migrateTeamMemberDepartment() {
   const now = new Date().toISOString();
+  const dryRun = orgMigrationDryRun();
   const mismatches = db
     .prepare(
-      `SELECT m.id AS memberId, u.name AS userName, u.departmentId AS userDepartmentId,
+      `SELECT m.id AS memberId, m.createdAt AS joinedAt,
+              u.name AS userName, u.createdAt AS userCreatedAt,
+              u.departmentId AS userDepartmentId,
+              r.key AS roleKey, r.label AS roleLabel,
               t.name AS teamName, t.departmentId AS teamDepartmentId
        FROM teamMembers m
        JOIN systemUsers u ON u.id = m.userId
+       LEFT JOIN systemRoles r ON r.id = u.roleId
        JOIN teams t ON t.id = m.teamId
        WHERE t.departmentId IS NOT NULL
          AND u.departmentId IS NOT NULL
          AND u.departmentId <> t.departmentId`
     )
     .all();
-  const deleteMember = db.prepare('DELETE FROM teamMembers WHERE id = ?');
-  if (mismatches.length) {
-    // S3.5/4.3：清理前先落一份只读体检报告，便于运维核对“谁被移出了哪个团队”，
+  const fills = db
+    .prepare(
+      `SELECT m.id AS memberId, m.createdAt AS joinedAt,
+              u.id AS userId, u.name AS userName, u.createdAt AS userCreatedAt,
+              r.key AS roleKey, r.label AS roleLabel,
+              t.name AS teamName, t.departmentId AS teamDepartmentId
+       FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       LEFT JOIN systemRoles r ON r.id = u.roleId
+       JOIN teams t ON t.id = m.teamId
+       WHERE t.departmentId IS NOT NULL AND u.departmentId IS NULL`
+    )
+    .all();
+  if (mismatches.length || fills.length) {
+    // S3.5/4.3：清理前先落一份只读体检报告，便于运维核对“谁被移出了哪个团队”；
     // 迁移本身仍以 systemUsers.departmentId 为唯一真相源。
     const lines = [
-      '# 团队成员与主部门不一致报告（只读）',
+      '# 团队成员与主部门一致性报告（只读）',
       `生成时间：${now}`,
-      `处理口径：保留 systemUsers.departmentId（主部门），移除下列团队成员关系`,
+      `执行模式：${dryRun ? 'dry-run（仅报告，未改动数据）' : 'apply（已按报告执行）'}`,
+      '处理口径：保留 systemUsers.departmentId（主部门）；不一致成员移除团队关系，主部门为空的成员按团队部门补齐',
       ''
     ];
-    for (const row of mismatches) {
-      lines.push(
-        `- ${row.userName}（主部门 #${row.userDepartmentId}）不在团队「${row.teamName}」（部门 #${row.teamDepartmentId}），已移除成员关系`
-      );
+    if (mismatches.length) {
+      lines.push(`## 将移除的团队成员关系（${mismatches.length} 条）`);
+      for (const row of mismatches) {
+        lines.push(
+          `- ${row.userName}（角色：${row.roleLabel || row.roleKey || '未知'}；主部门 #${row.userDepartmentId}；入队 ${row.joinedAt}；建号 ${row.userCreatedAt || '—'}）` +
+            ` 不在团队「${row.teamName}」（部门 #${row.teamDepartmentId}）`
+        );
+      }
+      lines.push('');
+    }
+    if (fills.length) {
+      lines.push(`## 将按团队部门补齐主部门的成员（${fills.length} 条）`);
+      for (const row of fills) {
+        lines.push(
+          `- ${row.userName}（角色：${row.roleLabel || row.roleKey || '未知'}；入队 ${row.joinedAt}；建号 ${row.userCreatedAt || '—'}）` +
+            ` 将主部门补为 #${row.teamDepartmentId}（团队「${row.teamName}」）`
+        );
+      }
+      lines.push('');
     }
     try {
       fs.writeFileSync(path.join(dataDir, 'org-team-department-report.txt'), `${lines.join('\n')}\n`);
@@ -3316,30 +3357,27 @@ export function migrateTeamMemberDepartment() {
       console.warn('[org] 写入团队成员部门一致性报告失败：', error?.message || error);
     }
   }
-  for (const row of mismatches) deleteMember.run(row.memberId);
-  const fills = db
-    .prepare(
-      `SELECT m.id AS memberId, u.id AS userId, t.departmentId AS teamDepartmentId
-       FROM teamMembers m
-       JOIN systemUsers u ON u.id = m.userId
-       JOIN teams t ON t.id = m.teamId
-       WHERE t.departmentId IS NOT NULL AND u.departmentId IS NULL`
-    )
-    .all();
-  const fillUser = db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?');
-  for (const row of fills) fillUser.run(row.teamDepartmentId, now, row.userId);
-  if (mismatches.length) {
+  if (mismatches.length || fills.length) {
     console.warn(
-      `[org] 团队成员与主部门不一致 ${mismatches.length} 条，已按主部门移除成员关系：${mismatches
+      `[org] 团队成员与主部门不一致：移除 ${mismatches.length} 条、补齐 ${fills.length} 条${
+        dryRun ? '（dry-run，未改动数据）' : ''
+      }：${mismatches
         .map((row) => `${row.userName}@${row.teamName}`)
+        .concat(fills.map((row) => `${row.userName}@${row.teamName}(补部门)`))
         .join('；')}`
     );
   }
-  db.prepare(
-    `INSERT INTO schemaMeta (key, value) VALUES ('org.teamDepartment', '2026.12.s3.3')
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-  ).run();
-  return { removed: mismatches.length, filled: fills.length };
+  if (!dryRun) {
+    const deleteMember = db.prepare('DELETE FROM teamMembers WHERE id = ?');
+    for (const row of mismatches) deleteMember.run(row.memberId);
+    const fillUser = db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?');
+    for (const row of fills) fillUser.run(row.teamDepartmentId, now, row.userId);
+    db.prepare(
+      `INSERT INTO schemaMeta (key, value) VALUES ('org.teamDepartment', '2026.12.s3.3')
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    ).run();
+  }
+  return { removed: mismatches.length, filled: fills.length, dryRun };
 }
 
 /**

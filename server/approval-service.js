@@ -1414,6 +1414,55 @@ export function assertInstanceVisible(id, actor) {
   return row;
 }
 
+/**
+ * S3.6：可见 ≠ 可见审批意见。项目成员能看到实例与节点进度，
+ * 但驳回意见、结项/中止原因等敏感文本只对审批参与方（发起人、审批人、部门负责人、流程管理员）开放。
+ */
+function canSeeSensitiveDetail(actor, row) {
+  if (!actor?.name) return false;
+  if ((actor.permissions || []).includes('system:flow')) return true;
+  if (row.initiator === actor.name) return true;
+  const reviewers = reviewerNamesOf(row.id);
+  if (reviewers.includes(actor.name)) return true;
+  if (reviewers.some((name) => isActiveDelegateOf(actor.name, name, row.flowKey))) return true;
+  if (isDepartmentManagerOf(actor, row.departmentId)) return true;
+  const adapter = adapterOf(row.bizType);
+  if (!adapter) return false;
+  try {
+    const biz = adapter.load(row.bizId);
+    if (row.bizType === 'requirement') return biz.proposer === actor.name;
+    if (['requirementChange', 'projectChange', 'taskAcceptance'].includes(row.bizType)) {
+      return biz.applicant === actor.name;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+const SENSITIVE_PAYLOAD_KEYS = ['reason', 'note', 'comment', 'finishNote', 'withdrawReason', 'cancelReason'];
+
+function redactInstanceView(view) {
+  return { ...view, finishNote: '', withdrawReason: '', cancelReason: '' };
+}
+
+function redactNodes(nodes) {
+  return nodes.map((node) => ({ ...node, note: '' }));
+}
+
+function redactActions(actions) {
+  return actions.map((action) => ({ ...action, note: '', payload: {} }));
+}
+
+function redactEventPayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  const next = { ...payload };
+  for (const key of SENSITIVE_PAYLOAD_KEYS) {
+    if (key in next) next[key] = '';
+  }
+  return next;
+}
+
 function currentNodeOf(instanceId) {
   return db
     .prepare(
@@ -2546,22 +2595,30 @@ function capabilityOf(actor, row, nodes) {
 export function getInstance(instanceId, actor) {
   const row = assertInstanceVisible(instanceId, actor);
   const nodes = nodesOf(row.id);
+  const actions = actionsOf(row.id);
+  const sensitive = canSeeSensitiveDetail(actor, row);
   return {
-    instance: instanceView(row),
-    nodes,
-    actions: actionsOf(row.id),
-    capabilities: capabilityOf(actor, row, nodes)
+    instance: sensitive ? instanceView(row) : redactInstanceView(instanceView(row)),
+    nodes: sensitive ? nodes : redactNodes(nodes),
+    actions: sensitive ? actions : redactActions(actions),
+    capabilities: capabilityOf(actor, row, nodes),
+    detailRedacted: !sensitive
   };
 }
 
 export function getInstanceEvents(instanceId, actor) {
   const row = assertInstanceVisible(instanceId, actor);
+  const sensitive = canSeeSensitiveDetail(actor, row);
   return {
-    actions: actionsOf(row.id),
+    actions: sensitive ? actionsOf(row.id) : redactActions(actionsOf(row.id)),
+    detailRedacted: !sensitive,
     events: db
       .prepare('SELECT * FROM activityEvents WHERE scopeType = ? AND scopeId = ? ORDER BY createdAt DESC, id DESC LIMIT 200')
       .all(row.bizType, String(row.bizId))
-      .map((event) => ({ ...event, payload: parse(event.payload, {}) }))
+      .map((event) => {
+        const payload = parse(event.payload, {});
+        return { ...event, payload: sensitive ? payload : redactEventPayload(payload) };
+      })
   };
 }
 

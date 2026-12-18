@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1257,4 +1257,231 @@ test('S3.5-5：UI 口径回归——重提按钮限规划中、无项目发布�
 test('S3.5-6：删除未被引用的 assertProjectInDepartment 死代码', () => {
   const checkin = read('server/management-checkin-service.js');
   assert.equal(checkin.includes('assertProjectInDepartment'), false);
+});
+
+/* ------------------------------ S3.6 架构收口复核 ------------------------------ */
+
+test('S3.6-1：/transition 执行期按动作校验 requiredPermissions，all+task 全部动作 403', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [adminRole] = await querySql("SELECT id, permissions FROM systemRoles WHERE key = 'admin'");
+  const permissions = JSON.parse(adminRole.permissions || '[]');
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.6动作权限-${stamp}`, owner: '陈晨' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+  const actionNames = [
+    'start',
+    'pause',
+    'resume',
+    'complete',
+    'abort',
+    'restart',
+    'change_period',
+    'change_structure'
+  ];
+  try {
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(['project:task'])}' WHERE id = ${adminRole.id}`
+    );
+    for (const action of actionNames) {
+      const body = { action };
+      if (['pause', 'abort', 'restart'].includes(action)) body.reason = `越权执行${action}的原因`;
+      const res = await api(`/api/projects/${projectId}/transition`, { method: 'POST', body });
+      assert.equal(res.status, 403, `${action} 应被 403：${JSON.stringify(res.json)}`);
+      assert.equal(res.json.code, 'FORBIDDEN');
+    }
+    const stripped = await api(`/api/projects/${projectId}/transitions`);
+    const strippedAbort = (stripped.json.actions || []).find((item) => item.action === 'abort');
+    assert.equal(strippedAbort?.enabled, false, '页面 actions 必须与执行期准入一致');
+  } finally {
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(permissions)}' WHERE id = ${adminRole.id}`
+    );
+  }
+  const transitions = await api(`/api/projects/${projectId}/transitions`);
+  const abortAction = (transitions.json.actions || []).find((item) => item.action === 'abort');
+  assert.equal(abortAction?.enabled, true, '显式 project:settings 应可执行中止');
+  const aborted = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'abort', reason: 'S3.6 显式权限正向验证' }
+  });
+  assert.equal(aborted.status, 202, JSON.stringify(aborted.json));
+  assert.equal(aborted.json.mode, 'approval');
+
+  // 真实负责人即使没有 project:settings 也能执行状态动作（测试工程师角色）
+  const [tester] = await querySql(
+    `SELECT u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'tester' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+      ORDER BY u.id LIMIT 1`
+  );
+  if (tester) {
+    const owned = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.6负责人动作-${stamp}`, owner: tester.name }
+    });
+    assert.equal(owned.status, 201, JSON.stringify(owned.json));
+    const ownerId = Number(owned.json.project.id);
+    const ownerAbort = await withUser(tester.name, () =>
+      api(`/api/projects/${ownerId}/transition`, {
+        method: 'POST',
+        body: { action: 'abort', reason: 'S3.6 真实负责人执行中止' }
+      })
+    );
+    assert.equal(ownerAbort.status, 202, JSON.stringify(ownerAbort.json));
+    assert.equal(ownerAbort.json.mode, 'approval');
+  }
+});
+
+test('S3.6-2：审批实例对项目成员可见，但驳回意见与原因对非审批人脱敏', async () => {
+  const stamp = Date.now();
+  const now = new Date().toISOString();
+  await loginAdmin();
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.6脱敏-${stamp}`, owner: '陈晨' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+  const aborted = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: { action: 'abort', reason: 'S3.6 中止原因仅审批参与方可见' }
+  });
+  assert.equal(aborted.status, 202, JSON.stringify(aborted.json));
+  const instanceId = Number(aborted.json.approval.id);
+  const detail = await api(`/api/approvals/${instanceId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  const pendingNode = (detail.json.nodes || []).find((node) => node.status === 'pending');
+  assert.ok(pendingNode, '中止审批应有待审批节点');
+  const nodeReviewers = pendingNode.reviewers || [];
+  const reviewer = nodeReviewers[0];
+  assert.ok(reviewer, '待审批节点必须有审批人');
+
+  const reviewerSql = nodeReviewers.length
+    ? nodeReviewers.map((name) => `'${name}'`).join(',')
+    : "''";
+  const [member] = await querySql(
+    `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'tester' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+        AND u.name <> '陈晨' AND u.name NOT IN (${reviewerSql})
+      ORDER BY u.id LIMIT 1`
+  );
+  assert.ok(member, '缺少用于脱敏校验的项目成员');
+  await execSql(
+    `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+     VALUES (${projectId}, ${member.id}, '${member.name}', 'member', 'admin', '${now}', '${now}')`
+  );
+
+  const note = `S3.6 驳回敏感意见-${stamp}`;
+  const rejectBody = { note, idempotencyKey: `s3.6-reject-${stamp}` };
+  const [adminRow] = await querySql(
+    "SELECT name FROM systemUsers WHERE roleId = (SELECT id FROM systemRoles WHERE key = 'admin') LIMIT 1"
+  );
+  let rejected;
+  if (reviewer === adminRow?.name) {
+    await loginAdmin();
+    rejected = await api(`/api/approvals/${instanceId}/reject`, { method: 'POST', body: rejectBody });
+  } else {
+    rejected = await withUser(reviewer, () =>
+      api(`/api/approvals/${instanceId}/reject`, { method: 'POST', body: rejectBody })
+    );
+  }
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+
+  const memberView = await withUser(member.name, () => api(`/api/approvals/${instanceId}`));
+  assert.equal(memberView.status, 200, JSON.stringify(memberView.json));
+  assert.equal(memberView.json.detailRedacted, true, '非审批人应被标记为脱敏视图');
+  assert.equal(memberView.json.instance.finishNote, '', '驳回意见不能对普通成员可见');
+  assert.ok((memberView.json.nodes || []).every((node) => !node.note), '节点意见必须脱敏');
+  assert.ok((memberView.json.actions || []).every((action) => !action.note), '动作意见必须脱敏');
+  const memberEvents = await withUser(member.name, () =>
+    api(`/api/approvals/${instanceId}/events`)
+  );
+  assert.equal(memberEvents.json.detailRedacted, true);
+  for (const event of memberEvents.json.events || []) {
+    for (const key of ['reason', 'note', 'comment']) {
+      assert.ok(!event.payload?.[key], `事件字段 ${key} 必须脱敏：${JSON.stringify(event.payload)}`);
+    }
+  }
+
+  const reviewerView =
+    reviewer === adminRow?.name
+      ? await api(`/api/approvals/${instanceId}`)
+      : await withUser(reviewer, () => api(`/api/approvals/${instanceId}`));
+  assert.equal(reviewerView.status, 200, JSON.stringify(reviewerView.json));
+  assert.equal(reviewerView.json.detailRedacted, false, '审批人应看到完整意见');
+  const visibleNotes = [
+    reviewerView.json.instance?.finishNote || '',
+    ...(reviewerView.json.nodes || []).map((node) => node.note || ''),
+    ...(reviewerView.json.actions || []).map((action) => action.note || '')
+  ].join('\n');
+  assert.ok(visibleNotes.includes(note), '审批人必须能看到驳回意见原文');
+});
+
+test('S3.6-3：团队成员部门迁移支持 dry-run，报告含角色与时间字段', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pms-s36-org-'));
+  const script = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const { db, migrateTeamMemberDepartment } = await import('./server/db.js');
+    db.prepare("DELETE FROM schemaMeta WHERE key = 'org.teamDepartment'").run();
+    const team = db.prepare("SELECT id, departmentId FROM teams WHERE departmentId IS NOT NULL ORDER BY id LIMIT 1").get();
+    if (!team) throw new Error('种子数据缺少带部门的团队');
+    const user = db.prepare("SELECT id, name, departmentId FROM systemUsers WHERE departmentId IS NOT NULL AND departmentId <> ? AND status = 'active' AND COALESCE(isService, 0) = 0 ORDER BY id LIMIT 1").get(team.departmentId);
+    if (!user) throw new Error('种子数据缺少跨部门成员');
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO teamMembers (teamId, userId, position, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)')
+      .run(team.id, user.id, '', now, now);
+    process.env.PMS_ORG_MIGRATION_DRY_RUN = '1';
+    const dry = migrateTeamMemberDepartment();
+    const still = db.prepare('SELECT COUNT(*) AS c FROM teamMembers WHERE teamId = ? AND userId = ?').get(team.id, user.id).c;
+    const markerAfterDry = db.prepare("SELECT value FROM schemaMeta WHERE key = 'org.teamDepartment'").get() || null;
+    const report = fs.readFileSync(path.join(process.env.PMS_DATA_DIR, 'org-team-department-report.txt'), 'utf8');
+    delete process.env.PMS_ORG_MIGRATION_DRY_RUN;
+    const applied = migrateTeamMemberDepartment();
+    const afterApplied = db.prepare('SELECT COUNT(*) AS c FROM teamMembers WHERE teamId = ? AND userId = ?').get(team.id, user.id).c;
+    const markerAfterApply = db.prepare("SELECT value FROM schemaMeta WHERE key = 'org.teamDepartment'").get();
+    console.log('RESULT:' + JSON.stringify({
+      userName: user.name,
+      dry,
+      still,
+      markerAfterDry,
+      report,
+      applied,
+      afterApplied,
+      markerAfterApply
+    }));
+  `;
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: { ...process.env, PMS_DATA_DIR: dir },
+    encoding: 'utf8'
+  });
+  const line = output
+    .split('\n')
+    .reverse()
+    .find((item) => item.startsWith('RESULT:'));
+  assert.ok(line, `子进程没有输出结果：${output}`);
+  const result = JSON.parse(line.slice('RESULT:'.length));
+  assert.equal(result.dry.dryRun, true);
+  assert.equal(Number(result.still), 1, 'dry-run 不得删除团队成员关系');
+  assert.equal(result.markerAfterDry, null, 'dry-run 不得写迁移 marker');
+  assert.ok(result.report.includes('dry-run'), '报告需标注执行模式');
+  assert.ok(result.report.includes(result.userName), '报告需列出受影响成员');
+  assert.match(result.report, /角色/, '报告需包含角色字段');
+  assert.match(result.report, /入队|建号/, '报告需包含时间字段');
+  assert.equal(result.applied.dryRun, false);
+  assert.equal(Number(result.afterApplied), 0, '正式执行才移除不一致成员关系');
+  assert.equal(result.markerAfterApply?.value, '2026.12.s3.3');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('S3.6-4：审批幂等约定写入文档', () => {
+  const doc = read('docs/pms-approval-idempotency.md');
+  assert.match(doc, /APPROVAL_IDEMPOTENCY_CONFLICT/, '需说明同键不同参 409');
+  assert.match(doc, /requestHash/, '需说明 requestHash 口径');
+  assert.match(doc, /201/, '需说明重放返回 201 与旧实例');
+  assert.match(doc, /驳回/, '需说明驳回后重放返回旧实例');
 });
