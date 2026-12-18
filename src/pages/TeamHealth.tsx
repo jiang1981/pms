@@ -615,7 +615,7 @@ export default function TeamHealth() {
             <>
               <div className={qualitySummaryClass}>
                 <div className={qualityCardClass}>
-                  <span className={qualityLabelClass}>近{overview.data.dataQuality.windowDays} 个工作日提交率</span>
+                  <span className={qualityLabelClass}>近 {overview.data.dataQuality.windowDays} 个工作日提交率</span>
                   <strong className={qualityValueClass}>{ratioText(overview.data.dataQuality.submission.rate)}</strong>
                   <em className={qualityHintClass}>
                     {overview.data.dataQuality.submission.submitted}/{overview.data.dataQuality.submission.expected} 人日

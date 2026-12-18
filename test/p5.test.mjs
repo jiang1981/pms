@@ -963,7 +963,7 @@ test('P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）', as
   assert.equal(abortedBlocked.status, 409);
   assert.equal(abortedBlocked.json.code, 'PROJECT_ABORTED');
 
-  // 无项目归属：允许发布但带 warning
+  // D5：无项目归属默认拦截（upgradeRequireProject=1），创建后门禁即报错且不能提交
   await linkVersionProject(ids.versionId, null);
   const noProject = await createRelease({
     softwareId: ids.softwareId,
@@ -971,13 +971,14 @@ test('P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）', as
     artifactId: ids.artifactMain,
     channel: 'beta'
   });
-  const warnings = noProject.json.release.projectGate.warnings || [];
-  assert.ok(warnings.some((item) => item.code === 'PROJECT_MISSING'));
-  const submitted = await api(`/api/upgrade/releases/${noProject.json.release.id}/submit`, {
+  const gateErrors = noProject.json.release.projectGate.errors || [];
+  assert.ok(gateErrors.some((item) => item.code === 'PROJECT_MISSING'), '无项目归属必须是门禁错误');
+  const noProjectSubmit = await api(`/api/upgrade/releases/${noProject.json.release.id}/submit`, {
     method: 'POST',
     body: {}
   });
-  assert.equal(submitted.status, 202, JSON.stringify(submitted.json));
+  assert.equal(noProjectSubmit.status, 409, JSON.stringify(noProjectSubmit.json));
+  assert.equal(noProjectSubmit.json.code, 'PROJECT_MISSING');
   ids.releaseNoProject = noProject.json.release.id;
 
   // 恢复关联，避免影响后续回滚
@@ -1019,12 +1020,7 @@ test('P5-R4：override 仅在 override 模式 + 全验收只差结项时生效�
   assert.equal(allowed.json.release.projectGate.override.applied, true);
   ids.releaseOverride = releaseId;
 
-  // 未验收的项目即使有权限也不能 override：先释放 beta 通道
-  const withdrawn = await api(`/api/upgrade/releases/${ids.releaseNoProject}/withdraw`, {
-    method: 'POST',
-    body: { reason: '腾出 beta 通道用于门禁测试' }
-  });
-  assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.json));
+  // 未验收的项目即使有权限也不能 override（无项目发布单停在草稿，不占用 beta 通道）
   await linkVersionProject(ids.versionId, ids.projects.unfinished);
   const blockedRelease = await createRelease({
     softwareId: ids.softwareId,

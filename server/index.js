@@ -360,6 +360,7 @@ import {
   remind,
   removeDelegation,
   resetFlow,
+  resolveCandidates,
   saveFlow,
   skip,
   transfer,
@@ -4008,6 +4009,34 @@ app.post(
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
     const departmentId = resolveProjectDepartment(req, body.departmentId, owner);
 
+    // I8：立项审批流接线。流程启用时必须真的产生审批单，因此先按发起路径预检节点与候选人，
+    // 避免项目已落库却发不出审批单（过去的“配了但没生效”）。
+    const initiationFlow = getFlow('projectInitiation').flow;
+    const initiationEnabled = Boolean(initiationFlow.enabled);
+    if (initiationEnabled) {
+      if (!initiationFlow.steps.length) {
+        throw httpError(409, '立项审批流已启用但没有配置节点，请先到系统设置补齐', {
+          code: 'APPROVAL_FLOW_INVALID'
+        });
+      }
+      for (const step of initiationFlow.steps) {
+        if (step.nodeType === 'notify') continue;
+        const candidates = resolveCandidates(step, {
+          flowKey: 'projectInitiation',
+          projectId: null,
+          departmentId,
+          initiator: req.actorName,
+          reviewers: [],
+          useDefaults: false
+        });
+        if (!candidates.length) {
+          throw httpError(400, `立项审批节点「${step.label}」没有可用审批人，请检查部门负责人配置`, {
+            code: 'APPROVAL_NO_CANDIDATE'
+          });
+        }
+      }
+    }
+
     // 两步向导第二步的任务分解：可选入参，未传时保持原「自动生成 4 个一级任务」行为。
     // 显式传空数组视为用户删空了任务，直接拒绝，避免创建出没有任务的项目。
     if (body.tasks !== undefined && body.tasks !== null && !Array.isArray(body.tasks)) {
@@ -4176,6 +4205,46 @@ app.post(
       throw error;
     }
 
+    // I8：审批实例在项目事务外创建（createInstance 自带事务）。失败则回收刚建的项目，
+    // 保证“流程启用时有项目必有立项审批单”，不会留下绕过审批的项目。
+    let initiationApproval = null;
+    if (initiationEnabled) {
+      try {
+        initiationApproval = createInstance(
+          {
+            flowKey: 'projectInitiation',
+            bizType: 'project',
+            bizId: Number(result.lastInsertRowid),
+            projectId: Number(result.lastInsertRowid),
+            departmentId,
+            title: `${code} ${name} · 立项`,
+            idempotencyKey: `project-initiation:${result.lastInsertRowid}`,
+            nodes: initiationFlow.steps.map((step) => ({ stepKey: step.stepKey })),
+            meta: { requirementId, mergedRequirementIds: mergedIds }
+          },
+          approvalCtx(req)
+        );
+      } catch (error) {
+        const projectId = Number(result.lastInsertRowid);
+        db.exec('BEGIN');
+        try {
+          db.prepare('DELETE FROM tasks WHERE projectId = ?').run(projectId);
+          db.prepare('DELETE FROM projectRequirements WHERE projectId = ?').run(projectId);
+          db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
+          for (const row of linked) {
+            db.prepare(
+              "UPDATE requirements SET status = 'approved', projectId = NULL, updatedAt = ? WHERE id = ?"
+            ).run(now, row.id);
+          }
+          db.exec('COMMIT');
+        } catch (cleanupError) {
+          db.exec('ROLLBACK');
+          throw cleanupError;
+        }
+        throw error;
+      }
+    }
+
     const project = db
       .prepare(
         `SELECT p.*, r.code AS requirementCode, r.title AS requirementTitle
@@ -4189,7 +4258,8 @@ app.post(
         mergedRequirementIds: merged.map((row) => row.id),
         mergedCount: merged.length,
         mergedRequirements: merged
-      }
+      },
+      initiationApproval: initiationApproval ? initiationApproval.instance : null
     });
   })
 );

@@ -4612,7 +4612,10 @@ export default function ProjectDetail() {
               description="本项目关联的工控软件版本与评审/发布状态；发布审批在软件管理完成"
               action={
                 delivery.data?.capabilities.registerVersion && !delivery.data.versions.length ? (
-                  <Link className="btn btn-primary btn-sm" to={`/software?projectId=${project.id}`}>
+                  <Link
+                    className="btn btn-primary btn-sm"
+                    to={`/software?project=${project.id}&projectName=${encodeURIComponent(project.name)}`}
+                  >
                     登记版本
                   </Link>
                 ) : null
@@ -4642,7 +4645,10 @@ export default function ProjectDetail() {
                   description="项目完成后可在软件管理登记新版本并发起发布审批。"
                   action={
                     delivery.data?.capabilities.registerVersion ? (
-                      <Link className="btn btn-primary btn-sm" to={`/software?projectId=${project.id}`}>
+                      <Link
+                        className="btn btn-primary btn-sm"
+                        to={`/software?project=${project.id}&projectName=${encodeURIComponent(project.name)}`}
+                      >
                         登记版本
                       </Link>
                     ) : undefined

@@ -111,24 +111,32 @@ export function evaluateUpgradeGate(release, context = {}) {
   }
 
   const projectId = release.projectId || version?.projectId || null;
+  // D5：无项目归属默认拦截（upgradeRequireProject=1），只有显式配置为 0 的平台通用软件才放行
+  const requireProject = String(p5Config('upgradeRequireProject', '1')) === '1';
   let project = null;
   let close = null;
   if (!projectId) {
-    warnings.push(
-      issue('PROJECT_MISSING', '无项目归属，按平台通用软件放行；审批人可见此提示', {
-        label: '无项目归属',
-        overridable: true
-      })
+    const entry = issue(
+      'PROJECT_MISSING',
+      requireProject
+        ? '发布单未关联项目，禁止发布；请从项目交付登记版本或指定项目'
+        : '无项目归属，按平台通用软件放行；审批人可见此提示',
+      { label: '无项目归属', fatal: requireProject, overridable: false }
     );
+    if (requireProject) errors.push(entry);
+    else warnings.push(entry);
   } else {
     project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(projectId));
     if (!project) {
-      warnings.push(
-        issue('PROJECT_MISSING', '发布单关联的项目不存在，按无项目归属处理', {
-          label: '项目不存在',
-          overridable: true
-        })
+      const entry = issue(
+        'PROJECT_MISSING',
+        requireProject
+          ? '发布单关联的项目不存在，禁止发布；请重新绑定项目'
+          : '发布单关联的项目不存在，按无项目归属处理',
+        { label: '项目不存在', fatal: requireProject, overridable: false }
       );
+      if (requireProject) errors.push(entry);
+      else warnings.push(entry);
     }
   }
 

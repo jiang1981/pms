@@ -17,6 +17,7 @@ import {
 } from './management-checkin-service.js';
 import { auditWrite } from './audit-write.js';
 import { computeProjectHealth } from './health.js';
+import { confirmedProgressOf } from './work-progress.js';
 import { httpError } from './validate.js';
 
 /**
@@ -137,17 +138,26 @@ function checkinLabel(status) {
 function taskRiskOf(projectIds) {
   if (!projectIds.length) return { overdue: 0, blocked: 0 };
   const placeholders = projectIds.map(() => '?').join(',');
-  const row = db
+  // S3a：逾期/阻塞口径不再读可能未回填的 tasks.confirmedProgress 列，
+  // 改为与 rollupProject 同一派生函数（验收通过才 100，未验收按计量方式封顶）。
+  const rows = db
     .prepare(
-      `SELECT
-         SUM(CASE WHEN t.dueDate IS NOT NULL AND t.dueDate < ? AND t.confirmedProgress < 100 THEN 1 ELSE 0 END) AS overdue,
-         SUM(CASE WHEN t.blocked = 1 AND t.confirmedProgress < 100 THEN 1 ELSE 0 END) AS blocked
+      `SELECT t.id, t.title, t.status, t.acceptanceStatus, t.measureMethod, t.bacHours, t.acHours,
+              t.remainingHours, t.totalCount, t.doneCount, t.dueDate, t.blocked
        FROM tasks t
        WHERE t.projectId IN (${placeholders})
          AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)`
     )
-    .get(toDateStr(), ...projectIds);
-  return { overdue: Number(row?.overdue) || 0, blocked: Number(row?.blocked) || 0 };
+    .all(...projectIds);
+  const today = toDateStr();
+  let overdue = 0;
+  let blocked = 0;
+  for (const task of rows) {
+    if (task.status === 'done' || confirmedProgressOf(task) >= 100) continue;
+    if (task.dueDate && task.dueDate < today) overdue += 1;
+    if (Number(task.blocked) === 1) blocked += 1;
+  }
+  return { overdue, blocked };
 }
 
 function bacTotalsBatch(projectIds) {

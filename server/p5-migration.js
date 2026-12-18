@@ -31,6 +31,7 @@ const P5_CONFIG = {
   artifactDiskWatermark: '85',
   artifactEd25519MaxBytes: '268435456',
   upgradeApprovalExpiresDays: '7',
+  upgradeRequireProject: '1',
   upgradeMaxRolloutPercent: '100',
   upgradeFailureRateThreshold: '20',
   upgradeMinSample: '20',
