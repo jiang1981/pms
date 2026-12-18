@@ -351,3 +351,52 @@ test('S1-4：临时任务与基线变更驳回必须填写原因（空 note 返�
   assert.equal(rejectedChange.status, 200, JSON.stringify(rejectedChange.json));
   assert.equal(rejectedChange.json.status, 'rejected');
 });
+
+test('S1-5：升级库迁移后「交付」子项 sortOrder 唯一且递增，与全新库一致', async () => {
+  // 还原成 S1 之前的种子值：五个子项都留在旧分组、旧排序上
+  await execSql(`
+    UPDATE menus SET parentKey = NULL, label = 'Issue', sortOrder = 50 WHERE key = 'issues';
+    UPDATE menus SET parentKey = NULL, label = '上位机', sortOrder = 60 WHERE key = 'software';
+    UPDATE menus SET parentKey = 'upgrade', sortOrder = 10 WHERE key = 'upgrade-releases';
+    UPDATE menus SET parentKey = 'upgrade', sortOrder = 20 WHERE key = 'upgrade-devices';
+    UPDATE menus SET parentKey = 'upgrade', sortOrder = 30 WHERE key = 'upgrade-coverage';
+    INSERT INTO menus (key, parentKey, label, path, icon, groupKey, sortOrder, permissionKeys, permissionMode, visible, createdAt, updatedAt)
+    VALUES ('upgrade', NULL, '升级', NULL, 'Rocket', 'main', 65, '[]', 'any', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
+    ON CONFLICT(key) DO UPDATE SET visible = 1, parentKey = NULL, sortOrder = 65;
+  `);
+
+  await restartServer();
+  const rows = (await apiAs('admin', '/api/system/menus')).json.items;
+  const children = rows
+    .filter((row) => row.parentKey === 'delivery')
+    .sort((left, right) => Number(left.sortOrder) - Number(right.sortOrder));
+
+  assert.deepEqual(
+    children.map((row) => row.label),
+    ['问题', '上位机软件', '升级发布', '升级设备', '覆盖看板'],
+    '升级库迁移后交付组顺序应与全新库一致'
+  );
+  const orders = children.map((row) => Number(row.sortOrder));
+  assert.equal(new Set(orders).size, orders.length, `交付组 sortOrder 出现重复：${orders.join('/')}`);
+  for (let index = 1; index < orders.length; index += 1) {
+    assert.ok(orders[index] > orders[index - 1], `交付组 sortOrder 未递增：${orders.join('/')}`);
+  }
+
+  // 与全新库种子对齐：交付组内应为 10/20/30/40/50
+  assert.deepEqual(orders, [10, 20, 30, 40, 50]);
+});
+
+test('S1-6：交付子项排序仍尊重管理员改动，只迁移未改过的旧值', async () => {
+  // 管理员把「覆盖看板」拖到最前：6 已不是旧种子值，不应被改回 50
+  await execSql(`
+    UPDATE menus SET parentKey = 'upgrade', sortOrder = 6 WHERE key = 'upgrade-coverage';
+    UPDATE menus SET parentKey = 'upgrade', sortOrder = 20 WHERE key = 'upgrade-devices';
+  `);
+  await restartServer();
+  const rows = (await apiAs('admin', '/api/system/menus')).json.items;
+  const coverage = rows.find((row) => row.key === 'upgrade-coverage');
+  const devices = rows.find((row) => row.key === 'upgrade-devices');
+  assert.equal(Number(coverage.sortOrder), 6, '管理员改过的排序不得被迁移覆盖');
+  assert.equal(coverage.parentKey, 'delivery', '父级仍应跟随新 IA');
+  assert.equal(Number(devices.sortOrder), 40, '未改过的排序照常迁移');
+});

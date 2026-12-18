@@ -23,9 +23,9 @@ const MENUS = [
   { key: 'delivery', parentKey: null, label: '交付', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
   { key: 'issues', parentKey: 'delivery', label: '问题', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: null, label: 'Issue', sortOrder: 50 } },
   { key: 'software', parentKey: 'delivery', label: '上位机软件', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 20, permissionKeys: [], legacy: { parentKey: null, label: '上位机', sortOrder: 60 } },
-  { key: 'upgrade-releases', parentKey: 'delivery', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
-  { key: 'upgrade-devices', parentKey: 'delivery', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
-  { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 50, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
+  { key: 'upgrade-releases', parentKey: 'delivery', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 10 } },
+  { key: 'upgrade-devices', parentKey: 'delivery', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 20 } },
+  { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 50, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 30 } },
   // 经营（部门）：原「部门看板 / 部门视图 / 驾驶舱 / 健康与负荷」四个入口收敛为一个页面 + 四个页签
   { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 50, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'] },
   { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
