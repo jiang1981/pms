@@ -401,7 +401,15 @@ function DrillDrawer({
   );
 }
 
-export default function Board() {
+export default function Board({
+  cockpitSummary,
+  cockpitPanels
+}: {
+  /** 页首的经营结论与指标导出（原团队驾驶舱） */
+  cockpitSummary?: ReactNode;
+  /** 泳道之后的驾驶舱面板：需求 / 软件 / 交付 / 风险 */
+  cockpitPanels?: ReactNode;
+} = {}) {
   const { user } = useSession();
   const [params, setParams] = useSearchParams();
   const departments = useApi(() => api.getDepartments(), []);
@@ -464,7 +472,7 @@ export default function Board() {
   if (!canView) {
     return (
       <div className="page">
-        <PageHeader eyebrow="经营（部门） · 项目组合" title="项目组合" description="按部门查看项目健康度、进度与双周点检" />
+        <PageHeader eyebrow="经营（部门）" title="项目组合" description="按部门查看项目健康度、进度与双周点检" />
         <EmptyState
           icon={ShieldOff}
           title="没有项目组合权限"
@@ -498,7 +506,7 @@ export default function Board() {
   return (
     <div className="page flex flex-col gap-3">
       <PageHeader
-        eyebrow="经营（部门） · 项目组合"
+        eyebrow="经营（部门）"
         title="项目组合"
         description={
           <span>
@@ -522,6 +530,9 @@ export default function Board() {
           </div>
         }
       />
+
+      {/* 经营驾驶舱（原 /team/cockpit）本期结论与 21 项指标 CSV：先给结论再看项目明细 */}
+      {cockpitSummary}
 
       {data && (!data.scope.canViewAll || data.scope.dataScope !== 'all') ? (
         <div className="rounded-[8px] border border-[var(--info-100)] bg-[var(--info-50)] px-3 py-2 text-[11.5px] text-[var(--info-700)]">
@@ -688,6 +699,9 @@ export default function Board() {
           </footer>
         </>
       ) : null}
+
+      {/* 驾驶舱面板（需求 / 软件 / 交付 / 风险）跟在部门泳道之后，作为明细的下钻补充 */}
+      {cockpitPanels}
 
       {drillId && departmentId ? (
         <DrillDrawer

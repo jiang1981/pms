@@ -191,7 +191,7 @@ export default function Reports() {
           <div className="flex items-center gap-2">
             {data?.canViewDept ? (
               <Link className="btn btn-secondary" to="/operations/people?view=daily">
-                <Users size={15} /> 人员与日报
+                <Users size={15} /> 人员与报表
               </Link>
             ) : null}
             <button className="btn btn-primary" onClick={createToday}>

@@ -14,7 +14,6 @@ const Workbench = lazy(() => import('./pages/Workbench'));
 const Requirements = lazy(() => import('./pages/Requirements'));
 const RequirementDetail = lazy(() => import('./pages/RequirementDetail'));
 const Projects = lazy(() => import('./pages/Projects'));
-const BoardPage = lazy(() => import('./pages/Board'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
 const Issues = lazy(() => import('./pages/Issues'));
 const IssueDetail = lazy(() => import('./pages/IssueDetail'));
@@ -31,6 +30,7 @@ const WeeklyReports = lazy(() => import('./pages/WeeklyReports'));
 const WeeklyReportDetail = lazy(() => import('./pages/WeeklyReportDetail'));
 const DepartmentReports = lazy(() => import('./pages/DepartmentReports'));
 const Operations = lazy(() => import('./pages/Operations'));
+const OperationsPortfolio = lazy(() => import('./pages/OperationsPortfolio'));
 const OperationsApprovals = lazy(() => import('./pages/OperationsApprovals'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
@@ -87,7 +87,13 @@ function LegacyProjectCockpit() {
   return <Navigate to={`/projects/${id}`} replace />;
 }
 
-/** S1：部门视图并入「经营（部门）」· 人员与日报，保留 ?view=daily|weekly 的页签选择 */
+/** S1：部门看板并入「经营（部门）」· 项目组合；S1.1：旧书签的 departmentId/includeSub 等参数原样带到新地址 */
+function LegacyBoard() {
+  const { search } = useLocation();
+  return <Navigate to={`/operations/portfolio${search}`} replace />;
+}
+
+/** S1：部门视图并入「经营（部门）」· 人员与报表，保留 ?view=daily|weekly 的页签选择 */
 function LegacyDepartmentView() {
   const { search } = useLocation();
   const view = new URLSearchParams(search).get('view');
@@ -191,8 +197,8 @@ export default function App() {
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
-        {/* S1：部门看板并入「经营（部门）」· 项目组合，旧地址保留重定向 */}
-        <Route path="board" element={<Navigate to="/operations/portfolio" replace />} />
+        {/* S1：部门看板并入「经营（部门）」· 项目组合，旧地址保留重定向（带 query） */}
+        <Route path="board" element={<LegacyBoard />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
@@ -257,7 +263,7 @@ export default function App() {
         <Route path="reports" element={<Reports />} />
         <Route path="reports/weekly" element={<WeeklyReports />} />
         <Route path="reports/weekly/:id" element={<WeeklyReportDetail />} />
-        {/* S1：部门视图并入「经营（部门）」· 人员与日报，旧地址带 view 参数一起重定向 */}
+        {/* S1：部门视图并入「经营（部门）」· 人员与报表，旧地址带 view 参数一起重定向 */}
         <Route path="reports/department" element={<LegacyDepartmentView />} />
         <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route
@@ -272,7 +278,7 @@ export default function App() {
             path="portfolio"
             element={
               <RequirePermission permission="board:view">
-                <BoardPage />
+                <OperationsPortfolio />
               </RequirePermission>
             }
           />

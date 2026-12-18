@@ -295,7 +295,7 @@ export default function Menus() {
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.key}>
-                    <td className={TD}>
+                    <td className={`${TD} min-w-[210px]`}>
                       <div className="flex items-center gap-2" style={{ paddingLeft: row.depth * 18 }}>
                         {row.children?.length ? (
                           <button
@@ -310,13 +310,13 @@ export default function Menus() {
                           <span className="inline-block w-[26px]" />
                         )}
                         <div className="flex min-w-0 flex-col gap-[2px]">
-                          <span className="flex items-center gap-[6px] text-[12.5px] font-[600] text-[color:var(--ink-900)]">
+                          <span className="flex items-center gap-[6px] whitespace-nowrap text-[12.5px] font-[600] text-[color:var(--ink-900)]">
                             {(() => {
                               const RowIcon = menuIconOf(row.icon);
                               return <RowIcon size={16} className="shrink-0 text-[color:var(--ink-500)]" aria-hidden="true" />;
                             })()}
                             {row.label}
-                            <code className="rounded-[4px] bg-[var(--surface-muted)] px-[5px] py-px text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
+                            <code className="shrink-0 rounded-[4px] bg-[var(--surface-muted)] px-[5px] py-px text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
                               {row.key}
                             </code>
                           </span>

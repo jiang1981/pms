@@ -213,11 +213,22 @@ test('S1-1：一级菜单按 sortOrder 交错下发，四个部门级旧入口�
   assert.equal(response.status, 200);
   const roots = response.json.menus;
   const rootLabels = roots.map((node) => node.label);
-  assert.deepEqual(rootLabels, ['我的工作', '需求', '项目', '交付', '经营（部门）', '报告', '系统']);
+  assert.deepEqual(rootLabels, ['我的工作', '需求', '项目', '问题', '日报', '交付', '报告', '经营（部门）', '系统']);
 
   // 一级排序必须是升序，前端据此把直达项与分组交错渲染
   const orders = roots.map((node) => Number(node.sortOrder));
   assert.deepEqual(orders, [...orders].sort((left, right) => left - right), '一级菜单应按 sortOrder 升序下发');
+  assert.equal(new Set(orders).size, orders.length, `一级 sortOrder 出现重复：${orders.join('/')}`);
+
+  // 开发/测试的高频入口：问题、日报必须是一级直达项，不能收进折叠分组
+  for (const key of ['issues', 'daily']) {
+    const node = roots.find((item) => item.key === key);
+    assert.ok(node, `${key} 应是一级菜单项`);
+    assert.equal(node.parentKey, null, `${key} 不应挂在分组下`);
+    assert.equal(node.children.length, 0);
+  }
+  assert.equal(roots.find((node) => node.key === 'issues').path, '/issues');
+  assert.equal(roots.find((node) => node.key === 'daily').path, '/daily-reports');
 
   const nodes = flatten(roots);
   const keys = nodes.map((node) => node.key);
@@ -228,10 +239,10 @@ test('S1-1：一级菜单按 sortOrder 交错下发，四个部门级旧入口�
   const delivery = roots.find((node) => node.key === 'delivery');
   assert.deepEqual(
     delivery.children.map((child) => child.label),
-    ['问题', '上位机软件', '升级发布', '升级设备', '覆盖看板']
+    ['上位机软件', '升级发布', '升级设备', '覆盖看板']
   );
   const reports = roots.find((node) => node.key === 'reports');
-  assert.deepEqual(reports.children.map((child) => child.label), ['日报', '周报', '日报审阅']);
+  assert.deepEqual(reports.children.map((child) => child.label), ['周报', '日报审阅']);
 
   const operations = roots.find((node) => node.key === 'operations');
   assert.equal(operations.path, '/operations');
@@ -294,13 +305,14 @@ test('S1-3：种子字段级迁移——结构跟随新 IA，管理员改过的�
   const menus = await apiAs('admin', '/api/system/menus');
   const rows = menus.json.items;
   const issues = rows.find((row) => row.key === 'issues');
-  assert.equal(issues.parentKey, 'delivery', '未被改过的父级应跟随新 IA');
+  assert.equal(issues.parentKey, null, '问题应为一级直达项，S1 的交付子项形态应被迁移');
   assert.equal(issues.label, '问题', '未被改过的名称应更新为目标命名');
-  assert.equal(Number(issues.sortOrder), 10);
+  assert.equal(Number(issues.sortOrder), 40, '问题的一级排序应迁移到 40');
 
   const software = rows.find((row) => row.key === 'software');
   assert.equal(software.label, '上位机（管理员改名）', '管理员改过的名称不得被种子覆盖');
   assert.equal(software.parentKey, 'delivery', '没改过的父级仍应迁移');
+  assert.equal(Number(software.sortOrder), 10, '交付组首位排序应迁移到 10');
 
   // 二次启动幂等：迁移不产生新的变动
   await restartServer();
@@ -353,7 +365,7 @@ test('S1-4：临时任务与基线变更驳回必须填写原因（空 note 返�
 });
 
 test('S1-5：升级库迁移后「交付」子项 sortOrder 唯一且递增，与全新库一致', async () => {
-  // 还原成 S1 之前的种子值：五个子项都留在旧分组、旧排序上
+  // 还原成 S1 之前的种子值：四个升级/软件子项都留在旧分组、旧排序上
   await execSql(`
     UPDATE menus SET parentKey = NULL, label = 'Issue', sortOrder = 50 WHERE key = 'issues';
     UPDATE menus SET parentKey = NULL, label = '上位机', sortOrder = 60 WHERE key = 'software';
@@ -373,7 +385,7 @@ test('S1-5：升级库迁移后「交付」子项 sortOrder 唯一且递增，�
 
   assert.deepEqual(
     children.map((row) => row.label),
-    ['问题', '上位机软件', '升级发布', '升级设备', '覆盖看板'],
+    ['上位机软件', '升级发布', '升级设备', '覆盖看板'],
     '升级库迁移后交付组顺序应与全新库一致'
   );
   const orders = children.map((row) => Number(row.sortOrder));
@@ -382,12 +394,12 @@ test('S1-5：升级库迁移后「交付」子项 sortOrder 唯一且递增，�
     assert.ok(orders[index] > orders[index - 1], `交付组 sortOrder 未递增：${orders.join('/')}`);
   }
 
-  // 与全新库种子对齐：交付组内应为 10/20/30/40/50
-  assert.deepEqual(orders, [10, 20, 30, 40, 50]);
+  // 与全新库种子对齐：交付组内应为 10/20/30/40
+  assert.deepEqual(orders, [10, 20, 30, 40]);
 });
 
 test('S1-6：交付子项排序仍尊重管理员改动，只迁移未改过的旧值', async () => {
-  // 管理员把「覆盖看板」拖到最前：6 已不是旧种子值，不应被改回 50
+  // 管理员把「覆盖看板」拖到最前：6 已不是旧种子值，不应被改回 40
   await execSql(`
     UPDATE menus SET parentKey = 'upgrade', sortOrder = 6 WHERE key = 'upgrade-coverage';
     UPDATE menus SET parentKey = 'upgrade', sortOrder = 20 WHERE key = 'upgrade-devices';
@@ -398,5 +410,40 @@ test('S1-6：交付子项排序仍尊重管理员改动，只迁移未改过的�
   const devices = rows.find((row) => row.key === 'upgrade-devices');
   assert.equal(Number(coverage.sortOrder), 6, '管理员改过的排序不得被迁移覆盖');
   assert.equal(coverage.parentKey, 'delivery', '父级仍应跟随新 IA');
-  assert.equal(Number(devices.sortOrder), 40, '未改过的排序照常迁移');
+  assert.equal(Number(devices.sortOrder), 30, '未改过的排序照常迁移');
+});
+
+test('S1-7：S1 落地库迁移到 S1.1——问题/日报提为直达项，旧 legacy 值数组也能识别', async () => {
+  // 还原成 S1.0 种子形态（问题在交付组内、日报在报告组内、经营/报告仍是旧一级排序）
+  await execSql(`
+    UPDATE menus SET parentKey = 'delivery', label = '问题', sortOrder = 10 WHERE key = 'issues';
+    UPDATE menus SET parentKey = 'reports', label = '日报', sortOrder = 10 WHERE key = 'daily';
+    UPDATE menus SET sortOrder = 60 WHERE key = 'reports';
+    UPDATE menus SET sortOrder = 50 WHERE key = 'operations';
+    UPDATE menus SET sortOrder = 70 WHERE key = 'notifications';
+  `);
+
+  await restartServer();
+  const rows = (await apiAs('admin', '/api/system/menus')).json.items;
+  const pick = (key) => rows.find((row) => row.key === key);
+
+  assert.equal(pick('issues').parentKey, null, 'S1 的交付子项问题应升为一级直达项');
+  assert.equal(Number(pick('issues').sortOrder), 40);
+  assert.equal(pick('daily').parentKey, null, 'S1 的报告子项日报应升为一级直达项');
+  assert.equal(Number(pick('daily').sortOrder), 50);
+  assert.equal(Number(pick('reports').sortOrder), 70);
+  assert.equal(Number(pick('operations').sortOrder), 80);
+  assert.equal(Number(pick('notifications').sortOrder), 85);
+
+  // 二次启动幂等：已是新值后不再改动
+  await restartServer();
+  const again = (await apiAs('admin', '/api/system/menus')).json.items;
+  const signature = (list) =>
+    ['issues', 'daily', 'reports', 'operations', 'notifications']
+      .map((key) => {
+        const row = list.find((item) => item.key === key);
+        return `${key}:${row.parentKey}:${row.sortOrder}`;
+      })
+      .join('|');
+  assert.equal(signature(again), signature(rows), '二次启动不得再次改写菜单');
 });

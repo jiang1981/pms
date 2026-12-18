@@ -4029,7 +4029,7 @@ export default function ProjectDetail() {
                   action={
                     can('issue:create') ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setIssueModalOpen(true)}>
-                        登记 Issue
+                        登记问题
                       </button>
                     ) : undefined
                   }

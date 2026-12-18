@@ -526,7 +526,7 @@ export default function Projects() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow="交付中心"
+        eyebrow="项目"
         title="项目管理"
         description="从需求立项到任务交付，持续看清项目进度、风险与团队节奏。"
         actions={

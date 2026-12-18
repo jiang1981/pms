@@ -8,31 +8,35 @@ import { p5Flag } from './p5-flags.js';
  * 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
  * permissionKeys 为空表示所有登录用户可见；permissionMode=any 表示任一命中即可。
  *
- * S1 信息架构（architecture-review §8.2）：
- *   我的工作 / 需求 / 项目 / 交付（问题、上位机软件、升级发布、升级设备、覆盖看板）
- *   / 经营（部门）（项目组合、人员与日报、健康与预警、待我审批）/ 报告（日报、周报、日报审阅）/ 系统
+ * S1.1 信息架构（architecture-review §8.2 + UI 复评）：
+ *   我的工作 / 需求 / 项目 / 问题 / 日报 / 交付（上位机软件、升级发布、升级设备、覆盖看板）
+ *   / 报告（周报、日报审阅）/ 经营（部门）（项目组合、人员与报表、健康与负荷、待我审批）/ 系统
+ * 「问题」「日报」是开发与测试每天要点的入口，从折叠分组提为一级直达项，保证一次点击可达。
  *
- * legacy 记录这些键在 S1 之前的种子值：启动时只有「库里仍等于旧值」的字段才迁移成新值，
+ * legacy 记录这些键在历次种子里的旧值：启动时只有「库里仍等于旧值」的字段才迁移成新值，
  * 管理员改过的名称/排序/父级保持原样，因此迁移可重复执行。只列发生变化的字段。
+ * 值可以是标量或数组：数组用于跨代迁移（例如 issues 既有 S1 之前的一级形态，也有 S1 的交付子项形态）。
  */
 const MENUS = [
   { key: 'workbench', parentKey: null, label: '我的工作', path: '/workbench', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: ['workbench:view'] },
   { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 20, permissionKeys: [], legacy: { sortOrder: 30 } },
   // 「项目」由分组收敛为直达项：原 projects 分组退休，由 projects-list 承接
   { key: 'projects-list', parentKey: null, label: '项目', path: '/projects', icon: 'FolderKanban', groupKey: 'main', sortOrder: 30, permissionKeys: [], legacy: { parentKey: 'projects', label: '项目列表', icon: 'List', sortOrder: 10 } },
-  { key: 'delivery', parentKey: null, label: '交付', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
-  { key: 'issues', parentKey: 'delivery', label: '问题', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: null, label: 'Issue', sortOrder: 50 } },
-  { key: 'software', parentKey: 'delivery', label: '上位机软件', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 20, permissionKeys: [], legacy: { parentKey: null, label: '上位机', sortOrder: 60 } },
-  { key: 'upgrade-releases', parentKey: 'delivery', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 10 } },
-  { key: 'upgrade-devices', parentKey: 'delivery', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 20 } },
-  { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 50, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade', sortOrder: 30 } },
+  // 「问题」「日报」是开发/测试的日常入口，直接挂在侧栏一级，不再收进折叠分组
+  { key: 'issues', parentKey: null, label: '问题', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 40, permissionKeys: [], legacy: { parentKey: ['delivery', null], label: ['Issue'], sortOrder: [10, 50] } },
+  { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 50, permissionKeys: [], legacy: { parentKey: ['reports', null], sortOrder: [10, 40] } },
+  // 「交付」只剩上位机相关四项，全部是一次性配置型入口，保留为分组
+  { key: 'delivery', parentKey: null, label: '交付', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 60, permissionKeys: [], legacy: { sortOrder: 40 } },
+  { key: 'software', parentKey: 'delivery', label: '上位机软件', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: ['delivery', null], label: ['上位机'], sortOrder: [20, 60] } },
+  { key: 'upgrade-releases', parentKey: 'delivery', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 20, permissionKeys: ['upgrade:view'], legacy: { parentKey: ['delivery', 'upgrade'], sortOrder: [30, 10] } },
+  { key: 'upgrade-devices', parentKey: 'delivery', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'], legacy: { parentKey: ['delivery', 'upgrade'], sortOrder: [40, 20] } },
+  { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: ['delivery', 'upgrade'], sortOrder: [50, 30] } },
+  { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 70, permissionKeys: [], legacy: { sortOrder: 60 } },
+  { key: 'weekly', parentKey: 'reports', label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 10, permissionKeys: ['weekly:view'], legacy: { parentKey: ['reports', null], sortOrder: [20, 45] } },
+  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 20, permissionKeys: ['daily:viewAll', 'project:task'], legacy: { parentKey: ['reports', 'team'], sortOrder: [30, 40] } },
   // 经营（部门）：原「部门看板 / 部门视图 / 驾驶舱 / 健康与负荷」四个入口收敛为一个页面 + 四个页签
-  { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 50, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'] },
-  { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
-  { key: 'daily', parentKey: 'reports', label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: null, sortOrder: 40 } },
-  { key: 'weekly', parentKey: 'reports', label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 20, permissionKeys: ['weekly:view'], legacy: { parentKey: null, sortOrder: 45 } },
-  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 30, permissionKeys: ['daily:viewAll', 'project:task'], legacy: { parentKey: 'team', sortOrder: 40 } },
-  { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
+  { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 80, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'], legacy: { sortOrder: 50 } },
+  { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 85, permissionKeys: [], legacy: { sortOrder: 70 } },
   { key: 'system', parentKey: null, label: '系统', path: null, icon: 'Settings', groupKey: 'system', sortOrder: 90, permissionKeys: [] },
   { key: 'system-roles', parentKey: 'system', label: '角色设置', path: '/system/roles', icon: 'Settings', groupKey: 'system', sortOrder: 10, permissionKeys: ['system:role'] },
   { key: 'system-users', parentKey: 'system', label: '用户管理', path: '/system/users', icon: 'Users', groupKey: 'system', sortOrder: 20, permissionKeys: ['system:user'] },
@@ -53,11 +57,15 @@ const RETIRED_MENUS = [
   'upgrade', // 升级分组退休，子项平移到「交付」
   'team', // 团队分组退休
   'team-cockpit', // 驾驶舱并入经营（部门）· 项目组合
-  'team-health', // 健康与负荷 → 经营（部门）· 健康与预警
-  'department-reports' // 部门视图 → 经营（部门）· 人员与日报
+  'team-health', // 健康与负荷 → 经营（部门）· 健康与负荷
+  'department-reports' // 部门视图 → 经营（部门）· 人员与报表
 ];
 
 const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
+
+/** legacy 快照可以是标量或数组：数组表示这个字段跨代出现过的多个旧值 */
+const legacyMatches = (current, legacyValue) =>
+  (Array.isArray(legacyValue) ? legacyValue : [legacyValue]).some((candidate) => sameValue(current, candidate));
 
 const now = () => new Date().toISOString();
 
@@ -100,7 +108,7 @@ export function seedMenus(db) {
       // 管理员改过的名称/排序/父级/路径保持原样；迁移后再次启动不会重复改写。
       const patch = {};
       for (const [field, legacyValue] of Object.entries(menu.legacy || {})) {
-        if (!sameValue(existing[field], legacyValue)) continue;
+        if (!legacyMatches(existing[field], legacyValue)) continue;
         if (sameValue(existing[field], menu[field])) continue;
         patch[field] = menu[field];
       }

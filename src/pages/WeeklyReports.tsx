@@ -405,7 +405,7 @@ export default function WeeklyReports() {
             }
             description={
               scope === 'department'
-                ? '人员与日报只展示非草稿周报；草稿由项目负责人补充叙事后再发布。'
+                ? '人员与报表只展示非草稿周报；草稿由项目负责人补充叙事后再发布。'
                 : projectId || status || periodKey
                   ? '调整项目、周期或状态筛选后再试。'
                   : '负责人可生成上一周期周报；生成后这里会出现草稿。'

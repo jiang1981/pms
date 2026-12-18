@@ -758,6 +758,16 @@ export default function Layout() {
     );
   };
 
+  // 单子项分组直接拍平成一级直达项：少一层无意义的展开，窄屏（820/390）也更省高度
+  const renderMenu = (menu: MenuNode) => {
+    if (isGroup(menu)) {
+      const children = menu.children.filter((child) => child.path);
+      if (children.length === 1) return renderDirect(children[0]);
+      return renderGroup(menu);
+    }
+    return renderDirect(menu);
+  };
+
   return (
     <div className="min-h-screen bg-[var(--page-surface)]">
       <div
@@ -799,7 +809,7 @@ export default function Layout() {
             工作空间
           </span>
           {topMenus.length ? (
-            <>{topMenus.map((menu) => (isGroup(menu) ? renderGroup(menu) : renderDirect(menu)))}</>
+            <>{topMenus.map((menu) => renderMenu(menu))}</>
           ) : (
             // 菜单接口异常时的兜底：至少保留工作台入口，避免整栏空白
             <NavItem

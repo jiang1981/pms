@@ -155,7 +155,7 @@ export default function IssueFormModal({
           </button>
           <button className="btn btn-primary" type="submit" form="issue-form" disabled={submitting}>
             {submitting ? <Spinner /> : <Send size={14} />}
-            {isEdit ? '保存修改' : '登记 Issue'}
+            {isEdit ? '保存修改' : '登记问题'}
           </button>
         </>
       }

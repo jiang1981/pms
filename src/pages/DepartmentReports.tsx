@@ -124,11 +124,11 @@ export default function DepartmentReports() {
   if (!canDeptDaily && !canDeptWeekly) {
     return (
       <div className="page">
-        <PageHeader eyebrow={<><Users size={13} /> 经营（部门） · 人员与日报</>} title="人员与日报" />
+        <PageHeader eyebrow={<><Users size={13} /> 经营（部门）</>} title="人员与报表" />
         <div className="panel">
           <EmptyState
             icon={ShieldOff}
-            title={deptViewDisabled ? '人员与日报未启用' : '当前角色没有人员与日报权限'}
+            title={deptViewDisabled ? '人员与报表未启用' : '当前角色没有人员与报表权限'}
             description={
               deptViewDisabled
                 ? '当前环境关闭了 PMS_P3_WEEKLY 与 PMS_P3_DEPT_DAILY；数据仍保留，管理员开启任一开关后可继续查看。'
@@ -156,7 +156,7 @@ export default function DepartmentReports() {
   if (disabled) {
     return (
       <div className="page">
-        <PageHeader eyebrow={<><Users size={13} /> 经营（部门） · 人员与日报</>} title="人员与日报" />
+        <PageHeader eyebrow={<><Users size={13} /> 经营（部门）</>} title="人员与报表" />
         <div className="panel">
           <EmptyState
             icon={ShieldOff}
@@ -178,10 +178,10 @@ export default function DepartmentReports() {
       <PageHeader
         eyebrow={
           <>
-            <Users size={13} /> 经营（部门） · 人员与日报
+            <Users size={13} /> 经营（部门）
           </>
         }
-        title="人员与日报"
+        title="人员与报表"
         description={`${departmentName}全员日报与周报只读视图；用于部门负责人核对日报覆盖与周报确认情况，不替代项目负责人处理。`}
         actions={
           view === 'daily' ? (
@@ -194,7 +194,7 @@ export default function DepartmentReports() {
 
       <div className="mb-[16px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[14px] py-[10px] text-[11.5px] text-[color:var(--accent-800)]">
         <ShieldOff size={14} />
-        人员与日报只读：可查看{departmentName}全员已提交日报与非草稿周报，不能编辑、确认或审批。
+        人员与报表只读：可查看{departmentName}全员已提交日报与非草稿周报，不能编辑、确认或审批。
         <span className="ml-auto text-[color:var(--ink-500)]">数据范围由角色 dataScope 决定</span>
       </div>
 
@@ -205,7 +205,7 @@ export default function DepartmentReports() {
         ]}
         value={view}
         onChange={setView}
-        ariaLabel="人员与日报切换"
+        ariaLabel="人员与报表切换"
       />
 
       <div className="panel mb-[14px] flex flex-wrap items-end gap-x-[16px] gap-y-[10px] !rounded-[12px] p-[12px_14px] !shadow-[var(--shadow-sm)]">
@@ -322,7 +322,7 @@ export default function DepartmentReports() {
             <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-[20px] py-[14px]">
               <div>
                 <h2 className="m-0 text-[15px] font-[650] text-[color:var(--ink-950)]">日报明细</h2>
-                <p className="m-0 mt-1 text-[11px] text-[color:var(--ink-400)]">全部已提交状态；他人草稿不在人员与日报展示</p>
+                <p className="m-0 mt-1 text-[11px] text-[color:var(--ink-400)]">全部已提交状态；他人草稿不在人员与报表展示</p>
               </div>
               <Badge tone="neutral">{dailyReports.length} 份</Badge>
             </div>
@@ -402,7 +402,7 @@ export default function DepartmentReports() {
               compact
               icon={CalendarRange}
               title={`${departmentName}暂无已发布周报`}
-              description="周报生成后需由项目负责人发布；草稿不会出现在人员与日报。"
+              description="周报生成后需由项目负责人发布；草稿不会出现在人员与报表。"
             />
           )}
         </section>

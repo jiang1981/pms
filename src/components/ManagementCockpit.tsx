@@ -230,17 +230,14 @@ function CockpitCard({
   );
 }
 
-export function ManagementCockpit({
-  data,
-  riskSlot
-}: {
-  data: ManagementOverview;
-  riskSlot?: ReactNode;
-}) {
-  const navigate = useNavigate();
-  const { requirements, projects, tasks, issues, reports, software, delivery } = data;
+/**
+ * 本期结论 + 21 项指标 CSV。单独拆出来，便于挂在「经营（部门）· 项目组合」的页首，
+ * 让周会要用的结论与指标不必滚到页面底部。
+ */
+export function CockpitSummary({ data }: { data: ManagementOverview }) {
+  const { projects, tasks, issues, reports, software, delivery } = data;
 
-  /* 顶部先给结论与统计范围，五张图再按「项目 / 需求 / 质量」分组展开 */
+  /* 顶部先给结论与统计范围 */
   const headline = [
     projects.overdueProjects > 0 ? `${projects.overdueProjects} 个项目逾期` : '',
     issues.critical > 0 ? `${issues.critical} 个严重 Issue` : '',
@@ -251,7 +248,7 @@ export function ManagementCockpit({
 
   const exportSummary = () =>
     downloadCsv(
-      `团队驾驶舱-${reports.date}.csv`,
+      `经营指标-${reports.date}.csv`,
       [
         { label: '指标', value: (row: { metric: string; value: string | number }) => row.metric },
         { label: '数值', value: (row) => row.value }
@@ -283,7 +280,6 @@ export function ManagementCockpit({
     );
 
   return (
-    <>
     <section className="panel mb-5 flex flex-wrap items-start justify-between gap-4 px-5 py-4 max-[761px]:px-[15px] max-[761px]:py-3.5">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-500)]">
@@ -302,11 +298,27 @@ export function ManagementCockpit({
       </div>
       <button className="btn btn-secondary" onClick={exportSummary}>
         <Download size={15} />
-        导出 CSV
+        导出指标 CSV
       </button>
     </section>
+  );
+}
+
+/** 驾驶舱面板：健康与负荷 → 风险 → 交付，挂在项目组合的泳道之后作为下钻与指标补充 */
+export function CockpitPanels({
+  data,
+  riskSlot
+}: {
+  data: ManagementOverview;
+  riskSlot?: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const { requirements, projects, tasks, issues, reports, software, delivery } = data;
+
+  return (
+    <>
     <div className="cockpit-section">
-      <h2 className="cockpit-section-title">健康与负荷</h2>
+      <h2 className="cockpit-section-title">经营总览</h2>
       <div className="cockpit-band">
         <CockpitCard
           icon={Gauge}

@@ -718,8 +718,8 @@ export default function Workbench() {
         </div>
       )}
 
-      {/* S0-5：基线变更与临时任务的审批入口（旧工作台已默认重定向到本页） */}
-      <ApprovalQueue />
+      {/* S0-5：基线变更与临时任务的审批入口（二级入口，主入口在经营（部门）→ 待我审批） */}
+      <ApprovalQueue secondary />
 
       {!counts ? (
         <BoardSkeleton />

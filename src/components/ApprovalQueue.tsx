@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Check, ClipboardCheck, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api';
 import type { BaselineChange, TempTask } from '../lib/types';
@@ -14,12 +15,12 @@ type DialogState =
   | { kind: 'baseline'; row: BaselineChange; result: Decision };
 
 /**
- * S0-5：新工作台的「待我审批」入口。
- * 基线变更与临时任务原先只在旧工作台（Dashboard）可处理，/dashboard 默认重定向到
- * /workbench 后待审批会永久积压；这里把两类审批搬到新工作台，动作与旧工作台一致：
- * 通过写回 BAC / 进入 WBS，驳回必须填写原因。
+ * S0-5：基线变更与临时任务两类审批的处理组件。
+ * 主入口是「经营（部门）→ 待我审批」（侧栏带待办计数），本组件在「我的工作」里以二级入口出现，
+ * 带一条指向主入口的说明，避免两个同名入口无差别并存；
+ * 动作与旧工作台一致：通过写回 BAC / 进入 WBS，驳回必须填写原因。
  */
-export default function ApprovalQueue() {
+export default function ApprovalQueue({ secondary = false }: { secondary?: boolean }) {
   const { actor, can } = useSession();
   const { toast } = useToast();
   const allowed = can('project:change:decide');
@@ -102,6 +103,14 @@ export default function ApprovalQueue() {
         <span className="text-[length:var(--text-meta)] text-[var(--ink-500)]">
           临时任务与基线变更；通过后分别进入 WBS / 更新 BAC
         </span>
+        {secondary ? (
+          <Link
+            to="/operations/approvals"
+            className="text-[length:var(--text-meta)] font-semibold text-[var(--accent-700)] no-underline hover:underline"
+          >
+            完整清单见「经营（部门）→ 待我审批」→
+          </Link>
+        ) : null}
         <button
           type="button"
           className="ml-auto rounded-[6px] border border-[var(--line)] bg-transparent px-2 py-[3px] text-[length:var(--text-meta)] text-[var(--ink-600)] hover:border-[var(--accent-200)] hover:text-[var(--accent-800)]"
