@@ -287,6 +287,35 @@ function lifecycleHealth(project, progress = 0) {
   return null;
 }
 
+/**
+ * 验收及时率唯一口径（S2）：已决 = 已审 + 超时未审；及时 = 已审且用时 ≤ 阈值。
+ * 健康度「数据」维度与团队健康「数据质量」必须共用此函数，避免同一指标两套分母。
+ */
+export function acceptanceTimeliness(rows, { date, timelyDays }) {
+  const threshold = Math.max(1, number(timelyDays, 3));
+  let decided = 0;
+  let timely = 0;
+  const late = [];
+  for (const item of rows || []) {
+    if (item.reviewedAt) {
+      decided += 1;
+      const daysUsed = Math.max(
+        0,
+        workdayCount(addDays(String(item.appliedAt || '').slice(0, 10), 1), String(item.reviewedAt).slice(0, 10))
+      );
+      if (daysUsed <= threshold) timely += 1;
+      else late.push({ kind: 'reviewed', item, days: daysUsed });
+    } else if (item.appliedAt) {
+      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), date);
+      if (waiting > threshold) {
+        decided += 1;
+        late.push({ kind: 'pending', item, days: waiting });
+      }
+    }
+  }
+  return { decided, timely, rate: decided > 0 ? timely / decided : null, timelyDays: threshold, late };
+}
+
 function reportQuality(tasks, acceptanceRows, reports, reportDay) {
   const names = [
     ...new Set(
@@ -339,41 +368,20 @@ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
   const rate = expected > 0 ? submitted / expected : null;
 
   const acceptances = acceptanceRows || [];
-  const timelyDays = Math.max(1, number(config('healthAcceptanceTimelyDays'), 3));
-  let decided = 0;
-  let timely = 0;
-  const lateDrills = [];
-  for (const item of acceptances) {
-    if (item.reviewedAt) {
-      decided += 1;
-      const daysUsed = Math.max(
-        0,
-        workdayCount(addDays(String(item.appliedAt || '').slice(0, 10), 1), String(item.reviewedAt).slice(0, 10))
-      );
-      if (daysUsed <= timelyDays) timely += 1;
-      else
-        lateDrills.push({
-          type: 'task',
-          id: item.taskId,
-          title: item.taskTitle,
-          detail: `验收等待 ${daysUsed} 个工作日（阈值 ${timelyDays}）`,
-          link: `/acceptances?projectId=${item.projectId}`
-        });
-    } else if (item.appliedAt) {
-      const waiting = workdayCount(addDays(String(item.appliedAt).slice(0, 10), 1), reportDay);
-      if (waiting > timelyDays) {
-        decided += 1;
-        lateDrills.push({
-          type: 'task',
-          id: item.taskId,
-          title: item.taskTitle,
-          detail: `验收已等待 ${waiting} 个工作日，超过阈值 ${timelyDays}`,
-          link: `/acceptances?projectId=${item.projectId}`
-        });
-      }
-    }
-  }
-  const timelyRate = decided > 0 ? timely / decided : null;
+  const acceptance = acceptanceTimeliness(acceptances, {
+    date: reportDay,
+    timelyDays: config('healthAcceptanceTimelyDays')
+  });
+  const lateDrills = acceptance.late.map(({ kind, item, days }) => ({
+    type: 'task',
+    id: item.taskId,
+    title: item.taskTitle,
+    detail:
+      kind === 'reviewed'
+        ? `验收等待 ${days} 个工作日（阈值 ${acceptance.timelyDays}）`
+        : `验收已等待 ${days} 个工作日，超过阈值 ${acceptance.timelyDays}`,
+    link: `/acceptances?projectId=${item.projectId}`
+  }));
   return {
     names,
     windowDays,
@@ -382,7 +390,13 @@ function reportQuality(tasks, acceptanceRows, reports, reportDay) {
     submitted,
     rate,
     memberRows,
-    acceptance: { decided, timely, rate: timelyRate, timelyDays, lateDrills: lateDrills.slice(0, 4) }
+    acceptance: {
+      decided: acceptance.decided,
+      timely: acceptance.timely,
+      rate: acceptance.rate,
+      timelyDays: acceptance.timelyDays,
+      lateDrills: lateDrills.slice(0, 4)
+    }
   };
 }
 
@@ -756,7 +770,7 @@ function computeHealthFromDataset(project, day, data, { record = false } = {}) {
     score: dataScored.score,
     band: dataScored.band,
     value: quality.rate,
-    valueLabel: `日报提交率 ${quality.rate == null ? '无责任人' : `${round(quality.rate * 100, 0)}%`}，验收及时率 ${
+    valueLabel: `项目责任人日报提交率 ${quality.rate == null ? '无责任人' : `${round(quality.rate * 100, 0)}%`}，验收及时率 ${
       quality.acceptance.rate == null ? '暂无验收' : `${round(quality.acceptance.rate * 100, 0)}%`
     }`,
     reason: lowData

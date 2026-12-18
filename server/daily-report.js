@@ -496,20 +496,15 @@ export function projectCoverageMap(projects, date = toDateStr()) {
   return map;
 }
 
-/** 日报列表顶部：按人汇总当天应报、已报、待提交/缺报、迟报。 */
-export function dailyCoverageSummary(date, projects) {
-  const writers = dailyWriterNames();
-  const tasks = db.prepare('SELECT * FROM tasks').all();
-  const expected = new Set();
-  projects
-    .filter((project) => requiresDailyReport(project))
-    .forEach((project) => {
-      expectedReporters(
-        project,
-        tasks.filter((task) => task.projectId === project.id),
-        writers
-      ).forEach((name) => expected.add(name));
-    });
+/**
+ * 日报列表顶部：按人汇总当天应报、已报、待提交/缺报、迟报。
+ * S2 / I9：expectedNames 由调用方用 dailyScope（部门）或可见参与人给出，
+ * 与驾驶舱 reportBlock、人员与报表 departmentDailySummary、团队健康 dataQuality 同一应报人定义。
+ */
+export function dailyCoverageSummary(date, expectedNames) {
+  const expected = new Set(
+    typeof expectedNames?.has === 'function' ? [...expectedNames] : expectedNames || []
+  );
   const reports = db
     .prepare("SELECT id, author, submittedAt FROM dailyReports WHERE reportDate = ? AND status = 'submitted'")
     .all(date);
@@ -521,11 +516,11 @@ export function dailyCoverageSummary(date, projects) {
     submitted: names.filter((name) => submittedNames.has(name)).length,
     pending: date === toDateStr() ? names.filter((name) => !submittedNames.has(name)).length : 0,
     missing: date < toDateStr() ? names.filter((name) => !submittedNames.has(name)).length : 0,
-    late: reports.filter((report) => localDateOf(report.submittedAt) > date).length,
+    late: reports.filter((report) => expected.has(report.author) && localDateOf(report.submittedAt) > date).length,
     expectedNames: names,
     missingNames: date <= toDateStr() ? names.filter((name) => !submittedNames.has(name)) : [],
     lateNames: reports
-      .filter((report) => localDateOf(report.submittedAt) > date)
+      .filter((report) => expected.has(report.author) && localDateOf(report.submittedAt) > date)
       .map((report) => report.author)
   };
 }

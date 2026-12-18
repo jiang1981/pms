@@ -166,11 +166,15 @@ export function confirmedProgressOf(task, cap = getConfig('confirmProgressCap'))
   return Math.min(selfProgressOf(task), Number(cap) || 90);
 }
 
-/** 按 BAC 加权汇总一组叶子任务，BAC 为 0 时退回 estimateDays 权重。 */
+/**
+ * 按 BAC 加权汇总一组叶子任务，BAC 为 0 时退回 estimateDays 权重。
+ * 对外项目进度唯一口径：确认进度 = Σ(叶子任务确认进度 × BAC) / ΣBAC（S2 / I11）。
+ * weight 为聚合权重，供多项目再汇总时复用，避免页面各自简单平均。
+ */
 export function rollupProject(tasks) {
   const leaves = leafTasks(tasks || []);
   if (!leaves.length) {
-    return { total: 0, bac: 0, ac: 0, remaining: 0, selfProgress: 0, confirmedProgress: 0 };
+    return { total: 0, bac: 0, ac: 0, remaining: 0, weight: 0, selfProgress: 0, confirmedProgress: 0 };
   }
   let weightTotal = 0;
   let selfWeighted = 0;
@@ -192,6 +196,7 @@ export function rollupProject(tasks) {
     bac: Math.round(bac * 100) / 100,
     ac: Math.round(ac * 100) / 100,
     remaining: Math.round(remaining * 100) / 100,
+    weight: Math.round(weightTotal * 100) / 100,
     selfProgress: weightTotal > 0 ? clampProgress(selfWeighted / weightTotal) : 0,
     confirmedProgress: weightTotal > 0 ? clampProgress(confirmedWeighted / weightTotal) : 0
   };

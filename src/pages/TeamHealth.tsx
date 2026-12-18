@@ -351,7 +351,12 @@ export default function TeamHealth() {
                     tone={row.lifecycle ? 'info' : LEVEL_TONE[row.level]}
                     className="flex-1"
                   />
-                  <em className={rowProgressValueClass}>{row.progress}%</em>
+                  <em
+                    className={rowProgressValueClass}
+                    title="确认进度：叶子任务 BAC 加权，与部门看板、项目详情同口径"
+                  >
+                    {row.progress}%
+                  </em>
                 </span>
               </button>
               <div className={rowMetaClass}>
@@ -603,7 +608,8 @@ export default function TeamHealth() {
           <div className={panelHeadClass}>
             <h3 className={panelTitleClass}>数据质量</h3>
             <span className={mutedClass}>
-              近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率
+              近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率；应报人 =
+              所选部门内启用账号且至少参与一个进行中项目（与驾驶舱、人员与报表同一分母）。
             </span>
           </div>
           {overview.data && (

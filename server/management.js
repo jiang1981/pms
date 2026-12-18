@@ -78,6 +78,17 @@ function projectBlock(projects, today) {
   const dueSoon = open.filter(
     (project) => project.endDate && project.endDate >= today && daysBetween(today, project.endDate) <= 14
   );
+  // S2 / I11：对外项目进度唯一口径 = 叶子任务 BAC 加权确认进度（与部门看板、项目详情同源）
+  const confirmedOf = (project) => Number(project.confirmedProgress ?? project.progress ?? 0);
+  const weightOf = (project) => Number(project.progressWeight) || 0;
+  const weightTotal = running.reduce((sum, project) => sum + weightOf(project), 0);
+  const weightedProgress = weightTotal
+    ? Math.round(
+        running.reduce((sum, project) => sum + confirmedOf(project) * weightOf(project), 0) / weightTotal
+      )
+    : running.length
+      ? Math.round(running.reduce((sum, project) => sum + confirmedOf(project), 0) / running.length)
+      : 0;
   const pipeline = [...overdue, ...dueSoon]
     .map((project) => ({
       id: project.id,
@@ -85,7 +96,7 @@ function projectBlock(projects, today) {
       name: project.name,
       owner: project.owner,
       status: project.status,
-      progress: project.progress,
+      progress: confirmedOf(project),
       endDate: project.endDate,
       daysLeft: project.endDate ? daysBetween(today, project.endDate) : null,
       health: project.health || null
@@ -102,9 +113,8 @@ function projectBlock(projects, today) {
     aborted: projects.filter((project) => project.status === 'aborted').length,
     open: open.length,
     completionRate: rate(projects.filter((project) => project.status === 'completed').length, projects.length),
-    averageProgress: running.length
-      ? Math.round(running.reduce((sum, project) => sum + project.progress, 0) / running.length)
-      : 0,
+    // 与部门看板 metrics.progress.weighted 同一公式：Σ(BAC×确认进度)/ΣBAC
+    averageProgress: weightedProgress,
     overdueProjects: overdue.length,
     pipeline: pipeline.slice(0, 6)
   };

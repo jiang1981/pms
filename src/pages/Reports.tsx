@@ -350,6 +350,9 @@ export default function Reports() {
           </em>
         </div>
       </div>
+      <p className="mb-[18px] mt-[-6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
+        应报人 = 你可见范围内启用账号且至少参与一个进行中项目；部门视图按所选部门统计，与驾驶舱、人员与报表、团队健康同一分母。
+      </p>
 
       {coverage && coverage.missingNames.length > 0 && (
         <div className="mb-[18px] mt-[-8px] flex flex-wrap items-center gap-[10px] rounded-[12px] border border-dashed border-[var(--line-strong,var(--line))] bg-[var(--surface-soft)] p-[10px_14px] text-[length:var(--text-meta)] text-[color:var(--ink-500)] max-[901px]:items-start">

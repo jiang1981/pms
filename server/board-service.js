@@ -153,11 +153,12 @@ function taskRiskOf(projectIds) {
 function bacTotalsBatch(projectIds) {
   if (!projectIds.length) return new Map();
   const placeholders = projectIds.map(() => '?').join(',');
+  // S2 / I11：只取 BAC 权重（BAC 为 0 时按估算天数兜底）；进度值统一用 project-summary 的确认进度，
+  // 不再读取可能未回填的 tasks.confirmedProgress 列，避免同页出现两个项目进度。
   const rows = db
     .prepare(
       `SELECT t.projectId,
-              SUM(MAX(0, t.bacHours)) AS bac,
-              SUM(MAX(0, t.bacHours) * t.confirmedProgress / 100.0) AS confirmed
+              SUM(MAX(1, CASE WHEN t.bacHours > 0 THEN t.bacHours ELSE COALESCE(t.estimateDays, 1) END)) AS bac
        FROM tasks t
        WHERE t.projectId IN (${placeholders})
          AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)
@@ -165,10 +166,7 @@ function bacTotalsBatch(projectIds) {
     )
     .all(...projectIds);
   return new Map(
-    rows.map((row) => [
-      Number(row.projectId),
-      { bac: Number(row.bac) || 0, confirmed: Number(row.confirmed) || 0 }
-    ])
+    rows.map((row) => [Number(row.projectId), { bac: Number(row.bac) || 0 }])
   );
 }
 
@@ -476,11 +474,12 @@ export function buildDepartmentBoard(req, departmentId, query = {}) {
     let bac = 0;
     let confirmed = 0;
     for (const item of filtered) {
-      const totals = bacMap.get(Number(item.id)) || { bac: 0, confirmed: 0 };
+      const totals = bacMap.get(Number(item.id)) || { bac: 0 };
+      if (!totals.bac) continue;
       bac += totals.bac;
-      confirmed += totals.confirmed;
+      confirmed += Number(item.progress?.confirmed || 0) * totals.bac;
     }
-    return bac > 0 ? Math.round((confirmed / bac) * 100) : null;
+    return bac > 0 ? Math.round(confirmed / bac) : null;
   })();
   const buckets = [0, 0, 0, 0, 0];
   for (const item of filtered) {
@@ -787,7 +786,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
       ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停'],
       ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中'],
       ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险'],
-      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权'],
+      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权确认进度；与驾驶舱、项目详情同口径'],
       ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)'],
       ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目'],
       ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress'],

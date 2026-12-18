@@ -645,7 +645,7 @@ export default function Board({
             <MetricCard label="活跃 Issue" value={String(metrics!.issues.active ?? metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 待验证 ${metrics!.issues.pendingVerify ?? 0} · 阻塞 ${metrics!.issues.blocking}`} title="口径：open + 进行中 + 重开（含窗口筛选）；驾驶舱「未关闭」为 open + 进行中，不含重开与待验证，数值可能不同。" tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
           </div>
           <div className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2">
-            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} title="口径：按叶子任务 BAC 加权汇总；驾驶舱「项目平均进度」为各项目自报进度的简单平均，两者数值不同。" />
+            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} title="口径：叶子任务 BAC 加权确认进度；与驾驶舱「平均确认进度」、项目详情同口径。" />
             <MetricCard label="验收积压" value={String(metrics!.acceptance.pending)} hint={`影响 ${metrics!.acceptance.projects} 个项目`} />
             <MetricCard label="任务风险" value={String(metrics!.tasks.overdue + metrics!.tasks.blocked)} hint={`逾期 ${metrics!.tasks.overdue} · 阻塞 ${metrics!.tasks.blocked}`} tone={metrics!.tasks.blocked ? 'warning' : 'neutral'} />
             <MetricCard label="周状态覆盖" value={pct(metrics!.statusUpdate.coverage)} hint={`${metrics!.statusUpdate.done} 个项目已更新`} />

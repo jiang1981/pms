@@ -1,7 +1,9 @@
 import { configValue, db } from './db.js';
 import { addDays, formatDate, parseDate } from './earned-value.js';
 import { isCalendarWorkday, weekCapacity } from './calendar.js';
-import { computeProjectHealth } from './health.js';
+import { computeProjectHealth, acceptanceTimeliness } from './health.js';
+import { dailyScope } from './daily-department.js';
+import { rollupProject } from './work-progress.js';
 
 /**
  * 阶段三管理视图聚合：团队健康矩阵、资源负荷、工时投向、变更与风险、数据质量。
@@ -63,7 +65,11 @@ export function teamHealthOverview(date = today(), { projectIds = null } = {}) {
   const rows = projects.map((project) => {
     const health = computeProjectHealth(project.id, { date });
     const notes = db.prepare('SELECT * FROM projectHealthNotes WHERE projectId = ?').get(project.id) || null;
-    const bac = number(health?.earned?.bac);
+    // S2 / I11：经营视图项目进度与看板、项目详情同口径（叶子任务 BAC 加权确认进度）；
+    // EVM 的 EV/BAC 仍在 health.earned 内保留，仅用于健康度计算与解释。
+    const progress = rollupProject(
+      db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id)
+    ).confirmedProgress;
     return {
       projectId: project.id,
       code: project.code,
@@ -73,7 +79,7 @@ export function teamHealthOverview(date = today(), { projectIds = null } = {}) {
       priority: project.priority,
       startDate: project.startDate,
       endDate: project.endDate,
-      progress: bac > 0 ? round((number(health.earned.ev) / bac) * 100, 1) : 0,
+      progress,
       score: health?.score ?? 0,
       level: health?.level || 'yellow',
       rawLevel: health?.rawLevel || 'yellow',
@@ -343,9 +349,8 @@ export function effortMix({ from, to, names = null } = {}) {
   };
 }
 
-export function dataQuality(date = today(), { names = null, projectIds = null } = {}) {
+export function dataQuality(date = today(), { names = null, projectIds = null, departmentIds = null } = {}) {
   const windowDays = Math.max(1, number(configValue('healthReportWindowDays', 5)));
-  const allowName = nameFilter(names);
   const days = [];
   let cursor = date;
   let guard = 0;
@@ -355,18 +360,27 @@ export function dataQuality(date = today(), { names = null, projectIds = null } 
     guard += 1;
   }
   days.reverse();
-  const members = db
-    .prepare(`SELECT name FROM systemUsers WHERE status = 'active' ORDER BY name`)
-    .all()
-    .map((row) => row.name)
-    .filter(allowName);
+  // S2 / I9：日报提交率与驾驶舱、人员与报表共用 dailyScope 分母：
+  // 部门范围取「部门内启用账号且至少参与一个进行中项目」，全局取全量同口径，项目档取可见参与人。
+  const reporterNames = departmentIds?.length
+    ? dailyScope(departmentIds).names
+    : names
+      ? new Set(names)
+      : dailyScope(null).names;
+  const activeNames = new Set(
+    db
+      .prepare("SELECT name FROM systemUsers WHERE status = 'active'")
+      .all()
+      .map((row) => row.name)
+  );
+  const members = [...reporterNames].filter((name) => activeNames.has(name)).sort();
   const reports = db
     .prepare(
       `SELECT author, reportDate FROM dailyReports
        WHERE submittedAt IS NOT NULL AND reportDate >= ? AND reportDate <= ?`
     )
     .all(days[0], days[days.length - 1])
-    .filter((row) => allowName(row.author));
+    .filter((row) => reporterNames.has(row.author));
   const submitted = new Set(reports.map((row) => `${row.author}|${row.reportDate}`));
   const rows = members.map((name) => {
     const submittedDays = days.filter((day) => submitted.has(`${name}|${day}`)).length;
@@ -385,33 +399,12 @@ export function dataQuality(date = today(), { names = null, projectIds = null } 
     )
     .all()
     .filter((item) => !projectIds || projectIds.has(Number(item.projectId)));
-  const timelyDays = Math.max(1, number(configValue('healthAcceptanceTimelyDays', 3)));
-  const workdaysSince = (value) => {
-    if (!value) return 0;
-    let total = 0;
-    let pointer = addDays(String(value).slice(0, 10), 1);
-    while (pointer <= date) {
-      if (isCalendarWorkday(pointer)) total += 1;
-      pointer = addDays(pointer, 1);
-    }
-    return total;
-  };
-  let decided = 0;
-  let timely = 0;
-  const pending = [];
-  for (const item of acceptances) {
-    if (item.result === 'pending') {
-      const waiting = workdaysSince(item.appliedAt);
-      if (waiting > timelyDays) {
-        decided += 1;
-        pending.push({ ...item, waiting });
-      }
-    } else {
-      decided += 1;
-      const used = workdaysSince(item.appliedAt) - workdaysSince(item.reviewedAt);
-      if (used <= timelyDays) timely += 1;
-    }
-  }
+  // S2 / I9：验收及时率与健康度「数据」维度共用 health.acceptanceTimeliness，单一实现
+  const acceptance = acceptanceTimeliness(acceptances, {
+    date,
+    timelyDays: configValue('healthAcceptanceTimelyDays', 3)
+  });
+  const overduePending = acceptance.late.filter((entry) => entry.kind === 'pending');
   const totalSubmitted = rows.reduce((sum, row) => sum + row.submittedDays, 0);
   const totalExpected = rows.reduce((sum, row) => sum + row.expectedDays, 0);
   return {
@@ -425,20 +418,20 @@ export function dataQuality(date = today(), { names = null, projectIds = null } 
       members: rows.sort((a, b) => a.rate - b.rate)
     },
     acceptance: {
-      timelyDays,
-      decided,
-      timely,
-      rate: decided > 0 ? round(timely / decided, 3) : null,
-      overduePending: pending.length,
-      items: pending
-        .sort((a, b) => b.waiting - a.waiting)
+      timelyDays: acceptance.timelyDays,
+      decided: acceptance.decided,
+      timely: acceptance.timely,
+      rate: acceptance.rate === null ? null : round(acceptance.rate, 3),
+      overduePending: overduePending.length,
+      items: overduePending
+        .sort((a, b) => b.days - a.days)
         .slice(0, 8)
-        .map((item) => ({
+        .map(({ item, days: waiting }) => ({
           id: item.id,
           taskId: item.taskId,
           projectId: item.projectId,
           title: item.title,
-          waiting: item.waiting,
+          waiting,
           applicant: item.applicant,
           // S0-4：/acceptances 已下线，验收处理回到项目详情的「待验收」区块
           link: `/projects/${item.projectId}`

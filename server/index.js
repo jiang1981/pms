@@ -1190,7 +1190,9 @@ function managementViewScope(req) {
   const scope = managementScope(req, requestedDepartment(req) || {});
   return {
     projectIds: scope.projectIds,
-    names: scope.names ? [...scope.names] : null
+    names: scope.names ? [...scope.names] : null,
+    // S2 / I9：数据质量与驾驶舱共用 dailyScope 分母，需要知道当前部门范围
+    departmentIds: scope.departmentIds ? [...scope.departmentIds] : null
   };
 }
 
@@ -10137,16 +10139,18 @@ app.get(
             .map((row) => row.name)
         )
       : null;
+    // S2 / I9：部门档位先解析一次，日报列表过滤与顶部覆盖率共用同一部门范围
+    const scopeDepartmentId =
+      scope === 'department' && canViewDept
+        ? assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null)
+        : null;
+    const departmentIds = scopeDepartmentId
+      ? includeSubParam(req)
+        ? visibleDepartmentIds(req.actor, req, scopeDepartmentId)
+        : [Number(scopeDepartmentId)]
+      : [];
     let reports = listDailyReports({ actorName: req.actorName, canViewAll, authors });
     if (scope === 'department' && canViewDept) {
-      const departmentId =
-        assertDepartmentAllowed(req, req.query.departmentId) ??
-        (req.user?.departmentId ?? null);
-      const departmentIds = departmentId
-        ? includeSubParam(req)
-          ? visibleDepartmentIds(req.actor, req, departmentId)
-          : [Number(departmentId)]
-        : [];
       reports = reports.filter(
         (report) =>
           report.author === req.actorName ||
@@ -10158,7 +10162,15 @@ app.get(
     const today = toDateStr();
     const currentDayReport =
       reports.find((report) => report.author === req.actorName && report.reportDate === today) || null;
-    const projects = scopeProjects(req, projectRows());
+    // 顶部覆盖率与驾驶舱 / 人员与报表 / 团队健康共用 dailyScope 应报人分母
+    const coverageScope = departmentIds.length ? null : managementScope(req, {});
+    const coverageNames = departmentIds.length
+      ? dailyScope(departmentIds).names
+      : coverageScope.departmentIds
+        ? dailyScope(coverageScope.departmentIds).names
+        : coverageScope.global
+          ? dailyScope(null).names
+          : coverageScope.names || new Set();
     const departmentId = req.user?.departmentId ?? null;
     const department = departmentId
       ? { id: Number(departmentId), name: departmentNameOf(departmentId) || '' }
@@ -10170,7 +10182,7 @@ app.get(
       reports,
       currentDayReport,
       canViewAll: canViewAll || Boolean(authors),
-      coverage: dailyCoverageSummary(today, projects),
+      coverage: dailyCoverageSummary(today, coverageNames),
       counts: {
         all: reports.length,
         draft: reports.filter((report) => report.status === 'draft').length,
@@ -11528,9 +11540,23 @@ app.get(
       )
       .all()
       .filter((row) => isMember(row.proposer));
+    const tasksByProject = new Map();
+    for (const task of tasks) {
+      const list = tasksByProject.get(Number(task.projectId)) || [];
+      list.push(task);
+      tasksByProject.set(Number(task.projectId), list);
+    }
     const projects = projectRows()
       .filter((row) => inScopeProject(row.id) && isMember(row.owner))
-      .map((row) => projectWithContext(row, tasks));
+      .map((row) => {
+        // S2 / I11：驾驶舱项目进度改取「叶子任务 BAC 加权确认进度」，与部门看板、项目详情一致
+        const rollup = rollupProject(tasksByProject.get(Number(row.id)) || []);
+        return {
+          ...projectWithContext(row, tasks),
+          confirmedProgress: rollup.confirmedProgress,
+          progressWeight: rollup.weight
+        };
+      });
     const issues = scopeIssues(
       req,
       issueRows()

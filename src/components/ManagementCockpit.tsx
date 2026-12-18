@@ -270,7 +270,7 @@ export function CockpitSummary({
         { metric: '项目完成率', value: `${projects.completionRate}%` },
         { metric: '在途 / 全部项目', value: `${projects.open}/${projects.total}` },
         { metric: '逾期项目', value: projects.overdueProjects },
-        { metric: '项目平均进度', value: `${projects.averageProgress}%` },
+        { metric: '平均确认进度', value: `${projects.averageProgress}%` },
         { metric: '任务完成率', value: `${tasks.completionRate}%` },
         { metric: '逾期任务', value: tasks.overdue },
         { metric: '阻塞任务', value: tasks.blocked },
@@ -350,8 +350,8 @@ export function CockpitPanels({
             <div className="cockpit-split-side">
               <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
               <p className="cockpit-note">
-                项目平均进度 {projects.averageProgress}%（项目自报进度简单平均），叶子任务完成{' '}
-                {tasks.completionRate}%；看板「平均确认进度」按叶子任务 BAC 加权，两者口径不同。
+                平均确认进度 {projects.averageProgress}%：进行中项目的叶子任务按 BAC 加权确认进度汇总，
+                与部门看板、项目详情同一口径；叶子任务完成 {tasks.completionRate}%。
               </p>
             </div>
           </div>
@@ -421,8 +421,9 @@ export function CockpitPanels({
           />
           <p className="cockpit-note">
             {reports.missing.length
-              ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}`
+              ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}。`
               : '全员今日日报已提交。'}
+            应报人 = 所选部门内启用账号且至少参与一个进行中项目，与「人员与报表」「团队健康·数据质量」同一分母。
           </p>
         </CockpitCard>
 

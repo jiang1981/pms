@@ -272,10 +272,10 @@ export default function DepartmentReports() {
         <div className="flex flex-col gap-[16px]">
           <div className="grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
             {[
-              ['应报人数', totals?.people ?? 0, '有项目的启用账号'],
+              ['应报人数', totals?.people ?? 0, '启用账号且参与进行中项目'],
               ['提交人次', totals?.submitted ?? 0, `应报 ${totals?.expectedDays ?? 0} 人次`],
               ['迟报', totals?.late ?? 0, '晚于报告日提交'],
-              ['覆盖率', `${Math.round((totals?.coverage ?? 0) * 100)}%`, `缺报 ${totals?.missing ?? 0} 人次`]
+              ['覆盖率', `${Math.round((totals?.coverage ?? 0) * 100)}%`, `已交人次 / 应报人次（缺报 ${totals?.missing ?? 0}）`]
             ].map(([label, value, hint]) => (
               <div className="rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)]" key={String(label)}>
                 <span className="text-[11px] text-[color:var(--ink-500)]">{label}</span>
