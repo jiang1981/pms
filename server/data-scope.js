@@ -266,8 +266,8 @@ export function scopeRequirements(req, requirements) {
 }
 
 /** 这条需求立项到的项目归我负责或我承担任务，只用于详情可读，不进列表 */
-function projectLinkedRequirementIds(actorName, scope = DEFAULT_DATA_SCOPE) {
-  const projectIds = new Set(relatedProjectMap(actorName, scope).keys());
+function projectLinkedRequirementIds(actorName, scope = DEFAULT_DATA_SCOPE, departmentId = null) {
+  const projectIds = new Set(relatedProjectMap(actorName, scope, departmentId).keys());
   const ids = new Set();
   for (const row of db.prepare('SELECT id, projectId FROM requirements WHERE projectId IS NOT NULL').all()) {
     if (projectIds.has(row.projectId)) ids.add(row.id);
@@ -294,8 +294,9 @@ export function assertRequirementVisible(req, requirementId) {
     invisible(req, '这条需求还在他人草稿中，无法查看');
   }
   const scope = dataScopeOf(req);
+  const departmentId = req.user?.departmentId ?? null;
   if (relatedRequirementMap(req.actorName, scope).has(id)) return;
-  if (projectLinkedRequirementIds(req.actorName, scope).has(id)) return;
+  if (projectLinkedRequirementIds(req.actorName, scope, departmentId).has(id)) return;
   invisible(req, '这条需求不在你的数据范围内，无法查看');
 }
 
@@ -305,10 +306,10 @@ export function assertRequirementVisible(req, requirementId) {
  * - owned / involved：可见项目下的 Issue + 我提出的 Issue
  * 未关联项目的历史 Issue 仅提出人/负责人本人可见。
  */
-export function relatedIssueIds(actorName, scope = DEFAULT_DATA_SCOPE) {
+export function relatedIssueIds(actorName, scope = DEFAULT_DATA_SCOPE, departmentId = null) {
   const ids = new Set();
   const projectIds =
-    scope === 'self' ? [] : Array.from(relatedProjectMap(actorName, scope).keys());
+    scope === 'self' ? [] : Array.from(relatedProjectMap(actorName, scope, departmentId).keys());
   if (projectIds.length) {
     const placeholders = projectIds.map(() => '?').join(',');
     const rows = db
@@ -327,13 +328,14 @@ export function relatedIssueIds(actorName, scope = DEFAULT_DATA_SCOPE) {
 
 export function scopeIssues(req, issues) {
   if (hasGlobalScope(req)) return issues;
-  const ids = relatedIssueIds(req.actorName, dataScopeOf(req));
+  const ids = relatedIssueIds(req.actorName, dataScopeOf(req), req.user?.departmentId ?? null);
   return issues.filter((issue) => ids.has(issue.id));
 }
 
 export function assertIssueVisible(req, issueId) {
   if (hasGlobalScope(req)) return;
-  if (relatedIssueIds(req.actorName, dataScopeOf(req)).has(Number(issueId))) return;
+  if (relatedIssueIds(req.actorName, dataScopeOf(req), req.user?.departmentId ?? null).has(Number(issueId)))
+    return;
   invisible(req, '这个 Issue 不在你的数据范围内，无法查看');
 }
 
@@ -399,6 +401,82 @@ export function assertChangeVisible(req, changeId) {
   if (hasGlobalScope(req)) return;
   if (relatedChangeIds(req.actorName, dataScopeOf(req)).has(Number(changeId))) return;
   throw httpError(403, '这条变更申请不在你的数据范围内，无法查看');
+}
+
+/** 项目参与人姓名：负责人 + 项目成员 + 任务承担人（去重，过滤空值） */
+function projectParticipantNames(projectIds) {
+  const ids = [...projectIds];
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  const names = new Set();
+  for (const row of db
+    .prepare(`SELECT owner AS name FROM projects WHERE id IN (${placeholders})`)
+    .all(...ids)) {
+    if (row.name) names.add(row.name);
+  }
+  for (const row of db
+    .prepare(`SELECT DISTINCT userName AS name FROM projectMembers WHERE projectId IN (${placeholders})`)
+    .all(...ids)) {
+    if (row.name) names.add(row.name);
+  }
+  for (const row of db
+    .prepare(`SELECT assignee, assignees FROM tasks WHERE projectId IN (${placeholders})`)
+    .all(...ids)) {
+    for (const name of assigneesOf(row)) if (name) names.add(name);
+  }
+  return [...names];
+}
+
+/**
+ * 管理视图（团队驾驶舱 / 团队健康）统一收敛口径（S0-3 / S0-4）：
+ * - all：global=true，不过滤；
+ * - department / departmentAndSub：本部门（及下级）的项目与本部门团队成员，并补上项目参与人；
+ * - project / self：我可见的项目及其参与人。
+ * 返回的 Set 由各聚合共用，保证同一页面的人员、项目、Issue、日报口径一致。
+ */
+export function managementScope(req) {
+  const scope = dataScopeOf(req);
+  if (scope === 'all') return { global: true, projectIds: null, names: null, departmentIds: null };
+  if (scope === 'department' || scope === 'departmentAndSub') {
+    const mine = departmentIdOf(req.actorName, req.user?.departmentId ?? null);
+    const departmentIds =
+      mine === null
+        ? []
+        : (scope === 'departmentAndSub' ? departmentSubtree(mine) : [{ id: mine }]).map((row) =>
+            Number(row.id)
+          );
+    if (!departmentIds.length) {
+      return { global: false, projectIds: new Set(), names: new Set(), departmentIds: [] };
+    }
+    const placeholders = departmentIds.map(() => '?').join(',');
+    const projectIds = new Set(
+      db
+        .prepare(`SELECT id FROM projects WHERE departmentId IN (${placeholders})`)
+        .all(...departmentIds)
+        .map((row) => Number(row.id))
+    );
+    const names = new Set(
+      db
+        .prepare(
+          `SELECT DISTINCT u.name AS name
+           FROM teamMembers m
+           JOIN systemUsers u ON u.id = m.userId
+           JOIN teams t ON t.id = m.teamId
+           WHERE t.departmentId IN (${placeholders}) AND COALESCE(u.isService, 0) = 0`
+        )
+        .all(...departmentIds)
+        .map((row) => row.name)
+    );
+    // 部门内项目的负责人/成员/任务承担人也进入人员口径，避免「项目在、人员不在」
+    for (const name of projectParticipantNames(projectIds)) names.add(name);
+    return { global: false, projectIds, names, departmentIds };
+  }
+  const projectIds = new Set(
+    relatedProjectMap(req.actorName, scope, req.user?.departmentId ?? null).keys()
+  );
+  const names = new Set(projectParticipantNames(projectIds));
+  if (req.actorName) names.add(req.actorName);
+  return { global: false, projectIds, names, departmentIds: null };
 }
 
 export function scopeHint(req, subject) {

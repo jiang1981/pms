@@ -263,6 +263,7 @@ import {
   hasGlobalScope,
   isProjectOwner,
   isProjectVisibleTo,
+  managementScope,
   relatedChangeIds,
   requireProjectVisible,
   scopeHint,
@@ -1166,13 +1167,22 @@ function assertTeamReader(req) {
   throw httpError(403, `角色「${req.actor.roleLabel}」没有「查看经营驾驶舱」权限`);
 }
 
+/** S0-3/S0-4：团队健康与管理视图统一按 dataScope/部门收敛（all 档位不过滤） */
+function managementViewScope(req) {
+  const scope = managementScope(req);
+  return {
+    projectIds: scope.projectIds,
+    names: scope.names ? [...scope.names] : null
+  };
+}
+
 /** 阶段三：团队健康矩阵（红置顶、按分数排序） */
 app.get(
   '/api/health/overview',
   route((req, res) => {
     assertTeamReader(req);
     const date = dayParam(req.query.date);
-    res.json({ ...teamHealthOverview(date), date });
+    res.json({ ...teamHealthOverview(date, managementViewScope(req)), date });
   })
 );
 
@@ -1226,7 +1236,7 @@ app.get(
   route((req, res) => {
     assertTeamReader(req);
     const date = dayParam(req.query.date);
-    res.json({ ...managementViewOverview(date), date });
+    res.json({ ...managementViewOverview(date, managementViewScope(req)), date });
   })
 );
 
@@ -1236,7 +1246,7 @@ app.get(
     assertTeamReader(req);
     const from = dayParam(req.query.from);
     const to = dayParam(req.query.to || shiftDay(from, 27));
-    res.json(resourceLoad({ from, to }));
+    res.json(resourceLoad({ from, to, ...managementViewScope(req) }));
   })
 );
 
@@ -1246,7 +1256,7 @@ app.get(
     assertTeamReader(req);
     const to = dayParam(req.query.to);
     const from = dayParam(req.query.from || shiftDay(to, -29));
-    res.json(effortMix({ from, to }));
+    res.json(effortMix({ from, to, ...managementViewScope(req) }));
   })
 );
 
@@ -1254,7 +1264,7 @@ app.get(
   '/api/management/data-quality',
   route((req, res) => {
     assertTeamReader(req);
-    res.json(dataQuality(dayParam(req.query.date)));
+    res.json(dataQuality(dayParam(req.query.date), managementViewScope(req)));
   })
 );
 
@@ -1262,7 +1272,7 @@ app.get(
   '/api/management/changes-risks',
   route((req, res) => {
     assertTeamReader(req);
-    res.json(changesAndRisks());
+    res.json(changesAndRisks(managementViewScope(req)));
   })
 );
 
@@ -7525,7 +7535,8 @@ app.get(
     const status = text(req.query.status) || 'all';
     const q = text(req.query.q).toLowerCase();
     const projectId = req.query.projectId ? Number(req.query.projectId) : null;
-    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    // S0-2：部门筛选与项目列表同口径，非全局档位不得跨部门查询
+    const departmentId = assertDepartmentAllowed(req, req.query.departmentId);
     const verifier = text(req.query.verifier);
     const slaFilter = text(req.query.slaStatus);
     const overdueOnly = ['1', 'true', 'yes'].includes(String(req.query.overdue || '').toLowerCase());
@@ -7584,7 +7595,7 @@ app.get(
 app.get(
   '/api/issues/sla/summary',
   route((req, res) => {
-    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    const departmentId = assertDepartmentAllowed(req, req.query.departmentId);
     const projectId = req.query.projectId ? Number(req.query.projectId) : null;
     const severity = text(req.query.severity);
     let rows = scopeIssues(req, issueRows().map(issueView));
@@ -11454,8 +11465,12 @@ app.get(
     const weekStart = startOfWeek();
     const weekEnd = endOfWeek();
     const today = toDateStr();
-    const memberNames = new Set(teamMemberNames());
+    // S0-3：成员、项目与团队数统一按 dataScope/部门收敛，页面内各指标共用同一集合
+    const scopeView = managementScope(req);
+    const memberNames = scopeView.names ?? new Set(teamMemberNames());
     const isMember = (name) => Boolean(name) && memberNames.has(name);
+    const inScopeProject = (projectId) =>
+      scopeView.projectIds === null || scopeView.projectIds.has(Number(projectId));
     const tasks = allTasks();
     const requirements = db
       .prepare(
@@ -11467,7 +11482,7 @@ app.get(
       .all()
       .filter((row) => isMember(row.proposer));
     const projects = projectRows()
-      .filter((row) => isMember(row.owner))
+      .filter((row) => inScopeProject(row.id) && isMember(row.owner))
       .map((row) => projectWithContext(row, tasks));
     const issues = scopeIssues(
       req,
@@ -11482,19 +11497,38 @@ app.get(
       .prepare('SELECT * FROM checkins ORDER BY createdAt DESC')
       .all()
       .filter((row) => isMember(row.author));
+    const departmentIds = scopeView.departmentIds;
+    const teamCount =
+      departmentIds === null
+        ? db.prepare('SELECT COUNT(*) AS c FROM teams').get().c
+        : departmentIds.length
+          ? db
+              .prepare(
+                `SELECT COUNT(*) AS c FROM teams WHERE departmentId IN (${departmentIds
+                  .map(() => '?')
+                  .join(',')})`
+              )
+              .get(...departmentIds).c
+          : 0;
 
     res.json({
-      scope: { memberCount: memberNames.size, teamCount: db.prepare('SELECT COUNT(*) AS c FROM teams').get().c },
+      scope: {
+        memberCount: memberNames.size,
+        teamCount,
+        dataScope: dataScopeOf(req),
+        departmentIds
+      },
       management: managementOverview({
         requirements,
         projects,
-        tasks: tasks.filter((task) => assigneesOf(task).some(isMember)),
+        tasks: tasks.filter((task) => assigneesOf(task).some(isMember) && inScopeProject(task.projectId)),
         issues,
         visibleSoftware: software,
         checkins,
         weekStart,
         weekEnd,
-        today
+        today,
+        names: memberNames
       })
     });
   })

@@ -8,6 +8,7 @@ import { revokeToken, revokeUserTokens } from './mcp-auth.js';
 import { httpError, text } from './validate.js';
 import { MEMBERS, assigneeColumns, assigneesOf, safeJson } from './domain.js';
 import { assertDepartmentAllowed, departmentSubtree } from './data-scope.js';
+import { syncRoleMenus } from './menus.js';
 import { channelStatus } from './notification-service.js';
 
 /**
@@ -1547,19 +1548,21 @@ router.post('/api/system/roles', (req, res) => {
       )
       .run(key, label, text(body.description), dataScope, JSON.stringify(permissions), stamp, stamp);
     const id = Number(result.lastInsertRowid);
+    // S0-6：新角色按权限同步菜单绑定，避免登录后侧栏为空
+    const menuCount = syncRoleMenus(db, id, permissions);
     writeAudit(req, {
       action: 'create_role',
       entityType: 'role',
       entityId: id,
       target: label,
-      detail: `授予 ${permissions.length} 项权限，数据范围 ${dataScope}`,
+      detail: `授予 ${permissions.length} 项权限，数据范围 ${dataScope}，同步 ${menuCount} 个菜单`,
       before: null,
-      after: { key, label, dataScope, permissions }
+      after: { key, label, dataScope, permissions, menus: menuCount }
     });
     writeEvent(req, {
       type: 'system.role.created',
       scopeId: `role:${id}`,
-      payload: { key, label, dataScope, permissionCount: permissions.length }
+      payload: { key, label, dataScope, permissionCount: permissions.length, menuCount }
     });
     return roleItem(db.prepare('SELECT * FROM systemRoles WHERE id = ?').get(id));
   });
@@ -1607,6 +1610,8 @@ router.patch('/api/system/roles/:id', (req, res) => {
       stamp,
       existing.id
     );
+    // S0-6：权限变化后补齐菜单绑定（只追加，权限过滤仍由 menuTreeFor 负责）
+    const menuCount = syncRoleMenus(db, existing.id, permissions);
     writeAudit(req, {
       action: 'update_role',
       entityType: 'role',
@@ -1615,12 +1620,13 @@ router.patch('/api/system/roles/:id', (req, res) => {
       detail: [
         added.length ? `新增 ${added.map((key) => PERMISSION_LABELS[key] || key).join('、')}` : '',
         removed.length ? `移除 ${removed.map((key) => PERMISSION_LABELS[key] || key).join('、')}` : '',
-        scopeOf(existing.dataScope) !== dataScope ? `数据范围 ${scopeOf(existing.dataScope)} → ${dataScope}` : ''
+        scopeOf(existing.dataScope) !== dataScope ? `数据范围 ${scopeOf(existing.dataScope)} → ${dataScope}` : '',
+        menuCount ? `同步菜单 ${menuCount} 个` : ''
       ]
         .filter(Boolean)
         .join(' · ') || '更新角色名称或说明',
       before: { label: existing.label, dataScope: scopeOf(existing.dataScope), permissions: before },
-      after: { label, dataScope, permissions }
+      after: { label, dataScope, permissions, menus: menuCount }
     });
     writeEvent(req, {
       type: added.length || removed.length ? 'system.role.permissions_changed' : 'system.role.updated',
@@ -1663,6 +1669,8 @@ router.put('/api/system/roles/:id/permissions', (req, res) => {
       stamp,
       existing.id
     );
+    // S0-6：权限矩阵保存后同步菜单绑定，保证侧栏与权限一致
+    const menuCount = syncRoleMenus(db, existing.id, permissions);
     writeAudit(req, {
       action: 'update_role_permissions',
       entityType: 'role',
@@ -1671,12 +1679,13 @@ router.put('/api/system/roles/:id/permissions', (req, res) => {
       detail: [
         added.length ? `新增 ${added.map((key) => PERMISSION_LABELS[key] || key).join('、')}` : '',
         removed.length ? `移除 ${removed.map((key) => PERMISSION_LABELS[key] || key).join('、')}` : '',
-        dataScope !== dataScopeBefore ? `数据范围 ${dataScopeBefore} → ${dataScope}` : ''
+        dataScope !== dataScopeBefore ? `数据范围 ${dataScopeBefore} → ${dataScope}` : '',
+        menuCount ? `同步菜单 ${menuCount} 个` : ''
       ]
         .filter(Boolean)
         .join(' · ') || '权限矩阵未变化',
       before: { permissions: before, dataScope: dataScopeBefore },
-      after: { permissions, dataScope }
+      after: { permissions, dataScope, menus: menuCount }
     });
     writeEvent(req, {
       type: 'system.role.permissions_changed',

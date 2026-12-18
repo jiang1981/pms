@@ -38,6 +38,7 @@ import { Select } from '../components/ui/select';
 import { Pager } from '../components/Pager';
 import WorkItemCard from '../components/workbench/WorkItemCard';
 import WorkItemDrawer from '../components/workbench/WorkItemDrawer';
+import ApprovalQueue from '../components/ApprovalQueue';
 import { cn } from '../lib/utils';
 import { todayLabel, formatDateTime } from '../lib/format';
 import {
@@ -716,6 +717,9 @@ export default function Workbench() {
           </span>
         </div>
       )}
+
+      {/* S0-5：基线变更与临时任务的审批入口（旧工作台已默认重定向到本页） */}
+      <ApprovalQueue />
 
       {!counts ? (
         <BoardSkeleton />

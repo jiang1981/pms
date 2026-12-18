@@ -436,6 +436,8 @@ export default function RequirementDetail() {
   const [openNoteId, setOpenNoteId] = useState<number | null>(null);
   /** 回复草稿按备注 id 保留，切换或收起后不丢 */
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  /** 删除备注 handler：统一走 ConfirmDialog，禁用原生 confirm */
+  const [deleteNoteId, setDeleteNoteId] = useState<number | null>(null);
 
   if (loading && !data) {
     return (
@@ -819,8 +821,6 @@ export default function RequirementDetail() {
       setNoteBusy(false);
     }
   };
-  /** 删除备注 handler：统一走 ConfirmDialog，禁用原生 confirm */
-  const [deleteNoteId, setDeleteNoteId] = useState<number | null>(null);
   const handleDeleteNote = (noteId: number) => setDeleteNoteId(noteId);
   const submitDeleteNote = async () => {
     if (deleteNoteId === null) return;

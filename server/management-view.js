@@ -42,14 +42,24 @@ function weeksBetween(from, to) {
   return result;
 }
 
-function activeProjects() {
-  return db
+/** projectIds 为 null 表示全局（管理员）；Set 表示只统计收敛后的可见项目（S0-4） */
+function activeProjects(projectIds = null) {
+  const rows = db
     .prepare(`SELECT * FROM projects WHERE status IN ('planning', 'in_progress', 'on_hold') ORDER BY id`)
     .all();
+  if (!projectIds) return rows;
+  return rows.filter((project) => projectIds.has(Number(project.id)));
 }
 
-export function teamHealthOverview(date = today()) {
-  const projects = activeProjects();
+/** 人员过滤：names 为 null 表示不过滤；空集合表示无可见人员 */
+function nameFilter(names) {
+  if (!names) return () => true;
+  const set = names instanceof Set ? names : new Set(names);
+  return (name) => set.has(name);
+}
+
+export function teamHealthOverview(date = today(), { projectIds = null } = {}) {
+  const projects = activeProjects(projectIds);
   const rows = projects.map((project) => {
     const health = computeProjectHealth(project.id, { date });
     const notes = db.prepare('SELECT * FROM projectHealthNotes WHERE projectId = ?').get(project.id) || null;
@@ -123,11 +133,11 @@ function taskWorkdays(start, due) {
   return days;
 }
 
-export function resourceLoad({ from, to, names = null } = {}) {
+export function resourceLoad({ from, to, names = null, projectIds = null } = {}) {
   const start = from || today();
   const end = to || addDays(start, 27);
   const weeks = weeksBetween(start, end);
-  const projects = activeProjects();
+  const projects = activeProjects(projectIds);
   const projectMap = new Map(projects.map((project) => [project.id, project]));
   const tasks = db
     .prepare(
@@ -136,6 +146,7 @@ export function resourceLoad({ from, to, names = null } = {}) {
        WHERE p.status IN ('planning', 'in_progress', 'on_hold')`
     )
     .all()
+    .filter((task) => !projectIds || projectIds.has(Number(task.projectId)))
     .filter((task) => !db.prepare('SELECT 1 FROM tasks child WHERE child.parentId = ? LIMIT 1').get(task.id));
   const assignmentRows = db
     .prepare('SELECT taskId, userName, remainingHours FROM taskAssignees')
@@ -147,7 +158,7 @@ export function resourceLoad({ from, to, names = null } = {}) {
     assignments.set(row.taskId, list);
   }
 
-  const restricted = Array.isArray(names) && names.length > 0;
+  const restricted = Array.isArray(names) || names instanceof Set;
   const memberNames = new Set(restricted ? names : []);
   if (!restricted) {
     for (const task of tasks) {
@@ -252,15 +263,17 @@ export function resourceLoad({ from, to, names = null } = {}) {
   };
 }
 
-export function effortMix({ from, to } = {}) {
+export function effortMix({ from, to, names = null } = {}) {
   const end = to || today();
   const start = from || addDays(end, -29);
+  const allowName = nameFilter(names);
   const reports = db
     .prepare(
       `SELECT * FROM dailyReports
        WHERE submittedAt IS NOT NULL AND reportDate >= ? AND reportDate <= ?`
     )
-    .all(start, end);
+    .all(start, end)
+    .filter((report) => allowName(report.author));
   const reportIds = reports.map((report) => report.id);
   const byMember = new Map();
   const ensure = (name) => {
@@ -330,8 +343,9 @@ export function effortMix({ from, to } = {}) {
   };
 }
 
-export function dataQuality(date = today()) {
+export function dataQuality(date = today(), { names = null, projectIds = null } = {}) {
   const windowDays = Math.max(1, number(configValue('healthReportWindowDays', 5)));
+  const allowName = nameFilter(names);
   const days = [];
   let cursor = date;
   let guard = 0;
@@ -344,13 +358,15 @@ export function dataQuality(date = today()) {
   const members = db
     .prepare(`SELECT name FROM systemUsers WHERE status = 'active' ORDER BY name`)
     .all()
-    .map((row) => row.name);
+    .map((row) => row.name)
+    .filter(allowName);
   const reports = db
     .prepare(
       `SELECT author, reportDate FROM dailyReports
        WHERE submittedAt IS NOT NULL AND reportDate >= ? AND reportDate <= ?`
     )
-    .all(days[0], days[days.length - 1]);
+    .all(days[0], days[days.length - 1])
+    .filter((row) => allowName(row.author));
   const submitted = new Set(reports.map((row) => `${row.author}|${row.reportDate}`));
   const rows = members.map((name) => {
     const submittedDays = days.filter((day) => submitted.has(`${name}|${day}`)).length;
@@ -367,7 +383,8 @@ export function dataQuality(date = today()) {
     .prepare(
       `SELECT a.*, t.projectId, t.title FROM taskAcceptances a JOIN tasks t ON t.id = a.taskId`
     )
-    .all();
+    .all()
+    .filter((item) => !projectIds || projectIds.has(Number(item.projectId)));
   const timelyDays = Math.max(1, number(configValue('healthAcceptanceTimelyDays', 3)));
   const workdaysSince = (value) => {
     if (!value) return 0;
@@ -423,13 +440,26 @@ export function dataQuality(date = today()) {
           title: item.title,
           waiting: item.waiting,
           applicant: item.applicant,
-          link: `/acceptances?projectId=${item.projectId}`
+          // S0-4：/acceptances 已下线，验收处理回到项目详情的「待验收」区块
+          link: `/projects/${item.projectId}`
         }))
     }
   };
 }
 
-export function changesAndRisks() {
+export function changesAndRisks({ projectIds = null, names = null } = {}) {
+  const allowProject = (projectId) =>
+    !projectIds || (projectId !== null && projectId !== undefined && projectIds.has(Number(projectId)));
+  const allowName = nameFilter(names);
+  const memberIds = names
+    ? new Set(
+        db
+          .prepare('SELECT id, name FROM systemUsers')
+          .all()
+          .filter((row) => allowName(row.name))
+          .map((row) => Number(row.id))
+      )
+    : null;
   const baselineChanges = db
     .prepare(
       `SELECT b.*, p.code AS projectCode, p.name AS projectName FROM baselineChanges b
@@ -438,6 +468,7 @@ export function changesAndRisks() {
        ORDER BY b.appliedAt`
     )
     .all()
+    .filter((row) => allowProject(row.projectId))
     .map((row) => ({
       id: row.id,
       projectId: row.projectId,
@@ -445,7 +476,8 @@ export function changesAndRisks() {
       projectName: row.projectName,
       reason: row.reason,
       createdAt: row.appliedAt,
-      link: `/changes?tab=baseline&status=pending`
+      // S0-4/S0-5：/changes 已下线，审批入口统一到新工作台的待审批区
+      link: '/workbench'
     }));
   const tempTasks = db
     .prepare(
@@ -455,13 +487,14 @@ export function changesAndRisks() {
        ORDER BY t.appliedAt`
     )
     .all()
+    .filter((row) => allowProject(row.projectId))
     .map((row) => ({
       id: row.id,
       projectId: row.projectId,
       projectCode: row.projectCode,
       title: row.title,
       createdAt: row.appliedAt,
-      link: `/changes?tab=temp&status=pending`
+      link: '/workbench'
     }));
   const alerts = db
     .prepare(
@@ -471,6 +504,13 @@ export function changesAndRisks() {
        ORDER BY CASE a.level WHEN 'red' THEN 0 ELSE 1 END, a.lastAt DESC`
     )
     .all()
+    .filter((row) =>
+      row.projectId !== null && row.projectId !== undefined
+        ? allowProject(row.projectId)
+        : memberIds
+          ? row.targetType === 'member' && memberIds.has(Number(row.targetId))
+          : !projectIds
+    )
     .map((row) => ({
       id: row.id,
       projectId: row.projectId,
@@ -480,7 +520,8 @@ export function changesAndRisks() {
       detail: row.detail,
       ruleCode: row.ruleCode,
       lastAt: row.lastAt,
-      link: `/alerts?status=open&projectId=${row.projectId ?? ''}`
+      // S0-4：/alerts 已下线，项目预警回到项目详情；成员预警回到工作台
+      link: row.projectId ? `/projects/${row.projectId}` : '/workbench'
     }));
   const issues = db
     .prepare(
@@ -490,6 +531,7 @@ export function changesAndRisks() {
        ORDER BY CASE i.severity WHEN 'P0' THEN 0 ELSE 1 END, i.updatedAt DESC`
     )
     .all()
+    .filter((row) => allowProject(row.projectId))
     .map((row) => ({
       id: row.id,
       projectId: row.projectId,
@@ -515,11 +557,11 @@ export function changesAndRisks() {
   };
 }
 
-export function managementOverview(date = today()) {
+export function managementOverview(date = today(), scope = {}) {
   return {
     date,
-    health: teamHealthOverview(date),
-    dataQuality: dataQuality(date),
-    changes: changesAndRisks()
+    health: teamHealthOverview(date, scope),
+    dataQuality: dataQuality(date, scope),
+    changes: changesAndRisks(scope)
   };
 }

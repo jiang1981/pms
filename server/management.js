@@ -457,11 +457,13 @@ function finishedApprovals(actorName, today) {
 }
 
 /** 日报提交率：有 daily:write 权限的账号应当每天一篇 */
-function reportBlock(today = toDateStr()) {
-  const writers = [...dailyWriterNames()];
+function reportBlock(today = toDateStr(), names = null) {
+  // S0-3：names 为收敛后的人员集合，null 表示全局（管理员口径）
+  const writers = [...dailyWriterNames()].filter((name) => !names || names.has(name));
   const reports = db
     .prepare("SELECT id, reportDate, author, status, submittedAt FROM dailyReports")
-    .all();
+    .all()
+    .filter((row) => !names || names.has(row.author));
   const submittedToday = reports.filter(
     (row) => row.reportDate === today && row.status === 'submitted'
   );
@@ -546,14 +548,15 @@ export function managementOverview({
   checkins,
   weekStart,
   weekEnd,
-  today = toDateStr()
+  today = toDateStr(),
+  names = null
 }) {
   return {
     requirements: requirementBlock(requirements, today, weekStart),
     projects: projectBlock(projects, today),
     tasks: taskBlock(tasks, projects, today),
     issues: issueBlock(issues, weekStart),
-    reports: reportBlock(today),
+    reports: reportBlock(today, names),
     software: softwareBlock(visibleSoftware),
     delivery: deliveryBlock(checkins, today)
   };

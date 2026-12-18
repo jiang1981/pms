@@ -113,6 +113,40 @@ export function seedMenus(db) {
   }
 }
 
+/**
+ * 角色菜单绑定同步（S0-6）：按角色当前权限补齐 roleMenus 授权行，只追加不回收。
+ * 与 seedMenus 的授权口径一致：permissionKeys 为空对全部角色可见，permissionMode=all 需全部命中。
+ * 回收交给 menuTreeFor 的权限过滤，避免覆盖管理员在「菜单管理」里做的手工绑定。
+ */
+export function syncRoleMenus(db, roleId, permissions = []) {
+  const role = db.prepare('SELECT id, key FROM systemRoles WHERE id = ?').get(Number(roleId));
+  // 管理员在 menuTreeFor 走全量分支，不写 roleMenus
+  if (!role || role.key === 'admin') return 0;
+  const menus = db
+    .prepare(
+      "SELECT id, permissionKeys, permissionMode FROM menus WHERE visible = 1 AND (status IS NULL OR status = '' OR status = 'active')"
+    )
+    .all();
+  const granted = new Set(
+    db.prepare('SELECT menuId FROM roleMenus WHERE roleId = ?').all(role.id).map((row) => row.menuId)
+  );
+  const grant = db.prepare('INSERT OR IGNORE INTO roleMenus (roleId, menuId) VALUES (?, ?)');
+  let added = 0;
+  for (const menu of menus) {
+    if (granted.has(menu.id)) continue;
+    const keys = safeJson(menu.permissionKeys, []);
+    const matched =
+      keys.length === 0 ||
+      (menu.permissionMode === 'all'
+        ? keys.every((key) => permissions.includes(key))
+        : keys.some((key) => permissions.includes(key)));
+    if (!matched) continue;
+    grant.run(role.id, menu.id);
+    added += 1;
+  }
+  return added;
+}
+
 function matches(menu, permissions, roleKey) {
   if (menu.visible !== 1) return false;
   // P2 开关关闭时菜单同步隐藏，避免前端出现不可用入口
