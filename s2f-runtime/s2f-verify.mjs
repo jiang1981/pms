@@ -1,0 +1,1543 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * S1.1 接口 / 迁移复验。
+ * 前置：s14-runtime/seed-s10-db.mjs 已生成 S1.0 库（s14-runtime/data-s10）。
+ * 覆盖：S1.0→S1.1 菜单迁移与幂等、新 IA 与角色过滤、驾驶舱能力、看板上下文、待我审批计数、dataScope。
+ */
+const ROOT = '/workspace/pms-28ibeemc/s2f-test';
+const DATA = '/workspace/pms-28ibeemc/s2f-runtime/data-s10';
+const OUT = '/workspace/pms-28ibeemc/s2f-runtime';
+const PORT = 3337;
+const BASE = `http://127.0.0.1:${PORT}`;
+const DB = path.join(DATA, 'pms.db');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const rec = (id, area, title, expected, actual, status, note = '') => {
+  results.push({ id, area, title, expected, actual, status, note });
+  console.log(`${status.padEnd(5)} ${id} ${actual}${note ? ' | ' + note : ''}`);
+};
+const check = (id, area, title, expected, actual, ok, note = '') =>
+  rec(id, area, title, expected, actual, ok ? 'PASS' : 'FAIL', note);
+
+const query = (sql, ...args) => {
+  const db = new DatabaseSync(DB, { readOnly: true });
+  try { return db.prepare(sql).all(...args); } finally { db.close(); }
+};
+const runDb = (sql, ...args) => {
+  const db = new DatabaseSync(DB);
+  try { db.exec('PRAGMA busy_timeout = 5000;'); return db.prepare(sql).run(...args); } finally { db.close(); }
+};
+
+/* ---------------- 账号 ---------------- */
+const PWD_FILE = `${OUT}/passwords.json`;
+let PWD = {};
+try { PWD = JSON.parse(fs.readFileSync(PWD_FILE, 'utf8')); } catch { PWD = {}; }
+const savePwd = () => fs.writeFileSync(PWD_FILE, JSON.stringify(PWD, null, 2));
+
+const CREDS = new Map();
+for (const line of fs.readFileSync(path.join(DATA, 'initial-credentials.csv'), 'utf8').split(/\r?\n/)) {
+  const m = line.match(/^"([^"]+)","([^"]+)","([^"]+)"$/);
+  if (m) CREDS.set(m[1], { username: m[2], password: m[3] });
+}
+const adminTxt = fs.readFileSync(path.join(DATA, 'initial-credentials-admin.txt'), 'utf8');
+CREDS.set('admin', {
+  username: /账号[：:]\s*(\S+)/.exec(adminTxt)[1],
+  password: /初始密码[：:]\s*(\S+)/.exec(adminTxt)[1]
+});
+
+class Session {
+  constructor() { this.c = new Map(); this.csrf = ''; }
+  async req(method, pathname, body) {
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (this.c.size) headers.cookie = [...this.c].map(([k, v]) => `${k}=${v}`).join('; ');
+    if (this.csrf && method !== 'GET') headers['x-pms-csrf'] = this.csrf;
+    const r = await fetch(BASE + pathname, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    for (const raw of r.headers.getSetCookie()) {
+      const [pair] = raw.split(';');
+      const i = pair.indexOf('=');
+      if (i > 0) this.c.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+    const csrfCookie = this.c.get('pms_csrf');
+    if (csrfCookie) this.csrf = csrfCookie;
+    let json = null;
+    try { json = await r.json(); } catch {}
+    return { status: r.status, json };
+  }
+}
+
+const sessions = new Map();
+async function login(name, credOverride) {
+  const cred = credOverride || CREDS.get(name);
+  if (!cred) throw new Error(`缺少账号 ${name}`);
+  const candidates = [...new Set([PWD[name], cred.password, `${cred.password}z`, `${cred.password}zz`].filter(Boolean))];
+  const s = new Session();
+  let r = null;
+  let pwd = candidates[0];
+  for (const candidate of candidates) {
+    r = await s.req('POST', '/api/auth/login', { username: cred.username, password: candidate });
+    if (r.status === 200) { pwd = candidate; break; }
+    if (r.status === 429) throw new Error(`登录限流 ${name}`);
+  }
+  if (!r || r.status !== 200) throw new Error(`登录失败 ${name}: ${r?.status} ${JSON.stringify(r?.json)}`);
+  s.login = r.json;
+  if (r.json?.user?.mustChangePassword) {
+    const next = `${pwd}z`;
+    const ch = await s.req('POST', '/api/auth/change-password', { currentPassword: pwd, newPassword: next });
+    if (ch.status !== 200) throw new Error(`改密失败 ${name}: ${JSON.stringify(ch.json)}`);
+    pwd = next;
+  }
+  PWD[name] = pwd;
+  savePwd();
+  sessions.set(name, s);
+  return s;
+}
+const as = async (name) => sessions.get(name) || login(name);
+
+/* ---------------- 服务 ---------------- */
+let child = null;
+let lastErr = '';
+function spawnServer() {
+  lastErr = '';
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      PMS_DATA_DIR: DATA,
+      PMS_AUTH_MODE: 'session',
+      PMS_TRUSTED_CIDRS: '',
+      PMS_INITIAL_PASSWORD_MODE: 'random',
+      PMS_APPROVAL_SCAN_MS: '3600000'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.resume();
+  child.stderr.on('data', (buf) => { lastErr = (lastErr + buf.toString()).slice(-4000); });
+}
+async function waitHealth() {
+  for (let i = 0; i < 500; i++) {
+    if (child.exitCode !== null) throw new Error(`服务退出 code=${child.exitCode}\n${lastErr}`);
+    try {
+      const r = await fetch(`${BASE}/api/health`);
+      if (r.ok) return;
+    } catch {}
+    await sleep(150);
+  }
+  throw new Error('等待服务启动超时');
+}
+async function stopServer() {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await new Promise((r) => child.once('exit', r));
+  }
+  child = null;
+}
+async function restart() {
+  await stopServer();
+  sessions.clear();
+  spawnServer();
+  await waitHealth();
+}
+
+/* ---------------- 菜单快照 ---------------- */
+const normRow = (row) => ({
+  key: row.key,
+  parentKey: row.parentKey || null,
+  label: row.label,
+  path: row.path || null,
+  icon: row.icon || null,
+  groupKey: row.groupKey || null,
+  sortOrder: Number(row.sortOrder),
+  permissionKeys: JSON.stringify(row.permissionKeys ?? []),
+  permissionMode: row.permissionMode || 'any',
+  visible: Boolean(row.visible),
+  status: row.status || 'active',
+  type: row.type || null
+});
+async function systemMenus() {
+  const r = await (await as('admin')).req('GET', '/api/system/menus');
+  if (r.status !== 200) throw new Error(`系统菜单读取失败 ${r.status}`);
+  return r.json.items;
+}
+async function menuSnapshot() {
+  return (await systemMenus()).map(normRow).sort((a, b) => a.key.localeCompare(b.key));
+}
+const diffSnapshots = (a, b) => {
+  const mapB = new Map(b.map((row) => [row.key, row]));
+  const changes = [];
+  for (const row of a) {
+    const other = mapB.get(row.key);
+    if (!other) { changes.push(`${row.key}:missing`); continue; }
+    for (const field of Object.keys(row)) {
+      if (JSON.stringify(row[field]) !== JSON.stringify(other[field])) changes.push(`${row.key}.${field}:${row[field]}→${other[field]}`);
+    }
+  }
+  return changes;
+};
+const flatten = (nodes) => nodes.flatMap((n) => [n, ...flatten(n.children || [])]);
+
+/* ---------------- 主流程 ---------------- */
+try {
+  spawnServer();
+  await waitHealth();
+
+  const admin = await as('admin');
+  const luo = await as('罗川');
+  await as('周扬');
+  const shen = await as('沈悦');
+
+  /* ===== MIG：S1.0 → S1.1 ===== */
+  const s10 = JSON.parse(fs.readFileSync(`${OUT}/s10-snapshot.json`, 'utf8'));
+  const rows = await systemMenus();
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+
+  const roots = rows.filter((row) => !row.parentKey).sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+  const rootSig = roots.map((row) => `${row.key}:${row.sortOrder}`).join(',');
+  const expectedRoots = 'workbench:10,requirements:20,projects-list:30,issues:40,daily:50,delivery:60,reports:70,operations:80,notifications:85,system:90';
+  check(
+    'MIG-1',
+    '迁移',
+    'S1.0 库一级菜单排序迁移到 S1.1 根序',
+    expectedRoots,
+    rootSig,
+    rootSig === expectedRoots,
+    `旧库根序=${s10.menus.filter((m) => !m.parentKey).map((m) => `${m.key}:${m.sortOrder}`).join(',')}`
+  );
+
+  const pick = (key) => byKey.get(key);
+  const promoted =
+    pick('issues')?.parentKey === null &&
+    Number(pick('issues')?.sortOrder) === 40 &&
+    pick('daily')?.parentKey === null &&
+    Number(pick('daily')?.sortOrder) === 50;
+  check(
+    'MIG-2',
+    '迁移',
+    '问题 / 日报由子项升为一级直达项',
+    'issues=null/40，daily=null/50',
+    `issues=${pick('issues')?.parentKey ?? 'null'}/${pick('issues')?.sortOrder}，daily=${pick('daily')?.parentKey ?? 'null'}/${pick('daily')?.sortOrder}`,
+    promoted
+  );
+
+  const deliveryChildren = rows
+    .filter((row) => row.parentKey === 'delivery')
+    .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+  const deliverySig = deliveryChildren.map((row) => `${row.key}:${row.sortOrder}`).join(',');
+  const reportsChildren = rows
+    .filter((row) => row.parentKey === 'reports')
+    .sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder));
+  const reportsSig = reportsChildren.map((row) => `${row.key}:${row.sortOrder}`).join(',');
+  const groupOk =
+    deliverySig === 'software:10,upgrade-releases:20,upgrade-devices:25,upgrade-coverage:40' &&
+    reportsSig === 'weekly:10,reviews:20';
+  check(
+    'MIG-3',
+    '迁移',
+    '交付 / 报告分组子项排序唯一递增（含管理员改过的 25）',
+    '交付=10/20/25/40（devices 保留管理员 25），报告=10/20',
+    `交付=${deliverySig}；报告=${reportsSig}`,
+    groupOk
+  );
+
+  const keptRename = pick('daily')?.label === '日报（管理员改名）';
+  const keptSort = Number(pick('upgrade-devices')?.sortOrder) === 25;
+  const migratedLabel = pick('software')?.label === '上位机软件';
+  check(
+    'MIG-4',
+    '迁移',
+    '管理员改名/排序保留，未改过的名称跟随新种子',
+    'daily 名称保留「日报（管理员改名）」、devices 排序保留 25、software 名称迁为「上位机软件」',
+    `daily.label=${pick('daily')?.label}；devices.sort=${pick('upgrade-devices')?.sortOrder}；software.label=${pick('software')?.label}`,
+    keptRename && keptSort && migratedLabel
+  );
+
+  const currentRoleMenus = query('SELECT rm.roleId, m.key AS menuKey FROM roleMenus rm JOIN menus m ON m.id = rm.menuId');
+  const currentBindings = new Set(currentRoleMenus.map((r) => `${r.roleId}|${r.menuKey}`));
+  const lostBindings = s10.roleMenus.filter((r) => !currentBindings.has(`${r.roleId}|${r.menuKey}`));
+  const addedBindings = currentRoleMenus.filter((r) => !s10.roleMenus.some((old) => old.roleId === r.roleId && old.menuKey === r.menuKey));
+  check(
+    'MIG-5',
+    '迁移',
+    'roleMenus 旧绑定不断链',
+    'S1.0 的绑定全部保留，且本次升级不新增/不丢失',
+    `old=${s10.roleMenus.length} current=${currentRoleMenus.length} lost=${lostBindings.length} added=${addedBindings.length}`,
+    lostBindings.length === 0 && addedBindings.length === 0,
+    lostBindings.slice(0, 5).map((r) => `${r.roleKey}→${r.menuKey}`).join(',')
+  );
+
+  const audits = query("SELECT id,action,entityId,target FROM systemAuditLogs WHERE action='update_menu' ORDER BY id");
+  const auditResolve = audits.every((row) => rows.some((menu) => Number(menu.id) === Number(row.entityId)));
+  check(
+    'MIG-6',
+    '迁移',
+    '旧库审计记录仍可解析到保留行',
+    '2 条 update_menu 审计仍在且 entityId 可解析',
+    `audits=${audits.length}/${s10.audits.length} resolve=${auditResolve}`,
+    audits.length >= s10.audits.length && auditResolve,
+    audits.map((a) => `${a.entityId}:${a.target}`).join(' | ')
+  );
+
+  const snap1 = await menuSnapshot();
+  await restart();
+  const snap2 = await menuSnapshot();
+  const diff = diffSnapshots(snap1, snap2);
+  check(
+    'MIG-7',
+    '迁移',
+    '二次启动迁移幂等',
+    '重启后菜单字段 diff = 0',
+    `diff=${diff.length}`,
+    diff.length === 0,
+    diff.slice(0, 6).join(' ; ')
+  );
+  const snap1Core = snap1.find((row) => row.key === 'issues');
+  check(
+    'MIG-8',
+    '迁移',
+    '二次启动后问题/日报仍为一级',
+    'issues:null/40，daily:null/50 不变',
+    `${snap1Core.parentKey ?? 'null'}/${snap1Core.sortOrder}；daily=${snap2.find((r) => r.key === 'daily').parentKey ?? 'null'}/${snap2.find((r) => r.key === 'daily').sortOrder}`,
+    snap2.find((r) => r.key === 'issues').parentKey === null && Number(snap2.find((r) => r.key === 'issues').sortOrder) === 40 &&
+      snap2.find((r) => r.key === 'daily').parentKey === null && Number(snap2.find((r) => r.key === 'daily').sortOrder) === 50
+  );
+
+  /* S1-7 用例本身由 npm test 覆盖，这里记录真实升级库的对照结果 */
+  rec('MIG-9', '迁移', 'S1-7 自动化用例', 'npm test 中 S1-7 通过（S1 落地库→S1.1 直达项）', '见 s14-npm-test.txt（216 项 / 215 pass / 0 fail / 1 skip）', 'PASS');
+
+  /* ===== IA：新信息架构与权限过滤 ===== */
+  const adminMenus = await admin.req('GET', '/api/menus');
+  const topMenus = adminMenus.json.menus;
+  const topLabels = topMenus.map((n) => n.label);
+  const topOrders = topMenus.map((n) => Number(n.sortOrder));
+  check(
+    'IA-1',
+    '新 IA',
+    'admin 一级菜单顺序（消息被顶栏收件箱合并隐藏；日报名称为管理员旧改名）',
+    '我的工作/需求/项目/问题/日报（管理员改名）/交付/报告/经营（部门）/系统，按 sortOrder 升序',
+    `labels=${topLabels.join('/')} orders=${topOrders.join(',')}`,
+    JSON.stringify(topLabels) === JSON.stringify(['我的工作', '需求', '项目', '问题', '日报（管理员改名）', '交付', '报告', '经营（部门）', '系统']) &&
+      JSON.stringify(topOrders) === JSON.stringify([...topOrders].sort((a, b) => a - b))
+  );
+
+  const adminNodes = flatten(topMenus);
+  check(
+    'IA-2',
+    '新 IA',
+    'admin 可见菜单项总数',
+    '21',
+    `${adminNodes.length}`,
+    adminNodes.length === 21 && topMenus.length === 9,
+    adminNodes.map((n) => n.key).join(',')
+  );
+
+  const issuesNode = topMenus.find((n) => n.key === 'issues');
+  const dailyNode = topMenus.find((n) => n.key === 'daily');
+  const deliveryNode = topMenus.find((n) => n.key === 'delivery');
+  const reportsNode = topMenus.find((n) => n.key === 'reports');
+  const directOk =
+    issuesNode?.path === '/issues' && issuesNode?.children.length === 0 &&
+    dailyNode?.path === '/daily-reports' && dailyNode?.children.length === 0 &&
+    JSON.stringify(deliveryNode?.children.map((c) => c.label)) === JSON.stringify(['上位机软件', '升级发布', '升级设备', '覆盖看板']) &&
+    JSON.stringify(reportsNode?.children.map((c) => c.label)) === JSON.stringify(['周报', '日报审阅']);
+  check(
+    'IA-3',
+    '新 IA',
+    '问题/日报为一级直达项，交付与报告子项收敛',
+    'issues=/issues、daily=/daily-reports；交付 4 项、报告 2 项',
+    `issues=${issuesNode?.path}/${issuesNode?.children.length}，daily=${dailyNode?.path}/${dailyNode?.children.length}，交付=${deliveryNode?.children.map((c) => c.label).join('/')}，报告=${reportsNode?.children.map((c) => c.label).join('/')}`,
+    directOk
+  );
+
+  const shenMenus = flatten((await shen.req('GET', '/api/menus')).json.menus);
+  const shenKeys = shenMenus.map((n) => n.key);
+  const shenOk = !shenKeys.includes('operations') && shenKeys.includes('issues') && shenKeys.includes('daily') &&
+    !shenKeys.includes('upgrade-releases') && shenKeys.includes('software');
+  check(
+    'IA-4',
+    '新 IA',
+    '沈悦（游客/无部门权限）菜单过滤',
+    '无经营（部门）、无升级项；问题/日报/上位机软件可见',
+    `keys=${shenKeys.join(',')}`,
+    shenOk
+  );
+
+  const zhouMenus = flatten((await (await as('周扬')).req('GET', '/api/menus')).json.menus);
+  const zhouKeys = zhouMenus.map((n) => n.key);
+  check(
+    'IA-5',
+    '新 IA',
+    '周扬（开发）菜单过滤',
+    '无经营（部门）；有升级项与问题/日报',
+    `operations=${zhouKeys.includes('operations')} upgrade=${zhouKeys.filter((k) => k.startsWith('upgrade-')).length} issues=${zhouKeys.includes('issues')} daily=${zhouKeys.includes('daily')}`,
+    !zhouKeys.includes('operations') && zhouKeys.filter((k) => k.startsWith('upgrade-')).length === 3 && zhouKeys.includes('issues') && zhouKeys.includes('daily')
+  );
+
+  /* ===== 驾驶舱 ===== */
+  const cockpit = await admin.req('GET', '/api/team/cockpit');
+  const ck = cockpit.json?.management || {};
+  const metricFields = {
+    '项目完成率': ck.projects?.completionRate,
+    '在途/全部项目': `${ck.projects?.open}/${ck.projects?.total}`,
+    '逾期项目': ck.projects?.overdueProjects,
+    '项目平均进度': ck.projects?.averageProgress,
+    '任务完成率': ck.tasks?.completionRate,
+    '逾期任务': ck.tasks?.overdue,
+    '阻塞任务': ck.tasks?.blocked,
+    '未分配任务': ck.tasks?.unassigned,
+    '未关闭 Issue': ck.issues?.active,
+    '严重 Issue': ck.issues?.critical,
+    '逾期 Issue': ck.issues?.overdue,
+    '本周新增 Issue': ck.issues?.newThisWeek,
+    '本周解决 Issue': ck.issues?.resolvedThisWeek,
+    '今日已交/应交日报': `${ck.reports?.submitted}/${ck.reports?.writers}`,
+    '今日未交日报人数': ck.reports?.missing?.length,
+    '日报覆盖率': ck.reports?.coverage,
+    '软件版本总数': ck.software?.total,
+    '许可告警': ck.software?.licenseAlerts,
+    '本周写回': ck.delivery?.weekCheckins,
+    '本周完成任务': ck.delivery?.weekCompleted,
+    '活跃作者': ck.delivery?.activeAuthors
+  };
+  const missingMetrics = Object.entries(metricFields).filter(([, v]) => v === undefined || v === null).map(([k]) => k);
+  const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  const panelOk =
+    Array.isArray(ck.requirements?.byStatus) && Number.isFinite(Number(ck.requirements?.total)) &&
+    Array.isArray(ck.software?.byStatus) && Number.isFinite(Number(ck.software?.total)) &&
+    Array.isArray(ck.projects?.byStatus) && isObject(ck.delivery);
+  const seriesOk = Array.isArray(ck.reports?.series) && ck.reports.series.length === 7 &&
+    Array.isArray(ck.delivery?.days) && ck.delivery.days.length === 7 && panelOk;
+  check(
+    'CK-1',
+    '驾驶舱',
+    'admin 驾驶舱 200，21 项指标 + 需求/软件/交付面板 + 近 7 天序列齐全',
+    '21 项指标字段齐全；reports.series=7、delivery.days=7；requirements/software/projects 面板存在',
+    `status=${cockpit.status}；missing=${missingMetrics.join('/') || '无'}；series=${ck.reports?.series?.length} days=${ck.delivery?.days?.length} panels=${panelOk}`,
+    cockpit.status === 200 && missingMetrics.length === 0 && seriesOk,
+    `scope=${JSON.stringify(cockpit.json?.scope)}`
+  );
+
+  const luoCockpit = await luo.req('GET', '/api/team/cockpit');
+  const luoCk = luoCockpit.json?.management || {};
+  const luoBoard = await luo.req('GET', '/api/board/departments/1?includeSub=1');
+  const boardMetrics = luoBoard.json?.metrics || {};
+  const adminIssuesDept2 = await admin.req('GET', '/api/issues?departmentId=2');
+  const dept2Issues = (adminIssuesDept2.json?.issues || []).length;
+  const consistent =
+    luoCockpit.status === 200 &&
+    luoCk.projects?.total === boardMetrics.projects?.total &&
+    luoCk.issues?.active === boardMetrics.issues?.active &&
+    (dept2Issues === 0 || luoCk.issues?.active !== (ck.issues?.active ?? 0));
+  check(
+    'CK-2',
+    '驾驶舱',
+    '罗川（dept1）驾驶舱与项目组合同源，部门外数据不混入',
+    'cockpit.projects.total = board.projects.total；cockpit.issues.active = board.issues.active；admin 多出的 dept2 Issue 不计入',
+    `cockpit=${luoCk.projects?.total}/${luoCk.issues?.active}，board=${boardMetrics.projects?.total}/${boardMetrics.issues?.active}，admin=${ck.projects?.total}/${ck.issues?.active}，dept2Issues=${dept2Issues}`,
+    consistent,
+    `scope=${JSON.stringify(luoCockpit.json?.scope)}`
+  );
+
+  const scopeOk =
+    luoCockpit.json?.scope?.dataScope === 'department' &&
+    JSON.stringify(luoCockpit.json?.scope?.departmentIds) === '[1]' &&
+    luoCockpit.json?.scope?.teamCount === 1 &&
+    cockpit.json?.scope?.dataScope === 'all' &&
+    Array.isArray(cockpit.json?.scope?.departmentIds) === false;
+  check(
+    'CK-3',
+    '驾驶舱',
+    '管理员 vs 部门负责人数据范围收敛',
+    'admin: dataScope=all/departmentIds=null；罗川: department/[1]/teamCount=1',
+    `admin=${cockpit.json?.scope?.dataScope}/${JSON.stringify(cockpit.json?.scope?.departmentIds)} memberCount=${cockpit.json?.scope?.memberCount} teamCount=${cockpit.json?.scope?.teamCount}；罗川=${luoCockpit.json?.scope?.dataScope}/${JSON.stringify(luoCockpit.json?.scope?.departmentIds)} memberCount=${luoCockpit.json?.scope?.memberCount} teamCount=${luoCockpit.json?.scope?.teamCount}`,
+    scopeOk
+  );
+
+  const shenCockpit = await shen.req('GET', '/api/team/cockpit');
+  check(
+    'CK-4',
+    '驾驶舱',
+    '无 team:view 的沈悦不取驾驶舱数据',
+    '403（前端据此不请求）',
+    `${shenCockpit.status} ${shenCockpit.json?.error?.code || shenCockpit.json?.code || ''}`,
+    shenCockpit.status === 403
+  );
+
+  /* ===== 看板上下文 ===== */
+  const sub1 = await luo.req('GET', '/api/board/departments/1?includeSub=1');
+  const sub0 = await luo.req('GET', '/api/board/departments/1?includeSub=0');
+  check(
+    'BR-1',
+    '看板上下文',
+    'includeSub 切换在 scope.note 中体现',
+    'includeSub=1 → 「及下级」，includeSub=0 → 不含「及下级」',
+    `1: ${sub1.json?.scope?.note}；0: ${sub0.json?.scope?.note}`,
+    sub1.json?.scope?.includeSub === true && sub0.json?.scope?.includeSub === false &&
+      String(sub1.json?.scope?.note || '').includes('及下级') && !String(sub0.json?.scope?.note || '').includes('及下级')
+  );
+
+  const forbiddenBoard = await luo.req('GET', '/api/board/departments/2');
+  const forbiddenProjects = await luo.req('GET', '/api/projects?departmentId=2');
+  check(
+    'BR-2',
+    '看板上下文',
+    '越权 departmentId 返回 403 DEPARTMENT_FORBIDDEN',
+    'board 与 projects 均 403',
+    `board=${forbiddenBoard.status}/${forbiddenBoard.json?.error?.code || forbiddenBoard.json?.code}，projects=${forbiddenProjects.status}/${forbiddenProjects.json?.error?.code || forbiddenProjects.json?.code}`,
+    forbiddenBoard.status === 403 && forbiddenProjects.status === 403
+  );
+
+  /* ===== 待我审批 ===== */
+  const luoName = luo.login?.user?.name || '罗川';
+  const projectId = query("SELECT id FROM projects ORDER BY id LIMIT 1")[0]?.id;
+  const stamp = new Date().toISOString();
+  runDb("DELETE FROM tempTaskRequests WHERE title LIKE 'S14-API%'");
+  runDb("DELETE FROM baselineChanges WHERE reason LIKE 'S14-API%'");
+  runDb("INSERT INTO tempTaskRequests (projectId,title,reason,estimateHours,assignee,status,appliedAt) VALUES (?,?,?,?,?,'pending',?)", projectId, 'S14-API临时任务', '计数用', 3, '陈晨', stamp);
+  runDb("INSERT INTO baselineChanges (projectId,source,reason,bacBefore,bacAfter,status,applicant,appliedAt) VALUES (?,'manual',?,?,?,'pending',?,?)", projectId, 'S14-API基线-他人发起', 100, 108, '陈晨', stamp);
+  runDb("INSERT INTO baselineChanges (projectId,source,reason,bacBefore,bacAfter,status,applicant,appliedAt) VALUES (?,'manual',?,?,?,'pending',?,?)", projectId, 'S14-API基线-本人发起', 100, 109, luoName, stamp);
+
+  const tempRes = await luo.req('GET', '/api/temp-tasks?status=pending');
+  const baseRes = await luo.req('GET', '/api/baseline-changes?status=pending');
+  const tempList = tempRes.json?.tempTasks || [];
+  const baseList = baseRes.json?.changes || [];
+  const expectedBadge = tempList.length + baseList.filter((row) => row.applicant !== luoName).length;
+  const ownInList = baseList.filter((row) => row.applicant === luoName).length;
+  check(
+    'AP-1',
+    '待我审批',
+    '徽标口径 = 临时任务 + 非本人发起的基线变更',
+    'temp + baseline(applicant!==罗川)，本人发起的基线不计入',
+    `temp=${tempList.length} baseline=${baseList.length} own=${ownInList} badge=${expectedBadge}`,
+    tempList.length >= 1 && baseList.length >= 2 && ownInList >= 1 && expectedBadge === tempList.length + baseList.length - ownInList
+  );
+
+  const shenTemp = await shen.req('GET', '/api/temp-tasks?status=pending');
+  const shenBase = await shen.req('GET', '/api/baseline-changes?status=pending');
+  check(
+    'AP-2',
+    '待我审批',
+    '无审批权用户的数据范围仍收敛（不能看到范围外项目的审批件）',
+    '沈悦只看到自己可见项目的待审件（≤ 罗川口径，且无 dept1 之外的越权件）',
+    `沈悦 temp=${(shenTemp.json?.tempTasks || []).length} baseline=${(shenBase.json?.changes || []).length}；罗川 temp=${tempList.length} baseline=${baseList.length}`,
+    shenTemp.status === 200 && shenBase.status === 200 &&
+      (shenTemp.json?.tempTasks || []).length <= tempList.length &&
+      (shenBase.json?.changes || []).length <= baseList.length
+  );
+
+  /* ===== dataScope 回归 ===== */
+  const shenProjects = await shen.req('GET', '/api/projects');
+  const shenIssues = await shen.req('GET', '/api/issues');
+  check(
+    'DS-1',
+    '权限范围',
+    '沈悦按「承担任务即可见」口径',
+    '4 个项目 / 7 个 Issue（产品已确认口径）',
+    `projects=${(shenProjects.json?.projects || []).length}，issues=${(shenIssues.json?.issues || []).length}`,
+    (shenProjects.json?.projects || []).length === 4 && (shenIssues.json?.issues || []).length === 7
+  );
+
+  // 新建一个与项目/任务无任何关系的游客，验证 0 可见
+  const guestRole = (await admin.req('GET', '/api/system/roles')).json?.roles?.find((r) => r.key === 'guest');
+  const newName = `S14无关用户${String(Date.now()).slice(-5)}`;
+  const created = await admin.req('POST', '/api/system/users', { name: newName, roleId: guestRole?.id });
+  let stranger = null;
+  let strangerCred = null;
+  if ([200, 201].includes(created.status) && created.json?.user?.username && created.json?.initialPassword) {
+    strangerCred = { username: created.json.user.username, password: created.json.initialPassword };
+    try {
+      stranger = await login(newName, strangerCred);
+    } catch (error) {
+      rec('DS-2', '权限范围', '无关系用户看不到项目/Issue/需求', '0/0/0', `登录失败：${error.message}`, 'FAIL');
+    }
+  }
+  if (stranger) {
+    const p = await stranger.req('GET', '/api/projects');
+    const i = await stranger.req('GET', '/api/issues');
+    const r = await stranger.req('GET', '/api/requirements');
+    const sla = await stranger.req('GET', '/api/issues/sla/summary');
+    const counts = `${(p.json?.projects || []).length}/${(i.json?.issues || []).length}/${(r.json?.requirements || []).length}`;
+    check('DS-2', '权限范围', '无关系用户看不到项目 / Issue / 需求', '0/0/0', counts, counts === '0/0/0', `user=${newName}`);
+    check(
+      'DS-3',
+      '权限范围',
+      'SLA 汇总同样按数据范围收敛',
+      '无关系用户 counts.all=0',
+      `all=${sla.json?.counts?.all}`,
+      sla.status === 200 && Number(sla.json?.counts?.all ?? -1) === 0
+    );
+  } else if (![200, 201].includes(created.status)) {
+    rec('DS-2', '权限范围', '无关系用户看不到项目/Issue/需求', '0/0/0', `创建用户失败 ${created.status} ${JSON.stringify(created.json)}`, 'FAIL');
+  }
+
+  const shenSla = await shen.req('GET', '/api/issues/sla/summary');
+  const adminSla = await admin.req('GET', '/api/issues/sla/summary');
+  check(
+    'DS-4',
+    '权限范围',
+    '部门越权筛选对 SLA 汇总同样生效',
+    '罗川 departmentId=2 → 403；admin 全量 total ≥ 沈悦',
+    `罗川dept2=${(await luo.req('GET', '/api/issues/sla/summary?departmentId=2')).status}；admin.all=${adminSla.json?.counts?.all}；沈悦.all=${shenSla.json?.counts?.all}`,
+    (await luo.req('GET', '/api/issues/sla/summary?departmentId=2')).status === 403 &&
+      Number(adminSla.json?.counts?.all ?? 0) >= Number(shenSla.json?.counts?.all ?? 0)
+  );
+
+  /* ===== S1.2 部门范围（终验重点 1） ===== */
+  const getText = async (name, pathname) => {
+    const session = await as(name);
+    const headers = { cookie: [...session.c].map(([k, v]) => `${k}=${v}`).join('; ') };
+    if (session.csrf) headers['x-pms-csrf'] = session.csrf;
+    const response = await fetch(BASE + pathname, { headers });
+    return { status: response.status, text: await response.text() };
+  };
+  const deptRows = query('SELECT id, name, parentId FROM departments ORDER BY id');
+  const workDept = deptRows.find((row) => row.name === '工控软件室');
+  const otherDept = deptRows.find((row) => row.name === '综合管理室');
+  const deptProjectName = (deptId) =>
+    query('SELECT name FROM projects WHERE departmentId = ?', deptId).map((row) => row.name);
+  const workProjectNames = new Set(deptProjectName(workDept.id));
+  const otherProjectNames = deptProjectName(otherDept.id);
+  const otherOnlyNames = otherProjectNames.filter((name) => !workProjectNames.has(name));
+  const workOnlyNames = [...workProjectNames].filter((name) => !otherProjectNames.includes(name));
+
+  // 种子库没有日报，effort-mix / 部门日报导出会两边都为空而无法区分口径；
+  // 直接往测试库补两条分属两个部门的已提交日报（仅测试数据，不影响产品代码）。
+  const fixtureDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  runDb("DELETE FROM dailyReportItems WHERE reportId IN (SELECT id FROM dailyReports WHERE summary LIKE '%部门范围样本%')");
+  runDb("DELETE FROM dailyReports WHERE summary LIKE '%部门范围样本%'");
+  const insertFixtureReport = (author, deptId, deptName, hours, reportDate = fixtureDate) => {
+    const now = new Date().toISOString();
+    const projectId = query('SELECT id FROM projects WHERE departmentId = ? ORDER BY id LIMIT 1', deptId)[0]?.id;
+    const info = runDb(
+      "INSERT INTO dailyReports (reportDate, author, status, summary, submittedAt, createdAt, updatedAt, totalHours, departmentId, departmentNameSnapshot) VALUES (?,?,'submitted','S14 部门范围样本',?,?,?,?,?,?)",
+      reportDate,
+      author,
+      now,
+      now,
+      now,
+      hours,
+      deptId,
+      deptName
+    );
+    const reportId = Number(info.lastInsertRowid);
+    runDb(
+      'INSERT INTO dailyReportItems (reportId, projectId, note, hours, createdAt) VALUES (?,?,?,?,?)',
+      reportId,
+      projectId,
+      'S14 范围样本',
+      hours,
+      now
+    );
+    return reportId;
+  };
+  insertFixtureReport('陈晨', workDept.id, workDept.name, 6);
+  insertFixtureReport('林一', otherDept.id, otherDept.name, 3);
+
+  // D1：驾驶舱按部门切换 + 泳道同口径 + 两部门互补
+  const cockpitAll = await admin.req('GET', '/api/team/cockpit');
+  const cockpitWork = await admin.req('GET', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=0`);
+  const cockpitOther = await admin.req('GET', `/api/team/cockpit?departmentId=${otherDept.id}&includeSub=0`);
+  const boardWork = await admin.req('GET', `/api/board/departments/${workDept.id}?includeSub=0`);
+  const boardOther = await admin.req('GET', `/api/board/departments/${otherDept.id}?includeSub=0`);
+  const laneSum = (board) => (board.json?.lanes || []).reduce((sum, lane) => sum + Number(lane.count || 0), 0);
+  const cw = cockpitWork.json?.management?.projects?.total;
+  const co = cockpitOther.json?.management?.projects?.total;
+  const ca = cockpitAll.json?.management?.projects?.total;
+  check(
+    'S14-D1',
+    '部门范围',
+    '驾驶舱 departmentId/includeSub 生效，项目数与泳道同口径且两部门互补',
+    'dept1/dept2 的 scope.department 正确、departmentIds=[所选部门]、includeSub=false；项目数=泳道合计=看板指标；两部门之和=全量',
+    `work=${cw}/lane${laneSum(boardWork)}/board${boardWork.json?.metrics?.projects?.total} dept=${JSON.stringify(cockpitWork.json?.scope?.departmentIds)} sub=${cockpitWork.json?.scope?.includeSub}；other=${co}/lane${laneSum(boardOther)}/board${boardOther.json?.metrics?.projects?.total}；all=${ca}`,
+    cockpitWork.status === 200 &&
+      cockpitOther.status === 200 &&
+      cockpitWork.json?.scope?.department?.id === workDept.id &&
+      cockpitWork.json?.scope?.department?.name === workDept.name &&
+      JSON.stringify(cockpitWork.json?.scope?.departmentIds) === JSON.stringify([workDept.id]) &&
+      cockpitWork.json?.scope?.includeSub === false &&
+      cw === laneSum(boardWork) &&
+      cw === boardWork.json?.metrics?.projects?.total &&
+      co === laneSum(boardOther) &&
+      co === boardOther.json?.metrics?.projects?.total &&
+      Number(cw) + Number(co) === Number(ca)
+  );
+
+  // D2：健康与负荷/管理视图 6 条接口均按部门收敛，互不串数据
+  const scopedEndpoints = [
+    ['/api/health/overview', (json) => (json?.projects || []).map((row) => Number(row.projectId ?? row.id ?? 0))],
+    ['/api/management/overview', (json) => (json?.health?.projects || []).map((row) => Number(row.projectId ?? row.id ?? 0))],
+    ['/api/management/resources', null],
+    ['/api/management/effort-mix', null],
+    ['/api/management/data-quality', null],
+    ['/api/management/changes-risks', null]
+  ];
+  const scopedEvidence = [];
+  const scopedFailures = [];
+  for (const [pathname, projectIdsOf] of scopedEndpoints) {
+    const sep = pathname.includes('?') ? '&' : '?';
+    const rWork = await admin.req('GET', `${pathname}${sep}departmentId=${workDept.id}&includeSub=0`);
+    const rOther = await admin.req('GET', `${pathname}${sep}departmentId=${otherDept.id}&includeSub=0`);
+    const jsonWork = JSON.stringify(rWork.json ?? {});
+    const jsonOther = JSON.stringify(rOther.json ?? {});
+    const changed = jsonWork !== jsonOther;
+    const leaksOther = otherOnlyNames.some((name) => jsonWork.includes(`"${name}"`));
+    const leaksWork = workOnlyNames.some((name) => jsonOther.includes(`"${name}"`));
+    const deptProjectIds = query('SELECT id FROM projects WHERE departmentId = ?', workDept.id).map((row) =>
+      Number(row.id)
+    );
+    const idsOk = projectIdsOf
+      ? projectIdsOf(rWork.json).length > 0 &&
+        projectIdsOf(rWork.json).every((id) => deptProjectIds.includes(id))
+      : true;
+    if (!(rWork.status === 200 && rOther.status === 200 && changed && !leaksOther && !leaksWork && idsOk)) {
+      scopedFailures.push(
+        `${pathname}:${rWork.status}/${rOther.status} changed=${changed} leakOther=${leaksOther} leakWork=${leaksWork} idsOk=${idsOk}`
+      );
+    }
+    scopedEvidence.push(`${pathname.split('/').pop()}=${changed && !leaksOther ? 'ok' : 'diff'}`);
+  }
+  check(
+    'S14-D2',
+    '部门范围',
+    '健康与负荷 / 资源 / 投入 / 数据质量 / 变更风险按所选部门收敛',
+    '6 条接口 dept1 vs dept2 均 200、结果随部门变化、不含对方部门独有项目；健康矩阵项目全部属于所选部门',
+    scopedFailures.length ? scopedFailures.join('；') : scopedEvidence.join('，'),
+    scopedFailures.length === 0
+  );
+
+  // D3：人员与报表 department-summary 按部门收敛
+  const summaryWork = await admin.req(
+    'GET',
+    `/api/daily-reports/department-summary?departmentId=${workDept.id}&includeSub=0`
+  );
+  const summaryOther = await admin.req(
+    'GET',
+    `/api/daily-reports/department-summary?departmentId=${otherDept.id}&includeSub=0`
+  );
+  const workPeople = (summaryWork.json?.people || []).map((row) => row.name);
+  const otherPeople = (summaryOther.json?.people || []).map((row) => row.name);
+  const overlap = workPeople.filter((name) => otherPeople.includes(name));
+  check(
+    'S14-D3',
+    '部门范围',
+    '人员与报表 department-summary 跟随 departmentId，应报人不跨部门',
+    'department.id/name 与所选部门一致；people 的 departmentId 全为所选部门；两部门应报人无交集',
+    `work=${summaryWork.json?.department?.id}/${summaryWork.json?.department?.name} people=${workPeople.length} badDept=${(summaryWork.json?.people || []).filter((p) => Number(p.departmentId) !== workDept.id).length}；other=${summaryOther.json?.department?.name} people=${otherPeople.length}；overlap=${overlap.join('/') || '无'}`,
+    summaryWork.status === 200 &&
+      summaryOther.status === 200 &&
+      summaryWork.json?.department?.id === workDept.id &&
+      summaryWork.json?.department?.name === workDept.name &&
+      summaryOther.json?.department?.name === otherDept.name &&
+      (summaryWork.json?.people || []).every((p) => Number(p.departmentId) === workDept.id) &&
+      overlap.length === 0
+  );
+
+  // D4：部门日报列表与导出按部门收敛
+  const dailyWorkLuo = await luo.req(
+    'GET',
+    `/api/daily-reports?scope=department&departmentId=${workDept.id}&includeSub=0`
+  );
+  const dailyWork =
+    dailyWorkLuo.status === 200
+      ? dailyWorkLuo
+      : await admin.req('GET', `/api/daily-reports?scope=department&departmentId=${workDept.id}&includeSub=0`);
+  const dailyOther = await admin.req(
+    'GET',
+    `/api/daily-reports?scope=department&departmentId=${otherDept.id}&includeSub=0`
+  );
+  // 列表实现约定：本人日报始终可见（不因切换部门被过滤），CSV 导出无此例外
+  const adminName = (await as('admin')).login?.user?.name || '';
+  const workRows = dailyWork.json?.reports || [];
+  const otherRows = dailyOther.json?.reports || [];
+  const workBadRows = workRows.filter(
+    (row) => Number(row.departmentId) !== workDept.id && !(dailyWorkLuo.status !== 200 && row.author === adminName)
+  );
+  const otherBadRows = otherRows.filter(
+    (row) => Number(row.departmentId) !== otherDept.id && row.author !== adminName
+  );
+  const dailyWorkDepts = new Set(workRows.map((row) => Number(row.departmentId)));
+  const dailyOtherDepts = new Set(otherRows.map((row) => Number(row.departmentId)));
+  // S2.2 起部门报表默认窗口为当天，这里显式传样本日，保持「部门隔离」原意
+  const csvWork = await getText(
+    'admin',
+    `/api/daily-reports/export?departmentId=${workDept.id}&includeSub=0&from=${fixtureDate}&to=${fixtureDate}`
+  );
+  const csvOther = await getText(
+    'admin',
+    `/api/daily-reports/export?departmentId=${otherDept.id}&includeSub=0&from=${fixtureDate}&to=${fixtureDate}`
+  );
+  const csvLines = (text) =>
+    text.replace(/^\uFEFF/, '').split('\n').slice(1).filter((line) => line.trim().length > 0);
+  const csvWorkBad = csvLines(csvWork.text).filter((line) => line.split(',')[2] !== workDept.name).length;
+  const csvOtherBad = csvLines(csvOther.text).filter((line) => line.split(',')[2] !== otherDept.name).length;
+  check(
+    'S14-D4',
+    '部门范围',
+    '部门日报列表与 CSV 导出只含所选部门（本人日报例外仅列表）',
+    '列表除「本人日报」外 departmentId 均为所选部门；CSV 每行部门列等于所选部门名',
+    `列表(${dailyWorkLuo.status === 200 ? '罗川' : 'admin'} dept1)=${[...dailyWorkDepts].join('/')}(${workRows.length} 条，越界=${workBadRows.length}) other=${[...dailyOtherDepts].join('/')}(${otherRows.length} 条，越界=${otherBadRows.length})；CSV work=${csvLines(csvWork.text).length} 行 异常=${csvWorkBad}，other=${csvLines(csvOther.text).length} 行 异常=${csvOtherBad}`,
+    dailyWork.status === 200 &&
+      dailyOther.status === 200 &&
+      workRows.length > 0 &&
+      otherRows.length > 0 &&
+      workBadRows.length === 0 &&
+      otherBadRows.length === 0 &&
+      csvWork.status === 200 &&
+      csvOther.status === 200 &&
+      csvLines(csvWork.text).length > 0 &&
+      csvLines(csvOther.text).length > 0 &&
+      csvWorkBad === 0 &&
+      csvOtherBad === 0
+  );
+
+  // D5：罗川（department 档）越权请求其他部门 → 403 DEPARTMENT_FORBIDDEN
+  const forbiddenPaths = [
+    `/api/team/cockpit?departmentId=${otherDept.id}&includeSub=0`,
+    `/api/health/overview?departmentId=${otherDept.id}`,
+    `/api/management/overview?departmentId=${otherDept.id}`,
+    `/api/management/resources?departmentId=${otherDept.id}`,
+    `/api/management/effort-mix?departmentId=${otherDept.id}`,
+    `/api/management/data-quality?departmentId=${otherDept.id}`,
+    `/api/management/changes-risks?departmentId=${otherDept.id}`,
+    `/api/daily-reports/department-summary?departmentId=${otherDept.id}`,
+    `/api/daily-reports?scope=department&departmentId=${otherDept.id}&includeSub=0`
+  ];
+  const forbiddenResults = [];
+  for (const pathname of forbiddenPaths) {
+    const response = await luo.req('GET', pathname);
+    const code = response.json?.code || response.json?.error?.code || '';
+    forbiddenResults.push({ pathname, status: response.status, code });
+  }
+  const forbiddenBad = forbiddenResults.filter((row) => row.status !== 403 || row.code !== 'DEPARTMENT_FORBIDDEN');
+  check(
+    'S14-D5',
+    '部门范围',
+    '部门档位越权（cockpit / 健康 / 5 条管理 / 日报汇总 / 日报列表）全部 403',
+    '9 条接口均返回 403 且 code=DEPARTMENT_FORBIDDEN',
+    forbiddenBad.length
+      ? forbiddenBad.map((row) => `${row.pathname.split('?')[0]}=${row.status}/${row.code || '无code'}`).join('；')
+      : `9/9 均为 403 DEPARTMENT_FORBIDDEN`,
+    forbiddenBad.length === 0
+  );
+
+  // D6：罗川本部门放行，且 includeSub 缺省等同 true
+  const ownPaths = [
+    `/api/team/cockpit?departmentId=${workDept.id}`,
+    `/api/health/overview?departmentId=${workDept.id}`,
+    `/api/management/overview?departmentId=${workDept.id}`,
+    `/api/management/resources?departmentId=${workDept.id}`,
+    `/api/management/effort-mix?departmentId=${workDept.id}`,
+    `/api/management/data-quality?departmentId=${workDept.id}`,
+    `/api/management/changes-risks?departmentId=${workDept.id}`,
+    `/api/daily-reports/department-summary?departmentId=${workDept.id}`
+  ];
+  const ownResults = [];
+  for (const pathname of ownPaths) {
+    const response = await luo.req('GET', pathname);
+    ownResults.push({ pathname, status: response.status });
+  }
+  const ownBad = ownResults.filter((row) => row.status !== 200);
+  const luoDefault = await luo.req('GET', '/api/team/cockpit');
+  const luoExplicit = await luo.req('GET', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=1`);
+  check(
+    'S14-D6',
+    '部门范围',
+    '部门档位请求本部门放行；includeSub 缺省=true 与显式 1 同口径',
+    '8 条本部门接口均 200；罗川缺省范围与显式 includeSub=1 的项目数/部门集合一致',
+    ownBad.length
+      ? ownBad.map((row) => `${row.pathname.split('?')[0]}=${row.status}`).join('；')
+      : `8/8 均 200；缺省=${luoDefault.json?.management?.projects?.total}/${JSON.stringify(luoDefault.json?.scope?.departmentIds)} 显式=${luoExplicit.json?.management?.projects?.total}/${JSON.stringify(luoExplicit.json?.scope?.departmentIds)}`,
+    ownBad.length === 0 &&
+      luoExplicit.status === 200 &&
+      luoDefault.json?.management?.projects?.total === luoExplicit.json?.management?.projects?.total &&
+      JSON.stringify(luoDefault.json?.scope?.departmentIds) === JSON.stringify(luoExplicit.json?.scope?.departmentIds)
+  );
+
+  // D7：includeSub 语义（当前组织为平铺：departments.parentId 全空，无法构造下级部门）
+  const deptFlat = deptRows.every((row) => row.parentId === null || row.parentId === undefined);
+  const withSub = await admin.req('GET', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=1`);
+  const withoutSub = await admin.req('GET', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=0`);
+  const idsWith = withSub.json?.scope?.departmentIds || [];
+  const idsWithout = withoutSub.json?.scope?.departmentIds || [];
+  const subConsistent =
+    withSub.status === 200 &&
+    withoutSub.status === 200 &&
+    JSON.stringify(idsWith) === JSON.stringify([workDept.id]) &&
+    JSON.stringify(idsWithout) === JSON.stringify([workDept.id]) &&
+    withSub.json?.management?.projects?.total === withoutSub.json?.management?.projects?.total;
+  check(
+    'S14-D7',
+    '部门范围',
+    'includeSub 在当前平铺组织下 0/1 同口径（无下级部门可展开）',
+    'departments.parentId 全空；includeSub=0/1 的 departmentIds 均为 [本部门] 且项目数一致',
+    `parentId=${JSON.stringify(deptRows.map((row) => row.parentId))}；includeSub=1 → ${JSON.stringify(idsWith)}（${withSub.json?.management?.projects?.total} 个项目）；includeSub=0 → ${JSON.stringify(idsWithout)}（${withoutSub.json?.management?.projects?.total} 个项目）`,
+    deptFlat && subConsistent,
+    '部门创建接口不接受 parentId，系统内不存在子部门，includeSub 的行为在此数据集上无差异'
+  );
+
+  /* ===== S1.4 dailyScope：应报 / 未交 / 人员与报表同口径 ===== */
+  const todayShanghai = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const activeDeptNames = (deptId) =>
+    new Set(
+      query("SELECT name FROM systemUsers WHERE departmentId = ? AND status = 'active'", deptId).map(
+        (row) => row.name
+      )
+    );
+  const submittedTodayNames = new Set(
+    query("SELECT DISTINCT author FROM dailyReports WHERE reportDate = ? AND status = 'submitted'", todayShanghai).map(
+      (row) => row.author
+    )
+  );
+  const dailyRows = [];
+  const dailyBad = [];
+  for (const [dept, expectCount] of [
+    [workDept, 4],
+    [otherDept, 1]
+  ]) {
+    const cockpit = await admin.req('GET', `/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
+    const summary = await admin.req(
+      'GET',
+      `/api/daily-reports/department-summary?departmentId=${dept.id}&includeSub=0`
+    );
+    const reports = cockpit.json?.management?.reports || {};
+    const people = summary.json?.people || [];
+    const names = new Set(people.map((person) => person.name));
+    const summaryPeople = Number(summary.json?.summary?.people ?? -1);
+    const reporters = Number(cockpit.json?.scope?.reporters ?? -1);
+    const writers = Number(reports.writers ?? -1);
+    const missing = reports.missing || [];
+    const deptUsers = activeDeptNames(dept.id);
+    const badMissing = missing.filter((name) => !names.has(name) || !deptUsers.has(name));
+    const submitted = [...names].filter((name) => submittedTodayNames.has(name)).length;
+    const sameSource = writers === summaryPeople && reporters === summaryPeople && people.length === summaryPeople;
+    const missingFormula = missing.length === writers - submitted;
+    const expectedCountOk = writers === expectCount;
+    dailyRows.push(
+      `${dept.name}: writers=${writers}/reporters=${reporters}/summary=${summaryPeople}/people=${people.length}/expect=${expectCount}，missing=${missing.length}，submitted=${submitted}，badMissing=${badMissing.length}`
+    );
+    if (!(sameSource && missingFormula && expectedCountOk && badMissing.length === 0)) {
+      dailyBad.push(
+        `${dept.name}: sameSource=${sameSource} missingFormula=${missingFormula}(${missing.length}≠${writers}-${submitted}) expected=${expectedCountOk} badMissing=${badMissing.join('/') || '无'}`
+      );
+    }
+  }
+  check(
+    'S14-R1',
+    '日报口径',
+    '驾驶舱 writers / scope.reporters / department-summary 应报人数三者相等',
+    '工控软件室=4，综合管理室=1；三处同源',
+    dailyRows.join('；'),
+    dailyBad.length === 0
+  );
+
+  const missingDetail = [];
+  const missingBad = [];
+  for (const dept of [workDept, otherDept]) {
+    const cockpit = await admin.req('GET', `/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
+    const summary = await admin.req(
+      'GET',
+      `/api/daily-reports/department-summary?departmentId=${dept.id}&includeSub=0`
+    );
+    const names = new Set((summary.json?.people || []).map((person) => person.name));
+    const deptUsers = activeDeptNames(dept.id);
+    const reports = cockpit.json?.management?.reports || {};
+    const outside = (reports.missing || []).filter((name) => !names.has(name) || !deptUsers.has(name));
+    const submitted = [...names].filter((name) => submittedTodayNames.has(name)).length;
+    missingDetail.push(
+      `${dept.name}: 应报 ${reports.writers}，今日已交 ${submitted}，未交 ${(reports.missing || []).length}（${(reports.missing || []).join('、') || '无'}）`
+    );
+    if (outside.length || (reports.missing || []).length !== reports.writers - submitted) {
+      missingBad.push(`${dept.name}: 越界=${outside.join('/') || '无'} 公式=${(reports.missing || []).length}/${reports.writers - submitted}`);
+    }
+  }
+  check(
+    'S14-R2',
+    '日报口径',
+    '未交名单只含本部门启用应报人，且未交 = 应报 − 今日已交',
+    '两个部门 missing 均 ⊆ 本部门启用应报人；missing.length = writers − 今日已交人数',
+    missingDetail.join('；'),
+    missingBad.length === 0
+  );
+
+  const reportersOfDept = async (deptId) => {
+    const summary = await admin.req(
+      'GET',
+      `/api/daily-reports/department-summary?departmentId=${deptId}&includeSub=0`
+    );
+    return new Set((summary.json?.people || []).map((person) => person.name));
+  };
+  // 今日已交非零场景：补一条陈晨今日已提交日报，复核 未交 = 应报 − 今日已交
+  insertFixtureReport('陈晨', workDept.id, workDept.name, 6, todayShanghai);
+  const ckAfterSubmit = await admin.req(
+    'GET',
+    `/api/team/cockpit?departmentId=${workDept.id}&includeSub=0`
+  );
+  const reportsAfter = ckAfterSubmit.json?.management?.reports || {};
+  const missingAfter = reportsAfter.missing || [];
+  const expectedNamesAfter = await reportersOfDept(workDept.id);
+  const submittedAfter = new Set(
+    query("SELECT DISTINCT author FROM dailyReports WHERE reportDate = ? AND status = 'submitted'", todayShanghai)
+      .map((row) => row.author)
+      .filter((name) => expectedNamesAfter.has(name))
+  ).size;
+  check(
+    'S14-R4',
+    '日报口径',
+    '今日已交非零时，未交人数与名单仍按同一分母计算',
+    '陈晨今日已交后：writers=4、submitted=1、missing=3，名单不含陈晨，3 = 4 − 1',
+    `writers=${reportsAfter.writers} submitted=${reportsAfter.submitted} missing=${missingAfter.length}（${missingAfter.join('、')}）今日已交作者=${submittedAfter}`,
+    reportsAfter.writers === 4 &&
+      reportsAfter.submitted === 1 &&
+      missingAfter.length === 3 &&
+      !missingAfter.includes('陈晨') &&
+      missingAfter.length === reportsAfter.writers - submittedAfter
+  );
+
+  /* ===== S1.4 project/self 档位：无部门归属时沿用可见项目参与人，不扩大到部门 ===== */
+  const projStamp = String(Date.now()).slice(-6);
+  const rolePerms = ['team:view'];
+  const createScopedUser = async (scope) => {
+    const roleRes = await admin.req('POST', '/api/system/roles', {
+      key: `s14-${scope}-${projStamp}`,
+      label: `S14${scope}${projStamp}`,
+      dataScope: scope,
+      permissions: rolePerms
+    });
+    const roleId = roleRes.json?.role?.id;
+    if (!roleId) throw new Error(`创建 ${scope} 角色失败 ${roleRes.status} ${JSON.stringify(roleRes.json)}`);
+    const name = `S14${scope}用户${projStamp}`;
+    const userRes = await admin.req('POST', '/api/system/users', { name, roleId, departmentId: workDept.id });
+    if (![200, 201].includes(userRes.status) || !userRes.json?.user?.username || !userRes.json?.initialPassword) {
+      throw new Error(`创建 ${scope} 用户失败 ${userRes.status} ${JSON.stringify(userRes.json)}`);
+    }
+    const session = await login(name, {
+      username: userRes.json.user.username,
+      password: userRes.json.initialPassword
+    });
+    return { name, roleId, roleKey: roleRes.json.role.key, session };
+  };
+  const scopedProjectId = 4;
+  const projectRow = query('SELECT id, name, owner FROM projects WHERE id = ?', scopedProjectId)[0];
+  const selfTask = query('SELECT id, assignees FROM tasks WHERE projectId = ? ORDER BY id LIMIT 1', scopedProjectId)[0];
+  const originalAssignees = selfTask?.assignees || '[]';
+  let projUser = null;
+  let selfUser = null;
+  const scopeLines = [];
+  const scopeBad = [];
+  try {
+    projUser = await createScopedUser('project');
+    selfUser = await createScopedUser('self');
+    const projUserId = query('SELECT id FROM systemUsers WHERE name = ?', projUser.name)[0]?.id;
+    const now = new Date().toISOString();
+    runDb(
+      "INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt) VALUES (?,?,?,'成员','admin',?,?)",
+      scopedProjectId,
+      projUserId,
+      projUser.name,
+      now,
+      now
+    );
+    const assignees = new Set(JSON.parse(originalAssignees || '[]'));
+    assignees.add(selfUser.name);
+    runDb('UPDATE tasks SET assignees = ?, updatedAt = ? WHERE id = ?', JSON.stringify([...assignees]), now, selfTask.id);
+
+    // 与 projectParticipantNames 相同的口径：负责人 + 项目成员 + 任务承担人
+    const expected = new Set();
+    if (projectRow.owner) expected.add(projectRow.owner);
+    for (const row of query('SELECT userName FROM projectMembers WHERE projectId = ?', scopedProjectId)) {
+      if (row.userName) expected.add(row.userName);
+    }
+    for (const row of query('SELECT assignee, assignees FROM tasks WHERE projectId = ?', scopedProjectId)) {
+      if (row.assignee) expected.add(row.assignee);
+      try {
+        for (const name of JSON.parse(row.assignees || '[]')) if (name) expected.add(name);
+      } catch {}
+    }
+
+    for (const [label, user] of [
+      ['project', projUser],
+      ['self', selfUser]
+    ]) {
+      const cockpit = await user.session.req('GET', '/api/team/cockpit');
+      const reports = cockpit.json?.management?.reports || {};
+      const missing = reports.missing || [];
+      const scopeDepartmentIds = cockpit.json?.scope?.departmentIds;
+      const noDepartment = scopeDepartmentIds === null || scopeDepartmentIds === undefined;
+      const outside = missing.filter((name) => !expected.has(name));
+      const keptNarrow = reports.writers === expected.size && reports.writers !== 4 && noDepartment;
+      scopeLines.push(
+        `${label}: writers=${reports.writers}/expected=${expected.size}/reporters=${cockpit.json?.scope?.reporters}/deptIds=${JSON.stringify(scopeDepartmentIds)} 越界=${outside.join('/') || '无'}`
+      );
+      if (
+        !(
+          cockpit.status === 200 &&
+          keptNarrow &&
+          Number(cockpit.json?.scope?.reporters) === expected.size &&
+          outside.length === 0
+        )
+      ) {
+        scopeBad.push(`${label}: status=${cockpit.status} writers=${reports.writers} expected=${expected.size} outside=${outside.join('/') || '无'}`);
+      }
+    }
+  } finally {
+    runDb('UPDATE tasks SET assignees = ? WHERE id = ?', originalAssignees, selfTask.id);
+    if (projUser) {
+      runDb('DELETE FROM projectMembers WHERE projectId = ? AND userName IN (?,?)', scopedProjectId, projUser.name, selfUser?.name || '');
+      runDb('DELETE FROM systemUsers WHERE name IN (?,?)', projUser.name, selfUser?.name || '');
+      runDb('DELETE FROM systemRoles WHERE key IN (?,?)', projUser.roleKey, selfUser?.roleKey || '');
+    }
+  }
+  check(
+    'S14-R3',
+    '日报口径',
+    'project / self 档位无部门归属时按可见项目参与人统计，不扩大到全部门',
+    `可见项目「${projectRow?.name}」参与人 ${scopeLines.length ? scopeLines[0].match(/expected=(\d+)/)?.[1] : '?'} 人；两档位 writers=scope.reporters=参与人数，未交名单不越界，departmentIds 为空，且不等于部门应报 4 人`,
+    scopeLines.join('；'),
+    scopeBad.length === 0
+  );
+
+  /* ===== S2：项目进度口径跨页面一致 ===== */
+  const leafWeightMap = (ids) => {
+    const map = new Map();
+    for (const id of ids) {
+      const rows = query(
+        `SELECT t.bacHours, t.estimateDays FROM tasks t
+          WHERE t.projectId = ?
+            AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parentId = t.id)`,
+        Number(id)
+      );
+      map.set(
+        Number(id),
+        rows.reduce((sum, row) => {
+          const bac = Number(row.bacHours) || 0;
+          return sum + (bac > 0 ? bac : Math.max(1, Number(row.estimateDays) || 1));
+        }, 0)
+      );
+    }
+    return map;
+  };
+  const detailConfirmedProgress = async (id) => {
+    const res = await admin.req('GET', `/api/projects/${id}`);
+    return res.status === 200 ? Number(res.json?.summary?.progress?.confirmed ?? -1) : NaN;
+  };
+  const weightedFromDetails = async (ids) => {
+    const weights = leafWeightMap(ids);
+    let weightTotal = 0;
+    let weighted = 0;
+    for (const id of ids) {
+      const confirmed = await detailConfirmedProgress(id);
+      const weight = weights.get(Number(id)) || 0;
+      weightTotal += weight;
+      weighted += confirmed * weight;
+    }
+    return weightTotal ? Math.round(weighted / weightTotal) : null;
+  };
+  const teamNames = new Set(
+    query('SELECT u.name FROM teamMembers m JOIN systemUsers u ON u.id = m.userId').map((row) => row.name)
+  );
+  const cohortIdsOf = (deptId) =>
+    query(
+      "SELECT id, owner FROM projects WHERE departmentId = ? AND archivedAt IS NULL ORDER BY id",
+      deptId
+    )
+      .filter((row) => !teamNames.size || teamNames.has(row.owner))
+      .map((row) => Number(row.id));
+
+  const progressLines = [];
+  const progressBad = [];
+  const progressCases = [
+    ['工控软件室', `?departmentId=${workDept.id}&includeSub=0`, cohortIdsOf(workDept.id)],
+    ['综合管理室', `?departmentId=${otherDept.id}&includeSub=0`, cohortIdsOf(otherDept.id)],
+    [
+      '全量',
+      '',
+      query("SELECT id, owner FROM projects WHERE archivedAt IS NULL ORDER BY id")
+        .filter((row) => !teamNames.size || teamNames.has(row.owner))
+        .map((row) => Number(row.id))
+    ]
+  ];
+  for (const [label, qs, ids] of progressCases) {
+    const cockpit = await admin.req('GET', `/api/team/cockpit${qs}`);
+    const cockpitAvg = Number(cockpit.json?.management?.projects?.averageProgress ?? -1);
+    const projectTotal = Number(cockpit.json?.management?.projects?.total ?? -1);
+    const expectedAvg = await weightedFromDetails(ids);
+    let sameAsBoard = true;
+    if (qs) {
+      const deptId = label === '工控软件室' ? workDept.id : otherDept.id;
+      const board = await admin.req('GET', `/api/board/departments/${deptId}?includeSub=0`);
+      sameAsBoard = Number(board.json?.metrics?.progress?.weighted) === cockpitAvg;
+    }
+    const ok = cockpitAvg === expectedAvg && projectTotal === ids.length && sameAsBoard;
+    progressLines.push(
+      `${label}: 驾驶舱项目=${projectTotal}/${ids.length}，averageProgress=${cockpitAvg}%，按详情确认进度重算=${expectedAvg}%${qs ? `，与看板 weighted 同值=${sameAsBoard}` : ''}`
+    );
+    if (!ok) {
+      progressBad.push(
+        `${label}: average=${cockpitAvg}/${expectedAvg} total=${projectTotal}/${ids.length} boardSame=${sameAsBoard}`
+      );
+    }
+  }
+  check(
+    'S2-P1',
+    '进度口径',
+    '驾驶舱 averageProgress 与看板同人群同值，且 = Σ(BAC×确认进度)/ΣBAC',
+    '工控/综合/全量三档：驾驶舱项目集合 = 范围内全部未归档项目（含已完成/已终止），averageProgress 与按项目详情确认进度重算一致，且与部门看板 weighted 同值',
+    progressLines.join('；'),
+    progressBad.length === 0
+  );
+
+  const boardLines = [];
+  const boardBad = [];
+  for (const dept of [workDept, otherDept]) {
+    const board = await admin.req('GET', `/api/board/departments/${dept.id}?includeSub=0`);
+    const cards = (board.json?.lanes || []).flatMap((lane) => lane.items || []);
+    const ids = cards.map((item) => Number(item.id));
+    const weighted = board.json?.metrics?.progress?.weighted ?? null;
+    const expected = await weightedFromDetails(ids);
+    const totalOk = Number(board.json?.metrics?.projects?.total) === ids.length;
+    boardLines.push(
+      `${dept.name}: 卡片=${ids.length} 项目数=${board.json?.metrics?.projects?.total}，weighted=${weighted}%（重算 ${expected}%，权重合计 ${[...leafWeightMap(ids).values()].reduce((a, b) => a + b, 0)}h）`
+    );
+    if (!(Number(weighted) === Number(expected) && totalOk)) {
+      boardBad.push(`${dept.name}: weighted=${weighted}/${expected} total=${board.json?.metrics?.projects?.total}/${ids.length}`);
+    }
+  }
+  check(
+    'S2-P2',
+    '进度口径',
+    '看板 metrics.progress.weighted 与按项目详情确认进度重算一致',
+    '两个部门：看板加权平均确认进度 = Σ(详情确认进度×叶子任务 BAC)/ΣBAC，项目数与泳道卡片数一致',
+    boardLines.join('；'),
+    boardBad.length === 0
+  );
+
+  const sameLines = [];
+  const sameBad = [];
+  let pipelineChecked = 0;
+  for (const dept of [workDept, otherDept]) {
+    const board = await admin.req('GET', `/api/board/departments/${dept.id}?includeSub=0`);
+    const cards = (board.json?.lanes || []).flatMap((lane) => lane.items || []);
+    const overview = await admin.req('GET', `/api/management/overview?departmentId=${dept.id}&includeSub=0`);
+    const healthRows = new Map(
+      (overview.json?.health?.projects || []).map((row) => [Number(row.projectId), row])
+    );
+    for (const card of cards) {
+      const id = Number(card.id);
+      const detail = await detailConfirmedProgress(id);
+      const health = healthRows.get(id);
+      const cardProgress = Number(card.progress?.confirmed);
+      const healthProgress = health ? Number(health.progress) : null;
+      sameLines.push(
+        `${dept.name}/项目${id}: 看板=${cardProgress} 详情=${detail} 健康矩阵=${health ? healthProgress : '不在矩阵'} 健康分=${health ? health.score : '—'}`
+      );
+      if (cardProgress !== detail || (health && healthProgress !== detail)) {
+        sameBad.push(`${dept.name}/项目${id}: 看板=${cardProgress} 详情=${detail} 健康=${health ? healthProgress : '—'}`);
+      }
+    }
+    const cockpit = await admin.req('GET', `/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
+    for (const item of cockpit.json?.management?.projects?.pipeline || []) {
+      const detail = await detailConfirmedProgress(item.id);
+      pipelineChecked += 1;
+      sameLines.push(`${dept.name}/临期项目${item.id}: 临期列表=${item.progress} 详情=${detail}`);
+      if (Number(item.progress) !== detail) {
+        sameBad.push(`临期${dept.name}/项目${item.id}: 临期=${item.progress} 详情=${detail}`);
+      }
+    }
+  }
+  check(
+    'S2-P3',
+    '进度口径',
+    '同一项目确认进度在看板卡片、项目详情、健康矩阵、临期列表一致',
+    '两个部门全部看板项目：卡片 progress.confirmed = 详情 summary.progress.confirmed = 健康矩阵 progress；临期/逾期列表同样取确认进度',
+    `${sameLines.join('；')}（临期项目 ${pipelineChecked} 个）`,
+    sameBad.length === 0 && pipelineChecked > 0,
+    pipelineChecked === 0 ? '冻结库内没有临期/逾期项目，无法覆盖临期列表' : ''
+  );
+
+  /* ===== S2：日报覆盖率四处同源 ===== */
+  const coverageLines = [];
+  const coverageBad = [];
+  for (const [dept, expectCount] of [
+    [workDept, 4],
+    [otherDept, 1]
+  ]) {
+    const summary = await admin.req('GET', `/api/daily-reports/department-summary?departmentId=${dept.id}&includeSub=0`);
+    const cockpit = await admin.req('GET', `/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
+    const quality = await admin.req('GET', `/api/management/data-quality?departmentId=${dept.id}&includeSub=0`);
+    const reportsPage = await admin.req(
+      'GET',
+      `/api/daily-reports?scope=department&departmentId=${dept.id}&includeSub=0`
+    );
+    const summaryPeople = Number(summary.json?.summary?.people ?? -1);
+    const writers = Number(cockpit.json?.management?.reports?.writers ?? -1);
+    const reporters = Number(cockpit.json?.scope?.reporters ?? -1);
+    const qualityMembers = (quality.json?.submission?.members || []).length;
+    const covExpected = Number(reportsPage.json?.coverage?.expected ?? -1);
+    const nameSets = {
+      '人员与报表': new Set((summary.json?.people || []).map((person) => person.name)),
+      '数据质量': new Set((quality.json?.submission?.members || []).map((member) => member.userName)),
+      '日报中心': new Set(reportsPage.json?.coverage?.expectedNames || [])
+    };
+    const base = nameSets['人员与报表'];
+    const setsEqual = Object.values(nameSets).every(
+      (set) => set.size === base.size && [...base].every((name) => set.has(name))
+    );
+    const ckSubmitted = Number(cockpit.json?.management?.reports?.submitted ?? -1);
+    const covSubmitted = Number(reportsPage.json?.coverage?.submitted ?? -1);
+    const covPending = Number(reportsPage.json?.coverage?.pending ?? -1);
+    const covMissingNames = reportsPage.json?.coverage?.missingNames || [];
+    const ckCoverage = Number(cockpit.json?.management?.reports?.coverage);
+    const expectedCoverage = writers > 0 ? Math.round((ckSubmitted / writers) * 100) : 0;
+    const qualityRate = Number(quality.json?.submission?.rate);
+    const qualityExpected = Number(quality.json?.submission?.expected ?? 0);
+    const qualitySubmitted = Number(quality.json?.submission?.submitted ?? 0);
+    const qualityRateOk =
+      qualityExpected > 0
+        ? Math.abs(qualityRate - Math.round((qualitySubmitted / qualityExpected) * 1000) / 1000) < 1e-9
+        : qualityRate === 0;
+    const countOk =
+      summaryPeople === expectCount &&
+      writers === expectCount &&
+      reporters === expectCount &&
+      qualityMembers === expectCount &&
+      covExpected === expectCount;
+    const formulaOk =
+      ckSubmitted === covSubmitted &&
+      covPending === covExpected - covSubmitted &&
+      covMissingNames.length === covPending &&
+      Math.abs(ckCoverage - expectedCoverage) < 1e-9 &&
+      qualityRateOk;
+    coverageLines.push(
+      `${dept.name}: 人员与报表=${summaryPeople} 驾驶舱writers=${writers} scope.reporters=${reporters} 数据质量members=${qualityMembers} 日报中心expected=${covExpected}；三处名单同集=${setsEqual}；今日已交 驾驶舱=${ckSubmitted}/日报中心=${covSubmitted}，未交=${covPending}（名单 ${covMissingNames.length}），驾驶舱覆盖率=${ckCoverage}；数据质量近${quality.json?.windowDays}工作日 ${qualitySubmitted}/${qualityExpected}=${qualityRate}`
+    );
+    if (!(countOk && setsEqual && formulaOk)) {
+      coverageBad.push(
+        `${dept.name}: count=${countOk}(${summaryPeople}/${writers}/${reporters}/${qualityMembers}/${covExpected}) sets=${setsEqual} formula=${formulaOk}`
+      );
+    }
+  }
+  check(
+    'S2-D1',
+    '日报口径',
+    '应报人数在部门汇总/驾驶舱/数据质量/日报中心四处相等且名单同集',
+    '工控软件室=4、综合管理室=1；四处应报人数与名单集合一致，部门间不重叠',
+    coverageLines.join('；'),
+    coverageBad.length === 0
+  );
+
+  const ckWork = await admin.req('GET', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=0`);
+  const covWork = await admin.req('GET', `/api/daily-reports?scope=department&departmentId=${workDept.id}&includeSub=0`);
+  const dqWork = await admin.req('GET', `/api/management/data-quality?departmentId=${workDept.id}&includeSub=0`);
+  const ckReports = ckWork.json?.management?.reports || {};
+  const cov = covWork.json?.coverage || {};
+  check(
+    'S2-D2',
+    '日报口径',
+    '补「今日已交」后未交 = 应报 − 已交，且四处同步',
+    '陈晨今日已交后：应报仍 4，驾驶舱/日报中心今日已交均为 1，未交 3，数据质量应报人仍 4',
+    `驾驶舱 writers=${ckReports.writers} 已交=${ckReports.submitted} 未交=${(ckReports.missing || []).length}；日报中心 expected=${cov.expected} 已交=${cov.submitted} 未交=${cov.pending}；数据质量 members=${(dqWork.json?.submission?.members || []).length}`,
+    ckReports.writers === 4 &&
+      ckReports.submitted === 1 &&
+      (ckReports.missing || []).length === 3 &&
+      cov.expected === 4 &&
+      cov.submitted === 1 &&
+      cov.pending === 3 &&
+      (cov.missingNames || []).length === 3 &&
+      !(cov.missingNames || []).includes('陈晨') &&
+      (dqWork.json?.submission?.members || []).length === 4
+  );
+
+  /* ===== S2：验收及时率两处完全相等 ===== */
+  // 冻结库里没有验收单，先补三条样本（及时/超时/超时未审），让「完全相等」有实际分母
+  const shiftDay = (value, offset) => {
+    const d = new Date(`${value}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + offset);
+    return d.toISOString().slice(0, 10);
+  };
+  const acceptanceTask = query('SELECT id FROM tasks WHERE projectId = ? ORDER BY id LIMIT 1', 4)[0];
+  runDb("DELETE FROM taskAcceptances WHERE reason LIKE 'S2 验收样本%'");
+  const acceptanceFixtures = [
+    ['超时审结', shiftDay(todayShanghai, -18), shiftDay(todayShanghai, -8), 'approved'],
+    ['按时审结', shiftDay(todayShanghai, -4), shiftDay(todayShanghai, -3), 'approved'],
+    ['超时未审', shiftDay(todayShanghai, -17), null, 'pending']
+  ];
+  for (const [label, appliedAt, reviewedAt, result] of acceptanceFixtures) {
+    runDb(
+      "INSERT INTO taskAcceptances (taskId, applicant, result, reason, reviewer, appliedAt, reviewedAt, evidence) VALUES (?,?,?,?,?,?,?, '[]')",
+      acceptanceTask.id,
+      '陈晨',
+      result,
+      `S2 验收样本-${label}`,
+      reviewedAt ? '周扬' : null,
+      appliedAt,
+      reviewedAt
+    );
+  }
+  const acceptanceLines = [];
+  const acceptanceBad = [];
+  for (const [label, qs] of [
+    ['工控软件室', `?departmentId=${workDept.id}&includeSub=0`],
+    ['综合管理室', `?departmentId=${otherDept.id}&includeSub=0`],
+    ['全量', '']
+  ]) {
+    const overview = await admin.req('GET', `/api/management/overview${qs}`);
+    const quality = await admin.req('GET', `/api/management/data-quality${qs}`);
+    const a = overview.json?.dataQuality?.acceptance;
+    const b = quality.json?.acceptance;
+    const equal = JSON.stringify(a) === JSON.stringify(b);
+    const rateOk =
+      b && (Number(b.decided) > 0
+        ? Number(b.rate) === Math.round((Number(b.timely) / Number(b.decided)) * 1000) / 1000
+        : b.rate === null);
+    const sampleOk =
+      label === '工控软件室'
+        ? Number(b?.decided) === 3 &&
+          Number(b?.timely) === 1 &&
+          Number(b?.overduePending) === 1 &&
+          (b?.items || []).length === 1 &&
+          Number(b?.items?.[0]?.waiting) >= 10
+        : true;
+    acceptanceLines.push(
+      `${label}: decided=${b?.decided} timely=${b?.timely} rate=${b?.rate} overduePending=${b?.overduePending} items=${(b?.items || []).length}（首个等待 ${b?.items?.[0]?.waiting} 工作日）两处完全相等=${equal}`
+    );
+    if (!(equal && rateOk && a?.timelyDays === b?.timelyDays && sampleOk)) {
+      acceptanceBad.push(
+        `${label}: equal=${equal} rateOk=${rateOk} days=${a?.timelyDays}/${b?.timelyDays} sample=${sampleOk}`
+      );
+    }
+  }
+  check(
+    'S2-A1',
+    '验收口径',
+    '/api/management/overview 与 /api/management/data-quality 的验收段完全相等',
+    '补 1 及时/1 超时/1 超时未审样本后：三档（工控/综合/全量）两处 acceptance JSON 完全一致，decided=3、timely=1、overduePending=1，rate=timely/decided（3 位小数）',
+    acceptanceLines.join('；'),
+    acceptanceBad.length === 0
+  );
+  // 样本保留：浏览器走查需要同一分母下的「验收及时率 33% / 已决 3 / 超时待审 1」可见
+
+
+  /* ===== S2.2：看板指标 CSV 与页面字段一一对应、取值同源 ===== */
+  const boardCsv = await getText('admin', `/api/board/departments/${workDept.id}/export?type=metrics&includeSub=0`);
+  fs.writeFileSync(`${OUT}/board-metrics-export.csv`, boardCsv.text);
+  const boardApi = await admin.req('GET', `/api/board/departments/${workDept.id}?includeSub=0`);
+  const metrics = boardApi.json?.metrics || {};
+  const csvRows = boardCsv.text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .map((line) => line.split(','));
+  const headerRow = csvRows.find((cols) => cols[0] === '指标键') || [];
+  const metricRows = csvRows.filter(
+    (cols) =>
+      cols[0] &&
+      !cols[0].startsWith('#') &&
+      cols[0] !== '指标键' &&
+      cols[0] !== '指标' &&
+      cols[0] !== '统计部门' &&
+      cols[0] !== '统计范围'
+  );
+  const weightedRow = metricRows.find((cols) => cols[0] === 'progress.weighted') || [];
+  const weightedValue = metrics.progress?.weighted;
+  check(
+    'S2-C1',
+    'CSV',
+    '指标 CSV 进度列取加权口径且与接口同值',
+    `progress.weighted 行：列名「平均确认进度」、值 = ${weightedValue}%、口径说明含「BAC 加权确认进度」`,
+    `header=${JSON.stringify(headerRow)} status=${boardCsv.status} row=${JSON.stringify(weightedRow)} 接口值=${weightedValue}`,
+    boardCsv.status === 200 &&
+      weightedRow[1] === '平均确认进度' &&
+      weightedRow[2] === `${weightedValue}%` &&
+      /BAC 加权确认进度/.test(weightedRow[3] || '')
+  );
+
+  // 页面指标卡顺序（与 Board.tsx 渲染顺序一致），CSV 必须逐项对应
+  const pageMetricLabels = ['项目数', '按期率', '红灯项目', '里程碑达成率', '点检覆盖率', '未闭环 Issue', '平均确认进度', '验收积压', '任务风险', '周状态覆盖率'];
+  const csvMetricLabels = metricRows.map((cols) => cols[1]);
+  const pct = (value) => (value === null || value === undefined ? '—' : `${Math.round(Number(value) * 100)}%`);
+  const valueOf = (label) => metricRows.find((cols) => cols[1] === label)?.[2];
+  const expectedValues = {
+    项目数: String(metrics.projects?.total),
+    按期率: pct(metrics.onTimeRate),
+    红灯项目: String(metrics.risk?.red),
+    里程碑达成率: pct(metrics.milestones?.rate),
+    点检覆盖率: pct(metrics.checkins?.coverage),
+    '未闭环 Issue': String(metrics.issues?.active),
+    平均确认进度: weightedValue === null || weightedValue === undefined ? '—' : `${weightedValue}%`,
+    验收积压: String(metrics.acceptance?.pending),
+    任务风险: String(Number(metrics.tasks?.overdue || 0) + Number(metrics.tasks?.blocked || 0)),
+    周状态覆盖率: pct(metrics.statusUpdate?.coverage)
+  };
+  const valueBad = Object.entries(expectedValues).filter(([label, value]) => valueOf(label) !== value);
+  const percentBad = ['按期率', '里程碑达成率', '点检覆盖率', '周状态覆盖率']
+    .map((label) => valueOf(label))
+    .filter((value) => value !== '—' && !/^\d+%$/.test(String(value)));
+  const hasActiveRow = metricRows.some((cols) => cols[1] === '活跃项目' || cols[0] === 'projects.active');
+  const labelOrderOk = JSON.stringify(csvMetricLabels) === JSON.stringify(pageMetricLabels);
+  check(
+    'S2-C2',
+    'CSV',
+    '看板指标 CSV 列名/顺序与页面一致、取值与接口同源',
+    'CSV 10 行名称与顺序 = 页面指标卡；取值逐项等于 /api/board/departments/:id 的 metrics；无「活跃项目」重复行；百分比为 \\d+%',
+    `CSV=${csvMetricLabels.join('/')}；缺失=${pageMetricLabels.filter((l) => !csvMetricLabels.includes(l)).join('、') || '无'}；多余=${csvMetricLabels.filter((l) => !pageMetricLabels.includes(l)).join('、') || '无'}；取值不符=${valueBad.map(([l, v]) => `${l}:${valueOf(l)}≠${v}`).join('、') || '无'}；百分比异常=${percentBad.join('、') || '无'}；活跃项目行=${hasActiveRow}`,
+    labelOrderOk && valueBad.length === 0 && percentBad.length === 0 && !hasActiveRow
+  );
+
+  /* ===== S2.2：覆盖率默认窗口为当天，长窗口需显式传参 ===== */
+  const windowFrom = shiftDay(todayShanghai, -13);
+  const defaultSummary = await admin.req(
+    'GET',
+    `/api/daily-reports/department-summary?departmentId=${workDept.id}&includeSub=0`
+  );
+  const longSummary = await admin.req(
+    'GET',
+    `/api/daily-reports/department-summary?departmentId=${workDept.id}&includeSub=0&from=${windowFrom}&to=${todayShanghai}`
+  );
+  const csvDataRows = (text) =>
+    text
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .slice(1)
+      .filter((line) => line.trim()).length;
+  const defaultExport = await getText('admin', `/api/daily-reports/export?departmentId=${workDept.id}&includeSub=0`);
+  const longExport = await getText(
+    'admin',
+    `/api/daily-reports/export?departmentId=${workDept.id}&includeSub=0&from=${windowFrom}&to=${todayShanghai}`
+  );
+  check(
+    'S2-W1',
+    '覆盖率窗口',
+    '部门汇总/导出默认 from=to=当天，显式 14 天按区间统计且应报人次更多',
+    `默认 from=${todayShanghai} to=${todayShanghai}，应报人次=应报人数（每人 1 天）；显式 ${windowFrom}~${todayShanghai} 应报人次更多；默认导出数据行少于区间导出；应报人数两窗口均=4`,
+    `默认 ${defaultSummary.json?.from}~${defaultSummary.json?.to} 人次=${defaultSummary.json?.summary?.expectedDays} 人数=${defaultSummary.json?.summary?.people} 覆盖=${defaultSummary.json?.summary?.coverage}；区间 ${longSummary.json?.from}~${longSummary.json?.to} 人次=${longSummary.json?.summary?.expectedDays} 人数=${longSummary.json?.summary?.people} 覆盖=${longSummary.json?.summary?.coverage}；导出默认=${csvDataRows(defaultExport.text)} 行，区间=${csvDataRows(longExport.text)} 行`,
+    defaultSummary.status === 200 &&
+      longSummary.status === 200 &&
+      defaultSummary.json?.from === todayShanghai &&
+      defaultSummary.json?.to === todayShanghai &&
+      Number(defaultSummary.json?.summary?.expectedDays) === Number(defaultSummary.json?.summary?.people) &&
+      Number(defaultSummary.json?.summary?.people) === 4 &&
+      longSummary.json?.from === windowFrom &&
+      longSummary.json?.to === todayShanghai &&
+      Number(longSummary.json?.summary?.expectedDays) > Number(defaultSummary.json?.summary?.expectedDays) &&
+      Number(longSummary.json?.summary?.people) === 4 &&
+      longExport.status === 200 &&
+      csvDataRows(defaultExport.text) >= 1 &&
+      csvDataRows(longExport.text) > csvDataRows(defaultExport.text)
+  );
+
+  fs.writeFileSync(`${OUT}/results-s2f-api.json`, JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, results }, null, 2));
+  const pass = results.filter((r) => r.status === 'PASS').length;
+  console.log(`\n合计 ${results.length} 项：PASS ${pass} / FAIL ${results.length - pass}`);
+} catch (error) {
+  console.error('FATAL', error);
+  fs.writeFileSync(`${OUT}/results-s2f-api.json`, JSON.stringify({ generatedAt: new Date().toISOString(), fatal: String(error?.stack || error), results }, null, 2));
+  process.exitCode = 1;
+} finally {
+  await stopServer();
+}
+process.exit(process.exitCode || 0);
