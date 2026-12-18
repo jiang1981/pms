@@ -239,7 +239,14 @@ export const BUILTIN_ROLES = [
       'workbench:viewTeam',
       'team:view',
       'board:view',
-      'team:members'
+      'team:members',
+      // S3b / I15：升级域必须有角色承载，否则只有 admin 能看发布、设备与覆盖
+      'upgrade:view',
+      'upgrade:artifact',
+      'upgrade:release',
+      'upgrade:rollback',
+      'upgrade:device',
+      'upgrade:override_gate'
     ]
   },
   {
@@ -261,7 +268,8 @@ export const BUILTIN_ROLES = [
       'software:review',
       'daily:write',
       'weekly:view',
-      'workbench:view'
+      'workbench:view',
+      'upgrade:view'
     ]
   },
   {
@@ -283,7 +291,8 @@ export const BUILTIN_ROLES = [
       'software:review',
       'daily:write',
       'weekly:view',
-      'workbench:view'
+      'workbench:view',
+      'upgrade:view'
     ]
   },
   {

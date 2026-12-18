@@ -3189,6 +3189,52 @@ function migrateDepartmentsAndScope() {
 }
 
 /**
+ * S3b / I5：部门负责人单一真相源迁移（departments.managerId）。
+ * - 幂等：只补齐 managerId 为空、且 lead 能匹配到账号的部门；已有值不覆盖；
+ * - 回填：managerId ← lead（姓名），从不改写 lead，因此回滚只需回退代码；
+ * - 回滚：只新增 managerId 值、不动既有数据；需要回退时
+ *   `UPDATE departments SET managerId = NULL WHERE ...` 即可，lead 原值仍在；
+ * - 失败拒绝启动：无法匹配的 lead 默认抛错，由 runP0Migrations 回滚并 exit(1)；
+ *   演示/存量脏数据可用 PMS_ORG_MIGRATION_LENIENT=1 降级为告警。
+ */
+function migrateDepartmentManagerSource() {
+  ensureColumn('departments', 'managerId', 'INTEGER REFERENCES systemUsers(id)');
+  const byName = new Map(
+    db.prepare('SELECT id, name FROM systemUsers ORDER BY id').all().map((row) => [row.name, Number(row.id)])
+  );
+  const departments = db.prepare('SELECT id, name, lead, managerId FROM departments ORDER BY id').all();
+  const now = new Date().toISOString();
+  const update = db.prepare('UPDATE departments SET managerId = ?, updatedAt = ? WHERE id = ?');
+  const unresolved = [];
+  let filled = 0;
+  for (const department of departments) {
+    if (department.managerId) continue;
+    const lead = String(department.lead || '').trim();
+    if (!lead) continue;
+    const managerId = byName.get(lead);
+    if (!managerId) {
+      unresolved.push(`${department.name}（lead=${lead}）`);
+      continue;
+    }
+    update.run(managerId, now, department.id);
+    filled += 1;
+  }
+  if (unresolved.length) {
+    const message = `部门负责人迁移失败：${unresolved.length} 个部门的 lead 无法匹配账号：${unresolved.join('；')}`;
+    if (process.env.PMS_ORG_MIGRATION_LENIENT === '1') {
+      console.warn(`[org] ${message}（PMS_ORG_MIGRATION_LENIENT=1，降级为告警）`);
+    } else {
+      throw new Error(message);
+    }
+  }
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('org.manager', '2026.12.s3b')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+  if (filled) console.log(`[org] 部门负责人回填 ${filled} 条；departments.managerId 为唯一真相源`);
+}
+
+/**
  * 启动迁移编排（契约 §2.3）：
  * 1. 每次 schema 版本升级前把当前库快照到 data/backups/（先 WAL checkpoint，再复制并校验）；
  * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
@@ -3198,6 +3244,7 @@ const P0_SCHEMA_VERSIONS = {
   p0a: '2026.12.p0a.2',
   'p0a.mcp': '2026.12.p0a.mcp.2',
   p0b: '2026.12.p0b',
+  'org.manager': '2026.12.s3b',
   ...P1_SCHEMA_VERSIONS,
   ...P3_SCHEMA_VERSIONS,
   ...P4_SCHEMA_VERSIONS,
@@ -3302,6 +3349,8 @@ function runP0Migrations() {
     migrateAuthFoundation();
     migrateMcpAuth();
     migrateDepartmentsAndScope();
+    // S3b：部门负责人收敛到 managerId（lead 退役，失败拒绝启动）
+    migrateDepartmentManagerSource();
     // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）
     runP1Migrations();
     // P2b：里程碑、点检与项目周状态（只增表/列，幂等）

@@ -893,7 +893,14 @@ function markReminder(issueId, level, day) {
 
 function departmentLeads(departmentId) {
   if (!departmentId) return [];
-  const department = db.prepare('SELECT lead FROM departments WHERE id = ?').get(Number(departmentId));
+  // S3b / I5：部门负责人以 departments.managerId 为准；lead 仅作为未迁移部门的兜底
+  const department = db
+    .prepare(
+      `SELECT u.name AS managerName, d.lead AS legacyLead
+         FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId
+        WHERE d.id = ?`
+    )
+    .get(Number(departmentId));
   const managers = db
     .prepare(
       `SELECT u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
@@ -901,7 +908,8 @@ function departmentLeads(departmentId) {
     )
     .all(Number(departmentId))
     .map((row) => row.name);
-  return Array.from(new Set([department?.lead, ...managers].filter(Boolean)));
+  const lead = department?.managerName || department?.legacyLead || '';
+  return Array.from(new Set([lead, ...managers].filter(Boolean)));
 }
 
 function auditAdmins() {

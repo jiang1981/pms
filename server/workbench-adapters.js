@@ -427,7 +427,14 @@ function loadMilestone(ctx) {
 /* ------------------------------ dept_checkin ------------------------------ */
 
 function loadDeptCheckin(ctx) {
-  const departments = db.prepare('SELECT id, name FROM departments WHERE lead = ?').all(ctx.actor.name);
+  // S3b / I5：部门负责人只认 departments.managerId（lead 已退役），
+  // 否则换负责人后旧负责人仍收到双周点检待办、新负责人看不到。
+  const departments = db
+    .prepare(
+      `SELECT id, name FROM departments
+        WHERE managerId = ? OR (managerId IS NULL AND lead = ?)`
+    )
+    .all(Number(ctx.actor?.id) || -1, ctx.actor?.name || '');
   if (!departments.length) {
     return { status: 'disabled', items: [], error: null };
   }

@@ -33,7 +33,8 @@ const MENUS = [
   { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: ['delivery', 'upgrade'], sortOrder: [50, 30] } },
   { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 70, permissionKeys: [], legacy: { sortOrder: 60 } },
   { key: 'weekly', parentKey: 'reports', label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 10, permissionKeys: ['weekly:view'], legacy: { parentKey: ['reports', null], sortOrder: [20, 45] } },
-  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 20, permissionKeys: ['daily:viewAll', 'project:task'], legacy: { parentKey: ['reports', 'team'], sortOrder: [30, 40] } },
+  // S3b / I13：审阅页只对「真的能看到他人日报」的岗位开放；project:task 的开发/测试进去是空队列
+  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 20, permissionKeys: ['daily:viewAll', 'daily:viewDept'], legacy: { parentKey: ['reports', 'team'], sortOrder: [30, 40], permissionKeys: '["daily:viewAll","project:task"]' } },
   // 经营（部门）：原「部门看板 / 部门视图 / 驾驶舱 / 健康与负荷」四个入口收敛为一个页面 + 四个页签
   { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 80, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'], legacy: { sortOrder: 50 } },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 85, permissionKeys: [], legacy: { sortOrder: 70 } },
@@ -110,7 +111,8 @@ export function seedMenus(db) {
       for (const [field, legacyValue] of Object.entries(menu.legacy || {})) {
         if (!legacyMatches(existing[field], legacyValue)) continue;
         if (sameValue(existing[field], menu[field])) continue;
-        patch[field] = menu[field];
+        // permissionKeys 在库里是 JSON 字符串，patch 时必须序列化，避免数组被当成命名参数
+        patch[field] = field === 'permissionKeys' ? JSON.stringify(menu[field]) : menu[field];
       }
       const fields = Object.keys(patch);
       if (fields.length) {

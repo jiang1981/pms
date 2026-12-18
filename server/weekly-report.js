@@ -342,8 +342,16 @@ export function listWeeklyReports(actor, params = {}) {
     args.push(Number(params.departmentId));
   }
   if (scope === 'department') {
-    where.push("r.status != 'draft'");
+    // S3b / I12：部门档要求与日报部门视图一致——weekly:viewDept 只是入口权限，
+    // 数据范围必须是部门档（all / department / departmentAndSub），
+    // 否则 involved 档用户借「部门口径」扩大可见集，两处部门视图口径不一致。
     const scopeName = normalizeDataScope(actor?.dataScope, DEFAULT_DATA_SCOPE);
+    if (!['all', 'department', 'departmentAndSub'].includes(scopeName)) {
+      throw httpError(403, '当前数据范围不支持部门周报视图，请使用「我的周报」', {
+        code: 'WEEKLY_FORBIDDEN'
+      });
+    }
+    where.push("r.status != 'draft'");
     if (scopeName !== 'all') {
       const ids = [...relatedProjectMap(actor.name, scopeName, actor.departmentId ?? null).keys()];
       if (!ids.length) {

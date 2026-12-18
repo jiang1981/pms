@@ -5734,6 +5734,16 @@ function requireWritableProject(req, action) {
   return project;
 }
 
+/**
+ * S3b / I4：项目负责人能力集。负责人视为拥有 project:settings / project:task 的入口资格，
+ * 避免「测试工程师当负责人」被角色权限卡死；仍然要过项目归属（assertProjectOwned）
+ * 与项目可写状态，不会放大到他人项目，也不改变 dataScope 与项目成员规则。
+ */
+function assertProjectPermission(req, projectId, permission) {
+  if (isProjectOwner(req, projectId)) return;
+  assertPermission(req, permission);
+}
+
 app.get(
   '/api/projects/:id/metrics',
   route((req, res) => {
@@ -6455,7 +6465,7 @@ app.post(
 app.patch(
   '/api/projects/:id',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
+    assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireWritableProject(req, '修改项目设置');
     const body = req.body || {};
     if (body.status !== undefined && body.status !== project.status) {
@@ -6579,7 +6589,7 @@ app.delete(
 app.get(
   '/api/projects/:id/launch-check',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
+    assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireEditableProject(req);
     const tasks = allTasks().filter((task) => task.projectId === project.id);
     const startup = startupState(project.id, req.actorName);
@@ -6609,7 +6619,7 @@ app.get(
 app.post(
   '/api/projects/:id/launch',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
+    assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireEditableProject(req);
     const result = initiateProjectStartup(project, req.actorName);
     audit(
@@ -6763,7 +6773,7 @@ app.post(
 app.post(
   '/api/projects/:id/startup/withdraw',
   route((req, res) => {
-    assertPermission(req, 'project:settings');
+    assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireEditableProject(req);
     const result = withdrawProjectStartup(project, req.actorName);
     audit(
@@ -7162,7 +7172,7 @@ app.post(
         throw httpError(403, '只有任务负责人或项目负责人可以拆分任务');
       }
     } else {
-      assertPermission(req, 'project:task');
+      assertProjectPermission(req, project.id, 'project:task');
       assertProjectOwned(req, project.id);
     }
     assertProjectWritable(project, '新增任务');
@@ -7413,9 +7423,9 @@ app.patch(
 app.delete(
   '/api/tasks/:id',
   route((req, res) => {
-    assertPermission(req, 'project:task');
     const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
     if (!task) throw httpError(404, '任务不存在');
+    assertProjectPermission(req, task.projectId, 'project:task');
     assertProjectOwned(req, task.projectId);
     const taskProject = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId);
     if (taskProject) {
@@ -11310,6 +11320,9 @@ function resolveTeamDepartment(req, requested) {
 
 function teamViews(scope = null) {
   const departments = db.prepare('SELECT * FROM departments ORDER BY id').all();
+  const managerNames = new Map(
+    db.prepare('SELECT id, name FROM systemUsers').all().map((row) => [Number(row.id), row.name])
+  );
   const teamRows = db
     .prepare('SELECT * FROM teams ORDER BY departmentId IS NULL, departmentId, id')
     .all();
@@ -11348,8 +11361,12 @@ function teamViews(scope = null) {
   return {
     departments: visibleDepartments.map((department) => {
       const owned = visibleTeams.filter((team) => team.departmentId === Number(department.id));
+      const managerName = department.managerId ? managerNames.get(Number(department.managerId)) || null : null;
       return {
         ...department,
+        // S3b / I5：managerId 是部门负责人唯一真相源；lead 仅为旧前端展示保留的派生字段，不再回写
+        lead: managerName || '',
+        managerName,
         teamCount: owned.length,
         memberCount: owned.reduce((sum, team) => sum + team.members.length, 0)
       };
@@ -11367,6 +11384,25 @@ app.get(
   })
 );
 
+/**
+ * S3b / I5：部门负责人只认 systemUsers.id。兼容三种入参：
+ * managerId（数字）、manager / lead（姓名，旧前端字段）。空值表示清空负责人。
+ */
+function resolveDepartmentManager(rawValue) {
+  if (rawValue === undefined) return undefined;
+  const value = rawValue === null ? '' : text(rawValue);
+  if (!value) return null;
+  const byId = /^\d+$/.test(value) ? Number(value) : null;
+  const user = byId
+    ? db.prepare('SELECT id, name, status FROM systemUsers WHERE id = ?').get(byId)
+    : db.prepare('SELECT id, name, status FROM systemUsers WHERE name = ?').get(value);
+  if (!user) throw httpError(400, `部门负责人「${value}」不是有效账号`, { field: 'managerId' });
+  if (user.status !== 'active') {
+    throw httpError(400, `部门负责人「${user.name}」账号已停用`, { field: 'managerId' });
+  }
+  return Number(user.id);
+}
+
 app.post(
   '/api/team/departments',
   route((req, res) => {
@@ -11376,10 +11412,13 @@ app.post(
     if (db.prepare('SELECT id FROM departments WHERE name = ?').get(name)) {
       throw httpError(409, `「${name}」已经存在`);
     }
+    const managerId = resolveDepartmentManager(req.body?.managerId ?? req.body?.manager ?? req.body?.lead) ?? null;
     const now = new Date().toISOString();
     db
-      .prepare('INSERT INTO departments (name, lead, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)')
-      .run(name, text(req.body?.lead), text(req.body?.description), now, now);
+      .prepare(
+        'INSERT INTO departments (name, lead, managerId, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(name, '', managerId, text(req.body?.description), now, now);
     audit(req.actor, 'create_department', name, '新建部门');
     res.status(201).json(teamViews(departmentScope(req)));
   })
@@ -11398,9 +11437,11 @@ app.patch(
       .prepare('SELECT id FROM departments WHERE name = ? AND id <> ?')
       .get(name, department.id);
     if (duplicated) throw httpError(409, `「${name}」已经存在`);
-    db.prepare('UPDATE departments SET name = ?, lead = ?, description = ?, updatedAt = ? WHERE id = ?').run(
+    const resolved = resolveDepartmentManager(body.managerId ?? body.manager ?? body.lead);
+    const managerId = resolved === undefined ? department.managerId ?? null : resolved;
+    db.prepare('UPDATE departments SET name = ?, managerId = ?, description = ?, updatedAt = ? WHERE id = ?').run(
       name,
-      body.lead === undefined ? department.lead : text(body.lead),
+      managerId,
       body.description === undefined ? department.description : text(body.description),
       new Date().toISOString(),
       department.id
@@ -11526,6 +11567,15 @@ app.post(
       now,
       now
     );
+    // S3b / I5：用户主部门以 systemUsers.departmentId 为准；未归属时按所在团队部门补齐，
+    // 已显式设置的主部门不因入队被覆盖，避免「团队成员」与「用户部门」两套真相。
+    if (!user.departmentId && team.departmentId) {
+      db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?').run(
+        Number(team.departmentId),
+        now,
+        user.id
+      );
+    }
     audit(req.actor, 'add_team_member', team.name, `${user.name} 加入团队`);
     res.status(201).json(teamViews(departmentScope(req)));
   })

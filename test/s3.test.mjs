@@ -280,3 +280,199 @@ test('S3A-3：立项审批流启用后，需求转项目即产生审批单且可
     '业务实体下的审批清单应包含该立项实例'
   );
 });
+
+/* ------------------------------ S3b 权限 ------------------------------ */
+
+function seededCredentials() {
+  const file = path.join(DATA_DIR, 'initial-credentials.csv');
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  const map = new Map();
+  for (const line of lines) {
+    const matched = line.match(/^"([^"]*)","([^"]*)","([^"]*)"/);
+    if (matched) map.set(matched[1], { username: matched[2], password: matched[3] });
+  }
+  return map;
+}
+
+let credentials = null;
+const passwordCache = new Map();
+
+async function loginAs(name) {
+  credentials ??= seededCredentials();
+  const credential = credentials.get(name);
+  assert.ok(credential, `缺少账号 ${name} 的凭据`);
+  const attempt = async (password) => {
+    session = { cookies: new Map(), csrf: '' };
+    const response = await request('/api/auth/login', {
+      method: 'POST',
+      body: { username: credential.username, password },
+      target: session
+    });
+    return response;
+  };
+  let password = passwordCache.get(name) || credential.password;
+  let response = await attempt(password);
+  if (response.status !== 200 && password !== `${credential.password}z`) {
+    // 首登强制改密后的密码是「初始密码 + z」
+    password = `${credential.password}z`;
+    response = await attempt(password);
+  }
+  assert.equal(response.status, 200, `${name} 登录失败：${JSON.stringify(response.json)}`);
+  if (response.json.user.mustChangePassword) {
+    const next = `${password}z`;
+    const changed = await request('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword: password, newPassword: next },
+      target: session
+    });
+    assert.equal(changed.status, 200, `${name} 首登改密失败：${JSON.stringify(changed.json)}`);
+    password = next;
+  }
+  passwordCache.set(name, password);
+}
+
+/** 临时切到指定成员身份执行，结束后恢复管理员会话对象 */
+async function withUser(name, run) {
+  const snapshot = session;
+  await loginAs(name);
+  try {
+    return await run();
+  } finally {
+    session = snapshot;
+  }
+}
+
+function flattenMenus(nodes) {
+  const out = [];
+  for (const node of nodes || []) {
+    out.push(node);
+    out.push(...flattenMenus(node.children));
+  }
+  return out;
+}
+
+test('S3B-1：项目负责人能力集——测试工程师担任负责人也能改设置、发起启动确认、建一级任务', async () => {
+  const testers = await querySql(
+    `SELECT u.id, u.name, u.departmentId FROM systemUsers u
+       JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'tester' AND u.status = 'active' ORDER BY u.id`
+  );
+  assert.ok(testers.length >= 2, '需要至少两名测试工程师用于「负责人 / 非负责人」对照');
+  const owner = testers[0];
+  const other = testers[1];
+
+  const name = `S3B负责人-${Date.now()}`;
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name, owner: owner.name, departmentId: Number(owner.departmentId) }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+
+  // 越权断言：把另一名测试加入项目成员（可见），但其没有 project:task，建任务必须 403
+  const added = await api(`/api/projects/${projectId}/members`, {
+    method: 'POST',
+    body: { userName: other.name, role: 'member' }
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.json));
+  const denied = await withUser(other.name, () =>
+    api(`/api/projects/${projectId}/tasks`, { method: 'POST', body: { title: '越权任务' } })
+  );
+  assert.equal(denied.status, 403, JSON.stringify(denied.json));
+
+  const allowed = await withUser(owner.name, async () => ({
+    launch: await api(`/api/projects/${projectId}/launch-check`),
+    task: await api(`/api/projects/${projectId}/tasks`, { method: 'POST', body: { title: '负责人自建任务' } }),
+    patched: await api(`/api/projects/${projectId}`, {
+      method: 'PATCH',
+      body: { description: '负责人可改项目设置' }
+    })
+  }));
+  assert.equal(allowed.launch.status, 200, JSON.stringify(allowed.launch.json));
+  assert.ok([200, 201].includes(allowed.task.status), JSON.stringify(allowed.task.json));
+  assert.equal(allowed.patched.status, 200, JSON.stringify(allowed.patched.json));
+});
+
+test('S3B-2：部门周报要求部门档——involved 用户不能借 scope=department 扩大可见集', async () => {
+  const denied = await withUser('陈晨', () => api('/api/weekly-reports?scope=department'));
+  assert.equal(denied.status, 403, JSON.stringify(denied.json));
+
+  // 即使额外授予 weekly:viewDept，involved 档也不能借部门口径扩大可见集（服务层兜底断言）
+  await execSql("UPDATE systemUsers SET extraPermissions = '[\"weekly:viewDept\"]' WHERE name = '陈晨'");
+  const scoped = await withUser('陈晨', () => api('/api/weekly-reports?scope=department'));
+  assert.equal(scoped.status, 403, JSON.stringify(scoped.json));
+  assert.equal(scoped.json.code, 'WEEKLY_FORBIDDEN');
+  await execSql("UPDATE systemUsers SET extraPermissions = '[]' WHERE name = '陈晨'");
+
+  const allowed = await withUser('罗川', () => api('/api/weekly-reports?scope=department'));
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.json));
+  assert.ok(allowed.json.items, '部门负责人应拿到部门周报列表');
+});
+
+test('S3B-3：日报审阅菜单只对能看到他人日报的岗位下发', async () => {
+  const developer = await withUser('陈晨', () => api('/api/menus'));
+  assert.equal(developer.status, 200);
+  assert.ok(
+    !flattenMenus(developer.json.menus).some((node) => node.key === 'reviews'),
+    '开发工程师的审阅队列为空，不应下发日报审阅菜单'
+  );
+
+  const manager = await withUser('罗川', () => api('/api/menus'));
+  assert.equal(manager.status, 200);
+  assert.ok(
+    flattenMenus(manager.json.menus).some((node) => node.key === 'reviews'),
+    '部门负责人需要日报审阅入口'
+  );
+});
+
+test('S3B-4：升级域有角色承载——部门负责人可见发布/设备/覆盖，开发者只读', async () => {
+  const roles = await api('/api/system/roles');
+  assert.equal(roles.status, 200, JSON.stringify(roles.json));
+  const list = roles.json.roles || roles.json.items || [];
+  const byKey = new Map(list.map((role) => [role.key, role]));
+  for (const permission of ['upgrade:view', 'upgrade:release', 'upgrade:device']) {
+    assert.ok(byKey.get('teamManager').permissions.includes(permission), `团队管理缺少 ${permission}`);
+    assert.ok(byKey.get('admin').permissions.includes(permission), `管理员缺少 ${permission}`);
+  }
+  assert.ok(byKey.get('developer').permissions.includes('upgrade:view'), '开发者应能查看升级域');
+  assert.ok(!byKey.get('developer').permissions.includes('upgrade:release'), '开发者不应能发起升级发布');
+
+  const managerMenus = await withUser('罗川', () => api('/api/menus'));
+  const keys = flattenMenus(managerMenus.json.menus).map((node) => node.key);
+  for (const key of ['upgrade-releases', 'upgrade-devices', 'upgrade-coverage']) {
+    assert.ok(keys.includes(key), `部门负责人菜单缺少 ${key}`);
+  }
+});
+
+test('S3B-5：部门负责人单一真相源 managerId——改负责人后点检待办同步，lead 不再回写', async () => {
+  const departments = await querySql("SELECT id, name, managerId, lead FROM departments WHERE name LIKE '%工控%' LIMIT 1");
+  assert.equal(departments.length, 1, '缺少演示部门');
+  const department = departments[0];
+  const shao = await querySql("SELECT id FROM systemUsers WHERE name = '邵宁' LIMIT 1");
+  assert.equal(shao.length, 1, '缺少账号 邵宁');
+
+  const patched = await api(`/api/team/departments/${Number(department.id)}`, {
+    method: 'PATCH',
+    body: { name: department.name, lead: '邵宁' }
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+
+  const [after] = await querySql(
+    `SELECT managerId, lead FROM departments WHERE id = ${Number(department.id)}`
+  );
+  assert.equal(Number(after.managerId), Number(shao[0].id), '旧字段 lead 提交后必须落到 managerId');
+  assert.equal(after.lead, department.lead, 'lead 不再回写，避免两套真相');
+
+  const shaoWorkbench = await withUser('邵宁', () => api('/api/workbench'));
+  const luoWorkbench = await withUser('罗川', () => api('/api/workbench'));
+  const sourceOf = (payload) => (payload.json.sources || []).find((item) => item.key === 'dept_checkin');
+  assert.notEqual(sourceOf(shaoWorkbench)?.status, 'disabled', '新负责人应收到双周点检待办');
+  assert.equal(sourceOf(luoWorkbench)?.status, 'disabled', '旧负责人不应再收到点检待办');
+
+  // 恢复原负责人，避免影响同文件后续断言
+  const restored = await api(`/api/team/departments/${Number(department.id)}`, {
+    method: 'PATCH',
+    body: { name: department.name, lead: department.lead }
+  });
+  assert.equal(restored.status, 200, JSON.stringify(restored.json));
+});
