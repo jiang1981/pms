@@ -1,0 +1,12 @@
+{
+  "projectId": 4,
+  "page": {
+    "url": "/projects/4",
+    "len": 0,
+    "text": ""
+  },
+  "logs": [
+    "[console.error] Error: Minified React error #310; visit https://reactjs.org/docs/error-decoder.html?invariant=310 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Vt (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:17847)\n    at Kl (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:18100)\n    at Object.useState (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:24933)\n    at Re.useState (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:10:6532)\n    at S3 (http://127.0.0.1:3368/assets/ProjectDetail-LOGBLx0u.js:77:80267)\n    at Hl (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:17252)\n    at tc (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:3158)\n    at qp (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:45245)\n    at Vp (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:40095)\n    at zy (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:40023)",
+    "[exception] Error: Minified React error #310; visit https://reactjs.org/docs/error-decoder.html?invariant=310 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at Vt (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:17847)\n    at Kl (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:18100)\n    at Object.useState (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:24933)\n    at Re.useState (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:10:6532)\n    at S3 (http://127.0.0.1:3368/assets/ProjectDetail-LOGBLx0u.js:77:80267)\n    at Hl (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:39:17252)\n    at tc (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:3158)\n    at qp (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:45245)\n    at Vp (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:40095)\n    at zy (http://127.0.0.1:3368/assets/index-D-ZNwpGb.js:41:40023)"
+  ]
+}
