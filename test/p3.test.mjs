@@ -491,8 +491,11 @@ test('P3-D1：日报提交冻结部门快照并给出补交提示', async () => 
 });
 
 test('P3-D2：部门视图可见本部门日报并汇总应报/迟报', async () => {
+  // S2：部门汇总默认窗口改为当天，本用例显式指定上一期区间以覆盖补交日报
   const summary = await withUser('罗川', async () =>
-    api(`/api/daily-reports/department-summary?departmentId=${departmentId}`)
+    api(
+      `/api/daily-reports/department-summary?departmentId=${departmentId}&from=${period.periodStart}&to=${period.periodEnd}`
+    )
   );
   assert.equal(summary.status, 200, JSON.stringify(summary.json));
   assert.equal(summary.json.department.id, departmentId);

@@ -283,7 +283,7 @@ export function CockpitSummary({
         { metric: '本周解决 Issue', value: issues.resolvedThisWeek },
         { metric: '今日已交 / 应交日报', value: `${reports.submitted}/${reports.writers}` },
         { metric: '今日未交日报人数', value: reports.missing.length },
-        { metric: '日报覆盖率', value: `${reports.coverage}%` },
+        { metric: '今日覆盖率', value: `${reports.coverage}%` },
         { metric: '软件版本总数', value: software.total },
         { metric: '许可告警', value: software.licenseAlerts },
         { metric: '本周写回', value: delivery.weekCheckins },
@@ -424,7 +424,7 @@ export function CockpitPanels({
             {reports.missing.length
               ? `${reports.missing.length} 人今天还未提交日报：${reports.missing.join('、')}。`
               : '全员今日日报已提交。'}
-            应报人 = 所选部门内启用账号且至少参与一个进行中项目，与「人员与报表」「团队健康·数据质量」同一分母。
+            应报人 = 所选部门内启用账号且至少参与一个进行中项目；此处按当天统计，应报人规则与「人员与报表」「团队健康·数据质量」相同，统计窗口不同。
           </p>
         </CockpitCard>
 

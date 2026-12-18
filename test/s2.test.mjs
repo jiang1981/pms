@@ -359,7 +359,8 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
   const cockpitSrc = fs.readFileSync(path.join(ROOT, 'src/components/ManagementCockpit.tsx'), 'utf8');
   assert.match(cockpitSrc, /平均确认进度/, '驾驶舱指标必须使用与看板一致的名称');
   assert.doesNotMatch(cockpitSrc, /项目自报进度简单平均/, '驾驶舱不得再展示第二套项目进度口径');
-  assert.match(cockpitSrc, /同一分母/, '驾驶舱日报指标需注明应报人口径');
+  assert.match(cockpitSrc, /应报人规则与「人员与报表」/, '驾驶舱需注明应报人规则与统计窗口');
+  assert.match(cockpitSrc, /按当天统计/, '驾驶舱覆盖率需显式标注当天窗口');
 
   const boardSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Board.tsx'), 'utf8');
   assert.match(boardSrc, /驾驶舱「平均确认进度」/, '看板需说明与驾驶舱同口径');
@@ -368,11 +369,14 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
   assert.match(boardSrc, /ⓘ 口径/, '看板指标需提供可见的口径入口');
 
   const reportsSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Reports.tsx'), 'utf8');
-  assert.match(reportsSrc, /同一分母/, '日报中心需注明应报人分母');
+  assert.match(reportsSrc, /应报人规则与驾驶舱/, '日报中心需注明应报人规则');
+  assert.match(reportsSrc, /当天窗口/, '日报中心需显式标注当天窗口');
   const healthSrc = fs.readFileSync(path.join(ROOT, 'src/pages/TeamHealth.tsx'), 'utf8');
-  assert.match(healthSrc, /同一分母/, '团队健康数据质量需注明应报人分母');
+  assert.match(healthSrc, /应报人规则与驾驶舱/, '团队健康需注明应报人规则');
+  assert.match(healthSrc, /统计窗口为近 \{[^}]*\}/, '团队健康需显式标注近 N 个工作日窗口');
   assert.match(healthSrc, /行内进度为叶子任务 BAC 加权确认进度/, '健康矩阵进度口径需常驻可见');
   assert.doesNotMatch(healthSrc, /title="确认进度/, '健康矩阵口径不得挂在窄屏隐藏元素上');
+  assert.doesNotMatch(cockpitSrc + reportsSrc + healthSrc, /同一分母/, '覆盖率不得再用「同一分母」掩盖窗口差异');
   // P3-2：数据质量标题与长文案分行，避免标题被挤压换行
   assert.match(
     healthSrc,
@@ -396,10 +400,94 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
   assert.ok(line, '指标 CSV 缺少平均确认进度行');
   const cols = line.split(',');
   assert.equal(cols[1], '平均确认进度', '指标 CSV 列名应与页面同名');
-  assert.equal(Number(cols[2]), cockpitAvg, '同 scope 下看板与驾驶舱 CSV 的平均确认进度必须同值');
+  assert.equal(cols[2], `${cockpitAvg}%`, '同 scope 下看板与驾驶舱 CSV 的平均确认进度必须同值');
   assert.match(
     cockpitSrc,
     /\{ metric: '平均确认进度', value: `\$\{projects\.averageProgress\}%` \}/,
     '驾驶舱 CSV 的平均确认进度应与页面同名字段同源'
   );
+});
+
+test('S2-5：看板指标 CSV 与页面字段一一对应、取值与接口同源', async () => {
+  const dept = await departmentByName('工控软件室');
+  const board = await api(`/api/board/departments/${dept.id}?includeSub=0`);
+  assert.equal(board.status, 200, JSON.stringify(board.json));
+  const csv = await textAs(`/api/board/departments/${dept.id}/export?type=metrics&includeSub=0`);
+  assert.equal(csv.status, 200);
+
+  const lines = csv.text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+  const headerIndex = lines.findIndex((row) => row.startsWith('指标键,'));
+  assert.ok(headerIndex >= 0, '指标 CSV 缺少表头');
+  assert.equal(lines[headerIndex], '指标键,名称,值,口径');
+  const rows = lines.slice(headerIndex + 1).map((line) => {
+    const [key, label, value] = line.split(',');
+    return { key, label, value };
+  });
+
+  // 页面指标卡标签（源码顺序 = 渲染顺序）
+  const boardSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Board.tsx'), 'utf8');
+  const pageLabels = [...boardSrc.matchAll(/<MetricCard label="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(
+    rows.map((row) => row.label),
+    pageLabels,
+    'CSV 列名与顺序必须与页面指标卡一一对应'
+  );
+
+  const metrics = board.json.metrics;
+  const pct = (value) =>
+    value === null || value === undefined ? '—' : `${Math.round(Number(value) * 100)}%`;
+  const valueOf = (label) => rows.find((row) => row.label === label)?.value;
+  assert.equal(valueOf('项目数'), String(metrics.projects.total));
+  assert.equal(valueOf('按期率'), pct(metrics.onTimeRate));
+  assert.equal(valueOf('红灯项目'), String(metrics.risk.red));
+  assert.equal(valueOf('里程碑达成率'), pct(metrics.milestones.rate));
+  assert.equal(valueOf('点检覆盖率'), pct(metrics.checkins.coverage));
+  assert.equal(valueOf('未闭环 Issue'), String(metrics.issues.active));
+  assert.equal(
+    valueOf('平均确认进度'),
+    metrics.progress.weighted === null ? '—' : `${metrics.progress.weighted}%`
+  );
+  assert.equal(valueOf('验收积压'), String(metrics.acceptance.pending));
+  assert.equal(valueOf('任务风险'), String(metrics.tasks.overdue + metrics.tasks.blocked));
+  assert.equal(valueOf('周状态覆盖率'), pct(metrics.statusUpdate.coverage));
+
+  // 去重：活跃项目不再作为独立列（已并入「项目数」口径说明）
+  assert.equal(
+    rows.some((row) => row.key === 'projects.active' || row.label === '活跃项目'),
+    false,
+    '指标 CSV 不应保留重复的「活跃项目」列'
+  );
+  // 百分比字段必须与页面同格式（80% 而不是 0.8）
+  for (const label of ['按期率', '点检覆盖率', '里程碑达成率', '周状态覆盖率']) {
+    const value = valueOf(label);
+    if (value !== '—') assert.match(value, /^\d+%$/, `${label} 应按百分比导出`);
+  }
+});
+
+test('S2-6：日报覆盖率默认窗口为当天，长窗口需显式传参并在字段名标注', async () => {
+  const dept = await departmentByName('工控软件室');
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const summary = await api(`/api/daily-reports/department-summary?departmentId=${dept.id}&includeSub=0`);
+  assert.equal(summary.status, 200, JSON.stringify(summary.json));
+  assert.equal(summary.json.to, today, '部门汇总默认结束日应为当天');
+  assert.equal(summary.json.from, today, '部门汇总默认窗口应为当天（from = to）');
+
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 13);
+  const from = start.toISOString().slice(0, 10);
+  const longWindow = await api(
+    `/api/daily-reports/department-summary?departmentId=${dept.id}&includeSub=0&from=${from}&to=${today}`
+  );
+  assert.equal(longWindow.status, 200);
+  assert.equal(longWindow.json.from, from, '显式窗口应按调用方传入的 from 统计');
+  assert.ok(
+    longWindow.json.summary.expectedDays > summary.json.summary.expectedDays,
+    '显式长窗口的应报人次应大于当天窗口'
+  );
+
+  // 页面：默认当天，非当天窗口在字段名里标注「近 N 天」
+  const src = fs.readFileSync(path.join(ROOT, 'src/pages/DepartmentReports.tsx'), 'utf8');
+  assert.match(src, /useState\(searchParams\.get\('from'\) \|\| dateStr\(\)\)/, '部门日报默认开始日应为当天');
+  assert.match(src, /const windowLabel = from === to \? '当天' : `近\$\{dayCount\}天`/, '窗口名需显式区分当天/近 N 天');
+  assert.match(src, /\[`\$\{windowLabel\}覆盖率`/, '覆盖率字段名需带窗口标注');
 });

@@ -781,17 +781,20 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
     name = '指标';
     header = ['指标键', '名称', '值', '口径'];
     const metrics = board.metrics;
+    // 百分比字段与页面 pct() 同格式；列名与页面指标卡一一对应（P2）
+    const percentText = (value) =>
+      value === null || value === undefined ? '—' : `${Math.round(Number(value) * 100)}%`;
     rows = [
-      ['projects.total', '项目数', metrics.projects.total, '当前筛选范围内项目总数'],
-      ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停'],
-      ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中'],
-      ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险'],
-      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权确认进度；人群=范围内容全部项目（含已完成/已终止），与驾驶舱、项目详情同口径'],
-      ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)'],
-      ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目'],
-      ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress'],
+      ['projects.total', '项目数', metrics.projects.total, `当前筛选范围内项目总数；活跃 ${metrics.projects.active}`],
+      ['onTimeRate', '按期率', percentText(metrics.onTimeRate), '1-逾期进行中/进行中'],
+      ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险（红）'],
+      ['milestones.rate', '里程碑达成率', percentText(metrics.milestones.rate), '达成/(达成+延期)'],
+      ['checkins.coverage', '点检覆盖率', percentText(metrics.checkins.coverage), '本周期已点检/活跃项目'],
+      ['issues.active', '未闭环 Issue', metrics.issues.active, 'open + 进行中 + 重开'],
+      ['progress.weighted', '平均确认进度', metrics.progress.weighted === null ? '—' : `${metrics.progress.weighted}%`, '叶子任务 BAC 加权确认进度；人群=范围内容全部项目（含已完成/已终止），与驾驶舱、项目详情同口径'],
       ['acceptance.pending', '验收积压', metrics.acceptance.pending, 'pending 验收数'],
-      ['statusUpdate.coverage', '周状态覆盖率', metrics.statusUpdate.coverage ?? '—', '本周已更新/活跃项目']
+      ['tasks.risk', '任务风险', metrics.tasks.overdue + metrics.tasks.blocked, `逾期 ${metrics.tasks.overdue} · 阻塞 ${metrics.tasks.blocked}`],
+      ['statusUpdate.coverage', '周状态覆盖率', percentText(metrics.statusUpdate.coverage), '本周已更新/活跃项目']
     ];
   }
   const limit = maxExportRows();

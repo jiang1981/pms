@@ -2568,7 +2568,7 @@ export interface TeamCockpitData {
     departmentIds?: number[] | null;
     department?: { id: number; name: string } | null;
     includeSub?: boolean | null;
-    /** 应报人数：与「人员与报表」同一分母 */
+    /** 应报人数：应报人规则与「人员与报表」相同（统计窗口按调用方） */
     reporters?: number;
   };
   management: ManagementOverview;

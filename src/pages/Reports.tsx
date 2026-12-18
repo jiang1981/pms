@@ -300,7 +300,7 @@ export default function Reports() {
             </strong>
           </div>
           <em className="absolute right-[12px] top-[12px] whitespace-nowrap text-[length:var(--text-meta)] not-italic text-[color:var(--ink-400)] max-[481px]:hidden">
-            应报 {coverage?.expected ?? 0} 人
+            当天应报 {coverage?.expected ?? 0} 人
           </em>
         </div>
         <div className="relative flex min-h-[74px] min-w-0 items-center gap-[11px] rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)] max-[481px]:min-h-[66px] max-[481px]:gap-[8px] max-[481px]:p-[10px]">
@@ -351,7 +351,7 @@ export default function Reports() {
         </div>
       </div>
       <p className="mb-[18px] mt-[-6px] text-[length:var(--text-meta)] text-[color:var(--ink-400)]">
-        应报人 = 你可见范围内启用账号且至少参与一个进行中项目；部门视图按所选部门统计，与驾驶舱、人员与报表、团队健康同一分母。
+        应报人 = 你可见范围内启用账号且至少参与一个进行中项目；此处为当天窗口，部门视图按所选部门统计。应报人规则与驾驶舱、人员与报表相同，统计时间窗可能不同。
       </p>
 
       {coverage && coverage.missingNames.length > 0 && (

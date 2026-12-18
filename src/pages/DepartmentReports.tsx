@@ -39,7 +39,7 @@ export default function DepartmentReports() {
   const { features, can, actor } = useSession();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [from, setFrom] = useState(searchParams.get('from') || dateStr(-13));
+  const [from, setFrom] = useState(searchParams.get('from') || dateStr());
   const [to, setTo] = useState(searchParams.get('to') || dateStr());
   const [exporting, setExporting] = useState(false);
   const [weeklyExporting, setWeeklyExporting] = useState<number | null>(null);
@@ -86,6 +86,14 @@ export default function DepartmentReports() {
       .filter((report) => report.reportDate >= from && report.reportDate <= to)
       .sort((a, b) => b.reportDate.localeCompare(a.reportDate) || a.author.localeCompare(b.author, 'zh-Hans-CN'));
   }, [daily.data, from, to]);
+  // S2 覆盖率窗口：默认当天；选择更长区间时在字段名里显式标注「近 N 天」
+  const dayCount = useMemo(() => {
+    const start = new Date(`${from}T00:00:00`).getTime();
+    const end = new Date(`${to}T00:00:00`).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 1;
+    return Math.round((end - start) / 86400000) + 1;
+  }, [from, to]);
+  const windowLabel = from === to ? '当天' : `近${dayCount}天`;
 
   const weeklyItems = weekly.data?.items ?? [];
   // 数据范围为 all 的管理员会跨部门：标题按实际出现过的部门收敛，避免误写成“本部门=综合管理室”
@@ -234,7 +242,7 @@ export default function DepartmentReports() {
               <input className="input h-[34px] w-[150px]" type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} />
             </label>
             <span className="text-[11px] text-[color:var(--ink-400)]">
-              应报按工作日计算；缺报按应报人统计，不含无项目的启用账号。
+              统计窗口 {from} ~ {to}（{windowLabel}）；应报人 = 启用账号且参与进行中项目，缺报按工作日累计。
             </span>
           </>
         ) : (
@@ -272,10 +280,10 @@ export default function DepartmentReports() {
         <div className="flex flex-col gap-[16px]">
           <div className="grid grid-cols-4 gap-[12px] max-[901px]:grid-cols-2 max-[481px]:gap-[8px]">
             {[
-              ['应报人数', totals?.people ?? 0, '启用账号且参与进行中项目'],
-              ['提交人次', totals?.submitted ?? 0, `应报 ${totals?.expectedDays ?? 0} 人次`],
+              [`${windowLabel}应报人数`, totals?.people ?? 0, '启用账号且参与进行中项目'],
+              [`${windowLabel}提交人次`, totals?.submitted ?? 0, `应报 ${totals?.expectedDays ?? 0} 人次`],
               ['迟报', totals?.late ?? 0, '晚于报告日提交'],
-              ['覆盖率', `${Math.round((totals?.coverage ?? 0) * 100)}%`, `已交人次 / 应报人次（缺报 ${totals?.missing ?? 0}）`]
+              [`${windowLabel}覆盖率`, `${Math.round((totals?.coverage ?? 0) * 100)}%`, `已交人次 / 应报人次（缺报 ${totals?.missing ?? 0}）`]
             ].map(([label, value, hint]) => (
               <div className="rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px_15px] shadow-[var(--shadow-sm)]" key={String(label)}>
                 <span className="text-[11px] text-[color:var(--ink-500)]">{label}</span>

@@ -606,13 +606,14 @@ export default function TeamHealth() {
             <span className={mutedClass}>近 {overview.data?.dataQuality.windowDays || 5} 个工作日</span>
           </div>
           <p className={`${mutedClass} mt-1.5`}>
-            日报提交率与验收及时率；应报人 = 所选部门内启用账号且至少参与一个进行中项目（与驾驶舱、人员与报表同一分母）。
+            应报人规则与驾驶舱、人员与报表相同；本面板统计窗口为近 {overview.data?.dataQuality.windowDays || 5}{' '}
+            个工作日（不是当天）。验收及时率按已决验收中 ≤ 阈值完成的比例计算。
           </p>
           {overview.data && (
             <>
               <div className={qualitySummaryClass}>
                 <div className={qualityCardClass}>
-                  <span className={qualityLabelClass}>日报提交率</span>
+                  <span className={qualityLabelClass}>近{overview.data.dataQuality.windowDays} 个工作日提交率</span>
                   <strong className={qualityValueClass}>{ratioText(overview.data.dataQuality.submission.rate)}</strong>
                   <em className={qualityHintClass}>
                     {overview.data.dataQuality.submission.submitted}/{overview.data.dataQuality.submission.expected} 人日

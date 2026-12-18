@@ -10223,7 +10223,8 @@ app.get(
       assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
     if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
     const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
-    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    // S2 覆盖率窗口：默认统一为当天；需要更长窗口时由调用方显式传 from/to（页面会标注「近 N 天」）
+    const from = parseDateInput(req.query.from, '开始日期') || to;
     requireDateRange(from, to);
     // S1.2：includeSub=0 只统计所选部门本身，否则按 dataScope 展开下级
     const departmentIds = includeSubParam(req)
@@ -10249,7 +10250,8 @@ app.get(
       assertDepartmentAllowed(req, req.query.departmentId) ?? (req.user?.departmentId ?? null);
     if (!departmentId) throw httpError(403, '当前账号未归属部门', { code: 'DAILY_DEPT_FORBIDDEN' });
     const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
-    const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
+    // S2 覆盖率窗口：默认统一为当天；需要更长窗口时由调用方显式传 from/to（页面会标注「近 N 天」）
+    const from = parseDateInput(req.query.from, '开始日期') || to;
     requireDateRange(from, to);
     const departmentIds = includeSubParam(req)
       ? visibleDepartmentIds(req.actor, req, departmentId)
