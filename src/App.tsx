@@ -30,14 +30,14 @@ const ReportDetail = lazy(() => import('./pages/ReportDetail'));
 const WeeklyReports = lazy(() => import('./pages/WeeklyReports'));
 const WeeklyReportDetail = lazy(() => import('./pages/WeeklyReportDetail'));
 const DepartmentReports = lazy(() => import('./pages/DepartmentReports'));
+const Operations = lazy(() => import('./pages/Operations'));
+const OperationsApprovals = lazy(() => import('./pages/OperationsApprovals'));
 const Roles = lazy(() => import('./pages/Roles'));
 const Users = lazy(() => import('./pages/Users'));
 const Flows = lazy(() => import('./pages/Flows'));
 const Menus = lazy(() => import('./pages/Menus'));
 const Tokens = lazy(() => import('./pages/Tokens'));
-const TeamCockpit = lazy(() => import('./pages/TeamCockpit'));
-const TeamMembers = lazy(() => import('./pages/TeamMembers'));
-const DailyReview = lazy(() => import('./pages/DailyReview'));
+const TeamMembers = lazy(() => import('./pages/TeamMembers'));const DailyReview = lazy(() => import('./pages/DailyReview'));
 const TeamHealth = lazy(() => import('./pages/TeamHealth'));
 const ProjectRetrospective = lazy(() => import('./pages/ProjectRetrospective'));
 
@@ -85,6 +85,13 @@ function LegacyReportEditor() {
 function LegacyProjectCockpit() {
   const { id } = useParams();
   return <Navigate to={`/projects/${id}`} replace />;
+}
+
+/** S1：部门视图并入「经营（部门）」· 人员与日报，保留 ?view=daily|weekly 的页签选择 */
+function LegacyDepartmentView() {
+  const { search } = useLocation();
+  const view = new URLSearchParams(search).get('view');
+  return <Navigate to={`/operations/people${view ? `?view=${view}` : ''}`} replace />;
 }
 
 function RequirePermission({
@@ -184,7 +191,8 @@ export default function App() {
         <Route path="requirements" element={<Requirements />} />
         <Route path="requirements/:id" element={<RequirementDetail />} />
         <Route path="projects" element={<Projects />} />
-        <Route path="board" element={<BoardPage />} />
+        {/* S1：部门看板并入「经营（部门）」· 项目组合，旧地址保留重定向 */}
+        <Route path="board" element={<Navigate to="/operations/portfolio" replace />} />
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
@@ -249,24 +257,53 @@ export default function App() {
         <Route path="reports" element={<Reports />} />
         <Route path="reports/weekly" element={<WeeklyReports />} />
         <Route path="reports/weekly/:id" element={<WeeklyReportDetail />} />
-        <Route path="reports/department" element={<DepartmentReports />} />
+        {/* S1：部门视图并入「经营（部门）」· 人员与日报，旧地址带 view 参数一起重定向 */}
+        <Route path="reports/department" element={<LegacyDepartmentView />} />
         <Route path="reports/*" element={<Navigate to="/daily-reports" replace />} />
         <Route
-          path="team/cockpit"
+          path="operations"
           element={
-            <RequirePermission permission="team:view">
-              <TeamCockpit />
+            <RequirePermission permission={['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide']}>
+              <Operations />
             </RequirePermission>
           }
-        />
-        <Route
-          path="team/health"
-          element={
-            <RequirePermission permission="team:view">
-              <TeamHealth />
-            </RequirePermission>
-          }
-        />
+        >
+          <Route
+            path="portfolio"
+            element={
+              <RequirePermission permission="board:view">
+                <BoardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="people"
+            element={
+              <RequirePermission permission={['daily:viewDept', 'weekly:viewDept']}>
+                <DepartmentReports />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="health"
+            element={
+              <RequirePermission permission="team:view">
+                <TeamHealth />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="approvals"
+            element={
+              <RequirePermission permission="project:change:decide">
+                <OperationsApprovals />
+              </RequirePermission>
+            }
+          />
+        </Route>
+        {/* S1：团队驾驶舱/健康与负荷并入经营（部门），旧地址保留重定向 */}
+        <Route path="team/cockpit" element={<Navigate to="/operations/portfolio" replace />} />
+        <Route path="team/health" element={<Navigate to="/operations/health" replace />} />
         {/* 工作日历已下线，工作日统一按周一至周五，旧链接回到工作台 */}
         <Route path="team/calendar" element={<Navigate to="/" replace />} />
         <Route

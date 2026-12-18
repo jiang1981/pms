@@ -173,8 +173,8 @@ export default function Software() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow="工业资产"
-        title="工控软件管理"
+        eyebrow="交付 · 上位机软件"
+        title="上位机软件"
         description="统一维护现场工控软件的版本、授权与发布状态，新版本须经评审后才能发布到现场。"
         actions={
           <button className="btn btn-primary" onClick={() => setModalOpen(true)}>

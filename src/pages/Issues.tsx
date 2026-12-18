@@ -228,8 +228,8 @@ export default function Issues() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow="风险与问题"
-        title="Issue 管理"
+        eyebrow="交付 · 问题"
+        title="问题"
         description="把风险、缺陷和阻塞摆到台面上，明确负责人与解决时限，推动每一个问题闭环。"
         actions={
           <>

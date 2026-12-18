@@ -5,38 +5,59 @@ import { p4Flag } from './p4-flags.js';
 import { p5Flag } from './p5-flags.js';
 
 /**
- * P0a 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
+ * 菜单种子。菜单只做导航收敛，不作为安全边界；路由守卫仍按权限码判定。
  * permissionKeys 为空表示所有登录用户可见；permissionMode=any 表示任一命中即可。
+ *
+ * S1 信息架构（architecture-review §8.2）：
+ *   我的工作 / 需求 / 项目 / 交付（问题、上位机软件、升级发布、升级设备、覆盖看板）
+ *   / 经营（部门）（项目组合、人员与日报、健康与预警、待我审批）/ 报告（日报、周报、日报审阅）/ 系统
+ *
+ * legacy 记录这些键在 S1 之前的种子值：启动时只有「库里仍等于旧值」的字段才迁移成新值，
+ * 管理员改过的名称/排序/父级保持原样，因此迁移可重复执行。只列发生变化的字段。
  */
 const MENUS = [
   { key: 'workbench', parentKey: null, label: '我的工作', path: '/workbench', icon: 'LayoutDashboard', groupKey: 'main', sortOrder: 10, permissionKeys: ['workbench:view'] },
-  { key: 'projects', parentKey: null, label: '项目', path: null, icon: 'FolderKanban', groupKey: 'main', sortOrder: 20, permissionKeys: [] },
-  { key: 'projects-list', parentKey: 'projects', label: '项目列表', path: '/projects', icon: 'List', groupKey: 'main', sortOrder: 10, permissionKeys: [] },
-  { key: 'project-board', parentKey: 'projects', label: '部门看板', path: '/board', icon: 'Gauge', groupKey: 'main', sortOrder: 20, permissionKeys: ['board:view'] },
-  { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 30, permissionKeys: [] },
-  { key: 'daily', parentKey: null, label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
-  { key: 'weekly', parentKey: null, label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 45, permissionKeys: ['weekly:view'] },
-  { key: 'department-reports', parentKey: null, label: '部门视图', path: '/reports/department', icon: 'Users', groupKey: 'main', sortOrder: 46, permissionKeys: ['daily:viewDept', 'weekly:viewDept'] },
-  { key: 'issues', parentKey: null, label: 'Issue', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 50, permissionKeys: [] },
-  { key: 'software', parentKey: null, label: '上位机', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
-  { key: 'upgrade', parentKey: null, label: '升级', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 65, permissionKeys: [] },
-  { key: 'upgrade-releases', parentKey: 'upgrade', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 10, permissionKeys: ['upgrade:view'] },
-  { key: 'upgrade-devices', parentKey: 'upgrade', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 20, permissionKeys: ['upgrade:view'] },
-  { key: 'upgrade-coverage', parentKey: 'upgrade', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'] },
+  { key: 'requirements', parentKey: null, label: '需求', path: '/requirements', icon: 'Inbox', groupKey: 'main', sortOrder: 20, permissionKeys: [], legacy: { sortOrder: 30 } },
+  // 「项目」由分组收敛为直达项：原 projects 分组退休，由 projects-list 承接
+  { key: 'projects-list', parentKey: null, label: '项目', path: '/projects', icon: 'FolderKanban', groupKey: 'main', sortOrder: 30, permissionKeys: [], legacy: { parentKey: 'projects', label: '项目列表', icon: 'List', sortOrder: 10 } },
+  { key: 'delivery', parentKey: null, label: '交付', path: null, icon: 'Rocket', groupKey: 'main', sortOrder: 40, permissionKeys: [] },
+  { key: 'issues', parentKey: 'delivery', label: '问题', path: '/issues', icon: 'CircleAlert', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: null, label: 'Issue', sortOrder: 50 } },
+  { key: 'software', parentKey: 'delivery', label: '上位机软件', path: '/software', icon: 'Cpu', groupKey: 'main', sortOrder: 20, permissionKeys: [], legacy: { parentKey: null, label: '上位机', sortOrder: 60 } },
+  { key: 'upgrade-releases', parentKey: 'delivery', label: '升级发布', path: '/upgrade/releases', icon: 'List', groupKey: 'main', sortOrder: 30, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
+  { key: 'upgrade-devices', parentKey: 'delivery', label: '升级设备', path: '/upgrade/devices', icon: 'Cpu', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
+  { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 50, permissionKeys: ['upgrade:view'], legacy: { parentKey: 'upgrade' } },
+  // 经营（部门）：原「部门看板 / 部门视图 / 驾驶舱 / 健康与负荷」四个入口收敛为一个页面 + 四个页签
+  { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 50, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'] },
+  { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 60, permissionKeys: [] },
+  { key: 'daily', parentKey: 'reports', label: '日报', path: '/daily-reports', icon: 'BookOpenText', groupKey: 'main', sortOrder: 10, permissionKeys: [], legacy: { parentKey: null, sortOrder: 40 } },
+  { key: 'weekly', parentKey: 'reports', label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 20, permissionKeys: ['weekly:view'], legacy: { parentKey: null, sortOrder: 45 } },
+  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 30, permissionKeys: ['daily:viewAll', 'project:task'], legacy: { parentKey: 'team', sortOrder: 40 } },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 70, permissionKeys: [] },
-  { key: 'team', parentKey: null, label: '团队', path: null, icon: 'UsersRound', groupKey: 'main', sortOrder: 80, permissionKeys: [] },
-  { key: 'team-cockpit', parentKey: 'team', label: '驾驶舱', path: '/team/cockpit', icon: 'Gauge', groupKey: 'main', sortOrder: 10, permissionKeys: ['team:view'] },
-  { key: 'team-health', parentKey: 'team', label: '健康与负荷', path: '/team/health', icon: 'HeartPulse', groupKey: 'main', sortOrder: 20, permissionKeys: ['team:view'] },
-  { key: 'team-members', parentKey: 'team', label: '团队成员', path: '/team/members', icon: 'UsersRound', groupKey: 'main', sortOrder: 30, permissionKeys: ['team:members', 'system:team'] },
-  { key: 'reviews', parentKey: 'team', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 40, permissionKeys: ['daily:viewAll', 'project:task'] },
   { key: 'system', parentKey: null, label: '系统', path: null, icon: 'Settings', groupKey: 'system', sortOrder: 90, permissionKeys: [] },
   { key: 'system-roles', parentKey: 'system', label: '角色设置', path: '/system/roles', icon: 'Settings', groupKey: 'system', sortOrder: 10, permissionKeys: ['system:role'] },
   { key: 'system-users', parentKey: 'system', label: '用户管理', path: '/system/users', icon: 'Users', groupKey: 'system', sortOrder: 20, permissionKeys: ['system:user'] },
-  { key: 'system-flows', parentKey: 'system', label: '审批流设置', path: '/system/flows', icon: 'GitBranch', groupKey: 'system', sortOrder: 30, permissionKeys: ['system:flow'] },
-  { key: 'system-menus', parentKey: 'system', label: '菜单管理', path: '/system/menus', icon: 'ListTree', groupKey: 'system', sortOrder: 40, permissionKeys: ['system:menu'] },
+  { key: 'team-members', parentKey: 'system', label: '组织与成员', path: '/team/members', icon: 'UsersRound', groupKey: 'system', sortOrder: 30, permissionKeys: ['team:members', 'system:team'], legacy: { parentKey: 'team', label: '团队成员', groupKey: 'main' } },
+  { key: 'system-flows', parentKey: 'system', label: '审批流设置', path: '/system/flows', icon: 'GitBranch', groupKey: 'system', sortOrder: 40, permissionKeys: ['system:flow'], legacy: { sortOrder: 30 } },
+  { key: 'system-menus', parentKey: 'system', label: '菜单管理', path: '/system/menus', icon: 'ListTree', groupKey: 'system', sortOrder: 50, permissionKeys: ['system:menu'], legacy: { sortOrder: 40 } },
   // 令牌页先给所有登录用户（管理自己的令牌），「全部令牌」页签再按 system:token 收敛
-  { key: 'system-tokens', parentKey: 'system', label: 'API 令牌', path: '/system/tokens', icon: 'KeyRound', groupKey: 'system', sortOrder: 50, permissionKeys: [] }
+  { key: 'system-tokens', parentKey: 'system', label: 'API 令牌', path: '/system/tokens', icon: 'KeyRound', groupKey: 'system', sortOrder: 60, permissionKeys: [], legacy: { sortOrder: 50 } }
 ];
+
+/**
+ * S1 下线的一级/二级入口：行保留（审计与 rollback 可见），统一 visible=0 不再下发。
+ * 这些入口的路由在 src/App.tsx 里保留重定向，旧书签与旧菜单都不会死链。
+ */
+const RETIRED_MENUS = [
+  'projects', // 分组收敛为直达项
+  'project-board', // 部门看板 → 经营（部门）· 项目组合
+  'upgrade', // 升级分组退休，子项平移到「交付」
+  'team', // 团队分组退休
+  'team-cockpit', // 驾驶舱并入经营（部门）· 项目组合
+  'team-health', // 健康与负荷 → 经营（部门）· 健康与预警
+  'department-reports' // 部门视图 → 经营（部门）· 人员与日报
+];
+
+const sameValue = (left, right) => String(left ?? '') === String(right ?? '');
 
 const now = () => new Date().toISOString();
 
@@ -66,7 +87,7 @@ export function seedMenus(db) {
   `);
 
   const stamp = now();
-  const findByKey = db.prepare('SELECT id FROM menus WHERE key = ?');
+  const findByKey = db.prepare('SELECT * FROM menus WHERE key = ?');
   const insert = db.prepare(
     `INSERT INTO menus (key, parentKey, label, path, icon, groupKey, sortOrder, permissionKeys, permissionMode, visible, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'any', 1, ?, ?)`
@@ -75,7 +96,20 @@ export function seedMenus(db) {
   for (const menu of MENUS) {
     const existing = findByKey.get(menu.key);
     if (existing) {
-      // B3：种子只在缺失时插入；已存在的行保留管理员改过的名称、路径、父级与排序
+      // S1：字段级幂等迁移——只有「库里仍等于 legacy 旧值」的字段才跟随新种子，
+      // 管理员改过的名称/排序/父级/路径保持原样；迁移后再次启动不会重复改写。
+      const patch = {};
+      for (const [field, legacyValue] of Object.entries(menu.legacy || {})) {
+        if (!sameValue(existing[field], legacyValue)) continue;
+        if (sameValue(existing[field], menu[field])) continue;
+        patch[field] = menu[field];
+      }
+      const fields = Object.keys(patch);
+      if (fields.length) {
+        db.prepare(
+          `UPDATE menus SET ${fields.map((field) => `${field} = ?`).join(', ')}, updatedAt = ? WHERE id = ?`
+        ).run(...fields.map((field) => patch[field]), stamp, existing.id);
+      }
       menuIds.set(menu.key, existing.id);
       continue;
     }
@@ -93,6 +127,14 @@ export function seedMenus(db) {
       stamp
     );
     menuIds.set(menu.key, Number(result.lastInsertRowid));
+  }
+
+  // S1 下线入口：隐藏但保留行，避免历史审计与角色绑定丢失
+  const retire = db.prepare('UPDATE menus SET visible = 0, updatedAt = ? WHERE id = ?');
+  for (const key of RETIRED_MENUS) {
+    const row = findByKey.get(key);
+    if (!row || Number(row.visible) === 0) continue;
+    retire.run(stamp, row.id);
   }
 
   // 授权行只追加不删除（INSERT OR IGNORE），让每次启动新建的自定义角色也能看到种子菜单

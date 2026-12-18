@@ -653,9 +653,10 @@ export default function Layout() {
       .map(mapNode);
   }, [menus, workbenchEnabled, mergeInbox, can]);
 
-  // 导航完全由服务端菜单下发：一级直达项按 sortOrder 排在前面，带子项的一级项渲染为可折叠分组
+  // 导航完全由服务端菜单下发：一级项按 sortOrder 顺序渲染，带子项的一级项渲染为可折叠分组。
+  // S1：直达项与分组必须共用同一份一级排序，不能把所有直达项整体提到分组之前，
+  // 否则「项目」「交付」等分组会被排到后面的直达项之后。
   const topMenus = useMemo(() => normalizedMenus.filter((menu) => !menu.parentKey), [normalizedMenus]);
-  const directMenus = useMemo(() => topMenus.filter((menu) => !isGroup(menu)), [topMenus]);
   const groupMenus = useMemo(() => topMenus.filter(isGroup), [topMenus]);
 
   const [openedGroups, setOpenedGroups] = useState<Set<string>>(() => new Set<string>());
@@ -797,11 +798,8 @@ export default function Layout() {
           <span className="mb-1.5 px-3 text-[length:var(--text-meta)] font-semibold tracking-[0.16em] text-[#728b80] [@media(max-height:820px)]:mb-0.5 [@media(max-height:760px)]:hidden">
             工作空间
           </span>
-          {directMenus.length || groupMenus.length ? (
-            <>
-              {directMenus.map(renderDirect)}
-              {groupMenus.map(renderGroup)}
-            </>
+          {topMenus.length ? (
+            <>{topMenus.map((menu) => (isGroup(menu) ? renderGroup(menu) : renderDirect(menu)))}</>
           ) : (
             // 菜单接口异常时的兜底：至少保留工作台入口，避免整栏空白
             <NavItem

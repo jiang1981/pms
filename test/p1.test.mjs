@@ -1321,7 +1321,8 @@ test('B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定
   await loginAs('admin', adminPassword);
   const menus = await api('/api/system/menus');
   assert.equal(menus.status, 200);
-  const projects = menus.json.items.find((item) => item.key === 'projects');
+  // S1 起「项目」由 projects 分组收敛为直达项（projects-list），B3 用仍然存在的项目入口验证种子不覆盖改动
+  const projects = menus.json.items.find((item) => item.key === 'projects-list');
   assert.ok(projects);
   const renamed = await api(`/api/system/menus/${projects.id}`, {
     method: 'PATCH',
@@ -1372,7 +1373,7 @@ test('B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定
   const before = menuKeys(await asDeveloper());
   assert.ok(before.includes('b3-bound'), '绑定 developer 的新菜单应可见');
   assert.equal(before.includes('b3-unbound'), false, '未绑定角色的新菜单对普通角色不可见');
-  assert.equal(before.includes('projects'), false, '停用菜单不应下发');
+  assert.equal(before.includes('projects-list'), false, '停用菜单不应下发');
 
   // 重启后：种子不覆盖管理员改动，停用仍然生效
   child.kill('SIGTERM');
@@ -1381,12 +1382,12 @@ test('B3：菜单种子不覆盖改动、停用不下发、新建菜单可绑定
   await waitForHealth();
   await loginAs('admin', adminPassword);
   const reloaded = await api('/api/system/menus');
-  const persisted = reloaded.json.items.find((item) => item.key === 'projects');
+  const persisted = reloaded.json.items.find((item) => item.key === 'projects-list');
   assert.equal(persisted.label, '项目（已改）', '重启后不应被种子覆盖');
   assert.equal(persisted.status, 'disabled');
   const after = menuKeys(await asDeveloper());
   assert.ok(after.includes('b3-bound'));
-  assert.equal(after.includes('projects'), false);
+  assert.equal(after.includes('projects-list'), false);
 });
 
 test('重要项：离职交接与代理作用于在途审批，收件箱与决策一致', async () => {
@@ -2713,10 +2714,16 @@ test('P2c-B1：部门看板聚合与下钻同源、双周点检追加、CSV 导�
 
   const systemMenus = await api('/api/system/menus');
   const flattenMenus = (nodes) => nodes.flatMap((node) => [node, ...flattenMenus(node.children || [])]);
-  const boardMenu = flattenMenus(systemMenus.json.items).find((menu) => menu.key === 'project-board');
-  assert.ok(boardMenu, '项目组下应有部门看板二级菜单');
-  assert.equal(boardMenu.parentKey, 'projects');
-  assert.equal(boardMenu.path, '/board');
+  // S1：部门看板并入「经营（部门）」· 项目组合，一级入口指向 /operations
+  const operationsMenu = flattenMenus(systemMenus.json.items).find((menu) => menu.key === 'operations');
+  assert.ok(operationsMenu, '经营（部门）应作为一级入口下发');
+  assert.equal(operationsMenu.parentKey, null);
+  assert.equal(operationsMenu.path, '/operations');
+  assert.equal(
+    flattenMenus(systemMenus.json.items).some((menu) => menu.key === 'project-board'),
+    false,
+    '旧的部门看板菜单项不应再出现'
+  );
 });
 
 test('P2c-B2：双周点检提醒去重、7 天升级、点检后停止', async () => {

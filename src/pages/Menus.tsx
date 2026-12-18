@@ -118,6 +118,9 @@ export default function Menus() {
   const displayTree = useMemo(() => (orderDraft ? orderTree(tree, orderDraft) : tree), [tree, orderDraft]);
   const dirty = Boolean(orderDraft);
   const guard = useUnsavedGuard(dirty, '菜单顺序还有未保存的调整。');
+  // 一级排序与组内排序是两套序号：表格里必须标明当前行的排序属于哪一层，
+  // 否则「项目」的 30 与它子项的 10 看起来像同一列数据互相矛盾。
+  const labelOfKey = useMemo(() => new Map(items.map((item) => [item.key, item.label])), [items]);
 
   const visibleTree = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -317,7 +320,11 @@ export default function Menus() {
                               {row.key}
                             </code>
                           </span>
-                          <span className={MUTED}>排序 {row.sortOrder} · 分组 {row.groupKey}</span>
+                          <span className={MUTED}>
+                            {row.parentKey
+                              ? `组内排序 ${row.sortOrder} · 父级「${labelOfKey.get(row.parentKey) || row.parentKey}」`
+                              : `一级排序 ${row.sortOrder}`}
+                          </span>
                         </div>
                       </div>
                     </td>
@@ -700,7 +707,7 @@ function MenuFormModal({
           <FormField label="分组">
             <Select value={form.groupKey} options={GROUP_OPTIONS} onChange={(value) => update({ groupKey: value })} ariaLabel="菜单分组" />
           </FormField>
-          <FormField label="排序" hint="同级内升序">
+          <FormField label="排序" hint={form.parentKey ? '组内升序' : '一级排序，与其他一级项比较'}>
             <input
               className="input"
               type="number"

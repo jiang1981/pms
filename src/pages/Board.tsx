@@ -464,11 +464,11 @@ export default function Board() {
   if (!canView) {
     return (
       <div className="page">
-        <PageHeader eyebrow="交付中心 · 部门视角" title="部门看板" description="按部门查看项目健康度、进度与双周点检" />
+        <PageHeader eyebrow="经营（部门） · 项目组合" title="项目组合" description="按部门查看项目健康度、进度与双周点检" />
         <EmptyState
           icon={ShieldOff}
-          title="没有部门看板权限"
-          description="部门看板仅对部门负责人、dataScope 为部门及以上的角色开放，可返回项目列表继续查看自己参与的项目。"
+          title="没有项目组合权限"
+          description="项目组合仅对部门负责人、dataScope 为部门及以上的角色开放，可返回项目列表继续查看自己参与的项目。"
           action={<Link className="btn btn-secondary" to="/projects">返回项目列表</Link>}
         />
       </div>
@@ -498,8 +498,8 @@ export default function Board() {
   return (
     <div className="page flex flex-col gap-3">
       <PageHeader
-        eyebrow="交付中心 · 部门视角"
-        title="部门看板"
+        eyebrow="经营（部门） · 项目组合"
+        title="项目组合"
         description={
           <span>
             {data?.department?.name || '部门'} ·{' '}

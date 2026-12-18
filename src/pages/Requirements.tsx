@@ -264,8 +264,8 @@ export default function Requirements() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow="需求中心"
-        title="需求管理"
+        eyebrow="需求"
+        title="需求"
         description="收拢来自客户与团队的真实诉求，通过评审让值得做的需求进入交付。"
         actions={
           <>

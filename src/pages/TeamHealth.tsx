@@ -240,8 +240,8 @@ export default function TeamHealth() {
   return (
     <div className={pageClass}>
       <PageHeader
-        title="健康与负荷"
-        description="五维健康度、资源负荷、工时投向、变更风险与数据质量；红色项目置顶并要求填写应对措施。"
+        title="健康与预警"
+        description="经营（部门）· 健康与预警：五维健康度、资源负荷、工时投向、变更风险与数据质量；红色项目置顶并要求填写应对措施。"
         actions={
           <div className={headActionsClass}>
             <input
@@ -356,8 +356,8 @@ export default function TeamHealth() {
                 ) : !row.lifecycle && row.level !== 'green' ? (
                   <span className={`${rowNoteClass} ${rowNoteMissingClass}`}>未填写偏差说明与应对措施</span>
                 ) : null}
-                <Link to={`/projects/${row.projectId}/cockpit`} className={rowLinkClass}>
-                  驾驶舱
+                <Link to={`/projects/${row.projectId}`} className={rowLinkClass}>
+                  项目详情
                 </Link>
               </div>
               {!row.lifecycle && expandedProject === row.projectId && (

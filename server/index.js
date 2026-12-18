@@ -6172,11 +6172,14 @@ app.post(
     assertProjectReviewer(req, request.projectId);
     const result = ['approved', 'rejected'].includes(req.body?.result) ? req.body.result : '';
     if (!result) throw httpError(400, '请选择通过或驳回');
+    const note = text(req.body?.note);
+    // 与前端校验对齐：驳回必须写明原因，否则通过率与基线归因都无法追溯
+    if (result === 'rejected' && !note) throw httpError(400, '驳回临时任务需要填写原因');
     let decided;
     try {
       decided = decideTempTask(request.id, {
         result,
-        note: text(req.body?.note),
+        note,
         reviewer: req.actorName
       });
     } catch (error) {
@@ -6246,11 +6249,14 @@ app.post(
     assertPermission(req, 'project:change:decide');
     const result = ['approved', 'rejected'].includes(req.body?.result) ? req.body.result : '';
     if (!result) throw httpError(400, '请选择通过或驳回');
+    const note = text(req.body?.note);
+    // 与前端校验对齐：驳回必须写明原因，否则基线偏差无法归因
+    if (result === 'rejected' && !note) throw httpError(400, '驳回基线变更需要填写原因');
     let decided;
     try {
       decided = decideBaselineChange(change.id, {
         result,
-        note: text(req.body?.note),
+        note,
         approver: req.actorName
       });
     } catch (error) {

@@ -168,8 +168,8 @@ export default function TeamMembers() {
     return (
       <div className="page">
         <PageHeader
-          eyebrow={managesDepartments ? '系统设置' : '团队管理'}
-          title={managesDepartments ? '团队管理' : '团队成员'}
+          eyebrow={managesDepartments ? '系统设置' : '系统 · 组织与成员'}
+          title="组织与成员"
           description="正在读取部门、团队与成员归属…"
         />
         <div className="panel">
@@ -183,8 +183,8 @@ export default function TeamMembers() {
     return (
       <div className="page">
         <PageHeader
-          eyebrow={managesDepartments ? '系统设置' : '团队管理'}
-          title={managesDepartments ? '团队管理' : '团队成员'}
+          eyebrow={managesDepartments ? '系统设置' : '系统 · 组织与成员'}
+          title="组织与成员"
           description="团队成员加载遇到问题。"
         />
         <ErrorBlock message={error || '暂无数据'} onRetry={reload} />
@@ -426,8 +426,8 @@ export default function TeamMembers() {
   return (
     <div className="page">
       <PageHeader
-        eyebrow={managesDepartments ? '系统设置' : '团队管理'}
-        title={managesDepartments ? '团队管理' : '团队成员'}
+        eyebrow={managesDepartments ? '系统设置' : '系统 · 组织与成员'}
+        title="组织与成员"
         description={
           managesDepartments
             ? `共 ${departments.length} 个部门 · ${teams.length} 个团队 / ${roster.length} 个账号，其中 ${unassigned.length} 个还没归属团队。部门由系统管理员维护，团队与成员也可以交给团队管理角色。`

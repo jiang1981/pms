@@ -185,13 +185,13 @@ export default function Reports() {
             <CalendarDays size={13} /> DAILY DELIVERY
           </>
         }
-        title="日报管理"
+        title="日报"
         description="按天记录项目与任务进展；提交后自动写回任务进度，影响项目进度、健康度与燃尽图。"
         actions={
           <div className="flex items-center gap-2">
             {data?.canViewDept ? (
-              <Link className="btn btn-secondary" to="/reports/department?view=daily">
-                <Users size={15} /> 部门视图
+              <Link className="btn btn-secondary" to="/operations/people?view=daily">
+                <Users size={15} /> 人员与日报
               </Link>
             ) : null}
             <button className="btn btn-primary" onClick={createToday}>
