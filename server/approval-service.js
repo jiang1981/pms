@@ -812,11 +812,10 @@ export function previewCandidates(query, ctx = {}) {
 /* ------------------------------------------------------------------ */
 
 /**
- * S3.2：立项审批未通过（驳回/撤回/取消）时回滚立项状态：
- * - 项目保留（可修正后重新提交立项审批），但解除与需求的关联；
- * - 需求恢复为 approved 且 projectId 置空，可重新转项目；
- * - 关联关系表 projectRequirements 同步删除，避免残留“已立项”关系。
- * 项目一旦已离开规划中状态，则只写审计、不做回滚，避免破坏真实进度。
+ * S3.3：立项审批未通过（驳回/撤回/取消）时回滚立项状态：
+ * - 项目保留（可修正后重新提交立项审批），projects.requirementId 作为来源保留，防止丢失需求来源；
+ * - 需求恢复为 approved 且 requirements.projectId 置空，关系表 projectRequirements 清理；
+ * - 由于项目仍带 requirementId 且未中止，重复转项目会被创建接口拦截，不会产生「旧壳 + 新项目」。
  */
 function rollbackInitiation(instance, biz, reason) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(biz?.id));
@@ -844,14 +843,12 @@ function rollbackInitiation(instance, biz, reason) {
   }
   const stamp = nowIso();
   db.prepare('DELETE FROM projectRequirements WHERE projectId = ?').run(project.id);
-  db.prepare(
-    "UPDATE projects SET requirementId = NULL, mergedRequirementIds = '[]', updatedAt = ? WHERE id = ?"
-  ).run(stamp, project.id);
   for (const id of requirementIds) {
     db.prepare(
       "UPDATE requirements SET status = 'approved', projectId = NULL, updatedAt = ? WHERE id = ?"
     ).run(stamp, id);
   }
+  db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(stamp, project.id);
   auditWrite({
     actor: instance.finishedBy || 'system',
     actorId: null,
@@ -860,7 +857,7 @@ function rollbackInitiation(instance, biz, reason) {
     entityType: 'project',
     entityId: String(project.id),
     target: project.code,
-    detail: `${reason}；已解除需求关联，需求 ${[...requirementIds].map((id) => `#${id}`).join('、') || '（无）'} 恢复为待立项`,
+    detail: `${reason}；已解除需求关联，需求 ${[...requirementIds].map((id) => `#${id}`).join('、') || '（无）'} 恢复为待立项，项目保留来源等待重新提交`,
     before: {
       project: { id: project.id, code: project.code, status: project.status },
       requirementIds: [...requirementIds]
@@ -947,6 +944,30 @@ const ADAPTERS = {
       if (columns.includes('initiationApprovedAt')) {
         db.prepare('UPDATE projects SET initiationApprovedAt = ?, updatedAt = ? WHERE id = ?').run(nowIso(), nowIso(), biz.id);
       }
+      // S3.3：立项通过时重建需求关联。驳回期间只解除 requirements.projectId，
+      // projects.requirementId 仍作为「来源」保留，避免重新提交后永久丢失需求来源。
+      const requirementIds = unique([
+        biz.requirementId,
+        ...parse(biz.mergedRequirementIds, [])
+      ])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0);
+      if (!requirementIds.length) return;
+      const stamp = nowIso();
+      db.prepare('DELETE FROM projectRequirements WHERE projectId = ?').run(biz.id);
+      const link = db.prepare(
+        `INSERT INTO projectRequirements (projectId, requirementId, isPrimary, linkedBy, note, createdAt, updatedAt)
+         VALUES (?, ?, ?, 'system', '', ?, ?)`
+      );
+      requirementIds.forEach((requirementId, index) => {
+        db.prepare("UPDATE requirements SET status = 'converted', projectId = ?, updatedAt = ? WHERE id = ?").run(
+          biz.id,
+          stamp,
+          requirementId
+        );
+        link.run(biz.id, requirementId, index === 0 ? 1 : 0, stamp, stamp);
+      });
+      db.prepare('UPDATE projects SET updatedAt = ? WHERE id = ?').run(stamp, biz.id);
     },
     onRejected(instance, biz, node, note) {
       rollbackInitiation(instance, biz, `立项审批驳回${note ? `：${note}` : ''}`);

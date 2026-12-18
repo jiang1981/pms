@@ -296,6 +296,9 @@ test('S3A-3：立项审批流启用后，需求转项目即产生审批单且可
     byBusiness.json.items.some((item) => item.id === created.json.initiationApproval.id),
     '业务实体下的审批清单应包含该立项实例'
   );
+
+  // 恢复流程开关：后续用例创建项目不应再被运行中的立项审批拦住启动
+  await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
 });
 
 /* ------------------------------ S3b 权限 ------------------------------ */
@@ -641,10 +644,10 @@ test('S3.2-1：负责人自建项目的立项审批可发起，驳回后需求�
   assert.ok(reviewers.length, '候选人回退后不能为空（上级/管理员）');
   assert.ok(!reviewers.includes(manager.name), '不能把发起人自己作为审批人');
 
-  // 模拟需求转项目后的关联，用于验证驳回回滚
+  // 模拟需求转项目后的关联，用于验证驳回回滚与通过时重建
   await execSql(
-    `INSERT INTO requirements (code, title, proposer, status, projectId, createdAt, updatedAt)
-     VALUES ('REQ-S32-${stamp}', 'S3.2 立项回滚需求', '${manager.name}', 'converted', ${projectId}, '${now}', '${now}')`
+    `INSERT INTO requirements (code, title, proposer, reviewer, status, projectId, createdAt, updatedAt)
+     VALUES ('REQ-S32-${stamp}', 'S3.2 立项回滚需求', '${manager.name}', '${manager.name}', 'converted', ${projectId}, '${now}', '${now}')`
   );
   const [requirement] = await querySql(
     `SELECT id FROM requirements WHERE projectId = ${projectId} ORDER BY id DESC LIMIT 1`
@@ -679,14 +682,95 @@ test('S3.2-1：负责人自建项目的立项审批可发起，驳回后需求�
   const [after] = await querySql(`SELECT status, projectId FROM requirements WHERE id = ${requirement.id}`);
   assert.equal(after.status, 'approved', '需求应恢复为待立项');
   assert.equal(after.projectId, null, '需求与项目的关联应解除');
+  const [origin] = await querySql(`SELECT requirementId FROM projects WHERE id = ${projectId}`);
+  assert.equal(
+    Number(origin.requirementId),
+    Number(requirement.id),
+    '项目应保留需求来源，供重新提交与追溯，不能变成无来源的孤儿壳'
+  );
   const links = await querySql(`SELECT id FROM projectRequirements WHERE projectId = ${projectId}`);
   assert.equal(links.length, 0, '关系表不应残留已立项关系');
+
+  // 负向断言：驳回后的需求不能再次转成一个新项目，否则会与保留的规划项目重复
+  const duplicated = await withUser(manager.name, () =>
+    api('/api/projects', {
+      method: 'POST',
+      body: {
+        name: `S3.2重复立项-${stamp}`,
+        owner: manager.name,
+        departmentId: Number(manager.departmentId),
+        requirementId: Number(requirement.id)
+      }
+    })
+  );
+  assert.equal(duplicated.status, 409, JSON.stringify(duplicated.json));
+  assert.equal(duplicated.json.code, 'REQUIREMENT_ALREADY_CONVERTED');
+  assert.equal(
+    Number(duplicated.json.details?.projectId),
+    projectId,
+    '拦截后应指回原项目，便于用户在原项目上重新提交立项'
+  );
+
+  // 负向断言：立项审批未通过（驳回中）不得启动项目
+  const blockedLaunch = await withUser(manager.name, () =>
+    api(`/api/projects/${projectId}/launch-check`)
+  );
+  assert.equal(blockedLaunch.status, 409, JSON.stringify(blockedLaunch.json));
+  assert.equal(blockedLaunch.json.code, 'INITIATION_NOT_APPROVED');
+  const blockedStart = await withUser(manager.name, () =>
+    api(`/api/projects/${projectId}/launch`, { method: 'POST', body: {} })
+  );
+  assert.equal(blockedStart.status, 409, JSON.stringify(blockedStart.json));
+  assert.equal(blockedStart.json.code, 'INITIATION_NOT_APPROVED');
 
   const resubmitted = await withUser(manager.name, () =>
     api(`/api/projects/${projectId}/initiation`, { method: 'POST', body: {} })
   );
   assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.json));
   assert.equal(resubmitted.json.initiation.status, 'running');
+  assert.ok(resubmitted.json.approval?.id, '重新提交必须生成新的审批实例');
+
+  // 通过审批后必须重建需求→项目关联（requirements + projectRequirements 双写）
+  const resubmitDetail = await api(`/api/approvals/${resubmitted.json.approval.id}`);
+  assert.equal(resubmitDetail.status, 200, JSON.stringify(resubmitDetail.json));
+  const pendingNode = (resubmitDetail.json.nodes || []).find((node) => node.status === 'pending');
+  assert.ok(pendingNode, '重新提交后应有待审批节点');
+  const approver = (pendingNode.reviewers || [])[0];
+  assert.ok(approver, '审批节点不能没有候选人');
+  const [stepRow] = await querySql(
+    `SELECT checklist FROM approvalFlowSteps WHERE flowKey = 'projectInitiation' AND stepKey = '${pendingNode.stepKey}'`
+  );
+  const checklist = JSON.parse(stepRow?.checklist || '[]');
+  const approveCall = () =>
+    api(`/api/approvals/${resubmitted.json.approval.id}/approve`, {
+      method: 'POST',
+      body: {
+        nodeId: pendingNode.id,
+        note: '同意立项',
+        checklist,
+        idempotencyKey: `initiation-approve-${stamp}`
+      }
+    });
+  let approved;
+  if (approver === adminAccount?.name) {
+    await loginAdmin();
+    approved = await approveCall();
+  } else {
+    approved = await withUser(approver, approveCall);
+  }
+  assert.equal(approved.status, 200, JSON.stringify(approved.json));
+
+  const [rebuilt] = await querySql(
+    `SELECT status, projectId FROM requirements WHERE id = ${requirement.id}`
+  );
+  assert.equal(rebuilt.status, 'converted', '审批通过后需求必须回到已转项目状态');
+  assert.equal(Number(rebuilt.projectId), projectId, '审批通过后需求必须重新绑定项目');
+  const relinked = await querySql(
+    `SELECT requirementId, isPrimary FROM projectRequirements WHERE projectId = ${projectId}`
+  );
+  assert.equal(relinked.length, 1, '审批通过后必须重建 projectRequirements 关系');
+  assert.equal(Number(relinked[0].requirementId), Number(requirement.id));
+  assert.equal(Number(relinked[0].isPrimary), 1);
 
   // 恢复：负责人与流程开关
   await execSql(

@@ -4006,6 +4006,28 @@ app.post(
     const requirementId = linked.length ? linked[0].id : null;
     const mergedIds = linked.slice(1).map((row) => row.id);
 
+    // S3.3：需求→项目唯一性。驳回后保留的规划项目仍带 requirementId（来源），
+    // 因此同一需求不能再次转项目，避免「旧规划壳 + 新项目」重复。
+    for (const row of linked) {
+      const existingProject = db
+        .prepare("SELECT id, code FROM projects WHERE requirementId = ? AND status <> 'aborted' LIMIT 1")
+        .get(row.id);
+      if (existingProject) {
+        throw httpError(
+          409,
+          `需求「${row.code}」已关联项目 ${existingProject.code}，请在该项目上重新提交立项，不能重复转项目`,
+          { code: 'REQUIREMENT_ALREADY_CONVERTED', details: { projectId: existingProject.id } }
+        );
+      }
+      const requirementRow = db.prepare('SELECT projectId FROM requirements WHERE id = ?').get(row.id);
+      if (requirementRow?.projectId) {
+        throw httpError(409, `需求「${row.code}」已转为项目`, {
+          code: 'REQUIREMENT_ALREADY_CONVERTED',
+          details: { projectId: requirementRow.projectId }
+        });
+      }
+    }
+
     const now = new Date().toISOString();
     const code = nextCode('projects', 'PM', new Date().getFullYear());
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(body.priority) ? body.priority : 'P2';
@@ -4661,6 +4683,26 @@ function initiationStateOf(projectId) {
     reason: row?.finishNote || '',
     steps
   };
+}
+
+/**
+ * S3.3：立项审批是项目启动的前置准入。流程启用时，最新实例必须已通过；
+ * 审批中/驳回/撤回/无实例都拒绝启动（与项目页横幅文案一致）。
+ */
+function assertInitiationApproved(projectId) {
+  const state = initiationStateOf(projectId);
+  if (!state.enabled) return;
+  if (state.status === 'approved') return;
+  const message =
+    state.status === 'running'
+      ? '立项审批进行中，通过后才能启动项目'
+      : state.status === 'rejected'
+        ? '立项审批已被驳回，请修正后重新提交并通过审批再启动'
+        : '项目尚未通过立项审批，不能启动';
+  throw httpError(409, message, {
+    code: 'INITIATION_NOT_APPROVED',
+    details: { status: state.status, instanceId: state.instanceId }
+  });
 }
 
 function projectPayload(req, projectId, { includeTasks = true } = {}) {
@@ -6701,6 +6743,7 @@ app.get(
   route((req, res) => {
     assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireEditableProject(req);
+    assertInitiationApproved(project.id);
     const tasks = allTasks().filter((task) => task.projectId === project.id);
     const startup = startupState(project.id, req.actorName);
     const state = deriveProjectSubState(project);
@@ -6731,6 +6774,7 @@ app.post(
   route((req, res) => {
     assertProjectPermission(req, req.params.id, 'project:settings');
     const project = requireEditableProject(req);
+    assertInitiationApproved(project.id);
     const result = initiateProjectStartup(project, req.actorName);
     audit(
       req.actor,
