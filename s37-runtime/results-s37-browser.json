@@ -1,0 +1,371 @@
+[
+  {
+    "id": "B1-roots",
+    "area": "菜单",
+    "title": "admin 侧栏一级顺序",
+    "expected": "我的工作/需求/项目/问题/日报（管理员旧改名）/交付/报告/经营（部门）/系统",
+    "actual": "labels=我的工作/需求/项目/问题/日报（管理员改名）/交付/报告/经营（部门）/系统",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B2-direct",
+    "area": "菜单",
+    "title": "问题/日报为一级直达项",
+    "expected": "nav 直接子级存在 /issues 与 /daily-reports 链接",
+    "actual": "direct=/workbench,/requirements,/projects,/issues,/daily-reports,/operations；expand=clicked",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B3-delivery",
+    "area": "菜单",
+    "title": "交付分组展开后只含上位机四项",
+    "expected": "展开后存在 /software、/upgrade/releases、/upgrade/devices、/upgrade/coverage",
+    "actual": "expand=clicked links=/software,/upgrade/releases,/upgrade/devices,/upgrade/coverage",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4-portfolio",
+    "area": "驾驶舱",
+    "title": "项目组合页承载驾驶舱结论/指标/面板/近 7 天写回",
+    "expected": "本期结论、导出指标 CSV、五张面板卡、近 7 天日报与进度写回可见",
+    "actual": "loaded=true; csv=true; cards=5/5; 7day=true; sub0=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4b-csv",
+    "area": "驾驶舱",
+    "title": "导出指标 CSV 内容完整",
+    "expected": "统计部门 + 统计范围 + 22 项指标 = 24 行（不含表头），统计部门为所选部门，含项目完成率…活跃作者",
+    "actual": "click=clicked file=经营指标-工控软件室-2026-12-18.csv rows=24 metrics=22 head=指标,数值 / 统计部门,工控软件室 / 统计范围,2026-12-12 至 2026-12-18",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4c-daily-csv",
+    "area": "驾驶舱",
+    "title": "两个部门「应交/未交」页面结论、指标 CSV 与接口同源",
+    "expected": "工控 4 人、综合 1 人；页面今日已交/应交 = CSV 行 = API writers；未交人数三处一致且等于应报 − 已交",
+    "actual": "罗川/dept1: 页面=1/5 未交4；CSV=1/5/未交4；API=5/未交4；admin/dept2: 页面=0/1 未交1；CSV=0/1/未交1；API=1/未交1",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-context",
+    "area": "上下文",
+    "title": "四页签往返保持 departmentId/includeSub",
+    "expected": "三个页签 URL 均保留 ?departmentId=1&includeSub=0",
+    "actual": "人员与报表:/operations/people?departmentId=1&includeSub=0 → 健康与负荷:/operations/health?departmentId=1&includeSub=0 → 项目组合:/operations/portfolio?departmentId=1&includeSub=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6-board",
+    "area": "旧路由",
+    "title": "/board 旧书签重定向保留 query 且数据正确",
+    "expected": "/operations/portfolio?departmentId=1&includeSub=0，显示「仅本部门」且项目数与接口一致",
+    "actual": "path=true search=?departmentId=1&includeSub=0 noSub=true projects=6/6",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6b-cockpit-redirect",
+    "area": "旧路由",
+    "title": "/team/cockpit 旧书签重定向保留 query",
+    "expected": "/operations/portfolio?departmentId=2&includeSub=0",
+    "actual": "path=true search=?departmentId=2&includeSub=0 loaded=true",
+    "status": "PASS",
+    "note": "与 /team/health 同类：Navigate 未携带 search"
+  },
+  {
+    "id": "B7-health-redirect",
+    "area": "旧路由",
+    "title": "/team/health 旧书签重定向保留 query",
+    "expected": "/operations/health?departmentId=2（departmentId 不清空）",
+    "actual": "path=true search=?departmentId=2 loaded=true",
+    "status": "PASS",
+    "note": "重定向未携带 query：切回「项目组合」会丢失部门上下文"
+  },
+  {
+    "id": "B8-people-redirect",
+    "area": "旧路由",
+    "title": "/reports/department 旧书签重定向保留 query",
+    "expected": "/operations/people?view=weekly&departmentId=1（view 与 departmentId 都保留）",
+    "actual": "path=true search=?view=weekly&departmentId=1 loaded=true weekly=true",
+    "status": "PASS",
+    "note": "当前只保留 view，departmentId/includeSub 丢失"
+  },
+  {
+    "id": "B6c-legacy-matrix",
+    "area": "旧路由",
+    "title": "四条旧入口（带参 / 尾斜杠 / 无query）query 完整透传且页面可打开",
+    "expected": "12 组跳转最终 URL 与 query 完全保留（无 query 时保持干净），页面正常渲染",
+    "actual": "/team/cockpit(带参)→?departmentId=1&includeSub=0&view=weekly；/team/cockpit(尾斜杠)→?departmentId=1&includeSub=0&view=weekly；/team/cockpit(无query)→(空)；/team/health(带参)→?departmentId=1&includeSub=0&view=weekly；/team/health(尾斜杠)→?departmentId=1&includeSub=0&view=weekly；/team/health(无query)→(空)；/reports/department(带参)→?departmentId=1&includeSub=0&view=weekly；/reports/department(尾斜杠)→?departmentId=1&includeSub=0&view=weekly；/reports/department(无query)→(空)；/board(带参)→?departmentId=1&includeSub=0&view=weekly；/board(尾斜杠)→?departmentId=1&includeSub=0&view=weekly；/board(无query)→(空)",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6e-cockpit-forbidden",
+    "area": "旧路由",
+    "title": "部门档用户用旧书签请求其他部门：参数保留且页面提示越权",
+    "expected": "跳转 /operations/portfolio?departmentId=2&includeSub=0，显示「无权查看其他部门的项目」，不白屏",
+    "actual": "path=true search=?departmentId=2&includeSub=0 loaded=true denyText=true len=405",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6d-cockpit-scope",
+    "area": "旧路由",
+    "title": "/team/cockpit?departmentId=2 重定向后数据按部门 2 收敛",
+    "expected": "页首显示「综合管理室」口径并渲染本期结论；综合管理室项目数与 /api/board/departments/2?includeSub=0 一致",
+    "actual": "path=true loaded=true deptName=true 项目数=1/1 err=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B9-badge",
+    "area": "待我审批",
+    "title": "经营页徽标计数与清单一致",
+    "expected": "徽标=2，清单含临时任务与他人发起的基线变更",
+    "actual": "badge=2 expected=2 loaded=true list=true own=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-workbench",
+    "area": "待我审批",
+    "title": "工作台二级入口保留并可跳转",
+    "expected": "显示跳转说明，点击后进入 /operations/approvals",
+    "actual": "text=true jump=clicked path=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B11-no-teamview",
+    "area": "驾驶舱",
+    "title": "无 team:view（仅 board:view）不额外取驾驶舱",
+    "expected": "项目组合正常渲染，无「本期结论」区块，不请求 /api/team/cockpit，页签仅项目组合",
+    "actual": "loaded=true tabs=项目组合 cockpitRequests=0 summary=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B12-shen-menu",
+    "area": "菜单",
+    "title": "沈悦按权限过滤",
+    "expected": "无经营（部门）；交付无升级三项；问题/日报/上位机软件可见",
+    "actual": "labels=我的工作/需求/项目/问题/日报（管理员改名）/上位机软件/周报/API 令牌 expand=no-group delivery=/software",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B13-shen-denied",
+    "area": "菜单",
+    "title": "无权限直连项目组合不白屏",
+    "expected": "显示「当前角色没有访问权限」，不出现驾驶舱数据",
+    "actual": "len=148 loaded=true deny=true blank=false cockpit=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B15-progress-portfolio",
+    "area": "进度口径",
+    "title": "项目组合页驾驶舱/看板/卡片/CSV 的进度口径一致",
+    "expected": "驾驶舱平均确认进度=39%、看板加权=39%、项目「审批中心消息聚合 2.0」卡片确认=37%；导出指标 CSV 的「平均确认进度」= 驾驶舱值，今日已交/应交 = 1/5",
+    "actual": "loaded=true 驾驶舱=true 看板=true 卡片=true csvClick=clicked csvAvg=39% csvReports=1/5/4",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B16-progress-detail",
+    "area": "进度口径",
+    "title": "项目详情确认进度与看板卡片一致",
+    "expected": "详情「确认进度」= 看板卡片 37%，且与详情接口 summary.progress.confirmed=-1 同值；「计划 -1%」可见",
+    "actual": "loaded=false 详情页=-1 接口=-1 卡片=37 计划=false",
+    "status": "FAIL",
+    "note": ""
+  },
+  {
+    "id": "B17-progress-health",
+    "area": "进度口径",
+    "title": "健康矩阵进度说明与数据质量窗口文案一致",
+    "expected": "项目「审批中心消息聚合 2.0」健康矩阵进度=37%，面板注明「行内进度为叶子任务 BAC 加权确认进度」；数据质量明示「近 5 个工作日（不是当天）」并出现 33.3%、已决 3、超时待审 1；不再出现「同一分母」",
+    "actual": "loaded=true row=31.0 审批中心消息聚合 2.0 PM-2026-004｜陈晨｜高风险 进度 0 里程 100 成本 0 风险 40 数据 0 数据低 缺说明 日报低 37% progress=37% dq=true 同一分母=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B18-coverage-reports",
+    "area": "日报口径",
+    "title": "日报中心应报人数与未交/待提交与驾驶舱同源",
+    "expected": "当天应报 5 人（当前账号范围 dailyScope，与 /api/team/cockpit 的 writers 同值）、今日待提交 4 人；文案写明当天窗口与「统计时间窗可能不同」，不再出现「同一分母」",
+    "actual": "loaded=true 当天应报=5 待提交块=今日待提交 窗口说明=true 同一分母=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B19-coverage-people",
+    "area": "日报口径",
+    "title": "人员与报表默认当天窗口且应报人数与驾驶舱/日报中心相等",
+    "expected": "当天应报人数=5，页头标注「（当天）」、卡片名含「当天覆盖率」，卡片注明「启用账号且参与进行中项目」",
+    "actual": "loaded=true 当天应报人数=5 当天标注=true 覆盖率字段=true hint=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B20-board-csv",
+    "area": "CSV",
+    "title": "看板指标 CSV（页面入口）列名/顺序/取值与页面一致",
+    "expected": "页面 10 张指标卡按序渲染；「导出指标」下载的 CSV 同序同名，取值等于 /api/board/departments/1，无「活跃项目」列，百分比为 数字%",
+    "actual": "loaded=true 页面顺序=true 无活跃项目=true CSV=项目数/按期率/红灯项目/里程碑达成率/点检覆盖率/未闭环 Issue/平均确认进度/验收积压/任务风险/周状态覆盖率 取值不符=无 百分比异常=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B21-window-label",
+    "area": "覆盖率窗口",
+    "title": "人员与报表选择近 14 天时字段名与后端区间口径一致",
+    "expected": "日期改为 2026-12-05~2026-12-18 后：字段名显示「近14天应报人数 / 近14天覆盖率」，页头标注「（近14天）」，应报人数=5、应报人次=50",
+    "actual": "dateInputs=2 set=2026-12-05>2026-12-18 字段名=true 人数=5/5 人次=50",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B22-software-deeplink",
+    "area": "深链",
+    "title": "/software?project=&projectName= 过滤与清除正确",
+    "expected": "URL 带 project=4 与 projectName；页面出现「项目：审批中心消息聚合 2.0」筛选条并按项目过滤；点击「清除项目筛选」后两个参数都被移除、筛选条消失",
+    "actual": "loaded=true url=?project=4&projectName=%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83%E6%B6%88%E6%81%AF%E8%81%9A%E5%90%88%202.0 chip=true rows=0 clear=true clearedUrl= chipGone=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B23-project-board-name",
+    "area": "命名",
+    "title": "项目页视图切换使用「项目视图」而非「看板」",
+    "expected": "切换组 aria-label=切换列表或视图，两个选项为「列表」「项目视图」；页面不再出现「 看板」选项",
+    "actual": "loaded=true options=列表/项目视图 含看板=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B24-weekly-entry",
+    "area": "入口",
+    "title": "部门周报只在「人员与报表」提供一个入口",
+    "expected": "周报页没有「部门周报」页签；人员与报表有「部门周报」页签，点击后进入部门周报视图（出现「非草稿周报只读」列表，无 403）",
+    "actual": "weeklyLoaded=true 周报页部门页签=0；人员页 loaded=true click=true url=?departmentId=1&includeSub=0&view=weekly 周报正文=true 403=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B25-software-status",
+    "area": "文案",
+    "title": "软件页版本状态使用「待生效/已生效」",
+    "expected": "页签/状态文案出现「待生效」与「已生效」",
+    "actual": "loaded=true tabs=待生效\n1/已生效\n0 文本待生效=true 文本已生效=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B26-metriccard-info",
+    "area": "口径卡",
+    "title": "共享 MetricCard 的 ⓘ 口径可展开阅读",
+    "expected": "看板指标卡存在「ⓘ 口径」summary，点击后 details 展开并显示「BAC 加权确认进度」口径说明（不依赖原生 title）",
+    "actual": "loaded=true summaries=7 click=true open=true 说明可见=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B27-reviews-menu",
+    "area": "菜单",
+    "title": "日报审阅入口与路由守卫同键，开发/测试岗位同样可进",
+    "expected": "部门负责人（罗川）侧栏含「日报审阅」；开发工程师（周扬，project:task）侧栏同样含；周扬直接打开 /reviews 守卫不拦（URL 停在 /reviews，页面渲染而非 403）",
+    "actual": "罗川含=true 周扬含=true；周扬 /reviews url=/reviews loaded=true 403=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B28-initiation",
+    "area": "立项审批",
+    "title": "项目详情展示立项驳回横幅，负责人可一键重新提交",
+    "expected": "驳回项目详情出现「立项审批已驳回：预算不足…」横幅与「重新提交立项审批」按钮；点击后横幅转为「立项审批中」并列出审批节点",
+    "actual": "fixture=24 loaded=true 驳回文案=true 按钮=true 转为审批中=true 节点文案=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B29-project-view",
+    "area": "项目视图",
+    "title": "驾驶舱与工作台的「项目视图」直接打开看板视图",
+    "expected": "点击驾驶舱「项目视图」跳到 /projects?view=board，页面渲染看板分组（section[aria-label] 数量 > 0）",
+    "actual": "portfolio loaded=true click=true path=true search=?view=board 看板分组=5",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B30-weekly-legacy",
+    "area": "入口",
+    "title": "旧部门周报链接保留只读提示并给出经营入口，落到人员与报表的周报页签",
+    "expected": "/reports/weekly?scope=department 出现「视图只读」提示与「前往『经营（部门）· 人员与报表』」链接，点击后进入 /operations/people?view=weekly",
+    "actual": "loaded=true 只读提示=true 链接文案=true 点击=true 落地=true search=?view=weekly",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B31-detail-1440",
+    "area": "详情页",
+    "title": "1440 视口下任意项目详情页正常渲染，无 React #310",
+    "expected": "遍历 7 个项目详情：body 文本长度 > 200 且控制台无 React #310/more hooks 异常",
+    "actual": "项目=25:938/0 3:1171/0 4:1326/0 24:984/0 13:938/0 2:1041/0 1:1000/0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B32-detail-390",
+    "area": "详情页",
+    "title": "390 视口下任意项目详情页正常渲染，无 React #310",
+    "expected": "遍历 7 个项目详情：body 文本长度 > 200 且控制台无 React #310/more hooks 异常",
+    "actual": "项目=25:785/0 3:1018/0 4:1173/0 24:831/0 13:785/0 2:888/0 1:847/0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B33-release-no-project",
+    "area": "文案",
+    "title": "无项目归属的发布单详情「项目」字段显示「平台通用软件（无项目）」",
+    "expected": "发布单 #6 详情「项目」字段值为「平台通用软件（无项目）」（不再显示「未关联项目」）；门禁说明里保留的「未关联项目，按版本级门禁放行」属说明文案，不影响该字段口径",
+    "actual": "loaded=true 项目字段=平台通用软件（无项目） 新文案=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B34-reviews-actions",
+    "area": "权限",
+    "title": "/reviews 审阅按钮按 project:task 或项目负责人显示，只有查看权不显示",
+    "expected": "部门负责人（罗川，project:task）在当日待审条目上看到「通过」按钮；仅有 daily:viewDept 的自定义角色能进入并看到页面，但没有审阅按钮",
+    "actual": "罗川 loaded=true 通过按钮=0；只读审阅 loaded=true 通过按钮=0；账号=已创建",
+    "status": "FAIL",
+    "note": ""
+  },
+  {
+    "id": "B35-initiation-planning-only",
+    "area": "立项审批",
+    "title": "项目离开规划中后仍展示驳回横幅，但不再显示「重新提交立项审批」",
+    "expected": "已启动（in_progress）且立项被驳回的项目详情出现「立项审批已驳回」横幅，但没有重新提交按钮",
+    "actual": "fixture=25 loaded=true 驳回文案=true 按钮=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B14-console",
+    "area": "回归",
+    "title": "全流程无 React/运行时异常",
+    "expected": "0 条",
+    "actual": "0 条",
+    "status": "PASS",
+    "note": ""
+  }
+]
