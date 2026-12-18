@@ -88,13 +88,18 @@ function departmentManagerName(departmentId) {
   if (!Number.isInteger(id) || id <= 0) return '';
   const row = db
     .prepare(
-      `SELECT u.name AS managerName, d.lead
+      `SELECT u.name AS managerName, u.status AS managerStatus, d.lead
        FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId WHERE d.id = ?`
     )
     .get(id);
   if (!row) return '';
-  if (row.managerName) return row.managerName;
-  const lead = db.prepare('SELECT name FROM systemUsers WHERE name = ?').get(row.lead || '');
+  // S3.5/I6：负责人账号停用后不能继续作为候选人，返回空串让回退链生效；
+  // lead 只是 managerId 的镜像，兜底同样要求账号 active（防止直接改库留下“复活”的旧负责人）。
+  if (row.managerName) return row.managerStatus === 'active' ? row.managerName : '';
+  if (!row.lead) return '';
+  const lead = db
+    .prepare("SELECT name FROM systemUsers WHERE name = ? AND status = 'active'")
+    .get(row.lead);
   return lead?.name || '';
 }
 

@@ -1021,3 +1021,163 @@ test('S3.4-3：删除已生效版本的 409 文案统一为「已生效版本」
   assert.match(denied.json.message, /已生效版本/);
   assert.doesNotMatch(denied.json.message, /已发布版本/);
 });
+
+/* ------------------------------ S3.5 架构复核剩余项 ------------------------------ */
+
+test('S3.5-1：all 档 + 仅 project:task 不能做设置类动作，任务维护仍可用', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.5设置越权-${stamp}`, owner: '陈晨' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+
+  const [adminRole] = await querySql("SELECT id, permissions FROM systemRoles WHERE key = 'admin'");
+  const permissions = JSON.parse(adminRole.permissions || '[]');
+  try {
+    // 只保留 project:task：模拟 dataScope=all 但只有任务权限的自定义角色
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(['project:task'])}' WHERE id = ${adminRole.id}`
+    );
+    const health = await api(`/api/projects/${projectId}/health-note`, {
+      method: 'PUT',
+      body: { deviation: '越权偏差', mitigation: '越权措施' }
+    });
+    assert.equal(health.status, 403, JSON.stringify(health.json));
+    const baseline = await api('/api/baseline-changes', {
+      method: 'POST',
+      body: { projectId, reason: '越权发起基线变更', bacAfter: 100 }
+    });
+    assert.equal(baseline.status, 403, JSON.stringify(baseline.json));
+    const milestone = await api(`/api/projects/${projectId}/milestones`, {
+      method: 'POST',
+      body: { name: '越权里程碑', dueDate: '2026-12-31' }
+    });
+    assert.equal(milestone.status, 403, JSON.stringify(milestone.json));
+    const document = await api(`/api/projects/${projectId}/documents`, {
+      method: 'POST',
+      body: { title: '越权文档', kind: 'design' }
+    });
+    assert.equal(document.status, 403, JSON.stringify(document.json));
+
+    // 正向：任务维护属于 project:task 语义，不能被设置类收口误伤
+    const task = await api(`/api/projects/${projectId}/tasks`, {
+      method: 'POST',
+      body: { title: `S3.5合法任务-${stamp}`, assignee: '陈晨' }
+    });
+    assert.equal(task.status, 201, JSON.stringify(task.json));
+  } finally {
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(permissions)}' WHERE id = ${adminRole.id}`
+    );
+  }
+});
+
+test('S3.5-2：部门负责人停用后立项审批回退到上级/管理员，不再 400 空链', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [victim] = await querySql(
+    `SELECT u.id, u.name, u.departmentId FROM systemUsers u
+       JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'developer' AND u.status = 'active'
+        AND u.departmentId IS NOT NULL AND COALESCE(u.isService, 0) = 0
+        AND u.name <> '陈晨'
+      ORDER BY u.id LIMIT 1`
+  );
+  assert.ok(victim, '缺少可停用的开发者账号');
+  const [department] = await querySql(
+    `SELECT id, managerId, lead FROM departments WHERE id = ${victim.departmentId}`
+  );
+  assert.ok(department, '缺少部门数据');
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  try {
+    await execSql(`UPDATE systemUsers SET status = 'inactive' WHERE id = ${victim.id}`);
+    await execSql(
+      `UPDATE departments SET managerId = ${victim.id}, lead = '${victim.name}' WHERE id = ${department.id}`
+    );
+    await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: {
+        name: `S3.5停用负责人-${stamp}`,
+        owner: '陈晨',
+        departmentId: Number(department.id)
+      }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.equal(
+      created.json.initiationApproval?.status,
+      'running',
+      '负责人停用后应回退到上级负责人或 project:settings 账号，不能因候选为空拒绝立项'
+    );
+    const reviewers = await querySql(
+      `SELECT reviewers FROM approvalNodes WHERE instanceId = ${created.json.initiationApproval.id} ORDER BY sequence`
+    );
+    const names = JSON.parse(reviewers[0]?.reviewers || '[]');
+    assert.ok(names.length > 0, '回退后必须有可用审批人');
+    assert.ok(!names.includes(victim.name), '停用账号不能继续作为审批人');
+  } finally {
+    await execSql(`UPDATE systemUsers SET status = 'active' WHERE id = ${victim.id}`);
+    await execSql(
+      `UPDATE departments SET managerId = ${department.managerId ?? 'NULL'}, lead = '${department.lead || ''}' WHERE id = ${department.id}`
+    );
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.5-3：重提支持 Idempotency-Key，重放不产生第二个审批实例', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  try {
+    await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.5重提幂等-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+    await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+    const key = `s3.5-resubmit-${stamp}`;
+    const first = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: key }
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+    const second = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: key }
+    });
+    assert.equal(second.status, 201, JSON.stringify(second.json));
+    assert.equal(
+      Number(second.json.approval?.id),
+      Number(first.json.approval?.id),
+      '同一 Idempotency-Key 必须重放同一审批实例'
+    );
+    const [count] = await querySql(
+      `SELECT COUNT(*) AS count FROM approvalInstances
+        WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ${projectId}`
+    );
+    assert.equal(Number(count.count), 1, '重放不得插入第二个审批实例');
+    // 负向：不同幂等键在 running 期间仍应被拦截
+    const conflicted = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: `${key}-other` }
+    });
+    assert.equal(conflicted.status, 409, JSON.stringify(conflicted.json));
+    assert.equal(conflicted.json.code, 'APPROVAL_ALREADY_RUNNING');
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+

@@ -242,6 +242,13 @@ export function isProjectVisibleTo(actor, projectId) {
   return relatedProjectMap(actor.name, scope, actor.departmentId ?? null).has(id);
 }
 
+/** 真实项目负责人：只看 projects.owner，不把数据范围或权限位折算成负责人（S3.5/I7）。 */
+export function isRealOwner(req, projectId) {
+  const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw httpError(404, '项目不存在');
+  return project.owner === req.actorName;
+}
+
 /** 项目负责人（含 dataScope=all 的全局角色），沿用现有项目数据口径。 */
 export function isProjectOwner(req, projectId) {
   const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));

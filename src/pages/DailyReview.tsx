@@ -101,7 +101,7 @@ export default function DailyReview() {
   const summary = data?.summary;
   const groups = useMemo(() => data?.groups ?? [], [data]);
   const canReviewAny =
-    can('daily:viewAll') ||
+    can('project:task') ||
     (Boolean(actor) && groups.some((group) => group.items.some((item) => item.projectOwner === actor?.name)));
 
   const decide = async (ids: number[], action: ReviewAction, text?: string) => {
@@ -155,9 +155,9 @@ export default function DailyReview() {
 
   const normalItems = (group: ReviewBoardGroup) => group.items.filter((item) => !item.isAnomaly);
 
-  /** 与读接口一致：项目负责人或拥有团队日报查看权限的人才能提交审阅结论。 */
+  /** 与决策接口一致：项目负责人或持有 project:task 的人才能提交审阅结论（S3.5/I8）。 */
   const canReview = (projectOwner?: string | null) =>
-    actor ? projectOwner === actor.name || can('daily:viewAll') : false;
+    actor ? projectOwner === actor.name || can('project:task') : false;
 
   const renderItem = (item: ReviewBoardItem) => {
     const pending = isPending(item);
@@ -268,7 +268,7 @@ export default function DailyReview() {
     const expandedGroup = Boolean(expanded[group.projectId]);
     const groupSelected = pendingNormal.filter((item) => selected.includes(item.id)).map((item) => item.id);
     const reviewGroup =
-      Boolean(actor) && (can('daily:viewAll') || group.items.some((item) => item.projectOwner === actor?.name));
+      Boolean(actor) && (can('project:task') || group.items.some((item) => item.projectOwner === actor?.name));
     return (
       <section className="panel mb-[14px] overflow-hidden" key={group.projectId}>
         <div className={reviewHeadClass}>

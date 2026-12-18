@@ -263,6 +263,7 @@ import {
   departmentNameOf,
   hasGlobalScope,
   isProjectOwner,
+  isRealOwner,
   isProjectVisibleTo,
   managementScope,
   relatedChangeIds,
@@ -1238,7 +1239,7 @@ app.put(
   route((req, res) => {
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(Number(req.params.id));
     if (!project) throw httpError(404, '项目不存在');
-    if (!isProjectOwner(req, project) && !can(req.actor, 'project:settings')) {
+    if (!isRealOwner(req, project.id) && !can(req.actor, 'project:settings')) {
       throw httpError(403, '只有项目负责人或具备项目设置权限的角色可以填写偏差说明');
     }
     const body = req.body || {};
@@ -5594,8 +5595,13 @@ app.get(
       manualDocCount: docs.manualCount,
       versions,
       capabilities: {
-        uploadDocument: Boolean(isProjectOwner(req, projectId) && writable),
-        registerVersion: Boolean(isProjectOwner(req, projectId) && project.status === 'completed'),
+        uploadDocument: Boolean(
+          (isRealOwner(req, projectId) || can(req.actor, 'project:settings')) && writable
+        ),
+        registerVersion: Boolean(
+          (isRealOwner(req, projectId) || can(req.actor, 'project:settings')) &&
+            project.status === 'completed'
+        ),
         approveVersion: can(req.actor, 'software:review')
       }
     });
@@ -5871,7 +5877,11 @@ app.get(
 
 function requireEditableProject(req) {  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
   if (!project) throw httpError(404, '项目不存在');
-  assertProjectOwned(req, project.id);
+  // S3.5/I7：项目设置类写操作只认真实负责人或显式 project:settings，
+  // 避免 dataScope=all + 仅 project:task 的自定义角色借 isProjectOwner 放大到设置能力。
+  if (!isRealOwner(req, project.id) && !can(req.actor, 'project:settings')) {
+    throw httpError(403, '项目设置由项目负责人维护，需要 project:settings 权限');
+  }
   return project;
 }
 
@@ -6468,7 +6478,7 @@ app.post(
     const projectId = Number(req.body?.projectId);
     if (!projectId) throw httpError(400, '请选择项目');
     assertProjectVisible(req, projectId);
-    if (!isProjectOwner(req, projectId)) assertPermission(req, 'project:settings');
+    if (!isRealOwner(req, projectId)) assertPermission(req, 'project:settings');
     const taskId = Number(req.body?.taskId) || null;
     let id;
     try {
@@ -7031,7 +7041,7 @@ app.post(
 
 /** P2b：里程碑与点检；管理动作限负责人或 project:settings */
 function milestoneManageAllowed(req, project) {
-  return isProjectOwner(req, project.id) || can(req.actor, 'project:settings');
+  return isRealOwner(req, project.id) || can(req.actor, 'project:settings');
 }
 
 function milestoneProject(req) {
