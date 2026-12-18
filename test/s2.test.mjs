@@ -213,18 +213,22 @@ test('S2-1：项目进度统一为叶子任务 BAC 加权确认进度（驾驶�
     runningIds.length,
     '驾驶舱「进行中」项目集合应与部门项目集合一致，公式对比才有意义'
   );
-  assert.equal(
-    cockpit.json.management.projects.averageProgress,
-    await weightedFromDetails(runningIds),
-    '驾驶舱项目进度必须是 BAC 加权确认进度，不得退回 estimateDays×自报进度'
-  );
-
   const boardCards = board.json.lanes.flatMap((lane) => lane.items);
   const boardIds = boardCards.map((item) => Number(item.id));
   assert.equal(
     board.json.metrics.projects.total,
     boardIds.length,
     '看板项目集合应与泳道卡片一致'
+  );
+  assert.equal(
+    cockpit.json.management.projects.averageProgress,
+    await weightedFromDetails(boardIds),
+    '驾驶舱项目进度必须是 BAC 加权确认进度，且人群与看板一致（范围内全部项目）'
+  );
+  assert.equal(
+    cockpit.json.management.projects.averageProgress,
+    board.json.metrics.progress.weighted,
+    '同屏同名「平均确认进度」必须同值，不得因人群不同出现两个数'
   );
   assert.equal(
     board.json.metrics.progress.weighted,
@@ -359,12 +363,22 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
 
   const boardSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Board.tsx'), 'utf8');
   assert.match(boardSrc, /驾驶舱「平均确认进度」/, '看板需说明与驾驶舱同口径');
+  // P3-1：口径说明不能只依赖原生 title（触屏不可见），必须是可展开的常驻小字
+  assert.doesNotMatch(boardSrc, /title="口径/, '看板指标口径不得只放在原生 title 里');
+  assert.match(boardSrc, /ⓘ 口径/, '看板指标需提供可见的口径入口');
 
   const reportsSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Reports.tsx'), 'utf8');
   assert.match(reportsSrc, /同一分母/, '日报中心需注明应报人分母');
   const healthSrc = fs.readFileSync(path.join(ROOT, 'src/pages/TeamHealth.tsx'), 'utf8');
   assert.match(healthSrc, /同一分母/, '团队健康数据质量需注明应报人分母');
-  assert.match(healthSrc, /BAC 加权/, '健康矩阵进度需注明确认进度口径');
+  assert.match(healthSrc, /行内进度为叶子任务 BAC 加权确认进度/, '健康矩阵进度口径需常驻可见');
+  assert.doesNotMatch(healthSrc, /title="确认进度/, '健康矩阵口径不得挂在窄屏隐藏元素上');
+  // P3-2：数据质量标题与长文案分行，避免标题被挤压换行
+  assert.match(
+    healthSrc,
+    /数据质量<\/h3>\s*<span className=\{mutedClass\}>近 [^<]*<\/span>\s*<\/div>\s*<p/,
+    '数据质量长文案应移到标题下方，不得挤压标题'
+  );
 
   // 看板指标 CSV：列名与页面一致，并带口径说明
   const csv = await textAs(`/api/board/departments/${dept.id}/export?type=metrics&includeSub=0`);
@@ -373,5 +387,19 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
     csv.text,
     /progress\.weighted,平均确认进度,[^,]*,叶子任务 BAC 加权确认进度/,
     '指标 CSV 的列名与口径必须与页面一致'
+  );
+
+  // P2-1：看板与驾驶舱 CSV 同名同值（同 scope 下）
+  const cockpit = await api(`/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
+  const cockpitAvg = cockpit.json.management.projects.averageProgress;
+  const line = csv.text.split(/\r?\n/).find((row) => row.startsWith('progress.weighted,'));
+  assert.ok(line, '指标 CSV 缺少平均确认进度行');
+  const cols = line.split(',');
+  assert.equal(cols[1], '平均确认进度', '指标 CSV 列名应与页面同名');
+  assert.equal(Number(cols[2]), cockpitAvg, '同 scope 下看板与驾驶舱 CSV 的平均确认进度必须同值');
+  assert.match(
+    cockpitSrc,
+    /\{ metric: '平均确认进度', value: `\$\{projects\.averageProgress\}%` \}/,
+    '驾驶舱 CSV 的平均确认进度应与页面同名字段同源'
   );
 });

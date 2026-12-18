@@ -11547,7 +11547,8 @@ app.get(
       tasksByProject.set(Number(task.projectId), list);
     }
     const projects = projectRows()
-      .filter((row) => inScopeProject(row.id) && isMember(row.owner))
+      // P2-1：人群与部门看板一致——排除已归档，全部状态都计入平均确认进度
+      .filter((row) => !row.archivedAt && inScopeProject(row.id) && isMember(row.owner))
       .map((row) => {
         // S2 / I11：驾驶舱项目进度改取「叶子任务 BAC 加权确认进度」，与部门看板、项目详情一致
         const rollup = rollupProject(tasksByProject.get(Number(row.id)) || []);

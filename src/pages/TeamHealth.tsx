@@ -305,7 +305,8 @@ export default function TeamHealth() {
         <div className={panelHeadClass}>
           <h3 className={panelTitleClass}>团队健康矩阵</h3>
           <span className={mutedClass}>
-            红色置顶，同色按得分升序；分数可展开到维度与扣分项。矩阵只统计规划中/进行中/已暂停的项目，已完成但未标注收尾的项目不计入。
+            红色置顶，同色按得分升序；分数可展开到维度与扣分项。矩阵只统计规划中/进行中/已暂停的项目，已完成但未标注收尾的项目不计入；
+            行内进度为叶子任务 BAC 加权确认进度（与部门看板、项目详情同口径）。
           </span>
         </div>
         <div className={matrixClass}>
@@ -351,12 +352,7 @@ export default function TeamHealth() {
                     tone={row.lifecycle ? 'info' : LEVEL_TONE[row.level]}
                     className="flex-1"
                   />
-                  <em
-                    className={rowProgressValueClass}
-                    title="确认进度：叶子任务 BAC 加权，与部门看板、项目详情同口径"
-                  >
-                    {row.progress}%
-                  </em>
+                  <em className={rowProgressValueClass}>{row.progress}%</em>
                 </span>
               </button>
               <div className={rowMetaClass}>
@@ -607,11 +603,11 @@ export default function TeamHealth() {
         <section className="panel">
           <div className={panelHeadClass}>
             <h3 className={panelTitleClass}>数据质量</h3>
-            <span className={mutedClass}>
-              近 {overview.data?.dataQuality.windowDays || 5} 个工作日提交率与验收及时率；应报人 =
-              所选部门内启用账号且至少参与一个进行中项目（与驾驶舱、人员与报表同一分母）。
-            </span>
+            <span className={mutedClass}>近 {overview.data?.dataQuality.windowDays || 5} 个工作日</span>
           </div>
+          <p className={`${mutedClass} mt-1.5`}>
+            日报提交率与验收及时率；应报人 = 所选部门内启用账号且至少参与一个进行中项目（与驾驶舱、人员与报表同一分母）。
+          </p>
           {overview.data && (
             <>
               <div className={qualitySummaryClass}>

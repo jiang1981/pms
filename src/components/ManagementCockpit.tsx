@@ -271,6 +271,7 @@ export function CockpitSummary({
         { metric: '在途 / 全部项目', value: `${projects.open}/${projects.total}` },
         { metric: '逾期项目', value: projects.overdueProjects },
         { metric: '平均确认进度', value: `${projects.averageProgress}%` },
+        { metric: '平均确认进度人群', value: '统计范围内全部项目（含已完成/已终止）' },
         { metric: '任务完成率', value: `${tasks.completionRate}%` },
         { metric: '逾期任务', value: tasks.overdue },
         { metric: '阻塞任务', value: tasks.blocked },
@@ -350,8 +351,8 @@ export function CockpitPanels({
             <div className="cockpit-split-side">
               <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
               <p className="cockpit-note">
-                平均确认进度 {projects.averageProgress}%：进行中项目的叶子任务按 BAC 加权确认进度汇总，
-                与部门看板、项目详情同一口径；叶子任务完成 {tasks.completionRate}%。
+                平均确认进度 {projects.averageProgress}%：统计范围内全部项目（含已完成/已终止）的叶子任务按 BAC
+                加权确认进度，与部门看板、项目详情同一口径；叶子任务完成 {tasks.completionRate}%。
               </p>
             </div>
           </div>

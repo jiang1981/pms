@@ -786,7 +786,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
       ['projects.active', '活跃项目', metrics.projects.active, '规划中+进行中+已暂停'],
       ['onTimeRate', '按期率', metrics.onTimeRate ?? '—', '1-逾期进行中/进行中'],
       ['risk.red', '红灯项目', metrics.risk.red, '健康度为风险'],
-      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权确认进度；与驾驶舱、项目详情同口径'],
+      ['progress.weighted', '平均确认进度', metrics.progress.weighted ?? '—', '叶子任务 BAC 加权确认进度；人群=范围内容全部项目（含已完成/已终止），与驾驶舱、项目详情同口径'],
       ['milestones.rate', '里程碑达成率', metrics.milestones.rate ?? '—', '达成/(达成+延期)'],
       ['checkins.coverage', '点检覆盖率', metrics.checkins.coverage ?? '—', '本周期已点检/活跃项目'],
       ['issues.open', '未闭环 Issue', metrics.issues.open, 'open+in_progress'],
