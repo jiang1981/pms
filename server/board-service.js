@@ -4,7 +4,8 @@ import {
   assertDepartmentAllowed,
   dataScopeOf,
   departmentIdOf,
-  departmentSubtree
+  departmentSubtree,
+  managedDepartmentIds
 } from './data-scope.js';
 import { loadProjectSummaries, loadProjectSummary } from './project-summary.js';
 import { listMilestones } from './milestone-service.js';
@@ -76,14 +77,23 @@ export function resolveBoardScope(req, departmentId, { includeSub = true } = {})
   const department = db.prepare('SELECT * FROM departments WHERE id = ?').get(target);
   if (!department) throw httpError(404, '部门不存在', { code: 'DEPARTMENT_NOT_FOUND' });
   assertDepartmentAllowed(req, target);
-  // 部门负责人只能看自己负责的部门或下级，不能借 board:view 越权到无关部门
+  // 部门负责人只能看自己负责的部门或下级，不能借 board:view 越权到无关部门。
+  // S3.2：可见范围与 managerId 联动——负责人主部门字段指向别处时，仍可查看其管辖部门。
   if (!canViewAll) {
-    const allowed = scope === 'departmentAndSub' && mine !== null
-      ? departmentSubtree(mine).map((row) => Number(row.id))
-      : mine !== null
-        ? [Number(mine)]
-        : [];
-    if (!allowed.includes(target)) {
+    const allowed = new Set();
+    if (mine !== null) {
+      allowed.add(Number(mine));
+      if (scope === 'departmentAndSub') {
+        for (const row of departmentSubtree(mine)) allowed.add(Number(row.id));
+      }
+    }
+    for (const managedId of managedDepartmentIds(req.user?.id)) {
+      allowed.add(managedId);
+      if (scope === 'departmentAndSub') {
+        for (const row of departmentSubtree(managedId)) allowed.add(Number(row.id));
+      }
+    }
+    if (!allowed.has(target)) {
       throw httpError(403, '无权查看其他部门', { code: 'DEPARTMENT_FORBIDDEN' });
     }
   }

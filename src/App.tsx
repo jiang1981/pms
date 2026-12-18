@@ -214,10 +214,11 @@ export default function App() {
         <Route path="projects/new" element={<LegacyProjectCreate />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="projects/:id/cockpit" element={<LegacyProjectCockpit />} />
+        {/* S3.2：守卫与 menus.js 的 reviews.permissionKeys 保持一致 */}
         <Route
           path="reviews"
           element={
-            <RequirePermission permission={['daily:viewAll', 'project:task']}>
+            <RequirePermission permission={['daily:viewAll', 'daily:viewDept', 'project:task']}>
               <DailyReview />
             </RequirePermission>
           }

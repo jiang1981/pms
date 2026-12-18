@@ -5846,7 +5846,11 @@ function requireWritableProject(req, action) {
  * 与项目可写状态，不会放大到他人项目，也不改变 dataScope 与项目成员规则。
  */
 function assertProjectPermission(req, projectId, permission) {
-  if (isProjectOwner(req, projectId)) return;
+  const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
+  if (!project) throw httpError(404, '项目不存在', { code: 'PROJECT_NOT_FOUND' });
+  // S3.2：只有真正的项目负责人免检；all 档位也必须显式持有对应权限，
+  // 否则自定义只读的 all 档角色能绕过 project:settings / project:task。
+  if (project.owner === req.actorName) return;
   assertPermission(req, permission);
 }
 
@@ -11470,7 +11474,8 @@ function teamViews(scope = null) {
       const managerName = department.managerId ? managerNames.get(Number(department.managerId)) || null : null;
       return {
         ...department,
-        // S3b / I5：managerId 是部门负责人唯一真相源；lead 仅为旧前端展示保留的派生字段，不再回写
+        // S3b/S3.2：managerId 是部门负责人唯一真相源；lead 是旧版本的兼容镜像字段，
+        // 写入负责人时同步回写（write-through），回退旧代码仍能按 lead 读到同一负责人。
         lead: managerName || '',
         managerName,
         teamCount: owned.length,
@@ -11496,7 +11501,9 @@ app.get(
  */
 function resolveDepartmentManager(rawValue) {
   if (rawValue === undefined) return undefined;
-  const value = rawValue === null ? '' : text(rawValue);
+  // S3.2：管理端与测试会直接传数字 managerId，text() 只接受字符串，需先归一化，避免被当成空值清空负责人
+  const value =
+    rawValue === null ? '' : typeof rawValue === 'number' ? String(rawValue) : text(rawValue);
   if (!value) return null;
   const byId = /^\d+$/.test(value) ? Number(value) : null;
   const user = byId
@@ -11519,12 +11526,15 @@ app.post(
       throw httpError(409, `「${name}」已经存在`);
     }
     const managerId = resolveDepartmentManager(req.body?.managerId ?? req.body?.manager ?? req.body?.lead) ?? null;
+    const managerName = managerId
+      ? db.prepare('SELECT name FROM systemUsers WHERE id = ?').get(managerId)?.name || ''
+      : '';
     const now = new Date().toISOString();
     db
       .prepare(
         'INSERT INTO departments (name, lead, managerId, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)'
       )
-      .run(name, '', managerId, text(req.body?.description), now, now);
+      .run(name, managerName, managerId, text(req.body?.description), now, now);
     audit(req.actor, 'create_department', name, '新建部门');
     res.status(201).json(teamViews(departmentScope(req)));
   })
@@ -11545,8 +11555,15 @@ app.patch(
     if (duplicated) throw httpError(409, `「${name}」已经存在`);
     const resolved = resolveDepartmentManager(body.managerId ?? body.manager ?? body.lead);
     const managerId = resolved === undefined ? department.managerId ?? null : resolved;
-    db.prepare('UPDATE departments SET name = ?, managerId = ?, description = ?, updatedAt = ? WHERE id = ?').run(
+    // S3.2：lead 与 managerId 双写，旧版本代码回退后仍读到同一负责人
+    const managerName = managerId
+      ? db.prepare('SELECT name FROM systemUsers WHERE id = ?').get(managerId)?.name || ''
+      : '';
+    db.prepare(
+      'UPDATE departments SET name = ?, lead = ?, managerId = ?, description = ?, updatedAt = ? WHERE id = ?'
+    ).run(
       name,
+      managerName,
       managerId,
       body.description === undefined ? department.description : text(body.description),
       new Date().toISOString(),
@@ -11663,6 +11680,15 @@ app.post(
     assertTeamScope(req, team.departmentId);
     const user = db.prepare('SELECT * FROM systemUsers WHERE id = ?').get(Number(req.body?.userId));
     if (!user) throw httpError(404, '成员账号不存在');
+    // S3.2：主部门以 systemUsers.departmentId 为唯一真相源，团队部门只做组织分组。
+    // 两者已存在且不一致时拒绝入队，避免同一人出现两套部门归属。
+    if (user.departmentId && team.departmentId && Number(user.departmentId) !== Number(team.departmentId)) {
+      throw httpError(
+        409,
+        `「${user.name}」的主部门与该团队所属部门不一致，请先在用户管理中调整主部门`,
+        { code: 'DEPARTMENT_MISMATCH' }
+      );
+    }
     const now = new Date().toISOString();
     // 一人只归属一个团队，加入新团队即从原团队移出
     db.prepare('DELETE FROM teamMembers WHERE userId = ?').run(user.id);

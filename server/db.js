@@ -3189,11 +3189,11 @@ function migrateDepartmentsAndScope() {
 }
 
 /**
- * S3b / I5：部门负责人单一真相源迁移（departments.managerId）。
+ * S3b / S3.2：部门负责人单一真相源迁移（departments.managerId）。
  * - 幂等：只补齐 managerId 为空、且 lead 能匹配到账号的部门；已有值不覆盖；
- * - 回填：managerId ← lead（姓名），从不改写 lead，因此回滚只需回退代码；
- * - 回滚：只新增 managerId 值、不动既有数据；需要回退时
- *   `UPDATE departments SET managerId = NULL WHERE ...` 即可，lead 原值仍在；
+ * - 回填：managerId ← lead（姓名）；随后把 lead 反向同步为 managerId 对应姓名（write-through 镜像）；
+ * - 回滚：代码层全部按 managerId 读写，lead 同步保持最新，因此回退旧版本仍读到同一负责人；
+ *   需要清空时 `UPDATE departments SET managerId = NULL WHERE ...`，lead 保留原值；
  * - 失败拒绝启动：无法匹配的 lead 默认抛错，由 runP0Migrations 回滚并 exit(1)；
  *   演示/存量脏数据可用 PMS_ORG_MIGRATION_LENIENT=1 降级为告警。
  */
@@ -3227,11 +3227,26 @@ function migrateDepartmentManagerSource() {
       throw new Error(message);
     }
   }
+  // lead 镜像：旧版本代码只读 lead，这里保证回退后读到与 managerId 一致的负责人
+  const syncLead = db.prepare('UPDATE departments SET lead = ? WHERE id = ?');
+  const mirrored = db
+    .prepare(
+      `SELECT d.id, d.lead, u.name AS managerName
+       FROM departments d LEFT JOIN systemUsers u ON u.id = d.managerId
+       WHERE d.managerId IS NOT NULL`
+    )
+    .all()
+    .filter((row) => row.managerName && String(row.lead || '') !== row.managerName);
+  for (const row of mirrored) syncLead.run(row.managerName, row.id);
   db.prepare(
     `INSERT INTO schemaMeta (key, value) VALUES ('org.manager', '2026.12.s3b')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run();
-  if (filled) console.log(`[org] 部门负责人回填 ${filled} 条；departments.managerId 为唯一真相源`);
+  if (filled || mirrored.length) {
+    console.log(
+      `[org] 部门负责人回填 ${filled} 条、lead 镜像 ${mirrored.length} 条；departments.managerId 为唯一真相源`
+    );
+  }
 }
 
 /**

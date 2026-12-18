@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { assigneesOf, safeJson } from './domain.js';
-import { DEFAULT_DATA_SCOPE, normalizeDataScope } from './rbac.js';
+import { DEFAULT_DATA_SCOPE, can, normalizeDataScope } from './rbac.js';
 import { httpError } from './validate.js';
 
 /** 数据范围由角色档位决定，权限键 project:viewAll 仅保留为兼容层 */
@@ -51,11 +51,21 @@ export function departmentSubtree(departmentId, depth = 0) {
   return rows;
 }
 
+/** 用户通过 departments.managerId 担任负责人的部门（S3.2：与看板范围、点检权限同源） */
+export function managedDepartmentIds(userId) {
+  if (!Number.isInteger(Number(userId)) || Number(userId) <= 0) return [];
+  return db
+    .prepare('SELECT id FROM departments WHERE managerId = ? ORDER BY id')
+    .all(Number(userId))
+    .map((row) => Number(row.id));
+}
+
 /**
  * departmentId 查询参数校验（P0b/P1）：
  * - 省略 → null（不额外过滤）；
  * - all 档位可传任意部门；
  * - department 档位只能传本部门，departmentAndSub 可传本部门及下级；
+ * - 负责人可传自己 managerId 管辖的部门（含下级，按档位）；
  * - 其他档位不支持部门筛选，传值即 403 DEPARTMENT_FORBIDDEN。
  */
 export function assertDepartmentAllowed(req, requested) {
@@ -74,6 +84,14 @@ export function assertDepartmentAllowed(req, requested) {
   if (mine !== null && scope === 'departmentAndSub') {
     const subtree = departmentSubtree(mine).map((row) => Number(row.id));
     if (subtree.includes(id)) return id;
+  }
+  // S3.2：负责人对自己管辖的部门与下级可见，即使其主部门字段指向别处
+  const managed = managedDepartmentIds(req.user?.id);
+  if (managed.includes(id)) return id;
+  if (scope === 'departmentAndSub') {
+    for (const managedId of managed) {
+      if (departmentSubtree(managedId).some((row) => Number(row.id) === id)) return id;
+    }
   }
   throw httpError(403, '无权查看其他部门的项目', { code: 'DEPARTMENT_FORBIDDEN' });
 }
@@ -208,10 +226,13 @@ export function isProjectVisibleTo(actor, projectId) {
 }
 
 /** 项目负责人（含 dataScope=all 的全局角色），沿用现有项目数据口径。 */
-export function isProjectOwner(req, projectId) {  if (hasGlobalScope(req)) return true;
+export function isProjectOwner(req, projectId) {
   const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(Number(projectId));
   if (!project) throw httpError(404, '项目不存在');
-  return project.owner === req.actorName;
+  if (project.owner === req.actorName) return true;
+  // S3.2：all 档位不再默认等同负责人；必须显式持有项目设置或任务权限，
+  // 避免自定义只读的 all 档角色绕过 project:settings / project:task。
+  return hasGlobalScope(req) && (can(req.actor, 'project:settings') || can(req.actor, 'project:task'));
 }
 
 /** 责任人只负责执行：任务分解的增删改仍限项目负责人，日报写回另行放开。 */

@@ -33,8 +33,9 @@ const MENUS = [
   { key: 'upgrade-coverage', parentKey: 'delivery', label: '覆盖看板', path: '/upgrade/coverage', icon: 'BarChart3', groupKey: 'main', sortOrder: 40, permissionKeys: ['upgrade:view'], legacy: { parentKey: ['delivery', 'upgrade'], sortOrder: [50, 30] } },
   { key: 'reports', parentKey: null, label: '报告', path: null, icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 70, permissionKeys: [], legacy: { sortOrder: 60 } },
   { key: 'weekly', parentKey: 'reports', label: '周报', path: '/reports/weekly', icon: 'CalendarRange', groupKey: 'main', sortOrder: 10, permissionKeys: ['weekly:view'], legacy: { parentKey: ['reports', null], sortOrder: [20, 45] } },
-  // S3b / I13：审阅页只对「真的能看到他人日报」的岗位开放；project:task 的开发/测试进去是空队列
-  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 20, permissionKeys: ['daily:viewAll', 'daily:viewDept'], legacy: { parentKey: ['reports', 'team'], sortOrder: [30, 40], permissionKeys: '["daily:viewAll","project:task"]' } },
+  // S3.2：审阅页菜单与路由守卫使用同一组权限键。project:task 保留，
+  // 否则开发/测试担任项目负责人时会被挡在审阅入口外（空队列由页面空态解释）。
+  { key: 'reviews', parentKey: 'reports', label: '日报审阅', path: '/reviews', icon: 'ClipboardCheck', groupKey: 'main', sortOrder: 20, permissionKeys: ['daily:viewAll', 'daily:viewDept', 'project:task'], legacy: { parentKey: ['reports', 'team'], sortOrder: [30, 40], permissionKeys: '["daily:viewAll","project:task"]' } },
   // 经营（部门）：原「部门看板 / 部门视图 / 驾驶舱 / 健康与负荷」四个入口收敛为一个页面 + 四个页签
   { key: 'operations', parentKey: null, label: '经营（部门）', path: '/operations', icon: 'Gauge', groupKey: 'main', sortOrder: 80, permissionKeys: ['board:view', 'daily:viewDept', 'weekly:viewDept', 'team:view', 'project:change:decide'], legacy: { sortOrder: 50 } },
   { key: 'notifications', parentKey: null, label: '消息', path: '/notifications', icon: 'Bell', groupKey: 'main', sortOrder: 85, permissionKeys: [], legacy: { sortOrder: 70 } },

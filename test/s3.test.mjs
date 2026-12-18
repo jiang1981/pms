@@ -426,12 +426,13 @@ test('S3B-2：部门周报要求部门档——involved 用户不能借 scope=de
   assert.ok(allowed.json.items, '部门负责人应拿到部门周报列表');
 });
 
-test('S3B-3：日报审阅菜单只对能看到他人日报的岗位下发', async () => {
+test('S3B-3：日报审阅菜单与路由守卫使用同一组权限键', async () => {
   const developer = await withUser('陈晨', () => api('/api/menus'));
   assert.equal(developer.status, 200);
+  // S3.2：开发/测试担任项目负责人时仍需审阅入口，菜单与守卫必须一致
   assert.ok(
-    !flattenMenus(developer.json.menus).some((node) => node.key === 'reviews'),
-    '开发工程师的审阅队列为空，不应下发日报审阅菜单'
+    flattenMenus(developer.json.menus).some((node) => node.key === 'reviews'),
+    'project:task 岗位需要日报审阅入口（空队列由页面空态解释）'
   );
 
   const manager = await withUser('罗川', () => api('/api/menus'));
@@ -440,6 +441,13 @@ test('S3B-3：日报审阅菜单只对能看到他人日报的岗位下发', asy
     flattenMenus(manager.json.menus).some((node) => node.key === 'reviews'),
     '部门负责人需要日报审阅入口'
   );
+
+  const menuLine = read('server/menus.js').split('\n').find((line) => line.includes("key: 'reviews'"));
+  assert.ok(menuLine, '缺少 reviews 菜单定义');
+  for (const key of ['daily:viewAll', 'daily:viewDept', 'project:task']) {
+    assert.ok(menuLine.includes(`'${key}'`), `菜单权限键缺少 ${key}`);
+    assert.ok(read('src/App.tsx').includes(`'${key}'`), `路由守卫权限键缺少 ${key}`);
+  }
 });
 
 test('S3B-4：升级域有角色承载——部门负责人可见发布/设备/覆盖，开发者只读', async () => {
@@ -478,7 +486,7 @@ test('S3B-5：部门负责人单一真相源 managerId——改负责人后点�
     `SELECT managerId, lead FROM departments WHERE id = ${Number(department.id)}`
   );
   assert.equal(Number(after.managerId), Number(shao[0].id), '旧字段 lead 提交后必须落到 managerId');
-  assert.equal(after.lead, department.lead, 'lead 不再回写，避免两套真相');
+  assert.equal(after.lead, '邵宁', 'S3.2：lead 作为兼容镜像与 managerId 同步回写');
 
   const shaoWorkbench = await withUser('邵宁', () => api('/api/workbench'));
   const luoWorkbench = await withUser('罗川', () => api('/api/workbench'));
@@ -590,4 +598,202 @@ test('S3.1-4：旧 ?scope=department 周报页给只读提示与经营入口跳�
   assert.match(weekly, /to="\/operations\/people"/, '需提供跳转到经营（部门）· 人员与报表的入口');
   assert.match(weekly, /前往「经营（部门）· 人员与报表」/, '跳转文案需指明目标页');
   assert.doesNotMatch(weekly, /\['department', deptLabel\]/, '本页不再重复部门页签');
+});
+
+/* ------------------------------ S3.2 阻塞项 ------------------------------ */
+
+test('S3.2-1：负责人自建项目的立项审批可发起，驳回后需求回滚且可重新提交', async () => {
+  const stamp = Date.now();
+  const now = new Date().toISOString();
+  const [manager] = await querySql(
+    `SELECT u.id, u.name, u.departmentId FROM systemUsers u
+      JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'teamManager' AND u.departmentId IS NOT NULL
+      ORDER BY u.id LIMIT 1`
+  );
+  assert.ok(manager, '缺少带部门的团队管理账号');
+  const [original] = await querySql(
+    `SELECT managerId, lead FROM departments WHERE id = ${manager.departmentId}`
+  );
+  await execSql(
+    `UPDATE departments SET managerId = ${manager.id}, lead = '${manager.name}' WHERE id = ${manager.departmentId}`
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+
+  const created = await withUser(manager.name, () =>
+    api('/api/projects', {
+      method: 'POST',
+      body: {
+        name: `S3.2自建立项-${stamp}`,
+        owner: manager.name,
+        departmentId: Number(manager.departmentId)
+      }
+    })
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+  assert.equal(created.json.initiationApproval?.status, 'running', '负责人自建项目必须能产生立项审批');
+
+  const nodes = await querySql(
+    `SELECT reviewers FROM approvalNodes WHERE instanceId = ${created.json.initiationApproval.id} ORDER BY sequence`
+  );
+  const reviewers = JSON.parse(nodes[0]?.reviewers || '[]');
+  assert.ok(reviewers.length, '候选人回退后不能为空（上级/管理员）');
+  assert.ok(!reviewers.includes(manager.name), '不能把发起人自己作为审批人');
+
+  // 模拟需求转项目后的关联，用于验证驳回回滚
+  await execSql(
+    `INSERT INTO requirements (code, title, proposer, status, projectId, createdAt, updatedAt)
+     VALUES ('REQ-S32-${stamp}', 'S3.2 立项回滚需求', '${manager.name}', 'converted', ${projectId}, '${now}', '${now}')`
+  );
+  const [requirement] = await querySql(
+    `SELECT id FROM requirements WHERE projectId = ${projectId} ORDER BY id DESC LIMIT 1`
+  );
+  await execSql(`UPDATE projects SET requirementId = ${requirement.id} WHERE id = ${projectId}`);
+  await execSql(
+    `INSERT INTO projectRequirements (projectId, requirementId, isPrimary, linkedBy, note, createdAt, updatedAt)
+     VALUES (${projectId}, ${requirement.id}, 1, '${manager.name}', '', '${now}', '${now}')`
+  );
+
+  const [adminAccount] = await querySql(
+    "SELECT name FROM systemUsers WHERE roleId = (SELECT id FROM systemRoles WHERE key = 'admin') LIMIT 1"
+  );
+  const rejectCall = () =>
+    api(`/api/approvals/${created.json.initiationApproval.id}/reject`, {
+      method: 'POST',
+      body: { note: '预算不足，退回调整', idempotencyKey: `initiation-reject-${stamp}` }
+    });
+  let rejected;
+  if (reviewers[0] === adminAccount?.name) {
+    await loginAdmin();
+    rejected = await rejectCall();
+  } else {
+    rejected = await withUser(reviewers[0], rejectCall);
+  }
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+
+  const detail = await api(`/api/projects/${projectId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  assert.equal(detail.json.project.status, 'planning', '驳回后项目保留在规划中');
+  assert.equal(detail.json.initiation.status, 'rejected');
+  const [after] = await querySql(`SELECT status, projectId FROM requirements WHERE id = ${requirement.id}`);
+  assert.equal(after.status, 'approved', '需求应恢复为待立项');
+  assert.equal(after.projectId, null, '需求与项目的关联应解除');
+  const links = await querySql(`SELECT id FROM projectRequirements WHERE projectId = ${projectId}`);
+  assert.equal(links.length, 0, '关系表不应残留已立项关系');
+
+  const resubmitted = await withUser(manager.name, () =>
+    api(`/api/projects/${projectId}/initiation`, { method: 'POST', body: {} })
+  );
+  assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.json));
+  assert.equal(resubmitted.json.initiation.status, 'running');
+
+  // 恢复：负责人与流程开关
+  await execSql(
+    `UPDATE departments SET managerId = ${original.managerId ?? 'NULL'}, lead = '${original.lead || ''}' WHERE id = ${manager.departmentId}`
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
+});
+
+test('S3.2-2：all 档位只读（无项目权限）不能绕过 project:settings/project:task', async () => {
+  const stamp = Date.now();
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.2只读越权-${stamp}`, owner: '陈晨' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+
+  const [adminRole] = await querySql("SELECT id, permissions FROM systemRoles WHERE key = 'admin'");
+  const permissions = JSON.parse(adminRole.permissions || '[]');
+  const stripped = permissions.filter(
+    (item) => !['project:settings', 'project:task'].includes(item)
+  );
+  await execSql(
+    `UPDATE systemRoles SET permissions = '${JSON.stringify(stripped)}' WHERE id = ${adminRole.id}`
+  );
+  try {
+    const patch = await api(`/api/projects/${projectId}`, { method: 'PATCH', body: { name: '改名越权' } });
+    assert.equal(patch.status, 403, JSON.stringify(patch.json));
+    const task = await api(`/api/projects/${projectId}/tasks`, {
+      method: 'POST',
+      body: { title: '越权任务', assignee: '陈晨' }
+    });
+    assert.equal(task.status, 403, JSON.stringify(task.json));
+    const read = await api(`/api/projects/${projectId}`);
+    assert.equal(read.status, 200, '只读访问不应受影响');
+  } finally {
+    await execSql(
+      `UPDATE systemRoles SET permissions = '${JSON.stringify(permissions)}' WHERE id = ${adminRole.id}`
+    );
+  }
+  const restored = await api(`/api/projects/${projectId}`, {
+    method: 'PATCH',
+    body: { name: `S3.2只读越权-${stamp}-改` }
+  });
+  assert.equal(restored.status, 200, JSON.stringify(restored.json));
+});
+
+test('S3.2-3：managerId 与看板范围联动，负责人可看自己管辖部门、非负责人 403', async () => {
+  const [teamManager] = await querySql(
+    `SELECT u.id, u.name, u.departmentId FROM systemUsers u
+      JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'teamManager' AND u.departmentId IS NOT NULL ORDER BY u.id LIMIT 1`
+  );
+  const [otherDept] = await querySql(
+    `SELECT id, name, managerId FROM departments WHERE id <> ${teamManager.departmentId} AND status <> 'disabled' ORDER BY id LIMIT 1`
+  );
+  assert.ok(otherDept, '需要第二个部门用于跨部门校验');
+  const before = { managerId: otherDept.managerId };
+  await execSql(`UPDATE departments SET managerId = ${teamManager.id} WHERE id = ${otherDept.id}`);
+  try {
+    const allowed = await withUser(teamManager.name, () =>
+      api(`/api/board/departments/${otherDept.id}?includeSub=0`)
+    );
+    assert.equal(allowed.status, 200, JSON.stringify(allowed.json));
+    const denied = await withUser('陈晨', () => api(`/api/board/departments/${otherDept.id}?includeSub=0`));
+    assert.equal(denied.status, 403, JSON.stringify(denied.json));
+  } finally {
+    await execSql(
+      `UPDATE departments SET managerId = ${before.managerId ?? 'NULL'} WHERE id = ${otherDept.id}`
+    );
+  }
+});
+
+test('S3.2-4：成员主部门单一真相源，跨部门入队被拒绝；lead 与 managerId 双写', async () => {
+  const [team] = await querySql(
+    'SELECT id, departmentId FROM teams WHERE departmentId IS NOT NULL ORDER BY id LIMIT 1'
+  );
+  const [user] = await querySql(
+    `SELECT id, name, departmentId FROM systemUsers
+      WHERE departmentId IS NOT NULL AND departmentId <> ${team.departmentId}
+        AND status = 'active' AND COALESCE(isService, 0) = 0
+      ORDER BY id LIMIT 1`
+  );
+  assert.ok(team && user, '缺少跨部门校验所需数据');
+  await loginAdmin();
+  const mismatch = await api(`/api/team/teams/${team.id}/members`, {
+    method: 'POST',
+    body: { userId: user.id }
+  });
+  assert.equal(mismatch.status, 409, JSON.stringify(mismatch.json));
+  assert.equal(mismatch.json.code, 'DEPARTMENT_MISMATCH');
+
+  const [department] = await querySql(
+    `SELECT id, managerId, lead FROM departments WHERE id = ${team.departmentId}`
+  );
+  const [manager] = await querySql(
+    `SELECT id, name FROM systemUsers WHERE departmentId = ${department.id} AND status = 'active' ORDER BY id LIMIT 1`
+  );
+  const patchedDept = await api(`/api/team/departments/${department.id}`, {
+    method: 'PATCH',
+    body: { managerId: manager.id }
+  });
+  assert.equal(patchedDept.status, 200, JSON.stringify(patchedDept.json));
+  const [mirrored] = await querySql(`SELECT managerId, lead FROM departments WHERE id = ${department.id}`);
+  assert.equal(Number(mirrored.managerId), Number(manager.id));
+  assert.equal(mirrored.lead, manager.name, 'lead 必须与 managerId 同步回写，保证旧版本可回退');
+  await execSql(
+    `UPDATE departments SET managerId = ${department.managerId ?? 'NULL'}, lead = '${department.lead || ''}' WHERE id = ${department.id}`
+  );
 });
