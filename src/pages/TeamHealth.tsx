@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApi } from '../hooks/useApi';
 import type { HealthOverviewRow, ProjectHealth, ResourceLoadCell } from '../lib/types';
@@ -195,18 +195,28 @@ function HeatCell({
 }
 
 export default function TeamHealth() {
+  const [searchParams] = useSearchParams();
+  // S1.2：与项目组合/人员与报表共用同一份 URL 部门参数，页签切换不重置
+  const departmentId = Number(searchParams.get('departmentId') || 0) || undefined;
+  const includeSub = searchParams.get('includeSub') !== '0';
   const [date, setDate] = useState(today());
   const [healthMap, setHealthMap] = useState<Record<number, ProjectHealth>>({});
   const [expandedProject, setExpandedProject] = useState<number | null>(null);
   const [expandedCell, setExpandedCell] = useState<{ userName: string; weekStart: string } | null>(null);
   const [expandedMember, setExpandedMember] = useState<string | null>(null);
 
-  const overview = useApi(() => api.getManagementOverview(date), [date]);
-  const resources = useApi(
-    () => api.getResourceLoad({ from: date, to: shift(date, 27) }),
-    [date]
+  const overview = useApi(
+    () => api.getManagementOverview(date, { departmentId, includeSub }),
+    [date, departmentId, includeSub]
   );
-  const effort = useApi(() => api.getEffortMix({ from: shift(date, -29), to: date }), [date]);
+  const resources = useApi(
+    () => api.getResourceLoad({ from: date, to: shift(date, 27), departmentId, includeSub }),
+    [date, departmentId, includeSub]
+  );
+  const effort = useApi(
+    () => api.getEffortMix({ from: shift(date, -29), to: date, departmentId, includeSub }),
+    [date, departmentId, includeSub]
+  );
 
   const rows = overview.data?.health.projects || [];
   const summary = overview.data?.health.summary;

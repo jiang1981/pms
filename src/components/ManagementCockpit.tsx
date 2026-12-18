@@ -31,6 +31,7 @@ import type {
   CockpitApprovalItem,
   IssueType,
   ManagementOverview,
+  TeamCockpitData,
   Tone
 } from '../lib/types';
 import { Avatar, Badge, HealthBadge, PriorityBadge } from './ui';
@@ -234,7 +235,14 @@ function CockpitCard({
  * 本期结论 + 21 项指标 CSV。单独拆出来，便于挂在「经营（部门）· 项目组合」的页首，
  * 让周会要用的结论与指标不必滚到页面底部。
  */
-export function CockpitSummary({ data }: { data: ManagementOverview }) {
+export function CockpitSummary({
+  data,
+  scope
+}: {
+  data: ManagementOverview;
+  /** S1.2：所选部门口径（与泳道、人员与报表同一 scope），进 CSV 口径行 */
+  scope?: TeamCockpitData['scope'];
+}) {
   const { projects, tasks, issues, reports, software, delivery } = data;
 
   /* 顶部先给结论与统计范围 */
@@ -245,15 +253,19 @@ export function CockpitSummary({ data }: { data: ManagementOverview }) {
     reports.missing.length > 0 ? `${reports.missing.length} 人今日未交日报` : ''
   ].filter(Boolean);
   const periodStart = reports.series[0]?.date ?? reports.date;
+  const scopeLabel = scope?.department
+    ? `${scope.department.name}${scope.includeSub === false ? '' : '（含下级部门）'}`
+    : '全部部门';
 
   const exportSummary = () =>
     downloadCsv(
-      `经营指标-${reports.date}.csv`,
+      `经营指标-${scope?.department ? `${scope.department.name}-` : ''}${reports.date}.csv`,
       [
         { label: '指标', value: (row: { metric: string; value: string | number }) => row.metric },
         { label: '数值', value: (row) => row.value }
       ],
       [
+        { metric: '统计部门', value: scopeLabel },
         { metric: '统计范围', value: `${periodStart} 至 ${reports.date}` },
         { metric: '项目完成率', value: `${projects.completionRate}%` },
         { metric: '在途 / 全部项目', value: `${projects.open}/${projects.total}` },
@@ -283,6 +295,8 @@ export function CockpitSummary({ data }: { data: ManagementOverview }) {
     <section className="panel mb-5 flex flex-wrap items-start justify-between gap-4 px-5 py-4 max-[761px]:px-[15px] max-[761px]:py-3.5">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-meta)] text-[var(--ink-500)]">
+          <span>{scopeLabel}</span>
+          <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1">
             <CalendarDays size={12} aria-hidden="true" />
             统计范围 {formatDate(periodStart)} — {formatDate(reports.date)}

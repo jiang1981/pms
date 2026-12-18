@@ -99,6 +99,14 @@ async function apiAs(name, pathname, options = {}) {
   return request(pathname, { ...options, session });
 }
 
+/** 导出 CSV 等文本响应：带会话 Cookie，不做 JSON 解析 */
+async function textAs(name, pathname) {
+  const session = await sessionOf(name);
+  const cookie = [...session.cookies.entries()].map(([key, value]) => `${key}=${value}`).join('; ');
+  const response = await fetch(`${BASE}${pathname}`, { headers: cookie ? { cookie } : {} });
+  return { status: response.status, text: await response.text() };
+}
+
 function parseCredentialFile(file) {
   const rows = [];
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
@@ -447,3 +455,132 @@ test('S1-7：S1 落地库迁移到 S1.1——问题/日报提为直达项，旧 
       .join('|');
   assert.equal(signature(again), signature(rows), '二次启动不得再次改写菜单');
 });
+
+async function departmentByName(name) {
+  const rows = await querySql('SELECT id, name FROM departments ORDER BY id');
+  const row = rows.find((item) => item.name === name);
+  assert.ok(row, `缺少部门 ${name}`);
+  return { id: Number(row.id), name: row.name };
+}
+
+test('S1-8：departmentId 在驾驶舱 / 健康与负荷 / 人员与报表 / CSV 同口径生效', async () => {
+  const workDept = await departmentByName('工控软件室');
+  const otherDept = await departmentByName('综合管理室');
+
+  // 驾驶舱：所选部门 + includeSub=0 时 scope 精确到该部门
+  const cockpit = await apiAs('admin', `/api/team/cockpit?departmentId=${workDept.id}&includeSub=0`);
+  assert.equal(cockpit.status, 200);
+  assert.equal(cockpit.json.scope.department.id, workDept.id);
+  assert.equal(cockpit.json.scope.department.name, workDept.name);
+  assert.deepEqual(cockpit.json.scope.departmentIds, [workDept.id]);
+  assert.equal(cockpit.json.scope.includeSub, false);
+
+  // 泳道 / 经营总览 / 驾驶舱项目数同源
+  const board = await apiAs('admin', `/api/board/departments/${workDept.id}?includeSub=0`);
+  assert.equal(board.status, 200);
+  const laneTotal = board.json.lanes.reduce((sum, lane) => sum + lane.count, 0);
+  assert.equal(laneTotal, board.json.metrics.projects.total, '泳道合计应与看板指标一致');
+  assert.equal(
+    cockpit.json.management.projects.total,
+    board.json.metrics.projects.total,
+    '驾驶舱经营总览项目数应与部门看板同口径'
+  );
+
+  // 两个部门的驾驶舱项目数互补，且等于全量
+  const cockpitOther = await apiAs('admin', `/api/team/cockpit?departmentId=${otherDept.id}&includeSub=0`);
+  const cockpitAll = await apiAs('admin', '/api/team/cockpit');
+  assert.equal(
+    cockpit.json.management.projects.total + cockpitOther.json.management.projects.total,
+    cockpitAll.json.management.projects.total,
+    '按部门拆分的项目数应与全量一致'
+  );
+
+  // 健康与负荷：管理视图只返回所选部门的项目，两个部门结果不同
+  const healthWork = await apiAs('admin', `/api/management/overview?departmentId=${workDept.id}&includeSub=0`);
+  const healthOther = await apiAs('admin', `/api/management/overview?departmentId=${otherDept.id}&includeSub=0`);
+  assert.equal(healthWork.status, 200);
+  const workIds = healthWork.json.health.projects.map((row) => Number(row.projectId));
+  const otherIds = healthOther.json.health.projects.map((row) => Number(row.projectId));
+  const deptProjectIds = (await querySql(`SELECT id FROM projects WHERE departmentId = ${workDept.id}`)).map((row) =>
+    Number(row.id)
+  );
+  assert.ok(workIds.every((id) => deptProjectIds.includes(id)), '健康矩阵只能包含所选部门的项目');
+  assert.notDeepEqual(workIds, otherIds, '切换部门后健康矩阵内容必须变化');
+
+  // 资源负荷同样按部门收敛：工控软件室成员不应出现在综合管理室口径里
+  const resources = await apiAs('admin', `/api/management/resources?departmentId=${workDept.id}&includeSub=0`);
+  const resourcesOther = await apiAs('admin', `/api/management/resources?departmentId=${otherDept.id}&includeSub=0`);
+  assert.equal(resources.status, 200);
+  const workMembers = resources.json.members.map((row) => row.userName);
+  const otherMembers = resourcesOther.json.members.map((row) => row.userName);
+  assert.notDeepEqual(workMembers, otherMembers, '切换部门后资源负荷必须变化');
+
+  // 人员与报表：页头部门与应报人跟随所选部门
+  const summaryWork = await apiAs(
+    'admin',
+    `/api/daily-reports/department-summary?departmentId=${workDept.id}&includeSub=0`
+  );
+  const summaryOther = await apiAs(
+    'admin',
+    `/api/daily-reports/department-summary?departmentId=${otherDept.id}&includeSub=0`
+  );
+  assert.equal(summaryWork.status, 200);
+  assert.equal(summaryWork.json.department.id, workDept.id);
+  assert.equal(summaryWork.json.department.name, workDept.name);
+  assert.equal(summaryOther.json.department.name, otherDept.name);
+  assert.ok(
+    summaryWork.json.people.every((person) => Number(person.departmentId) === workDept.id),
+    '应报人只能是所选部门的账号'
+  );
+  const workPeople = new Set(summaryWork.json.people.map((person) => person.name));
+  assert.ok(
+    summaryOther.json.people.every((person) => !workPeople.has(person.name)),
+    '两个部门的应报人集合不应重叠'
+  );
+
+  // CSV 同 scope：指标 CSV 的项目数 = 驾驶舱项目数，日报 CSV 只含所选部门
+  const metricsCsv = await textAs(
+    'admin',
+    `/api/board/departments/${workDept.id}/export?type=metrics&includeSub=0`
+  );
+  assert.equal(metricsCsv.status, 200);
+  assert.match(
+    metricsCsv.text,
+    new RegExp(`projects\\.total,项目数,${cockpit.json.management.projects.total},`),
+    '指标 CSV 的项目数应与驾驶舱一致'
+  );
+  const dailyCsv = await textAs(
+    'admin',
+    `/api/daily-reports/export?departmentId=${workDept.id}&includeSub=0`
+  );
+  assert.equal(dailyCsv.status, 200);
+  const dataLines = dailyCsv.text.replace(/^\uFEFF/, '').split('\n').slice(1).filter(Boolean);
+  assert.ok(
+    dataLines.every((line) => line.split(',')[2] === workDept.name),
+    '部门日报 CSV 只能包含所选部门的记录'
+  );
+});
+
+test('S1-9：部门档位越权请求其他部门返回 403', async () => {
+  const workDept = await departmentByName('工控软件室');
+  const otherDept = await departmentByName('综合管理室');
+
+  // 罗川：团队管理，dataScope=department，主部门为工控软件室
+  const ownCockpit = await apiAs('罗川', `/api/team/cockpit?departmentId=${workDept.id}`);
+  assert.equal(ownCockpit.status, 200, '本部门参数应放行');
+
+  for (const pathname of [
+    `/api/team/cockpit?departmentId=${otherDept.id}`,
+    `/api/management/overview?departmentId=${otherDept.id}`,
+    `/api/management/resources?departmentId=${otherDept.id}`,
+    `/api/management/effort-mix?departmentId=${otherDept.id}`,
+    `/api/management/data-quality?departmentId=${otherDept.id}`,
+    `/api/management/changes-risks?departmentId=${otherDept.id}`,
+    `/api/daily-reports/department-summary?departmentId=${otherDept.id}`
+  ]) {
+    const response = await apiAs('罗川', pathname);
+    assert.equal(response.status, 403, `${pathname} 应拒绝越权部门`);
+    assert.equal(response.json?.code, 'DEPARTMENT_FORBIDDEN', `${pathname} 应返回 DEPARTMENT_FORBIDDEN`);
+  }
+});
+

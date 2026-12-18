@@ -53,18 +53,31 @@ export default function DepartmentReports() {
   // 只有部门周报权限时默认落到周报页签，避免先请求一个 403 的日报汇总
   const view: View =
     searchParams.get('view') === 'weekly' && canDeptWeekly ? 'weekly' : canDeptDaily ? 'daily' : 'weekly';
+  // S1.2：与项目组合/健康与负荷共用同一份 URL 部门参数，页头与内容一起跟随所选部门
+  const departmentId = Number(searchParams.get('departmentId') || 0) || undefined;
+  const includeSub = searchParams.get('includeSub') !== '0';
+  const departments = useApi(() => api.getDepartments(), []);
+  const requestedDepartmentName = departmentId
+    ? (departments.data?.departments || []).find((item) => item.id === departmentId)?.name || ''
+    : '';
 
   const summary = useApi(
-    () => (view === 'daily' ? api.getDepartmentDailySummary({ from, to }) : Promise.resolve(null)),
-    [view, from, to]
+    () =>
+      view === 'daily'
+        ? api.getDepartmentDailySummary({ from, to, departmentId, includeSub })
+        : Promise.resolve(null),
+    [view, from, to, departmentId, includeSub]
   );
   const daily = useApi(
-    () => (view === 'daily' ? api.getDailyReports({ scope: 'department' }) : Promise.resolve(null)),
-    [view]
+    () => (view === 'daily' ? api.getDailyReports({ scope: 'department', departmentId, includeSub }) : Promise.resolve(null)),
+    [view, departmentId, includeSub]
   );
   const weekly = useApi(
-    () => (view === 'weekly' ? api.getWeeklyReports({ scope: 'department', size: 100 }) : Promise.resolve(null)),
-    [view]
+    () =>
+      view === 'weekly'
+        ? api.getWeeklyReports({ scope: 'department', size: 100, departmentId })
+        : Promise.resolve(null),
+    [view, departmentId]
   );
 
   const dailyReports = useMemo(() => {
@@ -83,13 +96,14 @@ export default function DepartmentReports() {
     ].filter(Boolean)
   );
   const departmentName =
-    departmentNames.size > 1
+    requestedDepartmentName ||
+    (departmentNames.size > 1
       ? '全部部门'
       : summary.data?.department.name ||
         daily.data?.department?.name ||
         weeklyItems[0]?.department?.name ||
         // 没有数据时按数据范围兜底，避免管理员跨部门被写成「本部门」
-        (actor?.dataScope === 'all' ? '全部部门' : '本部门');
+        (actor?.dataScope === 'all' ? '全部部门' : '本部门'));
 
   const setView = (next: View) => {
     const params = new URLSearchParams(searchParams);
@@ -100,7 +114,7 @@ export default function DepartmentReports() {
   const exportDaily = async () => {
     setExporting(true);
     try {
-      await api.exportDepartmentDaily({ from, to });
+      await api.exportDepartmentDaily({ from, to, departmentId, includeSub });
       toast('部门日报已导出 CSV');
     } catch (requestError) {
       toast((requestError as Error).message, 'error');

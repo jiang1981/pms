@@ -675,6 +675,19 @@ export type RequirementStartInput = RequirementInput & RequirementFlowStartInput
 
 export type RbacMutation = RbacData & { role?: RoleView; user?: unknown };
 
+/** S1.2：经营（部门）四个页签共用的部门范围参数 */
+export type DepartmentScopeQuery = {
+  departmentId?: number | string | null;
+  includeSub?: boolean;
+};
+
+function scopeQuery(params: DepartmentScopeQuery = {}) {
+  const query = new URLSearchParams();
+  if (params.departmentId) query.set('departmentId', String(params.departmentId));
+  if (params.includeSub === false) query.set('includeSub', '0');
+  return query;
+}
+
 export const api = {
   getOverview: () => request<OverviewData>('/api/overview'),
 
@@ -1482,21 +1495,24 @@ export const api = {
   getReleaseCoverage: (id: number | string) =>
     request<CoveragePayload>(`/api/upgrade/releases/${id}/coverage`),
 
-  getDailyReports: (params: { scope?: 'mine' | 'review' | 'department'; departmentId?: number } = {}) => {
+  getDailyReports: (params: { scope?: 'mine' | 'review' | 'department'; departmentId?: number; includeSub?: boolean } = {}) => {
     const query = new URLSearchParams();
     if (params.scope) query.set('scope', params.scope);
     if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.includeSub === false) query.set('includeSub', '0');
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return request<DailyReportsPayload>(`/api/daily-reports${suffix}`);
   },
-  getDepartmentDailySummary: (params: { from: string; to: string; departmentId?: number }) => {
+  getDepartmentDailySummary: (params: { from: string; to: string; departmentId?: number; includeSub?: boolean }) => {
     const query = new URLSearchParams({ from: params.from, to: params.to });
     if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.includeSub === false) query.set('includeSub', '0');
     return request<DepartmentDailySummary>(`/api/daily-reports/department-summary?${query.toString()}`);
   },
-  exportDepartmentDaily: (params: { from: string; to: string; departmentId?: number }) => {
+  exportDepartmentDaily: (params: { from: string; to: string; departmentId?: number; includeSub?: boolean }) => {
     const query = new URLSearchParams({ from: params.from, to: params.to });
     if (params.departmentId) query.set('departmentId', String(params.departmentId));
+    if (params.includeSub === false) query.set('includeSub', '0');
     return downloadFile(`/api/daily-reports/export?${query.toString()}`, `daily-reports-${params.from}-${params.to}.csv`);
   },
   getDailyReport: (id: number | string) =>
@@ -1685,11 +1701,17 @@ export const api = {
   updateDepartment: (id: number, input: Partial<DepartmentInput>) =>
     request<TeamData>(`/api/team/departments/${id}`, json('PATCH', input)),
   deleteDepartment: (id: number) => request<TeamData>(`/api/team/departments/${id}`, json('DELETE')),
-  getTeamCockpit: () => request<TeamCockpitData>('/api/team/cockpit'),
+  getTeamCockpit: (params: DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(params).toString();
+    return request<TeamCockpitData>(`/api/team/cockpit${query ? `?${query}` : ''}`);
+  },
 
   /* ---------- 阶段三：健康度 / 管理视图 / 日报待办 ---------- */
-  getHealthOverview: (date?: string) =>
-    request<HealthOverview>(`/api/health/overview${date ? `?date=${date}` : ''}`),
+  getHealthOverview: (date?: string, scope: DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(scope);
+    if (date) query.set('date', date);
+    return request<HealthOverview>(`/api/health/overview${query.toString() ? `?${query.toString()}` : ''}`);
+  },
   getProjectHealth: (projectId: number | string, date?: string) =>
     request<{ health: ProjectHealth }>(
       `/api/projects/${projectId}/health${date ? `?date=${date}` : ''}`
@@ -1701,25 +1723,34 @@ export const api = {
       `/api/projects/${projectId}/health-note`,
       json('PUT', input)
     ),
-  getManagementOverview: (date?: string) =>
-    request<{ date: string; health: HealthOverview; dataQuality: DataQualityData; changes: ChangesRisksData }>(
-      `/api/management/overview${date ? `?date=${date}` : ''}`
-    ),
-  getResourceLoad: (params: { from?: string; to?: string } = {}) => {
-    const query = new URLSearchParams();
+  getManagementOverview: (date?: string, scope: DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(scope);
+    if (date) query.set('date', date);
+    return request<{ date: string; health: HealthOverview; dataQuality: DataQualityData; changes: ChangesRisksData }>(
+      `/api/management/overview${query.toString() ? `?${query.toString()}` : ''}`
+    );
+  },
+  getResourceLoad: (params: { from?: string; to?: string } & DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(params);
     if (params.from) query.set('from', params.from);
     if (params.to) query.set('to', params.to);
     return request<ResourceLoadData>(`/api/management/resources${query.toString() ? `?${query.toString()}` : ''}`);
   },
-  getEffortMix: (params: { from?: string; to?: string } = {}) => {
-    const query = new URLSearchParams();
+  getEffortMix: (params: { from?: string; to?: string } & DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(params);
     if (params.from) query.set('from', params.from);
     if (params.to) query.set('to', params.to);
     return request<EffortMixData>(`/api/management/effort-mix${query.toString() ? `?${query.toString()}` : ''}`);
   },
-  getDataQuality: (date?: string) =>
-    request<DataQualityData>(`/api/management/data-quality${date ? `?date=${date}` : ''}`),
-  getChangesRisks: () => request<ChangesRisksData>('/api/management/changes-risks'),
+  getDataQuality: (date?: string, scope: DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(scope);
+    if (date) query.set('date', date);
+    return request<DataQualityData>(`/api/management/data-quality${query.toString() ? `?${query.toString()}` : ''}`);
+  },
+  getChangesRisks: (scope: DepartmentScopeQuery = {}) => {
+    const query = scopeQuery(scope).toString();
+    return request<ChangesRisksData>(`/api/management/changes-risks${query ? `?${query}` : ''}`);
+  },
 
   getProjectRetrospective: (projectId: number, asOf?: string) =>
     request<{ retrospective: RetrospectiveData }>(

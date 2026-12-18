@@ -2560,7 +2560,15 @@ export interface TeamData {
 }
 
 export interface TeamCockpitData {
-  scope: { memberCount: number; teamCount: number };
+  /** S1.2：显式按部门查看时回传所选部门（departmentId/includeSub），未传沿用演员数据范围 */
+  scope: {
+    memberCount: number;
+    teamCount: number;
+    dataScope?: string;
+    departmentIds?: number[] | null;
+    department?: { id: number; name: string } | null;
+    includeSub?: boolean | null;
+  };
   management: ManagementOverview;
 }
 

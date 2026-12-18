@@ -427,49 +427,62 @@ function projectParticipantNames(projectIds) {
   return [...names];
 }
 
+/** 部门集合 → 项目 / 人员口径（S1.2：驾驶舱与团队健康共用同一份收敛结果） */
+function departmentScopeSets(departmentIds) {
+  if (!departmentIds.length) {
+    return { global: false, projectIds: new Set(), names: new Set(), departmentIds: [] };
+  }
+  const placeholders = departmentIds.map(() => '?').join(',');
+  const projectIds = new Set(
+    db
+      .prepare(`SELECT id FROM projects WHERE departmentId IN (${placeholders})`)
+      .all(...departmentIds)
+      .map((row) => Number(row.id))
+  );
+  const names = new Set(
+    db
+      .prepare(
+        `SELECT DISTINCT u.name AS name
+         FROM teamMembers m
+         JOIN systemUsers u ON u.id = m.userId
+         JOIN teams t ON t.id = m.teamId
+         WHERE t.departmentId IN (${placeholders}) AND COALESCE(u.isService, 0) = 0`
+      )
+      .all(...departmentIds)
+      .map((row) => row.name)
+  );
+  // 部门内项目的负责人/成员/任务承担人也进入人员口径，避免「项目在、人员不在」
+  for (const name of projectParticipantNames(projectIds)) names.add(name);
+  return { global: false, projectIds, names, departmentIds };
+}
+
 /**
- * 管理视图（团队驾驶舱 / 团队健康）统一收敛口径（S0-3 / S0-4）：
+ * 管理视图（团队驾驶舱 / 团队健康）统一收敛口径（S0-3 / S0-4 / S1.2）：
  * - all：global=true，不过滤；
  * - department / departmentAndSub：本部门（及下级）的项目与本部门团队成员，并补上项目参与人；
  * - project / self：我可见的项目及其参与人。
+ * 传入 departmentId 时强制按该部门收敛（调用方已用 assertDepartmentAllowed 校验越权）：
+ * 只有 all / departmentAndSub 允许 includeSub 扩展到下级部门，department 档位仍限本部门。
  * 返回的 Set 由各聚合共用，保证同一页面的人员、项目、Issue、日报口径一致。
  */
-export function managementScope(req) {
+export function managementScope(req, { departmentId = null, includeSub = true } = {}) {
+  const requested = Number(departmentId);
+  if (Number.isInteger(requested) && requested > 0) {
+    const scope = dataScopeOf(req);
+    const allowSub = scope === 'all' || scope === 'departmentAndSub';
+    const departmentIds = (includeSub && allowSub ? departmentSubtree(requested) : [{ id: requested }]).map(
+      (row) => Number(row.id)
+    );
+    return departmentScopeSets(departmentIds);
+  }
   const scope = dataScopeOf(req);
   if (scope === 'all') return { global: true, projectIds: null, names: null, departmentIds: null };
   if (scope === 'department' || scope === 'departmentAndSub') {
     const mine = departmentIdOf(req.actorName, req.user?.departmentId ?? null);
-    const departmentIds =
-      mine === null
-        ? []
-        : (scope === 'departmentAndSub' ? departmentSubtree(mine) : [{ id: mine }]).map((row) =>
-            Number(row.id)
-          );
-    if (!departmentIds.length) {
-      return { global: false, projectIds: new Set(), names: new Set(), departmentIds: [] };
-    }
-    const placeholders = departmentIds.map(() => '?').join(',');
-    const projectIds = new Set(
-      db
-        .prepare(`SELECT id FROM projects WHERE departmentId IN (${placeholders})`)
-        .all(...departmentIds)
-        .map((row) => Number(row.id))
+    if (mine === null) return departmentScopeSets([]);
+    return departmentScopeSets(
+      (scope === 'departmentAndSub' ? departmentSubtree(mine) : [{ id: mine }]).map((row) => Number(row.id))
     );
-    const names = new Set(
-      db
-        .prepare(
-          `SELECT DISTINCT u.name AS name
-           FROM teamMembers m
-           JOIN systemUsers u ON u.id = m.userId
-           JOIN teams t ON t.id = m.teamId
-           WHERE t.departmentId IN (${placeholders}) AND COALESCE(u.isService, 0) = 0`
-        )
-        .all(...departmentIds)
-        .map((row) => row.name)
-    );
-    // 部门内项目的负责人/成员/任务承担人也进入人员口径，避免「项目在、人员不在」
-    for (const name of projectParticipantNames(projectIds)) names.add(name);
-    return { global: false, projectIds, names, departmentIds };
   }
   const projectIds = new Set(
     relatedProjectMap(req.actorName, scope, req.user?.departmentId ?? null).keys()

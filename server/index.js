@@ -1167,9 +1167,26 @@ function assertTeamReader(req) {
   throw httpError(403, `角色「${req.actor.roleLabel}」没有「查看经营驾驶舱」权限`);
 }
 
-/** S0-3/S0-4：团队健康与管理视图统一按 dataScope/部门收敛（all 档位不过滤） */
+/** includeSub 查询参数：默认含下级部门，0/false/no 关闭 */
+function includeSubParam(req) {
+  const raw = req.query?.includeSub;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return true;
+  return !/^(0|false|no)$/i.test(String(raw).trim());
+}
+
+/**
+ * S1.2：请求里的部门覆盖。越权（department/departmentAndSub 请求其他部门）由
+ * assertDepartmentAllowed 统一抛 403 DEPARTMENT_FORBIDDEN；未传时返回 null 沿用演员范围。
+ */
+function requestedDepartment(req) {
+  const departmentId = assertDepartmentAllowed(req, req.query?.departmentId);
+  if (departmentId === null) return null;
+  return { departmentId, includeSub: includeSubParam(req) };
+}
+
+/** S0-3/S0-4/S1.2：团队健康与管理视图统一按 dataScope/部门收敛，显式部门参数优先 */
 function managementViewScope(req) {
-  const scope = managementScope(req);
+  const scope = managementScope(req, requestedDepartment(req) || {});
   return {
     projectIds: scope.projectIds,
     names: scope.names ? [...scope.names] : null
@@ -10124,7 +10141,11 @@ app.get(
       const departmentId =
         assertDepartmentAllowed(req, req.query.departmentId) ??
         (req.user?.departmentId ?? null);
-      const departmentIds = departmentId ? visibleDepartmentIds(req.actor, req, departmentId) : [];
+      const departmentIds = departmentId
+        ? includeSubParam(req)
+          ? visibleDepartmentIds(req.actor, req, departmentId)
+          : [Number(departmentId)]
+        : [];
       reports = reports.filter(
         (report) =>
           report.author === req.actorName ||
@@ -10191,7 +10212,11 @@ app.get(
     const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
     const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
     requireDateRange(from, to);
-    res.json(departmentDailySummary({ departmentId, from, to, departmentIds: visibleDepartmentIds(req.actor, req, departmentId) }));
+    // S1.2：includeSub=0 只统计所选部门本身，否则按 dataScope 展开下级
+    const departmentIds = includeSubParam(req)
+      ? visibleDepartmentIds(req.actor, req, departmentId)
+      : [Number(departmentId)];
+    res.json(departmentDailySummary({ departmentId, from, to, departmentIds }));
   })
 );
 
@@ -10213,11 +10238,14 @@ app.get(
     const to = parseDateInput(req.query.to, '结束日期') || toDateStr();
     const from = parseDateInput(req.query.from, '开始日期') || offsetDate(-13);
     requireDateRange(from, to);
+    const departmentIds = includeSubParam(req)
+      ? visibleDepartmentIds(req.actor, req, departmentId)
+      : [Number(departmentId)];
     const csv = departmentDailyCsv({
       departmentId,
       from,
       to,
-      departmentIds: visibleDepartmentIds(req.actor, req, departmentId)
+      departmentIds
     });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="daily-reports-${from}-${to}.csv"`);
@@ -11472,7 +11500,12 @@ app.get(
     const weekEnd = endOfWeek();
     const today = toDateStr();
     // S0-3：成员、项目与团队数统一按 dataScope/部门收敛，页面内各指标共用同一集合
-    const scopeView = managementScope(req);
+    // S1.2：显式 departmentId 覆盖演员范围（越权已由 assertDepartmentAllowed 拦截）
+    const requested = requestedDepartment(req);
+    const scopeView = managementScope(req, requested || {});
+    const scopeDepartment = requested
+      ? { id: requested.departmentId, name: departmentNameOf(requested.departmentId) || '' }
+      : null;
     const memberNames = scopeView.names ?? new Set(teamMemberNames());
     const isMember = (name) => Boolean(name) && memberNames.has(name);
     const inScopeProject = (projectId) =>
@@ -11522,7 +11555,10 @@ app.get(
         memberCount: memberNames.size,
         teamCount,
         dataScope: dataScopeOf(req),
-        departmentIds
+        departmentIds,
+        // S1.2：显式按部门查看时回传部门名，供页头与 CSV 口径行使用
+        department: scopeDepartment,
+        includeSub: requested ? requested.includeSub : null
       },
       management: managementOverview({
         requirements,
