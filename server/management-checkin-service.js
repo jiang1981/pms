@@ -332,12 +332,6 @@ function assertDepartmentManager(req, project) {
   }
 }
 
-export function assertProjectInDepartment(project, departmentIds) {
-  if (!project.departmentId || !departmentIds.includes(Number(project.departmentId))) {
-    throw httpError(404, '项目不在当前部门范围', { code: 'PROJECT_NOT_FOUND' });
-  }
-}
-
 export function createManagementCheckin(req, body = {}) {
   return inTransaction(() => createManagementCheckinLocked(req, body));
 }

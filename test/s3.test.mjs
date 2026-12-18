@@ -1181,3 +1181,80 @@ test('S3.5-3：重提支持 Idempotency-Key，重放不产生第二个审批实�
   }
 });
 
+test('S3.5-4：立项审批实例对项目成员可见，非成员仍 404', async () => {
+  const stamp = Date.now();
+  const now = new Date().toISOString();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+  try {
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: {
+      name: `S3.5实例可见-${stamp}`,
+      owner: '罗川'
+    }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+  const instanceId = Number(created.json.initiationApproval?.id);
+  assert.ok(instanceId, '启用立项流时应自动产生审批实例');
+  const reviewerRows = await querySql(
+    `SELECT DISTINCT r.userName AS name FROM approvalNodeReviewers r
+       JOIN approvalNodes n ON n.id = r.nodeId WHERE n.instanceId = ${instanceId}`
+  );
+  const reviewers = reviewerRows.map((row) => row.name);
+  const [developer] = await querySql(
+    `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'developer' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+        AND u.name NOT IN (${reviewers.length ? reviewers.map((name) => `'${name}'`).join(',') : "''"})
+      ORDER BY u.id LIMIT 1`
+  );
+  const [outsider] = await querySql(
+    `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'developer' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+        AND u.id <> ${developer.id}
+        AND u.name NOT IN (${reviewers.length ? reviewers.map((name) => `'${name}'`).join(',') : "''"})
+      ORDER BY u.id DESC LIMIT 1`
+  );
+  assert.ok(developer && outsider, '缺少用于可见性校验的开发者账号');
+  await execSql(
+    `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+     VALUES (${projectId}, ${developer.id}, '${developer.name}', 'member', 'admin', '${now}', '${now}')`
+  );
+  const memberView = await withUser(developer.name, () => api(`/api/approvals/${instanceId}`));
+  assert.equal(memberView.status, 200, JSON.stringify(memberView.json));
+  const outsiderView = await withUser(outsider.name, () => api(`/api/approvals/${instanceId}`));
+  assert.equal(outsiderView.status, 404, JSON.stringify(outsiderView.json));
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.5-5：UI 口径回归——重提按钮限规划中、无项目发布单文案、审阅操作按决策权显示', () => {
+  const detail = read('src/pages/ProjectDetail.tsx');
+  assert.match(
+    detail,
+    /initiation\.status !== 'running' && isProjectOwner && project\.status === 'planning'/,
+    '项目启动后不应再显示「重新提交立项审批」'
+  );
+  const release = read('src/pages/UpgradeReleaseDetail.tsx');
+  assert.match(release, /平台通用软件（无项目）/, '无项目发布单必须明确标注平台通用软件');
+  assert.equal(release.includes('未关联项目\''), false, '不再使用含糊的「未关联项目」');
+  const review = read('src/pages/DailyReview.tsx');
+  assert.match(review, /projectOwner === actor\.name \|\| can\('project:task'\)/, '审阅按钮按决策权显示');
+  assert.doesNotMatch(
+    review,
+    /projectOwner === actor\.name \|\| can\('daily:viewAll'\)/,
+    '不能用查看权限决定审阅操作'
+  );
+});
+
+test('S3.5-6：删除未被引用的 assertProjectInDepartment 死代码', () => {
+  const checkin = read('server/management-checkin-service.js');
+  assert.equal(checkin.includes('assertProjectInDepartment'), false);
+});

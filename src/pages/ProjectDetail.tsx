@@ -2978,7 +2978,7 @@ export default function ProjectDetail() {
               {initiation.reason ? `：${initiation.reason}` : ''}；可重新提交。
             </span>
           )}
-          {initiation.status !== 'running' && isProjectOwner ? (
+          {initiation.status !== 'running' && isProjectOwner && project.status === 'planning' ? (
             <button
               type="button"
               className="btn btn-primary btn-sm ml-auto"

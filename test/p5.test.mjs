@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toDateStr } from '../server/date.js';
-import { p5Flag } from '../server/p5-flags.js';
+import { p5Flag, p5GateMode } from '../server/p5-flags.js';
 import {
   assertArtifactFileName,
   sanitizeFileName,
@@ -329,6 +329,48 @@ test('P5-U3：开关环境变量优先且 artifact/artifacts 兼容', () => {
   else process.env.PMS_P5_ARTIFACT = before;
   delete process.env.PMS_P5_ARTIFACTS;
   assert.equal(p5Flag('release'), true);
+});
+
+test('P5-U3b：门禁模式缺省为 override（仅告警），严格模式必须显式配置', () => {
+  const before = process.env.PMS_P5_GATE;
+  delete process.env.PMS_P5_GATE;
+  assert.equal(p5GateMode(), 'override', '未配置 PMS_P5_GATE 时默认应为告警模式');
+  process.env.PMS_P5_GATE = 'strict';
+  assert.equal(p5GateMode(), 'strict');
+  process.env.PMS_P5_GATE = 'bogus';
+  assert.equal(p5GateMode(), 'override', '未知取值回落告警模式，不能意外变成严格');
+  if (before === undefined) delete process.env.PMS_P5_GATE;
+  else process.env.PMS_P5_GATE = before;
+});
+
+test('P5-G1：旧库放宽 upgradeRequireProject 默认值写系统审计', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pms-p5-g1-'));
+  const script = `
+    const { db } = await import('./server/db.js');
+    const { relaxProjectGateDefault } = await import('./server/p5-migration.js');
+    db.prepare("UPDATE appConfig SET value = '1' WHERE key = 'upgradeRequireProject'").run();
+    db.prepare("DELETE FROM schemaMeta WHERE key = 'p5.gate.projectDefault'").run();
+    relaxProjectGateDefault();
+    const value = db.prepare("SELECT value FROM appConfig WHERE key = 'upgradeRequireProject'").get().value;
+    const audit = db.prepare("SELECT action, beforeJson, afterJson FROM systemAuditLogs WHERE action = 'config.p5.gate.project_default.relax' ORDER BY id DESC LIMIT 1").get();
+    console.log('RESULT:' + JSON.stringify({ value, audit: audit || null }));
+  `;
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: ROOT,
+    env: { ...process.env, PMS_DATA_DIR: dir },
+    encoding: 'utf8'
+  });
+  const line = output
+    .split('\n')
+    .reverse()
+    .find((item) => item.startsWith('RESULT:'));
+  assert.ok(line, `子进程没有输出结果：${output}`);
+  const result = JSON.parse(line.slice('RESULT:'.length));
+  assert.equal(result.value, '0', '旧默认 1 应一次性放宽为 0');
+  assert.ok(result.audit, '放宽默认值必须写系统审计');
+  assert.equal(JSON.parse(result.audit.beforeJson).upgradeRequireProject, '1');
+  assert.equal(JSON.parse(result.audit.afterJson).upgradeRequireProject, '0');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 /* ------------------------------ 准备 ------------------------------ */
@@ -1277,8 +1319,83 @@ test('P5-R6b：回滚门禁参与决策——不可覆盖错误拦截，可覆�
   await loginAs('admin', adminPassword);
 });
 
-/* ------------------------------ P5b 设备与灰度 ------------------------------ */
+test('P5-R6c：回滚旁路不覆盖版本未评审、签名缺失、软件停用等不可覆盖错误', async () => {
+  const pointer = await querySql(
+    `SELECT releaseId FROM upgradeChannelVersions
+     WHERE softwareId = ${ids.softwareId} AND channel = 'stable' AND platform = 'windows-x64' AND status = 'active'`
+  );
+  const sourceId = Number(pointer[0]?.releaseId);
+  assert.ok(sourceId, 'stable 通道应有 active 发布作为回滚来源');
+  const [target] = await querySql(
+    `SELECT id, versionId, artifactId FROM upgradeReleases WHERE id = ${ids.release1}`
+  );
+  assert.ok(target, '缺少回滚目标发布单');
+  const [versionRow] = await querySql(
+    `SELECT id, status FROM softwareVersions WHERE id = ${target.versionId}`
+  );
+  const [artifactRow] = await querySql(
+    `SELECT id, signature FROM softwareArtifacts WHERE id = ${target.artifactId}`
+  );
+  const [softwareRow] = await querySql(
+    `SELECT id, status FROM controlSoftware WHERE id = ${ids.softwareId}`
+  );
+  const sqlValue = (value) =>
+    value === null || value === undefined ? 'NULL' : `'${String(value).replace(/'/g, "''")}'`;
+  const rollback = () =>
+    api(`/api/upgrade/releases/${sourceId}/rollback`, {
+      method: 'POST',
+      body: { targetReleaseId: ids.release1, reason: '不可覆盖错误仍尝试旁路回滚' }
+    });
+  try {
+    // 1. 版本未评审：VERSION_NOT_APPROVED 属 fatal，不能被默认告警或 override 权限带走
+    await execSql(`UPDATE softwareVersions SET status = 'reviewing' WHERE id = ${versionRow.id}`);
+    const versionBlocked = await rollback();
+    assert.equal(versionBlocked.status, 409, JSON.stringify(versionBlocked.json));
+    assert.equal(versionBlocked.json.code, 'GATE_BLOCKED');
+    const versionCodes =
+      versionBlocked.json.details?.details?.errors || versionBlocked.json.details?.errors || [];
+    assert.ok(
+      versionCodes.includes('VERSION_NOT_APPROVED'),
+      `应指出版本错误：${JSON.stringify(versionBlocked.json)}`
+    );
+    await execSql(
+      `UPDATE softwareVersions SET status = ${sqlValue(versionRow.status)} WHERE id = ${versionRow.id}`
+    );
 
+    // 2. 签名缺失：stable 通道要求签名，回滚入口本身即拦截
+    await execSql(`UPDATE softwareArtifacts SET signature = '' WHERE id = ${artifactRow.id}`);
+    const signatureBlocked = await rollback();
+    assert.equal(signatureBlocked.status, 409, JSON.stringify(signatureBlocked.json));
+    assert.equal(signatureBlocked.json.code, 'ARTIFACT_SIGNATURE_REQUIRED');
+    await execSql(
+      `UPDATE softwareArtifacts SET signature = ${sqlValue(artifactRow.signature)} WHERE id = ${artifactRow.id}`
+    );
+
+    // 3. 软件停用：SOFTWARE_RETIRED 同样不可覆盖
+    await execSql(`UPDATE controlSoftware SET status = 'retired' WHERE id = ${softwareRow.id}`);
+    const retiredBlocked = await rollback();
+    assert.equal(retiredBlocked.status, 409, JSON.stringify(retiredBlocked.json));
+    assert.equal(retiredBlocked.json.code, 'GATE_BLOCKED');
+    const retiredCodes =
+      retiredBlocked.json.details?.details?.errors || retiredBlocked.json.details?.errors || [];
+    assert.ok(
+      retiredCodes.includes('SOFTWARE_RETIRED'),
+      `应指出软件停用：${JSON.stringify(retiredBlocked.json)}`
+    );
+  } finally {
+    await execSql(
+      `UPDATE softwareVersions SET status = ${sqlValue(versionRow.status)} WHERE id = ${versionRow.id}`
+    );
+    await execSql(
+      `UPDATE softwareArtifacts SET signature = ${sqlValue(artifactRow.signature)} WHERE id = ${artifactRow.id}`
+    );
+    await execSql(
+      `UPDATE controlSoftware SET status = ${sqlValue(softwareRow.status)} WHERE id = ${softwareRow.id}`
+    );
+  }
+});
+
+/* ------------------------------ P5b 设备与灰度 ------------------------------ */
 test('P5b-D1：设备注册、一次性 enroll、令牌哈希/轮换/吊销', async () => {
   // R6 回滚后 stable 通道的 active 指针指向新的回滚发布；P5b 设备流程以该发布为当前灰度对象
   const pointer = await querySql(

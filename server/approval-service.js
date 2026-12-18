@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { safeJson } from './domain.js';
+import { assigneesOf, safeJson } from './domain.js';
 import { sha256 } from './password.js';
 import { httpError, text } from './validate.js';
 import { auditWrite, contextOf, emitActivity } from './audit-write.js';
@@ -1376,6 +1376,24 @@ function canViewInstance(actor, row) {
   // 代理期内的被委托人继承委托人的实例可见性（I10）
   if (reviewers.some((name) => isActiveDelegateOf(actor.name, name, row.flowKey))) return true;
   if (isDepartmentManagerOf(actor, row.departmentId)) return true;
+  // S3.5/G5：有项目归属的实例（立项审批等）对项目负责人、项目成员与任务承担人可见，
+  // 不只依赖适配器里的申请人字段；成员需要能看到节点与进度。
+  const instanceProjectId = Number(row.projectId);
+  if (Number.isInteger(instanceProjectId) && instanceProjectId > 0) {
+    const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(instanceProjectId);
+    if (project?.owner === actor.name) return true;
+    if (
+      db
+        .prepare('SELECT 1 FROM projectMembers WHERE projectId = ? AND userName = ?')
+        .get(instanceProjectId, actor.name)
+    ) {
+      return true;
+    }
+    const tasks = db
+      .prepare('SELECT assignee, assignees FROM tasks WHERE projectId = ?')
+      .all(instanceProjectId);
+    if (tasks.some((task) => assigneesOf(task).includes(actor.name))) return true;
+  }
   const adapter = adapterOf(row.bizType);
   if (!adapter) return false;
   try {

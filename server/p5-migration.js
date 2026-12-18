@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { db } from './db.js';
 import { artifactsRoot, artifactsTmpDir } from './p5-paths.js';
+import { auditWrite } from './audit-write.js';
 
 /**
  * P5a/P5b 迁移（契约 pms-p5-contract §10.1/§10.2）：
@@ -401,15 +402,43 @@ function ensureDirectories() {
  * 无法通过 PUT /api/config 修改，因此库里的 '1' 只可能来自旧迁移。
  * 本次升级一次性放宽为 '0'（契约 §7 规则 4 默认仅告警），此后管理员显式设置的值不再被覆盖。
  */
-function relaxProjectGateDefault() {
+export function relaxProjectGateDefault() {
   const marker = db
     .prepare("SELECT value FROM schemaMeta WHERE key = 'p5.gate.projectDefault'")
     .get();
   if (marker) return;
-  db.prepare(
-    "UPDATE appConfig SET value = '0', updatedAt = ? WHERE key = 'upgradeRequireProject' AND value = '1'"
-  ).run(nowIso());
+  const before = db
+    .prepare("SELECT value FROM appConfig WHERE key = 'upgradeRequireProject'")
+    .get()?.value;
+  const changed = db
+    .prepare(
+      "UPDATE appConfig SET value = '0', updatedAt = ? WHERE key = 'upgradeRequireProject' AND value = '1'"
+    )
+    .run(nowIso());
+  // S3.5/G1：一次性放宽必须留审计（系统身份，记录旧值→契约默认值），
+  // 否则运维无法解释“为什么门禁从严格变成仅告警”。
+  if (Number(changed.changes) > 0 && auditTableReady()) {
+    auditWrite({
+      actor: 'system',
+      actorType: 'system',
+      action: 'config.p5.gate.project_default.relax',
+      entityType: 'config',
+      entityId: 'upgradeRequireProject',
+      target: 'upgradeRequireProject',
+      detail: 'P5 门禁默认值按契约 §7 规则 4 放宽：旧默认 1（严格）→ 0（仅告警）',
+      before: { upgradeRequireProject: before ?? '1' },
+      after: { upgradeRequireProject: '0' }
+    });
+  }
   setSchemaValue('p5.gate.projectDefault', 'relaxed');
+}
+
+function auditTableReady() {
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'systemAuditLogs' LIMIT 1")
+      .get()
+  );
 }
 
 export function runP5Migrations() {

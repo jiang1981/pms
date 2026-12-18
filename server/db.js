@@ -3296,6 +3296,26 @@ export function migrateTeamMemberDepartment() {
     )
     .all();
   const deleteMember = db.prepare('DELETE FROM teamMembers WHERE id = ?');
+  if (mismatches.length) {
+    // S3.5/4.3：清理前先落一份只读体检报告，便于运维核对“谁被移出了哪个团队”，
+    // 迁移本身仍以 systemUsers.departmentId 为唯一真相源。
+    const lines = [
+      '# 团队成员与主部门不一致报告（只读）',
+      `生成时间：${now}`,
+      `处理口径：保留 systemUsers.departmentId（主部门），移除下列团队成员关系`,
+      ''
+    ];
+    for (const row of mismatches) {
+      lines.push(
+        `- ${row.userName}（主部门 #${row.userDepartmentId}）不在团队「${row.teamName}」（部门 #${row.teamDepartmentId}），已移除成员关系`
+      );
+    }
+    try {
+      fs.writeFileSync(path.join(dataDir, 'org-team-department-report.txt'), `${lines.join('\n')}\n`);
+    } catch (error) {
+      console.warn('[org] 写入团队成员部门一致性报告失败：', error?.message || error);
+    }
+  }
   for (const row of mismatches) deleteMember.run(row.memberId);
   const fills = db
     .prepare(

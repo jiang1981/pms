@@ -331,7 +331,7 @@ export default function UpgradeReleaseDetail() {
                       {release.projectCode} · {release.projectName}
                     </Link>
                   ) : (
-                    '未关联项目'
+                    '平台通用软件（无项目）'
                   )}
                 </dd>
                 <dt>最低基线</dt>

@@ -4312,14 +4312,8 @@ app.post(
     if (project.status !== 'planning') {
       throw httpError(409, '只有规划中的项目可以提交立项审批', { code: 'PROJECT_STATUS_CONFLICT' });
     }
-    const running = db
-      .prepare(
-        "SELECT id FROM approvalInstances WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ? AND status = 'running'"
-      )
-      .get(project.id);
-    if (running) {
-      throw httpError(409, '立项审批已在进行中', { code: 'APPROVAL_ALREADY_RUNNING' });
-    }
+    // S3.5/G3：不再在路由层拦截 running——createInstance 会先按幂等键重放同一实例，
+    // 不同幂等键才抛 APPROVAL_ALREADY_RUNNING，这样请求级重试不会重复插单。
     for (const step of flow.steps) {
       if (step.nodeType === 'notify') continue;
       const candidates = resolveCandidates(step, {
@@ -4336,6 +4330,9 @@ app.post(
         });
       }
     }
+    // S3.5/G3：客户端可传 Idempotency-Key（头或 body.idempotencyKey）实现请求级幂等；
+    // 未传时保留按次数生成，兼容旧调用，并靠 running 检查避免重复插单。
+    const requestKey = text(req.get('Idempotency-Key') || req.body?.idempotencyKey).slice(0, 80);
     const attempt =
       Number(
         db
@@ -4352,7 +4349,9 @@ app.post(
         projectId: project.id,
         departmentId: project.departmentId,
         title: `${project.code} ${project.name} · 立项（重新提交）`,
-        idempotencyKey: `project-initiation:${project.id}:${attempt}`,
+        idempotencyKey: requestKey
+          ? `project-initiation:${project.id}:req:${requestKey}`
+          : `project-initiation:${project.id}:${attempt}`,
         nodes: flow.steps.map((step) => ({ stepKey: step.stepKey })),
         meta: { requirementId: project.requirementId }
       },
