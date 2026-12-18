@@ -1,0 +1,514 @@
+import fs from 'node:fs';
+
+/**
+ * S1.1 真实浏览器走查（Chrome CDP）。
+ * 前置：S1.1 服务已在 3323 启动（PMS_DATA_DIR=s11-runtime/data-s10）。
+ * 覆盖：侧栏新根序/直达项、项目组合页驾驶舱能力、四页签上下文、旧路由带参重定向、审批徽标与二级入口、无 team:view 不取驾驶舱。
+ */
+const BASE = 'http://127.0.0.1:3323';
+const DATA = '/workspace/pms-28ibeemc/s11-runtime/data-s10';
+const OUT = '/workspace/pms-28ibeemc/s11-runtime';
+const SHOTS = `${OUT}/s11-shots`;
+fs.mkdirSync(SHOTS, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+const rec = (id, area, title, expected, actual, status, note = '') => {
+  results.push({ id, area, title, expected, actual, status, note });
+  console.log(`${status.padEnd(5)} ${id} ${actual}${note ? ' | ' + note : ''}`);
+};
+const check = (id, area, title, expected, actual, ok, note = '') => rec(id, area, title, expected, actual, ok ? 'PASS' : 'FAIL', note);
+
+/* ---------- HTTP 登录（拿 cookie 注入 CDP） ---------- */
+const PWD_FILE = `${OUT}/passwords.json`;
+let PWD = {};
+try { PWD = JSON.parse(fs.readFileSync(PWD_FILE, 'utf8')); } catch { PWD = {}; }
+const savePwd = () => fs.writeFileSync(PWD_FILE, JSON.stringify(PWD, null, 2));
+const CREDS = new Map();
+for (const line of fs.readFileSync(`${DATA}/initial-credentials.csv`, 'utf8').split(/\r?\n/)) {
+  const m = line.match(/^"([^"]+)","([^"]+)","([^"]+)"$/);
+  if (m) CREDS.set(m[1], { username: m[2], password: m[3] });
+}
+const adminTxt = fs.readFileSync(`${DATA}/initial-credentials-admin.txt`, 'utf8');
+CREDS.set('admin', { username: /账号[：:]\s*(\S+)/.exec(adminTxt)[1], password: /初始密码[：:]\s*(\S+)/.exec(adminTxt)[1] });
+
+class S {
+  constructor() { this.c = new Map(); this.csrf = ''; }
+  async req(method, pathname, body) {
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (this.c.size) headers.cookie = [...this.c].map(([k, v]) => `${k}=${v}`).join('; ');
+    if (this.csrf && method !== 'GET') headers['x-pms-csrf'] = this.csrf;
+    const r = await fetch(BASE + pathname, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    for (const raw of r.headers.getSetCookie()) {
+      const [pair] = raw.split(';');
+      const i = pair.indexOf('=');
+      if (i > 0) this.c.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+    const csrfCookie = this.c.get('pms_csrf');
+    if (csrfCookie) this.csrf = csrfCookie;
+    let json = null;
+    try { json = await r.json(); } catch {}
+    return { status: r.status, json };
+  }
+}
+async function login(name, credOverride) {
+  const cred = credOverride || CREDS.get(name);
+  const candidates = [...new Set([PWD[name], cred.password, `${cred.password}z`, `${cred.password}zz`].filter(Boolean))];
+  const s = new S();
+  let r = null;
+  let pwd = candidates[0];
+  for (const candidate of candidates) {
+    r = await s.req('POST', '/api/auth/login', { username: cred.username, password: candidate });
+    if (r.status === 200) { pwd = candidate; break; }
+    if (r.status === 429) throw new Error(`登录限流 ${name}`);
+  }
+  if (!r || r.status !== 200) throw new Error(`登录失败 ${name}: ${r?.status} ${JSON.stringify(r?.json)}`);
+  s.login = r.json;
+  if (r.json?.user?.mustChangePassword) {
+    const next = `${pwd}z`;
+    const ch = await s.req('POST', '/api/auth/change-password', { currentPassword: pwd, newPassword: next });
+    if (ch.status !== 200) throw new Error(`改密失败 ${name}`);
+    pwd = next;
+  }
+  PWD[name] = pwd;
+  savePwd();
+  return { session: s, cookies: new Map(s.c) };
+}
+
+const adminLogin = await login('admin');
+const luoLogin = await login('罗川');
+const shenLogin = await login('沈悦');
+const zhouLogin = await login('周扬');
+
+/* ---------- 造一个「有 board:view、无 team:view」的部门账号 ---------- */
+const stamp = String(Date.now()).slice(-6);
+const roleRes = await adminLogin.session.req('POST', '/api/system/roles', {
+  key: `s11-board-only-${stamp}`,
+  label: `S11仅看板${stamp}`,
+  dataScope: 'department',
+  permissions: ['board:view', 'workbench:view']
+});
+const roleId = roleRes.json?.role?.id;
+const userName = `S11仅看板${stamp}`;
+const userRes = roleId
+  ? await adminLogin.session.req('POST', '/api/system/users', { name: userName, roleId, departmentId: 1 })
+  : { status: 0, json: {} };
+let boardOnlyLogin = null;
+if (userRes.status === 201 && userRes.json?.user?.username && userRes.json?.initialPassword) {
+  boardOnlyLogin = await login(userName, { username: userRes.json.user.username, password: userRes.json.initialPassword });
+  fs.writeFileSync(`${OUT}/board-only-account.json`, JSON.stringify({ name: userName, username: userRes.json.user.username, roleKey: roleRes.json?.role?.key }, null, 2));
+}
+
+/* ---------- 期望值：看板接口 ---------- */
+const board0 = await luoLogin.session.req('GET', '/api/board/departments/1?includeSub=0');
+const board1 = await luoLogin.session.req('GET', '/api/board/departments/1?includeSub=1');
+const expect = {
+  projects0: Number(board0.json?.metrics?.projects?.total || 0),
+  projects1: Number(board1.json?.metrics?.projects?.total || 0),
+  risk: Number(board1.json?.metrics?.risk?.red || 0) + Number(board1.json?.metrics?.risk?.yellow || 0),
+  issues: Number(board1.json?.metrics?.issues?.active ?? board1.json?.metrics?.issues?.open ?? 0)
+};
+const tempRes = await luoLogin.session.req('GET', '/api/temp-tasks?status=pending');
+const baseRes = await luoLogin.session.req('GET', '/api/baseline-changes?status=pending');
+const luoName = luoLogin.session.login?.user?.name || '罗川';
+const badgeExpected = (tempRes.json?.tempTasks || []).length + (baseRes.json?.changes || []).filter((row) => row.applicant !== luoName).length;
+
+/* ---------- CDP ---------- */
+const version = await (await fetch('http://127.0.0.1:9222/json/version')).json();
+class CDP {
+  constructor(url) { this.ws = new WebSocket(url); this.id = 0; this.cb = new Map(); this.handlers = new Map(); }
+  async open() {
+    await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; });
+    this.ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id) {
+        const p = this.cb.get(msg.id);
+        if (p) { this.cb.delete(msg.id); msg.error ? p.reject(new Error(JSON.stringify(msg.error))) : p.resolve(msg.result); }
+      } else {
+        for (const fn of this.handlers.get(msg.method) || []) fn(msg.params, msg.sessionId);
+      }
+    };
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    return new Promise((res, rej) => { this.cb.set(id, { resolve: res, reject: rej }); this.ws.send(JSON.stringify({ id, method, params, sessionId })); });
+  }
+  on(method, fn) { if (!this.handlers.has(method)) this.handlers.set(method, []); this.handlers.get(method).push(fn); }
+}
+const client = new CDP(version.webSocketDebuggerUrl);
+await client.open();
+const { targetId } = await client.send('Target.createTarget', { url: 'about:blank' });
+const { sessionId } = await client.send('Target.attachToTarget', { targetId, flatten: true });
+await client.send('Page.enable', {}, sessionId);
+await client.send('Runtime.enable', {}, sessionId);
+await client.send('Log.enable', {}, sessionId);
+await client.send('Network.enable', {}, sessionId);
+let consoleBuf = [];
+let requestBuf = [];
+client.on('Runtime.consoleAPICalled', (p) => consoleBuf.push({ type: p.type, text: (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ') }));
+client.on('Runtime.exceptionThrown', (p) => consoleBuf.push({ type: 'exception', text: p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || '' }));
+client.on('Log.entryAdded', (p) => consoleBuf.push({ type: 'log', level: p.entry?.level, text: p.entry?.text || '' }));
+client.on('Network.requestWillBeSent', (p) => requestBuf.push(p.request?.url || ''));
+
+const evalJs = async (expression) => {
+  const r = await client.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || 'evaluate failed');
+  return r.result.value;
+};
+const bodyText = () => evalJs('document.body ? document.body.innerText : ""');
+const pathname = () => evalJs('location.pathname');
+const search = () => evalJs('location.search');
+const waitText = async (text, ms = 15000) => {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    const t = await bodyText().catch(() => '');
+    if (t.includes(text)) return true;
+    await sleep(250);
+  }
+  return false;
+};
+const waitPath = async (target, ms = 10000) => {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    const p = await pathname().catch(() => '');
+    if (p === target) return true;
+    await sleep(200);
+  }
+  return false;
+};
+const useCookies = async (cookies) => {
+  await client.send('Network.clearBrowserCookies', {}, sessionId);
+  for (const [name, value] of cookies) await client.send('Network.setCookie', { name, value, url: BASE, path: '/' }, sessionId);
+};
+const go = async (path) => {
+  consoleBuf = [];
+  requestBuf = [];
+  await client.send('Page.navigate', { url: BASE + path }, sessionId);
+  await sleep(1000);
+  await sleep(900);
+};
+const shot = async (name) => {
+  const { data } = await client.send('Page.captureScreenshot', { format: 'png' }, sessionId);
+  fs.writeFileSync(`${SHOTS}/${name}.png`, Buffer.from(data, 'base64'));
+};
+const consoleErrors = () => consoleBuf.filter((x) => /Minified React error|React #310|more hooks than|Uncaught|Cannot read propert|TypeError/i.test(x.text || ''));
+const topLabels = () => evalJs(`(() => {
+  const nav = document.querySelector('aside nav');
+  if (!nav) return [];
+  return [...nav.children].filter((el) => el.tagName !== 'SPAN').map((el) => {
+    const direct = el.querySelector(':scope > button') || el.querySelector(':scope > a');
+    return (direct?.innerText || el.innerText || '').trim().split('\\n')[0];
+  }).filter(Boolean);
+})()`);
+const tabLabels = () => evalJs(`[...document.querySelectorAll('nav[aria-label="经营（部门）页签"] a')].map((a) => a.innerText.trim().split('\\n')[0])`);
+const tabBadge = (label) => evalJs(`(() => {
+  const link = [...document.querySelectorAll('nav[aria-label="经营（部门）页签"] a')].find((a) => a.innerText.trim().startsWith(${JSON.stringify(label)}));
+  if (!link) return null;
+  const badge = [...link.querySelectorAll('span')].find((s) => /^\\d+$/.test(s.innerText.trim()));
+  return badge ? Number(badge.innerText.trim()) : 0;
+})()`);
+const clickTab = (label) => evalJs(`(() => {
+  const link = [...document.querySelectorAll('nav[aria-label="经营（部门）页签"] a')].find((a) => a.innerText.trim().startsWith(${JSON.stringify(label)}));
+  if (!link) return 'no-tab';
+  link.click();
+  return 'clicked';
+})()`);
+const clickText = (text) => evalJs(`(() => {
+  const el = [...document.querySelectorAll('button, a')].find((node) => node.innerText.trim() === ${JSON.stringify(text)});
+  if (!el) return 'no-target';
+  el.click();
+  return 'clicked';
+})()`);
+const expandGroup = (label) => evalJs(`(() => {
+  const btn = [...document.querySelectorAll('aside nav button')].find((node) => node.innerText.trim().startsWith(${JSON.stringify(label)}));
+  if (!btn) return 'no-group';
+  btn.click();
+  return 'clicked';
+})()`);
+const navHrefs = () => evalJs(`[...document.querySelectorAll('aside nav a')].map((a) => a.getAttribute('href'))`);
+const directNavHrefs = () => evalJs(`[...document.querySelectorAll('aside nav > a')].map((a) => a.getAttribute('href'))`);
+
+/* ================= 1. 侧栏新根序 / 直达项 ================= */
+await useCookies(adminLogin.cookies);
+await go('/');
+await waitText('我的工作');
+const adminTop = await topLabels();
+const adminDirect = await directNavHrefs();
+const expand = await expandGroup('交付');
+await sleep(400);
+const adminHrefs = await navHrefs();
+await shot('s11-admin-sidebar');
+check(
+  'B1-roots',
+  '菜单',
+  'admin 侧栏一级顺序',
+  '我的工作/需求/项目/问题/日报（管理员旧改名）/交付/报告/经营（部门）/系统',
+  `labels=${adminTop.join('/')}`,
+  JSON.stringify(adminTop) === JSON.stringify(['我的工作', '需求', '项目', '问题', '日报（管理员改名）', '交付', '报告', '经营（部门）', '系统'])
+);
+check(
+  'B2-direct',
+  '菜单',
+  '问题/日报为一级直达项',
+  'nav 直接子级存在 /issues 与 /daily-reports 链接',
+  `direct=${adminDirect.join(',')}；expand=${expand}`,
+  adminDirect.includes('/issues') && adminDirect.includes('/daily-reports')
+);
+check(
+  'B3-delivery',
+  '菜单',
+  '交付分组展开后只含上位机四项',
+  '展开后存在 /software、/upgrade/releases、/upgrade/devices、/upgrade/coverage',
+  `expand=${expand} links=${adminHrefs.filter((h) => h && (h.startsWith('/upgrade') || h === '/software')).join(',')}`,
+  expand === 'clicked' && ['/software', '/upgrade/releases', '/upgrade/devices', '/upgrade/coverage'].every((h) => adminHrefs.includes(h))
+);
+
+/* ================= 2. 项目组合页驾驶舱能力 ================= */
+await useCookies(luoLogin.cookies);
+await go('/operations/portfolio?departmentId=1&includeSub=0');
+const pfLoaded = await waitText('本期结论');
+const pfText = await bodyText();
+const pfCards = ['项目组合与完成比例', '日报覆盖与交付节奏', 'Issue 数量与分布', '需求状态与评审效率', '工控软件与授权'].filter((t) => pfText.includes(t));
+const pfScopeKeep = (await search()).includes('includeSub=0');
+const pfNoSub = !pfText.includes('本部门及下级');
+await shot('s11-portfolio-cockpit');
+check(
+  'B4-portfolio',
+  '驾驶舱',
+  '项目组合页承载驾驶舱结论/指标/面板/近 7 天写回',
+  '本期结论、导出指标 CSV、五张面板卡、近 7 天日报与进度写回可见',
+  `loaded=${pfLoaded}; csv=${pfText.includes('导出指标 CSV')}; cards=${pfCards.length}/5; 7day=${pfText.includes('近 7 天日报提交') && pfText.includes('近 7 天进度写回')}; sub0=${pfNoSub && pfScopeKeep}`,
+  pfLoaded && pfText.includes('导出指标 CSV') && pfCards.length === 5 &&
+    pfText.includes('近 7 天日报提交') && pfText.includes('近 7 天进度写回') && pfNoSub && pfScopeKeep
+);
+
+/* 真实导出 CSV：核对指标行数（统计范围 + 21 项指标） */
+const DOWNLOADS = `${OUT}/downloads`;
+fs.rmSync(DOWNLOADS, { recursive: true, force: true });
+fs.mkdirSync(DOWNLOADS, { recursive: true });
+await client.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS }).catch(() => {});
+const csvClick = await clickText('导出指标 CSV');
+let csvFile = '';
+for (let i = 0; i < 40; i++) {
+  const files = fs.readdirSync(DOWNLOADS).filter((name) => name.endsWith('.csv'));
+  if (files.length) { csvFile = `${DOWNLOADS}/${files[0]}`; break; }
+  await sleep(250);
+}
+let csvRows = 0;
+let csvHead = '';
+let csvMetrics = [];
+if (csvFile) {
+  const text = fs.readFileSync(csvFile, 'utf8').replace(/^\uFEFF/, '');
+  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  csvRows = Math.max(0, lines.length - 1);
+  csvHead = lines.slice(0, 3).join(' / ');
+  csvMetrics = lines.slice(1).map((line) => line.split(',')[0]);
+}
+check(
+  'B4b-csv',
+  '驾驶舱',
+  '导出指标 CSV 内容完整',
+  '统计范围 + 21 项指标 = 22 行（不含表头），含项目完成率…活跃作者',
+  `click=${csvClick} file=${csvFile ? csvFile.split('/').pop() : '(未下载)'} rows=${csvRows} metrics=${csvMetrics.filter((m) => m !== '统计范围').length} head=${csvHead}`,
+  csvClick === 'clicked' && csvRows === 22 && csvMetrics.filter((m) => m !== '统计范围').length === 21 &&
+    csvMetrics.includes('项目完成率') && csvMetrics.includes('活跃作者')
+);
+
+/* ================= 3. 四页签共享上下文 ================= */
+const ctx = [];
+const peopleClick = await clickTab('人员与报表');
+await waitPath('/operations/people');
+await waitText('人员与报表');
+await sleep(600);
+ctx.push({ tab: '人员与报表', path: await pathname(), search: await search() });
+const healthClick = await clickTab('健康与负荷');
+await waitPath('/operations/health');
+await waitText('团队健康矩阵');
+await sleep(600);
+ctx.push({ tab: '健康与负荷', path: await pathname(), search: await search() });
+const backClick = await clickTab('项目组合');
+await waitPath('/operations/portfolio');
+await waitText('项目组合');
+await sleep(600);
+ctx.push({ tab: '项目组合', path: await pathname(), search: await search() });
+await shot('s11-tabs-context');
+const ctxOk = ctx.every((row) => row.search.includes('departmentId=1') && row.search.includes('includeSub=0'));
+check(
+  'B5-context',
+  '上下文',
+  '四页签往返保持 departmentId/includeSub',
+  '三个页签 URL 均保留 ?departmentId=1&includeSub=0',
+  ctx.map((row) => `${row.tab}:${row.path}${row.search}`).join(' → '),
+  peopleClick === 'clicked' && healthClick === 'clicked' && backClick === 'clicked' && ctxOk
+);
+
+/* ================= 4. 旧路由带参重定向 ================= */
+await go('/board?departmentId=1&includeSub=0');
+const boardPath = await waitPath('/operations/portfolio');
+const boardLoaded = await waitText('项目组合');
+const boardSearch = await search();
+const boardText = await bodyText();
+await shot('s11-redirect-board');
+check(
+  'B6-board',
+  '旧路由',
+  '/board 旧书签重定向保留 query 且数据正确',
+  '/operations/portfolio?departmentId=1&includeSub=0，显示「仅本部门」且项目数与接口一致',
+  `path=${boardPath} search=${boardSearch} noSub=${!boardText.includes('本部门及下级')} projects=${boardText.match(/项目数\s+(\d+)/)?.[1]}/${expect.projects0}`,
+  boardPath && boardSearch.includes('departmentId=1') && boardSearch.includes('includeSub=0') &&
+    !boardText.includes('本部门及下级') && Number(boardText.match(/项目数\s+(\d+)/)?.[1]) === expect.projects0
+);
+
+await go('/team/cockpit?departmentId=2&includeSub=0');
+const cockpitPath = await waitPath('/operations/portfolio');
+const cockpitLoaded = await waitText('项目组合');
+const cockpitSearch = await search();
+check(
+  'B6b-cockpit-redirect',
+  '旧路由',
+  '/team/cockpit 旧书签重定向保留 query',
+  '/operations/portfolio?departmentId=2&includeSub=0',
+  `path=${cockpitPath} search=${cockpitSearch || '(空)'} loaded=${cockpitLoaded}`,
+  cockpitPath && cockpitLoaded && cockpitSearch.includes('departmentId=2') && cockpitSearch.includes('includeSub=0'),
+  '与 /team/health 同类：Navigate 未携带 search'
+);
+
+await go('/team/health?departmentId=2');
+const healthPath2 = await waitPath('/operations/health');
+const healthLoaded2 = await waitText('团队健康矩阵');
+const healthSearch2 = await search();
+await shot('s11-redirect-health');
+check(
+  'B7-health-redirect',
+  '旧路由',
+  '/team/health 旧书签重定向保留 query',
+  '/operations/health?departmentId=2（departmentId 不清空）',
+  `path=${healthPath2} search=${healthSearch2 || '(空)'} loaded=${healthLoaded2}`,
+  healthPath2 && healthLoaded2 && healthSearch2.includes('departmentId=2'),
+  '重定向未携带 query：切回「项目组合」会丢失部门上下文'
+);
+
+await go('/reports/department?view=weekly&departmentId=1');
+const peoplePath2 = await waitPath('/operations/people');
+const peopleLoaded2 = await waitText('人员与报表');
+const peopleSearch2 = await search();
+const peopleText2 = await bodyText();
+await shot('s11-redirect-people');
+check(
+  'B8-people-redirect',
+  '旧路由',
+  '/reports/department 旧书签重定向保留 query',
+  '/operations/people?view=weekly&departmentId=1（view 与 departmentId 都保留）',
+  `path=${peoplePath2} search=${peopleSearch2 || '(空)'} loaded=${peopleLoaded2} weekly=${peopleText2.includes('周报')}`,
+  peoplePath2 && peopleLoaded2 && peopleSearch2.includes('view=weekly') && peopleSearch2.includes('departmentId=1'),
+  '当前只保留 view，departmentId/includeSub 丢失'
+);
+
+/* ================= 5. 待我审批徽标与二级入口 ================= */
+await go('/operations/approvals');
+await waitText('待我审批');
+const approvalsLoaded = await waitText('S11-API临时任务', 10000);
+await sleep(600);
+const badge = await tabBadge('待我审批');
+const approvalsText = await bodyText();
+const listConsistent = approvalsText.includes('S11-API临时任务') && approvalsText.includes('BAC 100h → 108h') && approvalsText.includes('发起人 陈晨');
+await shot('s11-approvals');
+check(
+  'B9-badge',
+  '待我审批',
+  '经营页徽标计数与清单一致',
+  `徽标=${badgeExpected}，清单含临时任务与他人发起的基线变更`,
+  `badge=${badge} expected=${badgeExpected} loaded=${approvalsLoaded} list=${listConsistent} own=${approvalsText.includes('S11-API基线-本人发起')}`,
+  badge === badgeExpected && listConsistent
+);
+
+await go('/workbench');
+await waitText('我的工作');
+await sleep(1200);
+const wbText = await bodyText();
+const secondary = wbText.includes('完整清单见「经营（部门）→ 待我审批」');
+await shot('s11-workbench-secondary');
+const jump = secondary ? await clickText('完整清单见「经营（部门）→ 待我审批」→') : 'no-target';
+const jumpPath = await waitPath('/operations/approvals');
+check(
+  'B10-workbench',
+  '待我审批',
+  '工作台二级入口保留并可跳转',
+  '显示跳转说明，点击后进入 /operations/approvals',
+  `text=${secondary} jump=${jump} path=${jumpPath}`,
+  secondary && jump === 'clicked' && jumpPath
+);
+
+/* ================= 6. 无 team:view：不取驾驶舱 ================= */
+if (boardOnlyLogin) {
+  await useCookies(boardOnlyLogin.cookies);
+  await go('/operations/portfolio');
+  const onlyPath = await waitPath('/operations/portfolio');
+  const onlyLoaded = await waitText('项目组合');
+  const onlyTabs = await tabLabels();
+  const onlyText = await bodyText();
+  const cockpitCalls = requestBuf.filter((url) => url.includes('/api/team/cockpit'));
+  await shot('s11-boardonly-portfolio');
+  check(
+    'B11-no-teamview',
+    '驾驶舱',
+    '无 team:view（仅 board:view）不额外取驾驶舱',
+    '项目组合正常渲染，无「本期结论」区块，不请求 /api/team/cockpit，页签仅项目组合',
+    `loaded=${onlyLoaded} tabs=${onlyTabs.join('/')} cockpitRequests=${cockpitCalls.length} summary=${onlyText.includes('本期结论')}`,
+    onlyPath && onlyLoaded && cockpitCalls.length === 0 && !onlyText.includes('本期结论') &&
+      JSON.stringify(onlyTabs) === JSON.stringify(['项目组合'])
+  );
+} else {
+  rec('B11-no-teamview', '驾驶舱', '无 team:view 不取驾驶舱', '创建仅看板账号并验证', '账号创建失败', 'FAIL');
+}
+
+/* ================= 7. 沈悦菜单与直连拦截 ================= */
+await useCookies(shenLogin.cookies);
+await go('/');
+await waitText('我的工作');
+const shenTop = await topLabels();
+const shenExpand = await expandGroup('交付');
+await sleep(400);
+const shenHrefs = await navHrefs();
+await shot('s11-shen-sidebar');
+check(
+  'B12-shen-menu',
+  '菜单',
+  '沈悦按权限过滤',
+  '无经营（部门）；交付无升级三项；问题/日报/上位机软件可见',
+  `labels=${shenTop.join('/')} expand=${shenExpand} delivery=${shenHrefs.filter((h) => h === '/software' || (h || '').startsWith('/upgrade')).join(',')}`,
+  !shenTop.includes('经营（部门）') && !shenHrefs.some((h) => h && h.startsWith('/upgrade')) &&
+    shenHrefs.includes('/software') && shenHrefs.includes('/issues') && shenHrefs.includes('/daily-reports')
+);
+await go('/operations/portfolio');
+const deniedLoaded = await waitText('没有访问权限', 8000);
+const deniedText = await bodyText();
+await shot('s11-shen-denied');
+check(
+  'B13-shen-denied',
+  '菜单',
+  '无权限直连项目组合不白屏',
+  '显示「当前角色没有访问权限」，不出现驾驶舱数据',
+  `len=${deniedText.length} loaded=${deniedLoaded} deny=${deniedText.includes('没有访问权限')} blank=${deniedText.trim().length < 30} cockpit=${deniedText.includes('本期结论')}`,
+  deniedText.trim().length > 50 && deniedText.includes('没有访问权限') && !deniedText.includes('本期结论')
+);
+
+/* ================= 8. 控制台异常 ================= */
+const errs = consoleErrors();
+check(
+  'B14-console',
+  '回归',
+  '全流程无 React/运行时异常',
+  '0 条',
+  `${errs.length} 条`,
+  errs.length === 0,
+  errs.slice(0, 3).map((e) => e.text).join(' | ')
+);
+
+fs.writeFileSync(`${OUT}/results-s11-browser.json`, JSON.stringify(results, null, 2));
+const pass = results.filter((r) => r.status === 'PASS').length;
+const fail = results.filter((r) => r.status === 'FAIL').length;
+console.log(`\nS1.1 浏览器走查 ${results.length} 条：PASS ${pass} / FAIL ${fail}`);
+await client.send('Target.closeTarget', { targetId }).catch(() => {});
+process.exit(fail ? 1 : 0);

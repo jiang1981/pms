@@ -1,0 +1,146 @@
+[
+  {
+    "id": "B1-roots",
+    "area": "菜单",
+    "title": "admin 侧栏一级顺序",
+    "expected": "我的工作/需求/项目/问题/日报（管理员旧改名）/交付/报告/经营（部门）/系统",
+    "actual": "labels=我的工作/需求/项目/问题/日报（管理员改名）/交付/报告/经营（部门）/系统",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B2-direct",
+    "area": "菜单",
+    "title": "问题/日报为一级直达项",
+    "expected": "nav 直接子级存在 /issues 与 /daily-reports 链接",
+    "actual": "direct=/workbench,/requirements,/projects,/issues,/daily-reports,/operations；expand=clicked",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B3-delivery",
+    "area": "菜单",
+    "title": "交付分组展开后只含上位机四项",
+    "expected": "展开后存在 /software、/upgrade/releases、/upgrade/devices、/upgrade/coverage",
+    "actual": "expand=clicked links=/software,/upgrade/releases,/upgrade/devices,/upgrade/coverage",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4-portfolio",
+    "area": "驾驶舱",
+    "title": "项目组合页承载驾驶舱结论/指标/面板/近 7 天写回",
+    "expected": "本期结论、导出指标 CSV、五张面板卡、近 7 天日报与进度写回可见",
+    "actual": "loaded=true; csv=true; cards=5/5; 7day=true; sub0=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4b-csv",
+    "area": "驾驶舱",
+    "title": "导出指标 CSV 内容完整",
+    "expected": "统计范围 + 21 项指标 = 22 行（不含表头），含项目完成率…活跃作者",
+    "actual": "click=clicked file=经营指标-2026-12-18.csv rows=22 metrics=21 head=指标,数值 / 统计范围,2026-12-12 至 2026-12-18 / 项目完成率,33%",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-context",
+    "area": "上下文",
+    "title": "四页签往返保持 departmentId/includeSub",
+    "expected": "三个页签 URL 均保留 ?departmentId=1&includeSub=0",
+    "actual": "人员与报表:/operations/people?departmentId=1&includeSub=0 → 健康与负荷:/operations/health?departmentId=1&includeSub=0 → 项目组合:/operations/portfolio?departmentId=1&includeSub=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6-board",
+    "area": "旧路由",
+    "title": "/board 旧书签重定向保留 query 且数据正确",
+    "expected": "/operations/portfolio?departmentId=1&includeSub=0，显示「仅本部门」且项目数与接口一致",
+    "actual": "path=true search=?departmentId=1&includeSub=0 noSub=true projects=3/3",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6b-cockpit-redirect",
+    "area": "旧路由",
+    "title": "/team/cockpit 旧书签重定向保留 query",
+    "expected": "/operations/portfolio?departmentId=2&includeSub=0",
+    "actual": "path=true search=(空) loaded=true",
+    "status": "FAIL",
+    "note": "与 /team/health 同类：Navigate 未携带 search"
+  },
+  {
+    "id": "B7-health-redirect",
+    "area": "旧路由",
+    "title": "/team/health 旧书签重定向保留 query",
+    "expected": "/operations/health?departmentId=2（departmentId 不清空）",
+    "actual": "path=true search=(空) loaded=true",
+    "status": "FAIL",
+    "note": "重定向未携带 query：切回「项目组合」会丢失部门上下文"
+  },
+  {
+    "id": "B8-people-redirect",
+    "area": "旧路由",
+    "title": "/reports/department 旧书签重定向保留 query",
+    "expected": "/operations/people?view=weekly&departmentId=1（view 与 departmentId 都保留）",
+    "actual": "path=true search=?view=weekly loaded=true weekly=true",
+    "status": "FAIL",
+    "note": "当前只保留 view，departmentId/includeSub 丢失"
+  },
+  {
+    "id": "B9-badge",
+    "area": "待我审批",
+    "title": "经营页徽标计数与清单一致",
+    "expected": "徽标=2，清单含临时任务与他人发起的基线变更",
+    "actual": "badge=2 expected=2 loaded=true list=true own=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-workbench",
+    "area": "待我审批",
+    "title": "工作台二级入口保留并可跳转",
+    "expected": "显示跳转说明，点击后进入 /operations/approvals",
+    "actual": "text=true jump=clicked path=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B11-no-teamview",
+    "area": "驾驶舱",
+    "title": "无 team:view（仅 board:view）不额外取驾驶舱",
+    "expected": "项目组合正常渲染，无「本期结论」区块，不请求 /api/team/cockpit，页签仅项目组合",
+    "actual": "loaded=true tabs=项目组合 cockpitRequests=0 summary=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B12-shen-menu",
+    "area": "菜单",
+    "title": "沈悦按权限过滤",
+    "expected": "无经营（部门）；交付无升级三项；问题/日报/上位机软件可见",
+    "actual": "labels=我的工作/需求/项目/问题/日报（管理员改名）/上位机软件/周报/API 令牌 expand=no-group delivery=/software",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B13-shen-denied",
+    "area": "菜单",
+    "title": "无权限直连项目组合不白屏",
+    "expected": "显示「当前角色没有访问权限」，不出现驾驶舱数据",
+    "actual": "len=148 loaded=true deny=true blank=false cockpit=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B14-console",
+    "area": "回归",
+    "title": "全流程无 React/运行时异常",
+    "expected": "0 条",
+    "actual": "0 条",
+    "status": "PASS",
+    "note": ""
+  }
+]
