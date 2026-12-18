@@ -1,0 +1,717 @@
+{
+  "generatedAt": "2026-12-18T10:32:19.941Z",
+  "source": "S1.0 8622f0e（已运行两次）",
+  "menuCount": 22,
+  "menus": [
+    {
+      "id": 12,
+      "key": "daily",
+      "parentKey": "reports",
+      "label": "日报（管理员改名）",
+      "path": "/daily-reports",
+      "icon": "BookOpenText",
+      "groupKey": "main",
+      "sortOrder": 10,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 5,
+      "key": "issues",
+      "parentKey": "delivery",
+      "label": "问题",
+      "path": "/issues",
+      "icon": "CircleAlert",
+      "groupKey": "main",
+      "sortOrder": 10,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 17,
+      "key": "system-roles",
+      "parentKey": "system",
+      "label": "角色设置",
+      "path": "/system/roles",
+      "icon": "Settings",
+      "groupKey": "system",
+      "sortOrder": 10,
+      "permissionKeys": "[\"system:role\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 1,
+      "key": "workbench",
+      "parentKey": null,
+      "label": "我的工作",
+      "path": "/workbench",
+      "icon": "LayoutDashboard",
+      "groupKey": "main",
+      "sortOrder": 10,
+      "permissionKeys": "[\"workbench:view\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 2,
+      "key": "requirements",
+      "parentKey": null,
+      "label": "需求",
+      "path": "/requirements",
+      "icon": "Inbox",
+      "groupKey": "main",
+      "sortOrder": 20,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 6,
+      "key": "software",
+      "parentKey": "delivery",
+      "label": "上位机软件",
+      "path": "/software",
+      "icon": "Cpu",
+      "groupKey": "main",
+      "sortOrder": 20,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 18,
+      "key": "system-users",
+      "parentKey": "system",
+      "label": "用户管理",
+      "path": "/system/users",
+      "icon": "Users",
+      "groupKey": "system",
+      "sortOrder": 20,
+      "permissionKeys": "[\"system:user\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 13,
+      "key": "weekly",
+      "parentKey": "reports",
+      "label": "周报",
+      "path": "/reports/weekly",
+      "icon": "CalendarRange",
+      "groupKey": "main",
+      "sortOrder": 20,
+      "permissionKeys": "[\"weekly:view\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 8,
+      "key": "upgrade-devices",
+      "parentKey": "delivery",
+      "label": "升级设备",
+      "path": "/upgrade/devices",
+      "icon": "Cpu",
+      "groupKey": "main",
+      "sortOrder": 25,
+      "permissionKeys": "[\"upgrade:view\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 3,
+      "key": "projects-list",
+      "parentKey": null,
+      "label": "项目",
+      "path": "/projects",
+      "icon": "FolderKanban",
+      "groupKey": "main",
+      "sortOrder": 30,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 14,
+      "key": "reviews",
+      "parentKey": "reports",
+      "label": "日报审阅",
+      "path": "/reviews",
+      "icon": "ClipboardCheck",
+      "groupKey": "main",
+      "sortOrder": 30,
+      "permissionKeys": "[\"daily:viewAll\",\"project:task\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 19,
+      "key": "team-members",
+      "parentKey": "system",
+      "label": "组织与成员",
+      "path": "/team/members",
+      "icon": "UsersRound",
+      "groupKey": "system",
+      "sortOrder": 30,
+      "permissionKeys": "[\"team:members\",\"system:team\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 7,
+      "key": "upgrade-releases",
+      "parentKey": "delivery",
+      "label": "升级发布",
+      "path": "/upgrade/releases",
+      "icon": "List",
+      "groupKey": "main",
+      "sortOrder": 30,
+      "permissionKeys": "[\"upgrade:view\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 4,
+      "key": "delivery",
+      "parentKey": null,
+      "label": "交付",
+      "path": null,
+      "icon": "Rocket",
+      "groupKey": "main",
+      "sortOrder": 40,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 20,
+      "key": "system-flows",
+      "parentKey": "system",
+      "label": "审批流设置",
+      "path": "/system/flows",
+      "icon": "GitBranch",
+      "groupKey": "system",
+      "sortOrder": 40,
+      "permissionKeys": "[\"system:flow\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 10,
+      "key": "operations",
+      "parentKey": null,
+      "label": "经营（部门）",
+      "path": "/operations",
+      "icon": "Gauge",
+      "groupKey": "main",
+      "sortOrder": 50,
+      "permissionKeys": "[\"board:view\",\"daily:viewDept\",\"weekly:viewDept\",\"team:view\",\"project:change:decide\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 21,
+      "key": "system-menus",
+      "parentKey": "system",
+      "label": "菜单管理",
+      "path": "/system/menus",
+      "icon": "ListTree",
+      "groupKey": "system",
+      "sortOrder": 50,
+      "permissionKeys": "[\"system:menu\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 9,
+      "key": "upgrade-coverage",
+      "parentKey": "delivery",
+      "label": "覆盖看板",
+      "path": "/upgrade/coverage",
+      "icon": "BarChart3",
+      "groupKey": "main",
+      "sortOrder": 50,
+      "permissionKeys": "[\"upgrade:view\"]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 11,
+      "key": "reports",
+      "parentKey": null,
+      "label": "报告",
+      "path": null,
+      "icon": "ClipboardCheck",
+      "groupKey": "main",
+      "sortOrder": 60,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 22,
+      "key": "system-tokens",
+      "parentKey": "system",
+      "label": "API 令牌",
+      "path": "/system/tokens",
+      "icon": "KeyRound",
+      "groupKey": "system",
+      "sortOrder": 60,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 15,
+      "key": "notifications",
+      "parentKey": null,
+      "label": "消息",
+      "path": "/notifications",
+      "icon": "Bell",
+      "groupKey": "main",
+      "sortOrder": 70,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    },
+    {
+      "id": 16,
+      "key": "system",
+      "parentKey": null,
+      "label": "系统",
+      "path": null,
+      "icon": "Settings",
+      "groupKey": "system",
+      "sortOrder": 90,
+      "permissionKeys": "[]",
+      "permissionMode": "any",
+      "visible": 1
+    }
+  ],
+  "roleMenuCount": 81,
+  "roleMenus": [
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "operations"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "reviews"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "system-tokens"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "team-members"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "upgrade-coverage"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "upgrade-devices"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "upgrade-releases"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "weekly"
+    },
+    {
+      "roleId": 1,
+      "roleKey": "teamManager",
+      "menuKey": "workbench"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "reviews"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "system-tokens"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "upgrade-coverage"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "upgrade-devices"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "upgrade-releases"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "weekly"
+    },
+    {
+      "roleId": 2,
+      "roleKey": "developer",
+      "menuKey": "workbench"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "system-tokens"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "upgrade-coverage"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "upgrade-devices"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "upgrade-releases"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "weekly"
+    },
+    {
+      "roleId": 3,
+      "roleKey": "tester",
+      "menuKey": "workbench"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "system-tokens"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "weekly"
+    },
+    {
+      "roleId": 4,
+      "roleKey": "guest",
+      "menuKey": "workbench"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 6,
+      "roleKey": "workspaceService",
+      "menuKey": "system-tokens"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "daily"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "delivery"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "issues"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "notifications"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "projects-list"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "reports"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "requirements"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "software"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "system"
+    },
+    {
+      "roleId": 7,
+      "roleKey": "mcpService",
+      "menuKey": "system-tokens"
+    }
+  ],
+  "audits": [
+    {
+      "id": 5,
+      "action": "update_menu",
+      "entityType": "menu",
+      "entityId": "12",
+      "target": "日报（管理员改名）"
+    },
+    {
+      "id": 6,
+      "action": "update_menu",
+      "entityType": "menu",
+      "entityId": "8",
+      "target": "升级设备"
+    }
+  ]
+}

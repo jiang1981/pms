@@ -1,0 +1,32 @@
+{
+  "generatedAt": "2026-12-18T10:32:40.322Z",
+  "results": [
+    {
+      "id": "I5-1",
+      "area": "I5 组织迁移",
+      "title": "lead 无法匹配账号时拒绝启动",
+      "expected": "进程退出码非 0，日志含「部门负责人迁移失败」，失败后 managerId 仍为空（事务回滚）",
+      "actual": "exit=1 日志命中=true managerId=null lead=查无此人",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "I5-2",
+      "area": "I5 组织迁移",
+      "title": "LENIENT=1 降级为告警",
+      "expected": "服务健康；工控室 managerId 仍空（lead=查无此人），综合室 managerId=12；两个部门的 lead 原值保留",
+      "actual": "health=true 工控=null/查无此人 综合=12/邵宁",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "I5-3",
+      "area": "I5 组织迁移",
+      "title": "回填与幂等",
+      "expected": "lead=罗川 回填 managerId=8，lead 不被改写；二次启动 managerId 不变；schemaMeta org.manager=2026.12.s3b",
+      "actual": "首次 health=true managerId=8 lead=罗川；二次 health=true managerId=8；标记=2026.12.s3b",
+      "status": "PASS",
+      "note": ""
+    }
+  ]
+}
