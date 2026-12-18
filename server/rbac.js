@@ -45,7 +45,7 @@ export const PERMISSION_GROUPS = [
       { key: 'software:manage', label: '维护软件台账', hint: '新增或编辑工控软件档案' },
       { key: 'software:version', label: '登记新版本', hint: '提交版本变更内容与发布计划' },
       { key: 'software:review', label: '参与版本评审', hint: '在评审节点提交结论与证据' },
-      { key: 'software:release', label: '确认发布', hint: '将评审通过的版本置为已发布' }
+      { key: 'software:release', label: '确认发布', hint: '将评审通过的版本登记为已生效' }
     ]
   },
   {

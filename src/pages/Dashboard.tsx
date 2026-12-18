@@ -345,7 +345,7 @@ function MyTasksPanel({
       <PanelHead
         title="我的任务"
         description="只列出未完成的叶子任务，按截止日期排序"
-        link={{ to: '/projects', label: '项目视图' }}
+        link={{ to: '/projects?view=board', label: '项目视图' }}
       />
       <Tabs
         variant="panel"

@@ -274,7 +274,7 @@ export default function SoftwareDetail() {
                   </strong>
                   <span className="text-[length:var(--text-meta)] text-[color:var(--ink-500)]">
                     {software.versionCount} 个版本记录
-                    {latestVersion ? ` · 最近发布于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
+                    {latestVersion ? ` · 最近生效于 ${formatDate(latestVersion.releaseDate, true)}` : ''}
                     {inReview.length ? ` · ${inReview.length} 个在评审` : ''}
                   </span>
                 </div>
@@ -373,7 +373,7 @@ export default function SoftwareDetail() {
                   icon={Send}
                   compact
                   title="还没有版本记录"
-                  description="提交新版本后会按角色顺序发起评审，全部通过即可发布到现场。"
+                  description="提交新版本后会按角色顺序发起评审，全部通过即登记生效；现场部署由升级发布安排。"
                   action={
                     !isRetired ? (
                       <button className="btn btn-primary btn-sm" onClick={() => setVersionOpen(true)}>

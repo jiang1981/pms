@@ -35,6 +35,7 @@ import type {
   Tone
 } from '../lib/types';
 import { Avatar, Badge, HealthBadge, PriorityBadge } from './ui';
+import MetricCard from './ui/MetricCard';
 import './cockpit.css';
 
 interface Labeled {
@@ -184,14 +185,23 @@ function MiniBars({ items }: { items: { label: string; value: number; secondary?
   );
 }
 
-function MetricRow({ items }: { items: { label: string; value: string; danger?: boolean }[] }) {
+/** S3.1：驾驶舱指标改用共享 MetricCard，口径说明以常驻 ⓘ 呈现，与看板、人员与报表一致 */
+function MetricRow({
+  items
+}: {
+  items: { label: string; value: string; danger?: boolean; note?: string }[];
+}) {
   return (
-    <div className="cockpit-metrics">
+    <div className="grid grid-cols-4 gap-[10px] max-[901px]:grid-cols-2">
       {items.map((item) => (
-        <div key={item.label}>
-          <strong className={item.danger ? 'text-danger' : ''}>{item.value}</strong>
-          <span>{item.label}</span>
-        </div>
+        <MetricCard
+          key={item.label}
+          variant="plain"
+          label={item.label}
+          value={item.value}
+          tone={item.danger ? 'danger' : 'neutral'}
+          note={item.note}
+        />
       ))}
     </div>
   );
@@ -339,7 +349,7 @@ export function CockpitPanels({
           icon={Gauge}
           title="项目组合与完成比例"
           description={`在途 ${projects.open} 个 / 共 ${projects.total} 个，逾期项目 ${projects.overdueProjects} 个`}
-          action={{ label: '项目视图', onClick: () => navigate('/projects') }}
+          action={{ label: '项目视图', onClick: () => navigate('/projects?view=board') }}
         >
           <div className="cockpit-row">
             <Donut
@@ -405,10 +415,15 @@ export function CockpitPanels({
           />
           <MetricRow
             items={[
-              { label: '今日覆盖率', value: `${reports.coverage}%`, danger: reports.coverage < 60 },
+              {
+                label: '今日覆盖率',
+                value: `${reports.coverage}%`,
+                danger: reports.coverage < 60,
+                note: '已提交人数 / 应报人数；应报口径与「人员与报表」「团队健康·数据质量」相同，窗口为当天。'
+              },
               { label: '今日草稿', value: `${reports.drafts}` },
               { label: '今日迟报', value: `${reports.late}`, danger: reports.late > 0 },
-              { label: '本周完成任务', value: `${delivery.weekCompleted}` }
+              { label: '本周完成任务', value: `${delivery.weekCompleted}`, note: '本周内完成并写回进度的任务数。' }
             ]}
           />
           <div className="cockpit-subtitle">近 7 天进度写回</div>
@@ -702,10 +717,24 @@ export function TaskRiskBoard({ data }: { data: ManagementOverview }) {
       </header>
       <MetricRow
         items={[
-          { label: '任务完成率', value: `${tasks.completionRate}%` },
-          { label: `逾期任务（${tasks.overdueRate}%）`, value: `${tasks.overdue}`, danger: tasks.overdue > 0 },
+          {
+            label: '任务完成率',
+            value: `${tasks.completionRate}%`,
+            note: '已完成叶子任务 / 叶子任务总数；项目进度按叶子任务 BAC 加权确认进度汇总。'
+          },
+          {
+            label: `逾期任务（${tasks.overdueRate}%）`,
+            value: `${tasks.overdue}`,
+            danger: tasks.overdue > 0,
+            note: '按派生确认进度与截止日判定，已验收或已完成的任务不计入。'
+          },
           { label: '进行中', value: `${tasks.inProgress}` },
-          { label: '未分配', value: `${tasks.unassigned}`, danger: tasks.unassigned > 0 }
+          {
+            label: '未分配',
+            value: `${tasks.unassigned}`,
+            danger: tasks.unassigned > 0,
+            note: '没有责任人的叶子任务。'
+          }
         ]}
       />
       {tasks.risks.length === 0 ? (

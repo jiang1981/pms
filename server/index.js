@@ -678,10 +678,11 @@ const ISSUE_TYPES = {
 // P1.5：六态状态机（open/in_progress/resolved/verified/closed/reopened）
 const ISSUE_STATUS = ISSUE_STATUSES;
 
+// S3.1：软件状态统一为「待生效/已生效」，与前端 constants 及页面文案同一套词
 const SOFTWARE_STATUS = {
-  pending: { label: '待发布', tone: 'warning' },
+  pending: { label: '待生效', tone: 'warning' },
   trial: { label: '试运行', tone: 'info' },
-  published: { label: '已发布', tone: 'success' },
+  published: { label: '已生效', tone: 'success' },
   retired: { label: '已停用', tone: 'neutral' }
 };
 
@@ -690,7 +691,7 @@ const SOFTWARE_VERSION_STATUS = {
   reviewing: { label: '评审中', tone: 'warning' },
   approved: { label: '评审通过', tone: 'info' },
   rejected: { label: '评审驳回', tone: 'danger' },
-  released: { label: '已发布', tone: 'success' }
+  released: { label: '已生效', tone: 'success' }
 };
 
 const SOFTWARE_CATEGORIES = ['SCADA', 'HMI', 'PLC 编程', '组态软件', 'DCS', '工业数据'];

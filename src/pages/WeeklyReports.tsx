@@ -263,6 +263,12 @@ export default function WeeklyReports() {
         <div className="mb-[18px] flex flex-wrap items-center gap-[8px] rounded-[12px] border border-[var(--accent-100)] bg-[var(--accent-50)] px-[14px] py-[10px] text-[11.5px] text-[color:var(--accent-800)]">
           <ShieldOff size={14} />
           当前仅显示{deptLabel}非草稿周报，视图只读；可查看详情并导出。
+          <Link
+            to="/operations/people"
+            className="ml-auto inline-flex items-center gap-[3px] font-[600] underline underline-offset-2 hover:text-[color:var(--accent-900)]"
+          >
+            前往「经营（部门）· 人员与报表」 <ArrowRight size={12} />
+          </Link>
         </div>
       ) : null}
 

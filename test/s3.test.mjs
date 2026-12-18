@@ -526,3 +526,51 @@ test('S3C-3：需求默认评审链去人名，原始评审时间不被变更覆
   const index = read('server/index.js');
   assert.match(index, /reviewedAt = COALESCE\(reviewedAt, \?\)/, '变更通过不得覆盖首次评审时间');
 });
+
+test('S3.1-1：驾驶舱与旧工作台的「项目视图」落到 /projects?view=board', () => {
+  const cockpit = read('src/components/ManagementCockpit.tsx');
+  assert.match(cockpit, /navigate\('\/projects\?view=board'\)/, '驾驶舱项目视图需直接打开看板视图');
+  assert.doesNotMatch(cockpit, /navigate\('\/projects'\)/);
+
+  const dashboard = read('src/pages/Dashboard.tsx');
+  assert.match(dashboard, /to: '\/projects\?view=board'/, '旧工作台项目视图需落到看板视图');
+  assert.doesNotMatch(dashboard, /to: '\/projects', label: '项目视图'/);
+
+  const projects = read('src/pages/Projects.tsx');
+  assert.match(projects, /params\.get\('view'\) === 'board' \? 'board' : 'list'/, '项目页需识别 view=board 并切到看板页签');
+});
+
+test('S3.1-2：软件状态统一为「待生效/已生效」，水印、徽标、版本行同词', () => {
+  const index = read('server/index.js');
+  assert.doesNotMatch(index, /label: '待发布'/);
+  assert.doesNotMatch(index, /label: '已发布'/);
+  assert.match(index, /pending: \{ label: '待生效'/);
+  assert.match(index, /published: \{ label: '已生效'/);
+  assert.match(index, /released: \{ label: '已生效'/, '版本行状态需与软件列表同词');
+
+  const constants = read('src/lib/constants.ts');
+  assert.match(constants, /released: \{ label: '已生效'/);
+  assert.doesNotMatch(constants, /SOFTWARE_VERSION_STATUS_META[\s\S]*?released: \{ label: '已发布'/, '版本状态不得再用「已发布」');
+
+  const detail = read('src/pages/SoftwareDetail.tsx');
+  assert.match(detail, /software\.statusMeta\.label/, '水印取统一状态文案');
+  assert.match(detail, /最近生效于/);
+  assert.doesNotMatch(detail, /最近发布于/);
+  assert.doesNotMatch(detail, /全部通过即可发布到现场/, '描述需用生效语义，发布只留给升级发布');
+});
+
+test('S3.1-3：驾驶舱指标接入共享 MetricCard', () => {
+  const cockpit = read('src/components/ManagementCockpit.tsx');
+  assert.match(cockpit, /import MetricCard from '\.\/ui\/MetricCard'/);
+  assert.match(cockpit, /<MetricCard[\s\S]{0,200}variant="plain"/, '驾驶舱指标需使用共享卡片');
+  assert.doesNotMatch(cockpit, /className="cockpit-metrics"/, '不得继续使用私有指标行样式');
+  assert.match(cockpit, /note: '已提交人数 \/ 应报人数/, '覆盖率需带常驻口径说明');
+});
+
+test('S3.1-4：旧 ?scope=department 周报页给只读提示与经营入口跳转', () => {
+  const weekly = read('src/pages/WeeklyReports.tsx');
+  assert.match(weekly, /视图只读/, '旧链接需保留只读提示');
+  assert.match(weekly, /to="\/operations\/people"/, '需提供跳转到经营（部门）· 人员与报表的入口');
+  assert.match(weekly, /前往「经营（部门）· 人员与报表」/, '跳转文案需指明目标页');
+  assert.doesNotMatch(weekly, /\['department', deptLabel\]/, '本页不再重复部门页签');
+});

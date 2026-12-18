@@ -34,10 +34,10 @@ const titleMap: Record<RequirementFlowMode, string> = {
 };
 
 const subtitleMap: Record<RequirementFlowMode, string> = {
-  create: '已带出审批流默认候选人；检查各节点评审人，确认后正式发起评审。',
+  create: '按审批流逐节点选择评审人；确认后正式发起评审。',
   draft: '草稿完善完毕；选择各节点评审人，确认后需求直接进入评审中。',
   change: '变更评审不支持跳过节点；确认后按这条链路发起变更评审。',
-  resubmit: '撤回后重新发起评审；检查默认评审人，可改选或调整。'
+  resubmit: '撤回后重新发起评审；重新选择各节点评审人，确认后进入评审中。'
 };
 
 const confirmLabelMap: Record<RequirementFlowMode, string> = {

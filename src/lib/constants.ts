@@ -250,7 +250,7 @@ export const SOFTWARE_VERSION_STATUS_META: Record<
   reviewing: { label: '评审中', tone: 'warning' },
   approved: { label: '评审通过', tone: 'info' },
   rejected: { label: '评审驳回', tone: 'danger' },
-  released: { label: '已发布', tone: 'success' }
+  released: { label: '已生效', tone: 'success' }
 };
 
 export const REVIEW_NODE_META: Record<
