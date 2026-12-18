@@ -27,9 +27,9 @@ const summaryValueToneClass: Record<string, string> = {
 };
 const summaryHintClass = 'not-italic text-[length:var(--text-meta)] text-[color:var(--ink-400)]';
 const panelHeadClass =
-  'panel-head flex items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
+  'panel-head flex flex-wrap items-start justify-between gap-[14px] border-b border-[var(--line)] px-5 py-[18px]';
 const panelTitleClass =
-  'm-0 [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
+  'm-0 flex-none [font-family:var(--font-display)] text-[13.5px] font-[650] tracking-[-0.01em] text-[color:var(--ink-900)]';
 const mutedClass = 'text-[length:var(--text-meta)] leading-[1.6] text-[color:var(--ink-500)]';
 const matrixClass = 'flex flex-col';
 const rowBaseClass =
@@ -305,10 +305,12 @@ export default function TeamHealth() {
         <div className={panelHeadClass}>
           <h3 className={panelTitleClass}>团队健康矩阵</h3>
           <span className={mutedClass}>
-            红色置顶，同色按得分升序；分数可展开到维度与扣分项。矩阵只统计规划中/进行中/已暂停的项目，已完成但未标注收尾的项目不计入；
-            行内进度为叶子任务 BAC 加权确认进度（与部门看板、项目详情同口径）。
+            红色置顶，同色按得分升序；分数可展开到维度与扣分项。矩阵只统计规划中/进行中/已暂停的项目，已完成但未标注收尾的项目不计入。
           </span>
         </div>
+        <p className={`${mutedClass} px-5 pb-[10px] pt-[10px]`}>
+          行内进度为叶子任务 BAC 加权确认进度（与部门看板、项目详情同口径）。
+        </p>
         <div className={matrixClass}>
           {rows.map((row) => (
             <article
@@ -605,7 +607,7 @@ export default function TeamHealth() {
             <h3 className={panelTitleClass}>数据质量</h3>
             <span className={mutedClass}>近 {overview.data?.dataQuality.windowDays || 5} 个工作日</span>
           </div>
-          <p className={`${mutedClass} mt-1.5`}>
+          <p className={`${mutedClass} mt-2 px-5`}>
             应报人规则与驾驶舱、人员与报表相同；本面板统计窗口为近 {overview.data?.dataQuality.windowDays || 5}{' '}
             个工作日（不是当天）。验收及时率按已决验收中 ≤ 阈值完成的比例计算。
           </p>

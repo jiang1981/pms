@@ -791,7 +791,7 @@ export function exportDepartmentBoard(req, departmentId, query = {}) {
       ['milestones.rate', '里程碑达成率', percentText(metrics.milestones.rate), '达成/(达成+延期)'],
       ['checkins.coverage', '点检覆盖率', percentText(metrics.checkins.coverage), '本周期已点检/活跃项目'],
       ['issues.active', '未闭环 Issue', metrics.issues.active, 'open + 进行中 + 重开'],
-      ['progress.weighted', '平均确认进度', metrics.progress.weighted === null ? '—' : `${metrics.progress.weighted}%`, '叶子任务 BAC 加权确认进度；人群=范围内容全部项目（含已完成/已终止），与驾驶舱、项目详情同口径'],
+      ['progress.weighted', '平均确认进度', metrics.progress.weighted === null ? '—' : `${metrics.progress.weighted}%`, '叶子任务 BAC 加权确认进度；人群=范围内全部项目（含已完成/已终止），与驾驶舱、项目详情同口径'],
       ['acceptance.pending', '验收积压', metrics.acceptance.pending, 'pending 验收数'],
       ['tasks.risk', '任务风险', metrics.tasks.overdue + metrics.tasks.blocked, `逾期 ${metrics.tasks.overdue} · 阻塞 ${metrics.tasks.blocked}`],
       ['statusUpdate.coverage', '周状态覆盖率', percentText(metrics.statusUpdate.coverage), '本周已更新/活跃项目']

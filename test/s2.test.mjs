@@ -376,6 +376,11 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
   assert.match(healthSrc, /统计窗口为近 \{[^}]*\}/, '团队健康需显式标注近 N 个工作日窗口');
   assert.match(healthSrc, /行内进度为叶子任务 BAC 加权确认进度/, '健康矩阵进度口径需常驻可见');
   assert.doesNotMatch(healthSrc, /title="确认进度/, '健康矩阵口径不得挂在窄屏隐藏元素上');
+  // 健康矩阵口径独立成行，标题不再被长说明挤压
+  assert.match(healthSrc, /flex flex-wrap items-start justify-between/, 'panel-head 需允许换行');
+  assert.match(healthSrc, /m-0 flex-none \[font-family:var\(--font-display\)\]/, 'panel 标题不应被说明压缩');
+  assert.match(healthSrc, /px-5 pb-\[10px\] pt-\[10px\]/, '矩阵进度口径需独立一行并与标题左边对齐');
+  assert.match(healthSrc, /mt-2 px-5/, '数据质量说明段落需有与标题一致的水平内边距');
   assert.doesNotMatch(cockpitSrc + reportsSrc + healthSrc, /同一分母/, '覆盖率不得再用「同一分母」掩盖窗口差异');
   // P3-2：数据质量标题与长文案分行，避免标题被挤压换行
   assert.match(
@@ -392,6 +397,8 @@ test('S2-4：同一指标口径说明落地，CSV 列名与页面一致', async 
     /progress\.weighted,平均确认进度,[^,]*,叶子任务 BAC 加权确认进度/,
     '指标 CSV 的列名与口径必须与页面一致'
   );
+  assert.match(csv.text, /人群=范围内全部项目/, 'CSV 口径文案不得出现「范围内容」错字');
+  assert.doesNotMatch(csv.text, /范围内容全部项目/);
 
   // P2-1：看板与驾驶舱 CSV 同名同值（同 scope 下）
   const cockpit = await api(`/api/team/cockpit?departmentId=${dept.id}&includeSub=0`);
