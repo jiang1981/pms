@@ -1,0 +1,339 @@
+{
+  "generatedAt": "2026-12-18T07:32:19.644Z",
+  "base": "http://127.0.0.1:3325",
+  "results": [
+    {
+      "id": "MIG-1",
+      "area": "迁移",
+      "title": "S1.0 库一级菜单排序迁移到 S1.1 根序",
+      "expected": "workbench:10,requirements:20,projects-list:30,issues:40,daily:50,delivery:60,reports:70,operations:80,notifications:85,system:90",
+      "actual": "workbench:10,requirements:20,projects-list:30,issues:40,daily:50,delivery:60,reports:70,operations:80,notifications:85,system:90",
+      "status": "PASS",
+      "note": "旧库根序=workbench:10,requirements:20,projects-list:30,delivery:40,operations:50,reports:60,notifications:70,system:90"
+    },
+    {
+      "id": "MIG-2",
+      "area": "迁移",
+      "title": "问题 / 日报由子项升为一级直达项",
+      "expected": "issues=null/40，daily=null/50",
+      "actual": "issues=null/40，daily=null/50",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-3",
+      "area": "迁移",
+      "title": "交付 / 报告分组子项排序唯一递增（含管理员改过的 25）",
+      "expected": "交付=10/20/25/40（devices 保留管理员 25），报告=10/20",
+      "actual": "交付=software:10,upgrade-releases:20,upgrade-devices:25,upgrade-coverage:40；报告=weekly:10,reviews:20",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-4",
+      "area": "迁移",
+      "title": "管理员改名/排序保留，未改过的名称跟随新种子",
+      "expected": "daily 名称保留「日报（管理员改名）」、devices 排序保留 25、software 名称迁为「上位机软件」",
+      "actual": "daily.label=日报（管理员改名）；devices.sort=25；software.label=上位机软件",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-5",
+      "area": "迁移",
+      "title": "roleMenus 旧绑定不断链",
+      "expected": "S1.0 的绑定全部保留，且本次升级不新增/不丢失",
+      "actual": "old=81 current=81 lost=0 added=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-6",
+      "area": "迁移",
+      "title": "旧库审计记录仍可解析到保留行",
+      "expected": "2 条 update_menu 审计仍在且 entityId 可解析",
+      "actual": "audits=2/2 resolve=true",
+      "status": "PASS",
+      "note": "12:日报（管理员改名） | 8:升级设备"
+    },
+    {
+      "id": "MIG-7",
+      "area": "迁移",
+      "title": "二次启动迁移幂等",
+      "expected": "重启后菜单字段 diff = 0",
+      "actual": "diff=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-8",
+      "area": "迁移",
+      "title": "二次启动后问题/日报仍为一级",
+      "expected": "issues:null/40，daily:null/50 不变",
+      "actual": "null/40；daily=null/50",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "MIG-9",
+      "area": "迁移",
+      "title": "S1-7 自动化用例",
+      "expected": "npm test 中 S1-7 通过（S1 落地库→S1.1 直达项）",
+      "actual": "见 s14-npm-test.txt（216 项 / 215 pass / 0 fail / 1 skip）",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "IA-1",
+      "area": "新 IA",
+      "title": "admin 一级菜单顺序（消息被顶栏收件箱合并隐藏；日报名称为管理员旧改名）",
+      "expected": "我的工作/需求/项目/问题/日报（管理员改名）/交付/报告/经营（部门）/系统，按 sortOrder 升序",
+      "actual": "labels=我的工作/需求/项目/问题/日报（管理员改名）/交付/报告/经营（部门）/系统 orders=10,20,30,40,50,60,70,80,90",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "IA-2",
+      "area": "新 IA",
+      "title": "admin 可见菜单项总数",
+      "expected": "21",
+      "actual": "21",
+      "status": "PASS",
+      "note": "workbench,requirements,projects-list,issues,daily,delivery,software,upgrade-releases,upgrade-devices,upgrade-coverage,reports,weekly,reviews,operations,system,system-roles,system-users,team-members,system-flows,system-menus,system-tokens"
+    },
+    {
+      "id": "IA-3",
+      "area": "新 IA",
+      "title": "问题/日报为一级直达项，交付与报告子项收敛",
+      "expected": "issues=/issues、daily=/daily-reports；交付 4 项、报告 2 项",
+      "actual": "issues=/issues/0，daily=/daily-reports/0，交付=上位机软件/升级发布/升级设备/覆盖看板，报告=周报/日报审阅",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "IA-4",
+      "area": "新 IA",
+      "title": "沈悦（游客/无部门权限）菜单过滤",
+      "expected": "无经营（部门）、无升级项；问题/日报/上位机软件可见",
+      "actual": "keys=workbench,requirements,projects-list,issues,daily,delivery,software,reports,weekly,system,system-tokens",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "IA-5",
+      "area": "新 IA",
+      "title": "周扬（开发）菜单过滤",
+      "expected": "无经营（部门）；有升级项与问题/日报",
+      "actual": "operations=false upgrade=3 issues=true daily=true",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "CK-1",
+      "area": "驾驶舱",
+      "title": "admin 驾驶舱 200，21 项指标 + 需求/软件/交付面板 + 近 7 天序列齐全",
+      "expected": "21 项指标字段齐全；reports.series=7、delivery.days=7；requirements/software/projects 面板存在",
+      "actual": "status=200；missing=无；series=7 days=7 panels=true",
+      "status": "PASS",
+      "note": "scope={\"memberCount\":12,\"teamCount\":2,\"dataScope\":\"all\",\"departmentIds\":null,\"department\":null,\"includeSub\":null,\"reporters\":5}"
+    },
+    {
+      "id": "CK-2",
+      "area": "驾驶舱",
+      "title": "罗川（dept1）驾驶舱与项目组合同源，部门外数据不混入",
+      "expected": "cockpit.projects.total = board.projects.total；cockpit.issues.active = board.issues.active；admin 多出的 dept2 Issue 不计入",
+      "actual": "cockpit=3/3，board=3/3，admin=4/5，dept2Issues=3",
+      "status": "PASS",
+      "note": "scope={\"memberCount\":10,\"teamCount\":1,\"dataScope\":\"department\",\"departmentIds\":[1],\"department\":null,\"includeSub\":null,\"reporters\":4}"
+    },
+    {
+      "id": "CK-3",
+      "area": "驾驶舱",
+      "title": "管理员 vs 部门负责人数据范围收敛",
+      "expected": "admin: dataScope=all/departmentIds=null；罗川: department/[1]/teamCount=1",
+      "actual": "admin=all/null memberCount=12 teamCount=2；罗川=department/[1] memberCount=10 teamCount=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "CK-4",
+      "area": "驾驶舱",
+      "title": "无 team:view 的沈悦不取驾驶舱数据",
+      "expected": "403（前端据此不请求）",
+      "actual": "403 ",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BR-1",
+      "area": "看板上下文",
+      "title": "includeSub 切换在 scope.note 中体现",
+      "expected": "includeSub=1 → 「及下级」，includeSub=0 → 不含「及下级」",
+      "actual": "1: 当前仅显示本部门及下级（1 个部门）；0: 当前仅显示本部门（1 个部门）",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "BR-2",
+      "area": "看板上下文",
+      "title": "越权 departmentId 返回 403 DEPARTMENT_FORBIDDEN",
+      "expected": "board 与 projects 均 403",
+      "actual": "board=403/DEPARTMENT_FORBIDDEN，projects=403/DEPARTMENT_FORBIDDEN",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "AP-1",
+      "area": "待我审批",
+      "title": "徽标口径 = 临时任务 + 非本人发起的基线变更",
+      "expected": "temp + baseline(applicant!==罗川)，本人发起的基线不计入",
+      "actual": "temp=1 baseline=2 own=1 badge=2",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "AP-2",
+      "area": "待我审批",
+      "title": "无审批权用户的数据范围仍收敛（不能看到范围外项目的审批件）",
+      "expected": "沈悦只看到自己可见项目的待审件（≤ 罗川口径，且无 dept1 之外的越权件）",
+      "actual": "沈悦 temp=1 baseline=2；罗川 temp=1 baseline=2",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "DS-1",
+      "area": "权限范围",
+      "title": "沈悦按「承担任务即可见」口径",
+      "expected": "4 个项目 / 7 个 Issue（产品已确认口径）",
+      "actual": "projects=4，issues=7",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "DS-2",
+      "area": "权限范围",
+      "title": "无关系用户看不到项目 / Issue / 需求",
+      "expected": "0/0/0",
+      "actual": "0/0/0",
+      "status": "PASS",
+      "note": "user=S14无关用户38754"
+    },
+    {
+      "id": "DS-3",
+      "area": "权限范围",
+      "title": "SLA 汇总同样按数据范围收敛",
+      "expected": "无关系用户 counts.all=0",
+      "actual": "all=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "DS-4",
+      "area": "权限范围",
+      "title": "部门越权筛选对 SLA 汇总同样生效",
+      "expected": "罗川 departmentId=2 → 403；admin 全量 total ≥ 沈悦",
+      "actual": "罗川dept2=403；admin.all=7；沈悦.all=7",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D1",
+      "area": "部门范围",
+      "title": "驾驶舱 departmentId/includeSub 生效，项目数与泳道同口径且两部门互补",
+      "expected": "dept1/dept2 的 scope.department 正确、departmentIds=[所选部门]、includeSub=false；项目数=泳道合计=看板指标；两部门之和=全量",
+      "actual": "work=3/lane3/board3 dept=[1] sub=false；other=1/lane1/board1；all=4",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D2",
+      "area": "部门范围",
+      "title": "健康与负荷 / 资源 / 投入 / 数据质量 / 变更风险按所选部门收敛",
+      "expected": "6 条接口 dept1 vs dept2 均 200、结果随部门变化、不含对方部门独有项目；健康矩阵项目全部属于所选部门",
+      "actual": "overview=ok，overview=ok，resources=ok，effort-mix=ok，data-quality=ok，changes-risks=ok",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D3",
+      "area": "部门范围",
+      "title": "人员与报表 department-summary 跟随 departmentId，应报人不跨部门",
+      "expected": "department.id/name 与所选部门一致；people 的 departmentId 全为所选部门；两部门应报人无交集",
+      "actual": "work=1/工控软件室 people=4 badDept=0；other=综合管理室 people=1；overlap=无",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D4",
+      "area": "部门范围",
+      "title": "部门日报列表与 CSV 导出只含所选部门（本人日报例外仅列表）",
+      "expected": "列表除「本人日报」外 departmentId 均为所选部门；CSV 每行部门列等于所选部门名",
+      "actual": "列表(罗川 dept1)=1(1 条，越界=0) other=2(1 条，越界=0)；CSV work=1 行 异常=0，other=1 行 异常=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D5",
+      "area": "部门范围",
+      "title": "部门档位越权（cockpit / 健康 / 5 条管理 / 日报汇总 / 日报列表）全部 403",
+      "expected": "9 条接口均返回 403 且 code=DEPARTMENT_FORBIDDEN",
+      "actual": "9/9 均为 403 DEPARTMENT_FORBIDDEN",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D6",
+      "area": "部门范围",
+      "title": "部门档位请求本部门放行；includeSub 缺省=true 与显式 1 同口径",
+      "expected": "8 条本部门接口均 200；罗川缺省范围与显式 includeSub=1 的项目数/部门集合一致",
+      "actual": "8/8 均 200；缺省=3/[1] 显式=3/[1]",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-D7",
+      "area": "部门范围",
+      "title": "includeSub 在当前平铺组织下 0/1 同口径（无下级部门可展开）",
+      "expected": "departments.parentId 全空；includeSub=0/1 的 departmentIds 均为 [本部门] 且项目数一致",
+      "actual": "parentId=[null,null]；includeSub=1 → [1]（3 个项目）；includeSub=0 → [1]（3 个项目）",
+      "status": "PASS",
+      "note": "部门创建接口不接受 parentId，系统内不存在子部门，includeSub 的行为在此数据集上无差异"
+    },
+    {
+      "id": "S14-R1",
+      "area": "日报口径",
+      "title": "驾驶舱 writers / scope.reporters / department-summary 应报人数三者相等",
+      "expected": "工控软件室=4，综合管理室=1；三处同源",
+      "actual": "工控软件室: writers=4/reporters=4/summary=4/people=4/expect=4，missing=4，submitted=0，badMissing=0；综合管理室: writers=1/reporters=1/summary=1/people=1/expect=1，missing=1，submitted=0，badMissing=0",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-R2",
+      "area": "日报口径",
+      "title": "未交名单只含本部门启用应报人，且未交 = 应报 − 今日已交",
+      "expected": "两个部门 missing 均 ⊆ 本部门启用应报人；missing.length = writers − 今日已交人数",
+      "actual": "工控软件室: 应报 4，今日已交 0，未交 4（陈晨、周扬、沈悦、顾行）；综合管理室: 应报 1，今日已交 0，未交 1（林一）",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-R4",
+      "area": "日报口径",
+      "title": "今日已交非零时，未交人数与名单仍按同一分母计算",
+      "expected": "陈晨今日已交后：writers=4、submitted=1、missing=3，名单不含陈晨，3 = 4 − 1",
+      "actual": "writers=4 submitted=1 missing=3（周扬、沈悦、顾行）今日已交作者=1",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "id": "S14-R3",
+      "area": "日报口径",
+      "title": "project / self 档位无部门归属时按可见项目参与人统计，不扩大到全部门",
+      "expected": "可见项目「审批中心消息聚合 2.0」参与人 7 人；两档位 writers=scope.reporters=参与人数，未交名单不越界，departmentIds 为空，且不等于部门应报 4 人",
+      "actual": "project: writers=7/expected=7/reporters=7/deptIds=null 越界=无；self: writers=7/expected=7/reporters=7/deptIds=null 越界=无",
+      "status": "PASS",
+      "note": ""
+    }
+  ]
+}
