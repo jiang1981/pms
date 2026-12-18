@@ -1,0 +1,38 @@
+{
+  "fresh": true,
+  "dataDir": "/tmp/pms-s1-fresh-ciSUPV",
+  "delivery": [
+    {
+      "key": "issues",
+      "label": "问题",
+      "sortOrder": 10
+    },
+    {
+      "key": "software",
+      "label": "上位机软件",
+      "sortOrder": 20
+    },
+    {
+      "key": "upgrade-releases",
+      "label": "升级发布",
+      "sortOrder": 30
+    },
+    {
+      "key": "upgrade-devices",
+      "label": "升级设备",
+      "sortOrder": 40
+    },
+    {
+      "key": "upgrade-coverage",
+      "label": "覆盖看板",
+      "sortOrder": 50
+    }
+  ],
+  "order": [
+    "问题",
+    "上位机软件",
+    "升级发布",
+    "升级设备",
+    "覆盖看板"
+  ]
+}

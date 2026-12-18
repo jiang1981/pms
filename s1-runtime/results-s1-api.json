@@ -1,0 +1,182 @@
+[
+  {
+    "id": "MIG-1",
+    "area": "迁移",
+    "title": "旧入口行保留且 visible=0",
+    "expected": "7 个旧入口行仍在、visible=false",
+    "actual": "rows=7/7; bad=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MIG-2",
+    "area": "迁移",
+    "title": "管理员改过的旧菜单名称/排序不被迁移覆盖",
+    "expected": "旧库审计改名与排序保留",
+    "actual": "cockpit.label=驾驶舱（旧库审计）; board.label=部门看板（旧库审计）; board.sortOrder=99",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MIG-3",
+    "area": "迁移",
+    "title": "roleMenus 旧绑定不断链",
+    "expected": "旧库全部角色-菜单绑定仍存在",
+    "actual": "old=59 current=97 lost=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MIG-4",
+    "area": "迁移",
+    "title": "审计数据不断链",
+    "expected": "旧 update_menu 审计仍在且 entityId 可解析到保留行",
+    "actual": "audits=2/2 resolve=true",
+    "status": "PASS",
+    "note": "17:驾驶舱（旧库审计） | 4:部门看板（旧库审计）"
+  },
+  {
+    "id": "IA-1",
+    "area": "新 IA",
+    "title": "一级菜单顺序与分组",
+    "expected": "我的工作/需求/项目/交付/经营（部门）/报告/系统，按 sortOrder 升序",
+    "actual": "labels=我的工作/需求/项目/交付/经营（部门）/报告/系统 orders=10,20,30,40,50,60,90",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "IA-2",
+    "area": "新 IA",
+    "title": "交付/报告/经营分组内容",
+    "expected": "交付 5 项、报告 3 项、经营为单入口、系统含组织与成员",
+    "actual": "delivery=问题/升级发布/上位机软件/升级设备/覆盖看板; reports=日报/周报/日报审阅; ops.children=0; system.members=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "IA-2b",
+    "area": "新 IA",
+    "title": "升级库交付子项顺序与组内排序",
+    "expected": "交付子项按设计顺序，且组内 sortOrder 唯一递增",
+    "actual": "order=问题/升级发布/上位机软件/升级设备/覆盖看板 sortOrders=10,10,20,20,30",
+    "status": "FAIL",
+    "note": "S0 旧库升级后 upgrade-* 的 sortOrder 仍为旧值 10/20/30，未按新分组迁移为 30/40/50"
+  },
+  {
+    "id": "IA-3",
+    "area": "新 IA",
+    "title": "菜单可见性按权限过滤",
+    "expected": "罗川有经营；周扬/沈悦无经营；交付子项随 upgrade:view 收敛",
+    "actual": "罗川=true; 周扬=false; 沈悦=false; 罗川交付=5; 周扬交付=5; 沈悦交付=问题/上位机软件",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "IA-4",
+    "area": "新 IA",
+    "title": "仅审批权限的角色可见经营入口",
+    "expected": "新角色 roleMenus 生效，/api/menus 含经营（部门）",
+    "actual": "role=201 roleMenus>0=12 user=201 menus=7 ops=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MIG-5",
+    "area": "迁移",
+    "title": "连续两次重启菜单字段零变化",
+    "expected": "两次重启后所有菜单字段完全一致",
+    "actual": "diff1=0 diff2=0",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "MIG-6",
+    "area": "迁移",
+    "title": "管理员改名/改排序后在重启中保留",
+    "expected": "label 与 sortOrder 保持管理员值，未改字段继续跟随新 IA，二次重启不变",
+    "actual": "patch=200; label=上位机软件（管理员改名）; sort=25; parent=delivery; issues=问题/10/delivery; second=上位机软件（管理员改名）/25",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "R1-1",
+    "area": "R-1",
+    "title": "临时任务驳回空/空白 note 返回 400",
+    "expected": "空串、空白、缺省均 400，并提示需要原因",
+    "actual": "empty=400; blank=400; missing=400; msg=驳回临时任务需要填写原因",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "R1-2",
+    "area": "R-1",
+    "title": "临时任务填写原因后可驳回",
+    "expected": "200 且库状态 rejected",
+    "actual": "200/rejected",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "R1-3",
+    "area": "R-1",
+    "title": "基线变更驳回空/空白 note 返回 400",
+    "expected": "空串、空白、缺省均 400，并提示需要原因",
+    "actual": "empty=400; blank=400; missing=400; msg=驳回基线变更需要填写原因",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "R1-4",
+    "area": "R-1",
+    "title": "基线变更填写原因后可驳回",
+    "expected": "200 且库状态 rejected",
+    "actual": "200/rejected",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "R1-5",
+    "area": "R-1",
+    "title": "通过审批仍允许不填意见（未被过度校验）",
+    "expected": "临时任务与基线变更通过均 200",
+    "actual": "temp=200; base=200",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "REG-1",
+    "area": "回归",
+    "title": "项目组合指标完整",
+    "expected": "项目/风险/进度/里程碑/点检/Issue/验收/任务/周状态指标齐全",
+    "actual": "status=200; missing=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "REG-2",
+    "area": "回归",
+    "title": "项目组合汇总与项目列表接口一致",
+    "expected": "项目总数一致、状态计数求和一致、风险项目数一致",
+    "actual": "listStatus=200; board.total=3 list.total=3 statusSum=3 board.risk=2 list.risk=2",
+    "status": "PASS",
+    "note": "healthSample={\"score\":37,\"level\":\"red\",\"key\":\"risk\",\"label\":\"高风险\",\"tone\":\"danger\",\"lifecycle\":false,\"notesMissing\":true,\"pendingChange\":null}"
+  },
+  {
+    "id": "REG-3",
+    "area": "回归",
+    "title": "项目组合 Issue 汇总与 Issue 列表一致",
+    "expected": "活跃 Issue 数与 open 数与列表接口一致",
+    "actual": "list=4 active=3 open=2; board.active=3 open=2",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "REG-4",
+    "area": "回归",
+    "title": "项目组合仍按 dataScope 收敛",
+    "expected": "罗川查 dept2 看板与项目筛选均 403；dept1 看板不含 dept2 项目",
+    "actual": "board2=403/DEPARTMENT_FORBIDDEN; projects2=403/DEPARTMENT_FORBIDDEN; dept2ProjectInLanes=false",
+    "status": "PASS",
+    "note": ""
+  }
+]

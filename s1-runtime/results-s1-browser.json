@@ -1,0 +1,146 @@
+[
+  {
+    "id": "B1-admin",
+    "area": "新 IA",
+    "title": "admin 侧栏一级顺序",
+    "expected": "我的工作/需求/项目/交付/经营（部门）/报告/系统",
+    "actual": "labels=我的工作/需求/项目/交付/经营（部门）/报告/系统",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B1-order",
+    "area": "新 IA",
+    "title": "升级库侧栏「交付」子项顺序",
+    "expected": "设计顺序：问题/上位机软件/升级发布/升级设备/覆盖看板",
+    "actual": "expand=clicked links=问题/升级发布/上位机软件/升级设备/覆盖看板",
+    "status": "FAIL",
+    "note": "升级库 upgrade-* 的 sortOrder 未迁移，与 fresh 库顺序不一致"
+  },
+  {
+    "id": "B2-zhou",
+    "area": "新 IA",
+    "title": "周扬侧栏不含经营（部门）",
+    "expected": "侧栏无经营（部门）",
+    "actual": "hasOps=false; labels=我的工作/需求/项目/交付/报告/系统",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B2-shen",
+    "area": "新 IA",
+    "title": "沈悦按权限看到更少的交付子项",
+    "expected": "无经营（部门）；交付仅问题/上位机软件",
+    "actual": "hasOps=false; expand=clicked; delivery=问题/上位机软件",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B3-portfolio",
+    "area": "经营（部门）",
+    "title": "项目组合页签渲染与指标完整",
+    "expected": "从 /operations 落到项目组合，四页签齐全，指标卡完整，汇总与接口一致",
+    "actual": "landed=true; tabs=项目组合/人员与日报/健康与预警/待我审批; project=3/3; risk=2/2; issue=3/3; missing=无",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B4-people",
+    "area": "经营（部门）",
+    "title": "人员与日报页签",
+    "expected": "页签可访问，部门数据渲染，无部门外成员",
+    "actual": "click=clicked; path=true; loaded=true; 邵宁=false; 苏禾=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B5-health",
+    "area": "经营（部门）",
+    "title": "健康与预警页签",
+    "expected": "页签可访问，健康矩阵渲染，无部门外项目/成员",
+    "actual": "click=clicked; path=true; loaded=true; dept2=false; 邵宁=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B6-approvals",
+    "area": "经营（部门）",
+    "title": "待我审批页签",
+    "expected": "页签可访问，审批面板含临时任务与基线变更",
+    "actual": "click=clicked; path=true; loaded=true; temp=true; base=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B7-reject",
+    "area": "R-1",
+    "title": "前端驳回空原因提示与后端一致",
+    "expected": "toast「驳回需要填写原因」，弹窗保持打开",
+    "actual": "row=clicked; modal=true; confirm=clicked; toast=true; open=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B8-approver",
+    "area": "经营（部门）",
+    "title": "仅审批权限只显示待我审批页签",
+    "expected": "/operations 落到 approvals，页签仅待我审批",
+    "actual": "landed=true; tabs=待我审批; panel=true",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B9-denied",
+    "area": "经营（部门）",
+    "title": "无权限页签直连被拦住",
+    "expected": "直接访问项目组合显示无权限提示，不白屏",
+    "actual": "len=188; deny=true; blank=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-board",
+    "area": "旧路由",
+    "title": "/board 重定向",
+    "expected": "最终地址 /operations/portfolio，页面正常渲染，无 404/白屏",
+    "actual": "path=true; text=true; len=996; search=; errors=0; notFound=false; blank=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-teamcockpit",
+    "area": "旧路由",
+    "title": "/team/cockpit 重定向",
+    "expected": "最终地址 /operations/portfolio，页面正常渲染，无 404/白屏",
+    "actual": "path=true; text=true; len=996; search=; errors=0; notFound=false; blank=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-teamhealth",
+    "area": "旧路由",
+    "title": "/team/health 重定向",
+    "expected": "最终地址 /operations/health，页面正常渲染，无 404/白屏",
+    "actual": "path=true; text=true; len=2388; search=; errors=0; notFound=false; blank=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-reportsdepartmentviewweekly",
+    "area": "旧路由",
+    "title": "/reports/department?view=weekly 重定向",
+    "expected": "最终地址 /operations/people，页面正常渲染，无 404/白屏",
+    "actual": "path=true; text=true; len=410; search=?view=weekly; errors=0; notFound=false; blank=false",
+    "status": "PASS",
+    "note": ""
+  },
+  {
+    "id": "B10-query",
+    "area": "旧路由",
+    "title": "旧部门视图 view 参数保留",
+    "expected": "?view=weekly 带入新页签",
+    "actual": "search=?view=weekly",
+    "status": "PASS",
+    "note": ""
+  }
+]
