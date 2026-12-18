@@ -2568,6 +2568,8 @@ export interface TeamCockpitData {
     departmentIds?: number[] | null;
     department?: { id: number; name: string } | null;
     includeSub?: boolean | null;
+    /** 应报人数：与「人员与报表」同一分母 */
+    reporters?: number;
   };
   management: ManagementOverview;
 }

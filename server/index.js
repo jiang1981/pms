@@ -16,6 +16,7 @@ import {
 } from './daily-report.js';
 import {
   canViewDepartmentDaily,
+  dailyScope,
   departmentDailyCsv,
   departmentDailySummary,
   makeupHint,
@@ -11506,6 +11507,13 @@ app.get(
     const scopeDepartment = requested
       ? { id: requested.departmentId, name: departmentNameOf(requested.departmentId) || '' }
       : null;
+    // S1.2：日报应到/未交/CSV 分母与人员与报表共用 dailyScope，成员不跨部门；
+    // project/self 档位没有部门归属时沿用可见项目参与人口径，避免扩大到全部门
+    const daily = scopeView.departmentIds
+      ? dailyScope(scopeView.departmentIds)
+      : scopeView.global
+        ? dailyScope(null)
+        : { names: scopeView.names || new Set() };
     const memberNames = scopeView.names ?? new Set(teamMemberNames());
     const isMember = (name) => Boolean(name) && memberNames.has(name);
     const inScopeProject = (projectId) =>
@@ -11558,7 +11566,9 @@ app.get(
         departmentIds,
         // S1.2：显式按部门查看时回传部门名，供页头与 CSV 口径行使用
         department: scopeDepartment,
-        includeSub: requested ? requested.includeSub : null
+        includeSub: requested ? requested.includeSub : null,
+        // 应报人数：与「人员与报表」应报人数同一分母
+        reporters: daily.names.size
       },
       management: managementOverview({
         requirements,
@@ -11570,7 +11580,8 @@ app.get(
         weekStart,
         weekEnd,
         today,
-        names: memberNames
+        names: memberNames,
+        reportNames: daily.names
       })
     });
   })

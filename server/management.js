@@ -456,10 +456,10 @@ function finishedApprovals(actorName, today) {
   return rows;
 }
 
-/** 日报提交率：有 daily:write 权限的账号应当每天一篇 */
+/** 日报提交率：names 为应报人集合（dailyScope）；null 时回退到有日报权限的账号 */
 function reportBlock(today = toDateStr(), names = null) {
-  // S0-3：names 为收敛后的人员集合，null 表示全局（管理员口径）
-  const writers = [...dailyWriterNames()].filter((name) => !names || names.has(name));
+  // S1.2：应报人由 dailyScope 提供，与部门日报汇总共用同一分母（不再二次按 daily:write 过滤）
+  const writers = names ? [...names] : [...dailyWriterNames()];
   const reports = db
     .prepare("SELECT id, reportDate, author, status, submittedAt FROM dailyReports")
     .all()
@@ -549,14 +549,16 @@ export function managementOverview({
   weekStart,
   weekEnd,
   today = toDateStr(),
-  names = null
+  names = null,
+  // S1.2：日报应到/未交口径由 dailyScope 提供，与部门日报汇总共用同一分母
+  reportNames = names
 }) {
   return {
     requirements: requirementBlock(requirements, today, weekStart),
     projects: projectBlock(projects, today),
     tasks: taskBlock(tasks, projects, today),
     issues: issueBlock(issues, weekStart),
-    reports: reportBlock(today, names),
+    reports: reportBlock(today, reportNames),
     software: softwareBlock(visibleSoftware),
     delivery: deliveryBlock(checkins, today)
   };

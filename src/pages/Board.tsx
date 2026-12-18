@@ -57,11 +57,14 @@ function MetricCard({
   label,
   value,
   hint,
+  title,
   tone = 'neutral'
 }: {
   label: string;
   value: string;
   hint?: string;
+  /** 口径差异等补充说明，鼠标悬停可见 */
+  title?: string;
   tone?: 'neutral' | 'danger' | 'warning' | 'success';
 }) {
   const color =
@@ -73,7 +76,7 @@ function MetricCard({
           ? 'text-[var(--accent-700)]'
           : 'text-[var(--ink-900)]';
   return (
-    <div className="panel min-w-0 px-4 py-3">
+    <div className="panel min-w-0 px-4 py-3" title={title}>
       <div className="text-[11px] font-[600] tracking-[0.04em] text-[var(--ink-400)]">{label}</div>
       <div className={`mt-1 text-[22px] font-[680] leading-none [font-family:var(--font-display)] ${color}`}>{value}</div>
       {hint ? <div className="mt-1.5 text-[11px] text-[var(--ink-400)]">{hint}</div> : null}
@@ -639,10 +642,10 @@ export default function Board({
             <MetricCard label="风险项目" value={String(metrics!.risk.red + metrics!.risk.yellow)} hint={`红 ${metrics!.risk.red} · 黄 ${metrics!.risk.yellow}`} tone={metrics!.risk.red ? 'danger' : 'neutral'} />
             <MetricCard label="里程碑达成" value={pct(metrics!.milestones.rate)} hint={`${metrics!.milestones.achieved} 达成 · ${metrics!.milestones.dueSoon} 将到期`} />
             <MetricCard label="点检覆盖率" value={pct(metrics!.checkins.coverage)} hint={`${metrics!.checkins.done}/${metrics!.checkins.total} 已点检`} tone={metrics!.checkins.overdue ? 'warning' : 'neutral'} />
-            <MetricCard label="活跃 Issue" value={String(metrics!.issues.active ?? metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 待验证 ${metrics!.issues.pendingVerify ?? 0} · 阻塞 ${metrics!.issues.blocking}`} tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
+            <MetricCard label="活跃 Issue" value={String(metrics!.issues.active ?? metrics!.issues.open)} hint={`P0/P1 ${metrics!.issues.p0p1} · 待验证 ${metrics!.issues.pendingVerify ?? 0} · 阻塞 ${metrics!.issues.blocking}`} title="口径：open + 进行中 + 重开（含窗口筛选）；驾驶舱「未关闭」为 open + 进行中，不含重开与待验证，数值可能不同。" tone={metrics!.issues.p0p1 ? 'danger' : 'neutral'} />
           </div>
           <div className="grid grid-cols-4 gap-2 max-[900px]:grid-cols-2">
-            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} />
+            <MetricCard label="平均确认进度" value={metrics!.progress.weighted === null ? '—' : `${metrics!.progress.weighted}%`} hint={`分段 ${metrics!.progress.buckets.join(' / ')}`} title="口径：按叶子任务 BAC 加权汇总；驾驶舱「项目平均进度」为各项目自报进度的简单平均，两者数值不同。" />
             <MetricCard label="验收积压" value={String(metrics!.acceptance.pending)} hint={`影响 ${metrics!.acceptance.projects} 个项目`} />
             <MetricCard label="任务风险" value={String(metrics!.tasks.overdue + metrics!.tasks.blocked)} hint={`逾期 ${metrics!.tasks.overdue} · 阻塞 ${metrics!.tasks.blocked}`} tone={metrics!.tasks.blocked ? 'warning' : 'neutral'} />
             <MetricCard label="周状态覆盖" value={pct(metrics!.statusUpdate.coverage)} hint={`${metrics!.statusUpdate.done} 个项目已更新`} />

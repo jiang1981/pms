@@ -304,7 +304,9 @@ export default function TeamHealth() {
       <section className="panel">
         <div className={panelHeadClass}>
           <h3 className={panelTitleClass}>团队健康矩阵</h3>
-          <span className={mutedClass}>红色置顶，同色按得分升序；分数可展开到维度与扣分项。</span>
+          <span className={mutedClass}>
+            红色置顶，同色按得分升序；分数可展开到维度与扣分项。矩阵只统计规划中/进行中/已暂停的项目，已完成但未标注收尾的项目不计入。
+          </span>
         </div>
         <div className={matrixClass}>
           {rows.map((row) => (
@@ -395,6 +397,7 @@ export default function TeamHealth() {
           <h3 className={panelTitleClass}>资源负荷热力图</h3>
           <span className={mutedClass}>
             人员 × 周｜计划工时 ÷ 可用工时｜{resourceData ? Object.values(resourceData.bands).join('｜') : '加载中'}
+            ｜按任务承担人统计，跨部门参与项目的人会同时计入两个部门的负荷
           </span>
         </div>
         {resources.loading && <LoadingBlock label="正在计算资源负荷…" />}

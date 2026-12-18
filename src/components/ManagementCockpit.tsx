@@ -350,7 +350,8 @@ export function CockpitPanels({
             <div className="cockpit-split-side">
               <Legend slices={projects.byStatus} meta={PROJECT_STATUS_META} />
               <p className="cockpit-note">
-                项目平均进度 {projects.averageProgress}%，叶子任务完成 {tasks.completionRate}%。
+                项目平均进度 {projects.averageProgress}%（项目自报进度简单平均），叶子任务完成{' '}
+                {tasks.completionRate}%；看板「平均确认进度」按叶子任务 BAC 加权，两者口径不同。
               </p>
             </div>
           </div>
@@ -435,7 +436,7 @@ export function CockpitPanels({
         <CockpitCard
           icon={Layers}
           title="Issue 数量与分布"
-          description={`未关闭 ${issues.active} 个，逾期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
+          description={`未关闭 ${issues.active} 个（open + 进行中，不含待验证），逾期 ${issues.overdue} 个，本周新增 ${issues.newThisWeek} 个`}
           action={{ label: 'Issue 管理', onClick: () => navigate('/issues') }}
         >
           <div className="cockpit-subtitle">严重程度（未关闭）</div>

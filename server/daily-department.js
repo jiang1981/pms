@@ -235,11 +235,30 @@ export function departmentExpectedReporters(departmentIds) {
   });
 }
 
-/** 部门日报汇总（契约 §3.5 P3-D3） */
+/**
+ * P3 应报口径（S1.2 收尾）：部门日报汇总、驾驶舱 reports 段、本期结论与指标 CSV 共用同一分母。
+ * - departmentIds 为空时按全部部门统计（全量驾驶舱），用户仍只按自己的主部门归属一次；
+ * - names 只包含所选部门内的启用应报人，不因参与其他部门项目而跨部门出现。
+ */
+export function dailyScope(departmentIds = null) {
+  const ids = (
+    departmentIds && departmentIds.length
+      ? departmentIds
+      : db.prepare('SELECT id FROM departments ORDER BY id').all().map((row) => Number(row.id))
+  ).map((row) => Number(row));
+  const people = departmentExpectedReporters(ids);
+  return {
+    departmentIds: ids,
+    names: new Set(people.map((person) => person.name)),
+    people
+  };
+}
+
+/** 部门日报汇总（契约 §3.5 P3-D3）；应报口径与驾驶舱 reports 段共用 dailyScope */
 export function departmentDailySummary({ departmentId, from, to, departmentIds = null }) {
   const department = db.prepare('SELECT id, name FROM departments WHERE id = ?').get(Number(departmentId));
   const ids = departmentIds && departmentIds.length ? departmentIds : [Number(departmentId)];
-  const people = departmentExpectedReporters(ids);
+  const people = dailyScope(ids).people;
   const placeholders = ids.map(() => '?').join(',');
   const reports = db
     .prepare(

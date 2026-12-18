@@ -539,6 +539,57 @@ test('S1-8：departmentId 在驾驶舱 / 健康与负荷 / 人员与报表 / CSV
     '两个部门的应报人集合不应重叠'
   );
 
+  // 应报 / 未交 同口径：驾驶舱 reports 段与人员与报表共用 dailyScope 分母，名单不跨部门
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  for (const [dept, cockpitResponse, summaryResponse] of [
+    [workDept, cockpit, summaryWork],
+    [otherDept, cockpitOther, summaryOther]
+  ]) {
+    const expectedNames = new Set(summaryResponse.json.people.map((person) => person.name));
+    const reports = cockpitResponse.json.management.reports;
+    assert.ok(reports.writers > 0, `${dept.name} 应报人数不应为空`);
+    assert.equal(
+      reports.writers,
+      summaryResponse.json.summary.people,
+      `${dept.name} 驾驶舱应报人数应与人员与报表一致`
+    );
+    assert.equal(
+      cockpitResponse.json.scope.reporters,
+      summaryResponse.json.summary.people,
+      `${dept.name} 驾驶舱 scope.reporters 应与应报人数一致`
+    );
+    const deptUserNames = new Set(
+      (
+        await querySql(
+          `SELECT name FROM systemUsers WHERE departmentId = ${dept.id} AND status = 'active'`
+        )
+      ).map((row) => row.name)
+    );
+    for (const name of reports.missing) {
+      assert.ok(expectedNames.has(name), `${dept.name} 的未交名单混入了非应报人：${name}`);
+      assert.ok(deptUserNames.has(name), `${dept.name} 的未交名单混入了别部门成员：${name}`);
+    }
+    // 未交人数 = 应报人 - 今日已交（同一分母），不能超过应报人数
+    const submittedNames = new Set(
+      (
+        await querySql(
+          `SELECT DISTINCT author FROM dailyReports
+           WHERE reportDate = '${today}' AND status = 'submitted'`
+        )
+      )
+        .map((row) => row.author)
+        .filter((author) => expectedNames.has(author))
+    );
+    assert.equal(
+      reports.missing.length,
+      reports.writers - submittedNames.size,
+      `${dept.name} 未交人数应等于应报人减去今日已交`
+    );
+  }
+  const cockpitUi = fs.readFileSync(path.join(ROOT, 'src/components/ManagementCockpit.tsx'), 'utf8');
+  assert.match(cockpitUi, /\{ metric: '今日未交日报人数', value: reports\.missing\.length \}/, '指标 CSV 的未交人数应与本期结论同源');
+  assert.match(cockpitUi, /`\$\{reports\.submitted\}\/\$\{reports\.writers\}`/, '指标 CSV 的应交分母应与应报人数同源');
+
   // CSV 同 scope：指标 CSV 的项目数 = 驾驶舱项目数，日报 CSV 只含所选部门
   const metricsCsv = await textAs(
     'admin',
