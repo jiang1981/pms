@@ -1419,13 +1419,20 @@ export function assertInstanceVisible(id, actor) {
  * 但驳回意见、结项/中止原因等敏感文本只对审批参与方（发起人、审批人、部门负责人、流程管理员）开放。
  */
 function canSeeSensitiveDetail(actor, row) {
-  if (!actor?.name) return false;
+  if (!actor?.name || !row?.id) return false;
   if ((actor.permissions || []).includes('system:flow')) return true;
-  if (row?.initiator === actor.name) return true;
+  if (row.initiator === actor.name) return true;
   const reviewers = reviewerNamesOf(row.id);
   if (reviewers.includes(actor.name)) return true;
   if (reviewers.some((name) => isActiveDelegateOf(actor.name, name, row.flowKey))) return true;
   if (isDepartmentManagerOf(actor, row.departmentId)) return true;
+  // S3.8：代建项目（发起人是管理员、负责人是他人）驳回后只有负责人能重新提交，
+  // 必须让他看到驳回原因；项目负责人与审批参与方同权。
+  const instanceProjectId = Number(row.projectId);
+  if (Number.isInteger(instanceProjectId) && instanceProjectId > 0) {
+    const project = db.prepare('SELECT owner FROM projects WHERE id = ?').get(instanceProjectId);
+    if (project?.owner === actor.name) return true;
+  }
   const adapter = adapterOf(row.bizType);
   if (!adapter) return false;
   try {

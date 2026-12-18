@@ -4335,8 +4335,18 @@ app.post(
       }
     }
     // S3.5/G3：客户端可传 Idempotency-Key（头或 body.idempotencyKey）实现请求级幂等；
-    // 未传时保留按次数生成，兼容旧调用，并靠 running 检查避免重复插单。
-    const requestKey = text(req.get('Idempotency-Key') || req.body?.idempotencyKey).slice(0, 80);
+    // S3.8：长度按「拼接前缀后的最终键」统一校验（引擎上限 80），避免先截断再拼前缀
+    // 造成 60–80 字符合法键被截断后 409、以及报错信息与实际上限不符。
+    const clientKey = text(req.get('Idempotency-Key') || req.body?.idempotencyKey);
+    const keyPrefix = `project-initiation:${project.id}:req:`;
+    const maxClientKeyLength = Math.max(1, 80 - keyPrefix.length);
+    if (clientKey.length > maxClientKeyLength) {
+      throw httpError(
+        400,
+        `幂等键过长：本项目重新提交最多 ${maxClientKeyLength} 个字符（服务端会拼接 ${keyPrefix.length} 字符前缀，总长上限 80）`,
+        { code: 'INVALID_ARGUMENT', field: 'idempotencyKey' }
+      );
+    }
     const attempt =
       Number(
         db
@@ -4353,9 +4363,7 @@ app.post(
         projectId: project.id,
         departmentId: project.departmentId,
         title: `${project.code} ${project.name} · 立项（重新提交）`,
-        idempotencyKey: requestKey
-          ? `project-initiation:${project.id}:req:${requestKey}`
-          : `project-initiation:${project.id}:${attempt}`,
+        idempotencyKey: clientKey ? `${keyPrefix}${clientKey}` : `project-initiation:${project.id}:${attempt}`,
         nodes: flow.steps.map((step) => ({ stepKey: step.stepKey })),
         meta: { requirementId: project.requirementId }
       },
@@ -4670,8 +4678,10 @@ function initiationStateOf(projectId, req = null) {
     return { enabled: false, status: 'disabled', instanceId: null, reason: '', steps: [] };
   }
   const row = latestInitiationInstance(projectId);
+  // S3.8：流程启用但项目尚无实例（历史项目/流程后开）时 row 为空，
+  // 敏感判定必须先防空，否则 reviewerNamesOf(null) 抛错导致整个项目详情 500。
   // S3.7：驳回原因只对审批参与方可见；普通项目成员只看状态，不看意见原文
-  const sensitive = req ? canSeeSensitiveDetail(req.actor, row) : false;
+  const sensitive = req && row ? canSeeSensitiveDetail(req.actor, row) : false;
   return {
     enabled: true,
     status: row?.status || 'none',

@@ -1720,12 +1720,16 @@ test('S3.7-3：change_* 与 /changes 权限口径统一——状态机要负责�
   assert.equal(ownerSubmit.json.mode, 'approval');
 });
 
-test('S3.7-4：迁移 dry-run 跳过迁移前备份，避免每次启动堆积快照', () => {
+test('S3.7-4：迁移 dry-run 仅在只剩组织成员项时跳过备份', () => {
   const source = read('server/db.js');
   const backupStart = source.indexOf('function backupBeforeP0Migration()');
   assert.ok(backupStart > 0, '缺少迁移前备份函数');
-  const body = source.slice(backupStart, backupStart + 600);
-  assert.match(body, /orgMigrationDryRun\(\)/, 'dry-run 必须在备份前短路');
+  const body = source.slice(backupStart, backupStart + 900);
+  assert.match(
+    body,
+    /pending\.length === 1 && pending\[0\] === 'org\.teamDepartment'/,
+    'dry-run 只能跳过 org.teamDepartment 单独 pending 的备份'
+  );
   assert.match(body, /跳过迁移前备份/, 'dry-run 时应明确跳过备份');
 });
 
@@ -1733,7 +1737,133 @@ test('S3.7-5：幂等文档与实现一致——密钥长度、唯一索引、�
   const doc = read('docs/pms-approval-idempotency.md');
   assert.match(doc, /1–80/, '密钥长度应为 1–80');
   assert.doesNotMatch(doc, /8–128/, '不能残留旧的长度约定');
+  assert.match(doc, /80 − 前缀长度/, '需写明客户端键的实际上限口径');
   assert.match(doc, /ux_approvalInstances_idem/, '需说明幂等唯一索引');
   assert.match(doc, /ux_approvalInstances_running/, '需说明在途唯一索引');
   assert.match(doc, /mergedRequirementIds/, '需求来源应指向项目行字段');
+});
+
+test('S3.8-1：立项流启用但项目无实例时项目详情/概览/动态不 500，且幂等键按拼接后长度校验', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  try {
+    await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.8无实例-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+    assert.equal(created.json.initiationApproval, null, '流程关闭时不应有实例');
+
+    await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+    for (const path of [
+      `/api/projects/${projectId}`,
+      `/api/projects/${projectId}/overview`,
+      `/api/projects/${projectId}/activity?linked=1`
+    ]) {
+      const response = await api(path);
+      assert.equal(response.status, 200, `${path} 不应 500：${JSON.stringify(response.json)}`);
+    }
+    const detail = await api(`/api/projects/${projectId}`);
+    assert.equal(detail.json.initiation.enabled, true);
+    assert.equal(detail.json.initiation.status, 'none');
+    assert.equal(detail.json.initiation.instanceId, null);
+
+    const prefix = `project-initiation:${projectId}:req:`;
+    const maxClientKeyLength = 80 - prefix.length;
+    const tooLong = `k${'x'.repeat(maxClientKeyLength)}`;
+    assert.equal(tooLong.length, maxClientKeyLength + 1);
+    const rejected = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: tooLong }
+    });
+    assert.equal(rejected.status, 400, JSON.stringify(rejected.json));
+    assert.match(rejected.json.message, new RegExp(`最多 ${maxClientKeyLength} 个字符`));
+    assert.equal(rejected.json.code, 'INVALID_ARGUMENT');
+
+    const acceptedKey = `short-${stamp}`;
+    const accepted = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: acceptedKey }
+    });
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.json));
+    const replay = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: acceptedKey }
+    });
+    assert.equal(replay.status, 201, JSON.stringify(replay.json));
+    assert.equal(
+      Number(replay.json.approval.id),
+      Number(accepted.json.approval.id),
+      '同键重放应返回同一实例'
+    );
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.8-2：代建项目被驳回后，项目负责人可见驳回原因并可重新提交', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+  try {
+    // admin 代陈晨建项目：initiator=admin，owner=陈晨
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.8代建驳回-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+    const instanceId = Number(created.json.initiationApproval?.id);
+    assert.ok(instanceId);
+    const detail = await api(`/api/approvals/${instanceId}`);
+    const reviewers = (detail.json.nodes || []).find((node) => node.status === 'pending')?.reviewers || [];
+    const [adminRow] = await querySql(
+      "SELECT name FROM systemUsers WHERE roleId = (SELECT id FROM systemRoles WHERE key = 'admin') LIMIT 1"
+    );
+    const reviewer = reviewers.find((name) => name !== '陈晨') || adminRow?.name;
+    assert.ok(reviewer, '缺少可执行驳回的审批人');
+    const note = `S3.8 代建驳回原因-${stamp}`;
+    const rejected =
+      reviewer === adminRow?.name
+        ? await api(`/api/approvals/${instanceId}/reject`, {
+            method: 'POST',
+            body: { note, idempotencyKey: `s3.8-reject-${stamp}` }
+          })
+        : await withUser(reviewer, () =>
+            api(`/api/approvals/${instanceId}/reject`, {
+              method: 'POST',
+              body: { note, idempotencyKey: `s3.8-reject-${stamp}` }
+            })
+          );
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+
+    await loginAdmin();
+    const ownerView = await withUser('陈晨', () => api(`/api/projects/${projectId}`));
+    assert.equal(ownerView.status, 200, JSON.stringify(ownerView.json));
+    assert.equal(ownerView.json.initiation.status, 'rejected');
+    assert.equal(ownerView.json.initiation.reason, note, '项目负责人应看到驳回原因');
+
+    const resubmitted = await withUser('陈晨', () =>
+      api(`/api/projects/${projectId}/initiation`, {
+        method: 'POST',
+        body: { idempotencyKey: `s3.8-owner-resubmit-${stamp}` }
+      })
+    );
+    assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.json));
+    assert.equal(resubmitted.json.initiation.status, 'running');
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
 });

@@ -3469,14 +3469,13 @@ function assertBackupUsable(target) {
 }
 
 function backupBeforeP0Migration() {
-  // S3.7：dry-run 不写 schemaMeta marker，org 迁移会一直处于 pending；
-  // 此时数据不会被改动，跳过备份避免每次启动都堆积迁移前快照。
-  if (orgMigrationDryRun()) {
-    console.warn('[org] PMS_ORG_MIGRATION_DRY_RUN 开启：跳过迁移前备份');
-    return;
-  }
   const pending = pendingSchemaVersions();
   if (!pending.length) return;
+  // S3.8：dry-run 只影响 org.teamDepartment 这一项，不能连带跳过其它 schema 的备份
+  if (orgMigrationDryRun() && pending.length === 1 && pending[0] === 'org.teamDepartment') {
+    console.warn('[org] PMS_ORG_MIGRATION_DRY_RUN 开启：跳过迁移前备份（仅 org.teamDepartment 待升级）');
+    return;
+  }
   const databaseFile = path.join(dataDir, 'pms.db');
   if (!fs.existsSync(databaseFile)) return;
   // D5：全新库没有任何业务表，无需也不应生成空备份

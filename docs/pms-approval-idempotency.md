@@ -5,8 +5,12 @@
 
 ## 1. 幂等键
 
-- 写入口必须传 `idempotencyKey`，长度 1–80 字符；超长返回 `400 IDEMPOTENCY_KEY_REQUIRED`。
+- 写入口必须传 `idempotencyKey`，**拼接前缀后的最终键**长度 1–80 字符；超长返回 `400 IDEMPOTENCY_KEY_REQUIRED`。
   立项重新提交支持请求头 `Idempotency-Key` 或 `body.idempotencyKey`，**允许缺省**（缺省时按次数生成兼容键）。
+- 立项重新提交会在客户端键前拼接 `project-initiation:<projectId>:req:`（随项目 ID 位数增长）。
+  服务端按拼接后的最终键校验，客户端可用长度上限为 `80 − 前缀长度`：
+  例如项目 ID 为 6 位时前缀 30 字符，客户端键最多 50 字符。超限返回
+  `400 INVALID_ARGUMENT`，文案会给出该项目当前的实际上限；不会先截断再拼接。
 - 唯一性由数据库两级部分唯一索引保证（`server/p1-migration.js`）：
   - `ux_approvalInstances_idem`：`(flowKey, bizType, bizId, idempotencyKey) WHERE idempotencyKey <> ''`；
   - `ux_approvalInstances_running`：`(flowKey, bizType, bizId) WHERE status = 'running'`，同一业务单据最多一个在途实例。
