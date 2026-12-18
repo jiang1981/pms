@@ -1,0 +1,40 @@
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 10. F3：跨部门创建项目 403，同部门放行
+ok 212 - 10. F3：跨部门创建项目 403，同部门放行
+  ---
+  duration_ms: 203.576481
+  type: 'test'
+  ...
+# Subtest: 11. 服务身份校验：PMS_SERVICE_ACTOR 指向真人拒绝启动
+ok 213 - 11. 服务身份校验：PMS_SERVICE_ACTOR 指向真人拒绝启动
+  ---
+  duration_ms: 1614.119883
+  type: 'test'
+  ...
+# Subtest: 12. B6：审计不可用时写请求 500 且业务不落库
+ok 214 - 12. B6：审计不可用时写请求 500 且业务不落库
+  ---
+  duration_ms: 30.998253
+  type: 'test'
+  ...
+# Subtest: 5. 验收流程
+ok 215 - 5. 验收流程 # SKIP P2 里程碑与验收契约落地后补齐
+  ---
+  duration_ms: 0.139197
+  type: 'test'
+  ...
+# Subtest: 6. 周报生成与确认：接口与权限骨架
+ok 216 - 6. 周报生成与确认：接口与权限骨架
+  ---
+  duration_ms: 6.806034
+  type: 'test'
+  ...
+1..216
+# tests 216
+# suites 0
+# pass 215
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 95126.551851
