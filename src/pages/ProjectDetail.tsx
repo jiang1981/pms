@@ -1673,6 +1673,10 @@ export default function ProjectDetail() {
     (issue) => issue.status === 'open' || issue.status === 'in_progress'
   );
 
+  /** S3.2：立项审批重新提交中的状态。必须放在任何条件 return 之前，
+   *  保证 loading/首帧与数据到达后渲染的 Hook 顺序一致（否则 React #310 白屏）。 */
+  const [initiationSubmitting, setInitiationSubmitting] = useState(false);
+
   if (loading && !data) {
     return (
       <div className="page">
@@ -1918,7 +1922,6 @@ export default function ProjectDetail() {
 
   /** S3.2：立项审批状态与重新提交（驳回/撤回/取消后） */
   const initiation = data?.initiation;
-  const [initiationSubmitting, setInitiationSubmitting] = useState(false);
   const resubmitInitiation = async () => {
     if (!project || initiationSubmitting) return;
     setInitiationSubmitting(true);

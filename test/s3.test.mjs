@@ -598,7 +598,12 @@ test('S3.1-3：驾驶舱指标接入共享 MetricCard', () => {
 test('S3.1-4：旧 ?scope=department 周报页给只读提示与经营入口跳转', () => {
   const weekly = read('src/pages/WeeklyReports.tsx');
   assert.match(weekly, /视图只读/, '旧链接需保留只读提示');
-  assert.match(weekly, /to="\/operations\/people"/, '需提供跳转到经营（部门）· 人员与报表的入口');
+  // S3.4：旧部门周报入口必须直达周报页签，不能落到默认的部门日报
+  assert.match(
+    weekly,
+    /to="\/operations\/people\?view=weekly"/,
+    '需提供跳转到经营（部门）· 人员与报表（周报页签）的入口'
+  );
   assert.match(weekly, /前往「经营（部门）· 人员与报表」/, '跳转文案需指明目标页');
   assert.doesNotMatch(weekly, /\['department', deptLabel\]/, '本页不再重复部门页签');
 });
@@ -957,4 +962,62 @@ test('S3.2-4：成员主部门单一真相源，跨部门入队被拒绝；lead 
   await execSql(
     `UPDATE departments SET managerId = ${department.managerId ?? 'NULL'}, lead = '${department.lead || ''}' WHERE id = ${department.id}`
   );
+});
+
+/* ------------------------------ S3.4 UI 白屏与文案 ------------------------------ */
+
+test('S3.4-1：项目详情所有 Hook 位于条件 return 之前（防止 React #310 白屏）', () => {
+  const source = read('src/pages/ProjectDetail.tsx');
+  const start = source.indexOf('export default function ProjectDetail()');
+  assert.ok(start >= 0, '未找到项目详情组件');
+  const body = source.slice(start);
+  const loadingGuard = body.indexOf('if (loading && !data)');
+  const errorGuard = body.indexOf('if (error || !data || !project)');
+  assert.ok(loadingGuard > 0 && errorGuard > loadingGuard, '缺少 loading/error 早退分支');
+  const firstGuard = Math.min(loadingGuard, errorGuard);
+
+  const hookPattern = /\buse(?:State|Effect|Memo|Ref|Callback|Id)\s*\(/g;
+  const offenders = [];
+  let match = hookPattern.exec(body);
+  while (match) {
+    if (match.index > firstGuard) {
+      const line = body.slice(0, match.index).split('\n').length;
+      offenders.push(`第 ${line} 行：${body.slice(match.index, match.index + 60).split('\n')[0]}`);
+    }
+    match = hookPattern.exec(body);
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `Hook 不能出现在条件 return 之后，否则首帧与数据到达后 Hook 数量不一致（React #310）：\n${offenders.join('\n')}`
+  );
+
+  // 具体回归：S3.2 新增的 initiationSubmitting 必须在早退分支之前声明
+  const submitState = body.indexOf(
+    'const [initiationSubmitting, setInitiationSubmitting] = useState(false)'
+  );
+  assert.ok(
+    submitState > 0 && submitState < firstGuard,
+    'initiationSubmitting 必须声明在 loading/error 早退之前'
+  );
+});
+
+test('S3.4-2：旧部门周报入口跳到人员与报表的周报页签，不再落到部门日报', () => {
+  const weekly = read('src/pages/WeeklyReports.tsx');
+  assert.match(weekly, /to="\/operations\/people\?view=weekly"/, '旧部门周报跳转必须带 view=weekly');
+  assert.doesNotMatch(weekly, /to="\/operations\/people"/, '不能再跳转到默认的部门日报页签');
+});
+
+test('S3.4-3：删除已生效版本的 409 文案统一为「已生效版本」', async () => {
+  await loginAdmin();
+  const [version] = await querySql(
+    `SELECT id, softwareId FROM softwareVersions WHERE status = 'released' ORDER BY id LIMIT 1`
+  );
+  assert.ok(version, '缺少已生效版本用于校验');
+  const denied = await api(`/api/software/${version.softwareId}/versions/${version.id}`, {
+    method: 'DELETE'
+  });
+  assert.equal(denied.status, 409, JSON.stringify(denied.json));
+  assert.match(denied.json.message, /已生效版本/);
+  assert.doesNotMatch(denied.json.message, /已发布版本/);
 });

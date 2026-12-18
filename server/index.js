@@ -9338,7 +9338,7 @@ app.delete(
     if (!software) throw httpError(404, '软件不存在');
     assertSoftwareVisible(req, software.id);
     const version = softwareVersionRow(software.id, req.params.versionId);
-    if (version.status === 'released') throw httpError(409, '已发布版本属于台账记录，不能删除');
+    if (version.status === 'released') throw httpError(409, '已生效版本属于台账记录，不能删除');
     if (version.status === 'reviewing') {
       throw httpError(409, '多角色评审流程进行中，需由当前节点评审人驳回后才能撤回');
     }
