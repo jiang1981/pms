@@ -345,7 +345,9 @@ import {
 import {
   allowedBizTypesOf,
   approve,
+  assertInitiationApproved,
   byBusiness,
+  canSeeSensitiveDetail,
   cancel,
   createDelegation,
   createInstance,
@@ -353,10 +355,12 @@ import {
   getInstance,
   getInstanceEvents,
   inbox,
+  latestInitiationInstance,
   listDelegations,
   listFlows,
   listInstances,
   previewCandidates,
+  redactEventPayload,
   reject,
   remind,
   removeDelegation,
@@ -4659,20 +4663,15 @@ function decorateWorkTree(nodes, maps) {
  * S3.2：立项审批状态。创建项目时若立项流启用会同步发起审批，
  * 详情页据此显示「审批中 / 已驳回 / 已通过」，驳回后允许负责人重新提交。
  */
-function initiationStateOf(projectId) {
+function initiationStateOf(projectId, req = null) {
   const flow = getFlow('projectInitiation').flow;
   const steps = flow.steps.map((step) => ({ stepKey: step.stepKey, label: step.label }));
   if (!flow.enabled) {
     return { enabled: false, status: 'disabled', instanceId: null, reason: '', steps: [] };
   }
-  const row = db
-    .prepare(
-      `SELECT id, status, startedAt, finishedAt, finishedBy, finishNote
-       FROM approvalInstances
-       WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ?
-       ORDER BY id DESC LIMIT 1`
-    )
-    .get(Number(projectId));
+  const row = latestInitiationInstance(projectId);
+  // S3.7：驳回原因只对审批参与方可见；普通项目成员只看状态，不看意见原文
+  const sensitive = req ? canSeeSensitiveDetail(req.actor, row) : false;
   return {
     enabled: true,
     status: row?.status || 'none',
@@ -4680,29 +4679,9 @@ function initiationStateOf(projectId) {
     startedAt: row?.startedAt ?? null,
     finishedAt: row?.finishedAt ?? null,
     finishedBy: row?.finishedBy ?? null,
-    reason: row?.finishNote || '',
+    reason: sensitive ? row?.finishNote || '' : '',
     steps
   };
-}
-
-/**
- * S3.3：立项审批是项目启动的前置准入。流程启用时，最新实例必须已通过；
- * 审批中/驳回/撤回/无实例都拒绝启动（与项目页横幅文案一致）。
- */
-function assertInitiationApproved(projectId) {
-  const state = initiationStateOf(projectId);
-  if (!state.enabled) return;
-  if (state.status === 'approved') return;
-  const message =
-    state.status === 'running'
-      ? '立项审批进行中，通过后才能启动项目'
-      : state.status === 'rejected'
-        ? '立项审批已被驳回，请修正后重新提交并通过审批再启动'
-        : '项目尚未通过立项审批，不能启动';
-  throw httpError(409, message, {
-    code: 'INITIATION_NOT_APPROVED',
-    details: { status: state.status, instanceId: state.instanceId }
-  });
 }
 
 function projectPayload(req, projectId, { includeTasks = true } = {}) {
@@ -4786,7 +4765,7 @@ function projectPayload(req, projectId, { includeTasks = true } = {}) {
     pendingRequirementChanges: pendingRequirementChangeRows(project.id),
     pendingAcceptances,
     startup: startupState(project.id, req.actorName),
-    initiation: initiationStateOf(project.id)
+    initiation: initiationStateOf(project.id, req)
   };
 }
 
@@ -4833,9 +4812,8 @@ app.post(
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
     if (!project) throw httpError(404, '项目不存在');
     assertProjectVisible(req, project.id);
-    if (!isProjectOwner(req, project.id)) {
-      throw httpError(403, '只有项目负责人可以发起项目变更，任务分解与项目周期需由负责人调整');
-    }
+    // S3.7：变更申请入口保留 project:change（测试/开发也可申请）；
+    // 状态机 change_* 是项目设置级动作，要求真实负责人或 project:settings。
     // 规划中 / 启动确认中 / 已完成 由 guard 统一拦截；已中止允许发起（含重启项目）。
     assertProjectChangeAllowed(project.id);
 
@@ -5508,7 +5486,9 @@ app.get(
          ORDER BY dueDate IS NULL, dueDate LIMIT 5`
       )
       .all(Number(req.params.id), req.actorName, `%${req.actorName}%`);
-    const recentActivity = listActivity({ projectId: Number(req.params.id), limit: 5 });
+    const recentActivity = listActivity({ projectId: Number(req.params.id), limit: 5 }).map((event) =>
+      redactActivityForRequest(req, event)
+    );
     res.json({
       project: model.head,
       summary: model.summary,
@@ -5700,6 +5680,23 @@ function activitySummary(type, payload) {
   return payload.summary || payload.name || payload.title || '';
 }
 
+/**
+ * S3.7：审批事件的敏感字段与实例详情同一口径（canSeeSensitiveDetail）。
+ * 事件带 instanceId 时按实例判断；无实例归属的普通项目事件保持原样。
+ */
+function eventSensitiveVisible(req, payload) {
+  const instanceId = Number(payload?.instanceId || payload?.approvalId || 0);
+  if (!instanceId) return true;
+  const row = db.prepare('SELECT * FROM approvalInstances WHERE id = ?').get(instanceId);
+  return !row || canSeeSensitiveDetail(req.actor, row);
+}
+
+function redactActivityForRequest(req, event) {
+  const payload = event.payload || {};
+  if (eventSensitiveVisible(req, payload)) return event;
+  return { ...event, payload: redactEventPayload(payload), detailRedacted: true };
+}
+
 /** P2e 动态页签：统一事件流 + 日报二级视图，类型/时间/人筛选 */
 app.get(
   '/api/projects/:id/activity',
@@ -5763,7 +5760,9 @@ app.get(
       .prepare(`SELECT * FROM activityEvents ${whereSql} ORDER BY createdAt DESC, id DESC LIMIT ? OFFSET ?`)
       .all(...baseArgs, ...typeArgs, size, offset);
     const items = rows.map((row) => {
-      const payload = safeJson(row.payload, {});
+      const rawPayload = safeJson(row.payload, {});
+      const visible = eventSensitiveVisible(req, rawPayload);
+      const payload = visible || !rawPayload || typeof rawPayload !== 'object' ? rawPayload : redactEventPayload(rawPayload);
       const group = activityGroupOf(row.type);
       return {
         id: row.id,
@@ -5775,6 +5774,7 @@ app.get(
         actorType: row.actorType,
         at: row.createdAt,
         summary: activitySummary(row.type, payload),
+        detailRedacted: !visible,
         target: activityTarget(projectId, row.type, payload),
         backfilled: Boolean(payload.backfilled || payload.sourceTable || row.type === 'activity.backfilled')
       };

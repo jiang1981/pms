@@ -1421,7 +1421,7 @@ export function assertInstanceVisible(id, actor) {
 function canSeeSensitiveDetail(actor, row) {
   if (!actor?.name) return false;
   if ((actor.permissions || []).includes('system:flow')) return true;
-  if (row.initiator === actor.name) return true;
+  if (row?.initiator === actor.name) return true;
   const reviewers = reviewerNamesOf(row.id);
   if (reviewers.includes(actor.name)) return true;
   if (reviewers.some((name) => isActiveDelegateOf(actor.name, name, row.flowKey))) return true;
@@ -1440,7 +1440,9 @@ function canSeeSensitiveDetail(actor, row) {
   }
 }
 
-const SENSITIVE_PAYLOAD_KEYS = ['reason', 'note', 'comment', 'finishNote', 'withdrawReason', 'cancelReason'];
+export { canSeeSensitiveDetail };
+
+const SENSITIVE_PAYLOAD_KEYS = ['reason', 'note', 'comment', 'message', 'finishNote', 'withdrawReason', 'cancelReason'];
 
 function redactInstanceView(view) {
   return { ...view, finishNote: '', withdrawReason: '', cancelReason: '' };
@@ -1461,6 +1463,42 @@ function redactEventPayload(payload) {
     if (key in next) next[key] = '';
   }
   return next;
+}
+
+export { redactEventPayload };
+
+/** 立项审批最新实例；项目详情与启动准入共用同一查询口径 */
+export function latestInitiationInstance(projectId) {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM approvalInstances
+         WHERE flowKey = 'projectInitiation' AND bizType = 'project' AND bizId = ?
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(Number(projectId)) || null
+  );
+}
+
+/**
+ * S3.7：立项审批是启动的硬准入。流程启用时，start 动作执行期必须校验最新实例已通过；
+ * 不能只依赖 launch-check/launch（直接调 /transition 会绕过）。
+ */
+export function assertInitiationApproved(projectId) {
+  const flow = loadFlowRow('projectInitiation');
+  if (!flow || Number(flow.enabled) !== 1) return;
+  const row = latestInitiationInstance(projectId);
+  if (row?.status === 'approved') return;
+  const status = row?.status || 'none';
+  const message =
+    status === 'running'
+      ? '立项审批进行中，通过后才能启动项目'
+      : status === 'rejected'
+        ? '立项审批已被驳回，请修正后重新提交并通过审批再启动'
+        : '项目尚未通过立项审批，不能启动';
+  throw fail(409, 'INITIATION_NOT_APPROVED', message, {
+    details: { status, instanceId: row?.id ?? null }
+  });
 }
 
 function currentNodeOf(instanceId) {

@@ -1485,3 +1485,255 @@ test('S3.6-4：审批幂等约定写入文档', () => {
   assert.match(doc, /201/, '需说明重放返回 201 与旧实例');
   assert.match(doc, /驳回/, '需说明驳回后重放返回旧实例');
 });
+
+/* ------------------------------ S3.7 复核收口 ------------------------------ */
+
+test('S3.7-1：/transition start 执行期校验立项审批，审批中/驳回/撤回/取消/未提交均 409', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  try {
+    await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.7启动准入-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+    const instanceId = Number(created.json.initiationApproval?.id);
+    assert.ok(instanceId, '启用立项流后应自动产生审批实例');
+    const startCall = () =>
+      api(`/api/projects/${projectId}/transition`, { method: 'POST', body: { action: 'start' } });
+
+    const running = await startCall();
+    assert.equal(running.status, 409, JSON.stringify(running.json));
+    assert.equal(running.json.code, 'INITIATION_NOT_APPROVED');
+
+    for (const status of ['rejected', 'withdrawn', 'cancelled']) {
+      await execSql(`UPDATE approvalInstances SET status = '${status}' WHERE id = ${instanceId}`);
+      const blocked = await startCall();
+      assert.equal(blocked.status, 409, `${status}: ${JSON.stringify(blocked.json)}`);
+      assert.equal(blocked.json.code, 'INITIATION_NOT_APPROVED');
+    }
+
+    await execSql(`UPDATE approvalInstances SET status = 'approved' WHERE id = ${instanceId}`);
+    const afterApproved = await startCall();
+    assert.notEqual(
+      afterApproved.json?.code,
+      'INITIATION_NOT_APPROVED',
+      `审批通过后不应再被立项准入拦截：${JSON.stringify(afterApproved.json)}`
+    );
+
+    // 未提交：关闭流程建项目 → 再启用，start 必须拒绝
+    await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
+    const noFlow = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.7未提交立项-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(noFlow.status, 201, JSON.stringify(noFlow.json));
+    await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+    const none = await api(`/api/projects/${Number(noFlow.json.project.id)}/transition`, {
+      method: 'POST',
+      body: { action: 'start' }
+    });
+    assert.equal(none.status, 409, JSON.stringify(none.json));
+    assert.equal(none.json.code, 'INITIATION_NOT_APPROVED');
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.7-2：initiation.reason、overview 与 activity 的审批原因对普通成员脱敏', async () => {
+  const stamp = Date.now();
+  const now = new Date().toISOString();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 1 WHERE flowKey = 'projectInitiation'");
+  try {
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.7脱敏覆盖-${stamp}`, owner: '陈晨' }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+    const instanceId = Number(created.json.initiationApproval?.id);
+    assert.ok(instanceId);
+    const detail = await api(`/api/approvals/${instanceId}`);
+    const pendingNode = (detail.json.nodes || []).find((node) => node.status === 'pending');
+    assert.ok(pendingNode);
+    const reviewers = pendingNode.reviewers || [];
+    const reviewer = reviewers[0];
+    assert.ok(reviewer);
+
+    const [member] = await querySql(
+      `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+        WHERE r.key = 'tester' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+          AND u.name NOT IN (${reviewers.length ? reviewers.map((name) => `'${name}'`).join(',') : "''"})
+        ORDER BY u.id LIMIT 1`
+    );
+    assert.ok(member, '缺少用于脱敏校验的普通成员');
+    await execSql(
+      `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+       VALUES (${projectId}, ${member.id}, '${member.name}', 'member', 'admin', '${now}', '${now}')`
+    );
+
+    const note = `S3.7 立项驳回敏感意见-${stamp}`;
+    const [adminRow] = await querySql(
+      "SELECT name FROM systemUsers WHERE roleId = (SELECT id FROM systemRoles WHERE key = 'admin') LIMIT 1"
+    );
+    const rejectBody = { note, idempotencyKey: `s3.7-reject-${stamp}` };
+    const rejected =
+      reviewer === adminRow?.name
+        ? await api(`/api/approvals/${instanceId}/reject`, { method: 'POST', body: rejectBody })
+        : await withUser(reviewer, () =>
+            api(`/api/approvals/${instanceId}/reject`, { method: 'POST', body: rejectBody })
+          );
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.json));
+
+    const memberProject = await withUser(member.name, () => api(`/api/projects/${projectId}`));
+    assert.equal(memberProject.status, 200, JSON.stringify(memberProject.json));
+    assert.equal(memberProject.json.initiation.status, 'rejected');
+    assert.equal(memberProject.json.initiation.reason, '', '项目详情的驳回原因必须对普通成员脱敏');
+    await loginAdmin();
+    const adminProject = await api(`/api/projects/${projectId}`);
+    assert.equal(adminProject.json.initiation.reason, note, '流程管理员/审批参与方应看到原文');
+
+    const memberOverview = await withUser(member.name, () =>
+      api(`/api/projects/${projectId}/overview`)
+    );
+    const memberEvent = (memberOverview.json.recentActivity || []).find(
+      (event) => event.type === 'approval.rejected' && Number(event.payload?.instanceId) === instanceId
+    );
+    assert.ok(memberEvent, 'overview 应包含该审批驳回事件');
+    assert.equal(memberEvent.payload.note, '', 'overview 事件 payload 必须脱敏');
+    await loginAdmin();
+    const adminOverview = await api(`/api/projects/${projectId}/overview`);
+    const adminEvent = (adminOverview.json.recentActivity || []).find(
+      (event) => event.type === 'approval.rejected' && Number(event.payload?.instanceId) === instanceId
+    );
+    assert.equal(adminEvent?.payload?.note, note, '管理员 overview 应保留原文');
+
+    // 撤回原因：/activity 摘要不得对普通成员显示
+    const resubmitted = await api(`/api/projects/${projectId}/initiation`, {
+      method: 'POST',
+      body: { idempotencyKey: `s3.7-resubmit-${stamp}` }
+    });
+    assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.json));
+    const withdrawReason = `S3.7撤回敏感原因-${stamp}`;
+    const withdrawn = await api(`/api/approvals/${resubmitted.json.approval.id}/withdraw`, {
+      method: 'POST',
+      body: { reason: withdrawReason, idempotencyKey: `s3.7-withdraw-${stamp}` }
+    });
+    assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.json));
+
+    const memberActivity = await withUser(member.name, () =>
+      api(`/api/projects/${projectId}/activity?linked=1&size=100`)
+    );
+    assert.equal(memberActivity.status, 200, JSON.stringify(memberActivity.json));
+    const memberWithdrawItem = (memberActivity.json.items || []).find(
+      (item) => item.type === 'approval.withdrawn'
+    );
+    assert.ok(memberWithdrawItem, '动态页应包含撤回事件');
+    assert.equal(memberWithdrawItem.detailRedacted, true, '普通成员看到的审批事件应标记脱敏');
+    assert.ok(
+      !(memberActivity.json.items || []).some((item) => String(item.summary || '').includes(withdrawReason)),
+      '动态摘要不得泄露撤回原因'
+    );
+    await loginAdmin();
+    const adminActivity = await api(`/api/projects/${projectId}/activity?linked=1&size=100`);
+    const adminWithdrawItem = (adminActivity.json.items || []).find(
+      (item) => item.type === 'approval.withdrawn'
+    );
+    assert.ok(
+      String(adminWithdrawItem?.summary || '').includes(withdrawReason),
+      '管理员应看到撤回原因摘要'
+    );
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.7-3：change_* 与 /changes 权限口径统一——状态机要负责人/设置，申请入口保留 project:change', async () => {
+  const stamp = Date.now();
+  const now = new Date().toISOString();
+  await loginAdmin();
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.7变更口径-${stamp}`, owner: '陈晨' }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const projectId = Number(created.json.project.id);
+  await execSql(`UPDATE projects SET status = 'in_progress' WHERE id = ${projectId}`);
+  const [tester] = await querySql(
+    `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+      WHERE r.key = 'tester' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+      ORDER BY u.id LIMIT 1`
+  );
+  assert.ok(tester, '缺少测试工程师账号');
+  await execSql(
+    `INSERT INTO projectMembers (projectId, userId, userName, role, addedBy, createdAt, updatedAt)
+     VALUES (${projectId}, ${tester.id}, '${tester.name}', 'member', 'admin', '${now}', '${now}')`
+  );
+
+  const testerTransition = await withUser(tester.name, () =>
+    api(`/api/projects/${projectId}/transition`, {
+      method: 'POST',
+      body: {
+        action: 'change_period',
+        reason: 'S3.7 测试工程师经状态机改周期',
+        startDate: '2027-01-01',
+        endDate: '2027-02-01'
+      }
+    })
+  );
+  assert.equal(testerTransition.status, 403, JSON.stringify(testerTransition.json));
+  assert.equal(testerTransition.json.code, 'FORBIDDEN');
+
+  const testerSubmit = await withUser(tester.name, () =>
+    api(`/api/projects/${projectId}/changes`, {
+      method: 'POST',
+      body: { reason: 'S3.7 测试工程师提交变更申请', notifiers: ['陈晨'] }
+    })
+  );
+  assert.notEqual(testerSubmit.status, 403, '变更申请入口不应再只限真实负责人');
+  assert.notEqual(testerSubmit.json?.code, 'FORBIDDEN');
+
+  await loginAdmin();
+  const ownerSubmit = await api(`/api/projects/${projectId}/transition`, {
+    method: 'POST',
+    body: {
+      action: 'change_period',
+      reason: 'S3.7 负责人经状态机调整周期',
+      startDate: '2027-03-01',
+      endDate: '2027-04-01'
+    }
+  });
+  assert.equal(ownerSubmit.status, 202, JSON.stringify(ownerSubmit.json));
+  assert.equal(ownerSubmit.json.mode, 'approval');
+});
+
+test('S3.7-4：迁移 dry-run 跳过迁移前备份，避免每次启动堆积快照', () => {
+  const source = read('server/db.js');
+  const backupStart = source.indexOf('function backupBeforeP0Migration()');
+  assert.ok(backupStart > 0, '缺少迁移前备份函数');
+  const body = source.slice(backupStart, backupStart + 600);
+  assert.match(body, /orgMigrationDryRun\(\)/, 'dry-run 必须在备份前短路');
+  assert.match(body, /跳过迁移前备份/, 'dry-run 时应明确跳过备份');
+});
+
+test('S3.7-5：幂等文档与实现一致——密钥长度、唯一索引、需求来源', () => {
+  const doc = read('docs/pms-approval-idempotency.md');
+  assert.match(doc, /1–80/, '密钥长度应为 1–80');
+  assert.doesNotMatch(doc, /8–128/, '不能残留旧的长度约定');
+  assert.match(doc, /ux_approvalInstances_idem/, '需说明幂等唯一索引');
+  assert.match(doc, /ux_approvalInstances_running/, '需说明在途唯一索引');
+  assert.match(doc, /mergedRequirementIds/, '需求来源应指向项目行字段');
+});

@@ -5,7 +5,7 @@ import { httpError, parseDateInput, text } from './validate.js';
 import { can } from './rbac.js';
 import { dataScopeOf, isProjectOwner } from './data-scope.js';
 import { contextOf, auditWrite, emitActivity } from './audit-write.js';
-import { createInstance, loadFlowSteps } from './approval-service.js';
+import { createInstance, loadFlowSteps, assertInitiationApproved } from './approval-service.js';
 import {
   activeStartupRound,
   deriveProjectSubState,
@@ -88,7 +88,9 @@ export const PROJECT_ACTION_META = {
     targetStatus: null,
     mode: 'approval',
     flowKey: 'projectChange',
-    requiredPermissions: ['project:change'],
+    // S3.7：状态机里的 change_* 与项目设置同权（真实负责人或 project:settings）；
+    // 单独的变更申请入口 /api/projects/:id/changes 才保留 project:change。
+    requiredPermissions: ['project:settings'],
     confirm: { title: '申请调整周期', body: '已锁定项目调整周期需要走项目变更审批。', danger: false }
   },
   change_structure: {
@@ -96,7 +98,7 @@ export const PROJECT_ACTION_META = {
     targetStatus: null,
     mode: 'approval',
     flowKey: 'projectChange',
-    requiredPermissions: ['project:change'],
+    requiredPermissions: ['project:settings'],
     confirm: { title: '申请调整任务分解', body: '已锁定项目调整任务结构需要走项目变更审批。', danger: false }
   }
 };
@@ -452,6 +454,8 @@ export function executeTransition(req, project, body = {}, deps = {}) {
   const running = runningApprovalsOf(project.id);
   if (action === 'start') {
     if (project.status !== 'planning') throw stateMismatch(project, action, ['planning']);
+    // S3.7：立项审批是 start 的硬准入，必须在这里校验；否则直接调 /transition 会绕过 launch-check/launch
+    assertInitiationApproved(project.id);
     const startup = activeStartupRound(project.id);
     if (startup) throw fail(409, 'STARTUP_IN_PROGRESS', '启动确认已在进行中，请等待责任人确认或先撤回');
     const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(project.id);

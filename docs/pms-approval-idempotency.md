@@ -5,9 +5,11 @@
 
 ## 1. 幂等键
 
-- 写入口必须传 `idempotencyKey`（8–128 位）。立项创建使用 `project-initiation:<projectId>`；
-  重新提交支持请求头 `Idempotency-Key` 或 `body.idempotencyKey`，缺省时仍按次数生成兼容键。
-- 同一 `flowKey + bizType + bizId + idempotencyKey` 只对应一个审批实例，唯一约束由查询 + 事务内插入保证。
+- 写入口必须传 `idempotencyKey`，长度 1–80 字符；超长返回 `400 IDEMPOTENCY_KEY_REQUIRED`。
+  立项重新提交支持请求头 `Idempotency-Key` 或 `body.idempotencyKey`，**允许缺省**（缺省时按次数生成兼容键）。
+- 唯一性由数据库两级部分唯一索引保证（`server/p1-migration.js`）：
+  - `ux_approvalInstances_idem`：`(flowKey, bizType, bizId, idempotencyKey) WHERE idempotencyKey <> ''`；
+  - `ux_approvalInstances_running`：`(flowKey, bizType, bizId) WHERE status = 'running'`，同一业务单据最多一个在途实例。
 - 客户端约定：**一次业务提交生成一个键**；网络重试复用同一个键，不要每次重试重新生成。
 
 ## 2. 重放语义
@@ -41,5 +43,6 @@
 ## 4. 与业务单据的关系
 
 - 幂等重放不重复执行业务适配器（`onApproved` 等），业务状态只由首次成功流转推进。
-- 立项重新提交后的“通过时重建需求关联”以实例快照 `meta.requirementId` 为准；
+- 立项重新提交后的“通过时重建需求关联”以**项目行的 `projects.requirementId` 与 `projects.mergedRequirementIds`**
+  为唯一来源（驳回回滚时两者都保留），实例快照 `meta.requirementId` 只作追溯参考；
   同键重放不会再次写 `requirements` / `projectRequirements`。
