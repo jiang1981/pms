@@ -122,9 +122,26 @@ export function relatedProjectMap(actorName, scope = DEFAULT_DATA_SCOPE, departm
         }
       }
     }
+    // S3.3：管辖部门（departments.managerId）并入可见项目，保证看板、项目详情、
+    // 部门周报使用同一份范围，避免「看板能看、详情 404、周报为空」。
+    const actorId = db.prepare('SELECT id FROM systemUsers WHERE name = ?').get(actorName)?.id;
+    for (const managedId of managedDepartmentIds(actorId)) {
+      const ids =
+        scope === 'departmentAndSub'
+          ? departmentSubtree(managedId).map((row) => row.id)
+          : [managedId];
+      for (const id of ids) {
+        for (const row of db.prepare('SELECT id FROM projects WHERE departmentId = ?').all(id)) {
+          if (!map.has(row.id)) map.set(row.id, '管辖部门项目');
+        }
+      }
+    }
   }
   const setRole = (projectId, label) => {
-    if (!map.has(projectId) || map.get(projectId) === '本部门项目') map.set(projectId, label);
+    const current = map.get(projectId);
+    if (!map.has(projectId) || current === '本部门项目' || current === '管辖部门项目') {
+      map.set(projectId, label);
+    }
   };
   const rows = db
     .prepare(`SELECT id AS projectId, 'owner' AS role FROM projects WHERE owner = ?`)

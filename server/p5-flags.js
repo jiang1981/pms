@@ -79,15 +79,19 @@ export function p5Flag(name) {
   return DEFAULTS[key];
 }
 
-/** 门禁模式：strict（默认）/ override（允许有权限者例外）/ off（仅调试） */
+/**
+ * 门禁模式：override（默认，门禁不通过按 warning 处理，可覆盖错误需权限+原因）/
+ * strict（显式配置后才启用，任何可覆盖错误都必须 upgrade:override_gate）/ off（仅调试）。
+ * 与契约 §7 的「默认告警、严格需显式开启」保持一致。
+ */
 export function p5GateMode() {
   const env = process.env.PMS_P5_GATE;
   const stored = fileFlags();
   const raw = env !== undefined && env !== '' ? env : stored.PMS_P5_GATE;
-  const value = String(raw ?? 'strict')
+  const value = String(raw ?? 'override')
     .trim()
     .toLowerCase();
-  return GATE_MODES.includes(value) ? value : 'strict';
+  return GATE_MODES.includes(value) ? value : 'override';
 }
 
 export function p5Switches() {
@@ -110,7 +114,7 @@ export function writeP5Flags(values) {
   for (const [name, value] of Object.entries(values || {})) {
     const key = normalizeName(name);
     if (key === 'gate') {
-      merged.PMS_P5_GATE = GATE_MODES.includes(String(value)) ? String(value) : 'strict';
+      merged.PMS_P5_GATE = GATE_MODES.includes(String(value)) ? String(value) : 'override';
       continue;
     }
     const envName = (ENV_NAMES[key] || [])[0];

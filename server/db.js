@@ -3276,6 +3276,53 @@ function migrateRequirementFlowDefaults() {
 }
 
 /**
+ * S3.3：团队成员与主部门一致性迁移（systemUsers.departmentId 为唯一真相源）。
+ * - 主部门为空、团队有部门：按团队部门补齐（与入队自动补齐同规则）；
+ * - 两者都有但不一致：保留主部门，移除该团队成员关系，避免同一人两套部门归属；
+ * - 幂等：schemaMeta 标记；重复执行不再改动。
+ */
+export function migrateTeamMemberDepartment() {
+  const now = new Date().toISOString();
+  const mismatches = db
+    .prepare(
+      `SELECT m.id AS memberId, u.name AS userName, u.departmentId AS userDepartmentId,
+              t.name AS teamName, t.departmentId AS teamDepartmentId
+       FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       JOIN teams t ON t.id = m.teamId
+       WHERE t.departmentId IS NOT NULL
+         AND u.departmentId IS NOT NULL
+         AND u.departmentId <> t.departmentId`
+    )
+    .all();
+  const deleteMember = db.prepare('DELETE FROM teamMembers WHERE id = ?');
+  for (const row of mismatches) deleteMember.run(row.memberId);
+  const fills = db
+    .prepare(
+      `SELECT m.id AS memberId, u.id AS userId, t.departmentId AS teamDepartmentId
+       FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       JOIN teams t ON t.id = m.teamId
+       WHERE t.departmentId IS NOT NULL AND u.departmentId IS NULL`
+    )
+    .all();
+  const fillUser = db.prepare('UPDATE systemUsers SET departmentId = ?, updatedAt = ? WHERE id = ?');
+  for (const row of fills) fillUser.run(row.teamDepartmentId, now, row.userId);
+  if (mismatches.length) {
+    console.warn(
+      `[org] 团队成员与主部门不一致 ${mismatches.length} 条，已按主部门移除成员关系：${mismatches
+        .map((row) => `${row.userName}@${row.teamName}`)
+        .join('；')}`
+    );
+  }
+  db.prepare(
+    `INSERT INTO schemaMeta (key, value) VALUES ('org.teamDepartment', '2026.12.s3.3')
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run();
+  return { removed: mismatches.length, filled: fills.length };
+}
+
+/**
  * 启动迁移编排（契约 §2.3）：
  * 1. 每次 schema 版本升级前把当前库快照到 data/backups/（先 WAL checkpoint，再复制并校验）；
  * 2. 三段 P0 迁移放进同一个事务，任一步失败整体回滚并拒绝启动；
@@ -3286,6 +3333,7 @@ const P0_SCHEMA_VERSIONS = {
   'p0a.mcp': '2026.12.p0a.mcp.2',
   p0b: '2026.12.p0b',
   'org.manager': '2026.12.s3b',
+  'org.teamDepartment': '2026.12.s3.3',
   'flow.requirement_defaults': '2026.12.s3c',
   ...P1_SCHEMA_VERSIONS,
   ...P3_SCHEMA_VERSIONS,
@@ -3393,6 +3441,8 @@ function runP0Migrations() {
     migrateDepartmentsAndScope();
     // S3b：部门负责人收敛到 managerId（lead 退役，失败拒绝启动）
     migrateDepartmentManagerSource();
+    // S3.3：团队成员与主部门一致性（主部门为唯一真相源）
+    migrateTeamMemberDepartment();
     // S3c：需求默认评审链去人名
     migrateRequirementFlowDefaults();
     // P1：审批引擎、系统管理、令牌与平台事件（幂等；失败整体回滚并拒绝启动）

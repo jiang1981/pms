@@ -11673,6 +11673,7 @@ app.patch(
     const duplicated = db.prepare('SELECT id FROM teams WHERE name = ? AND id <> ?').get(name, team.id);
     if (duplicated) throw httpError(409, `「${name}」已经存在`);
     let departmentId = team.departmentId === null ? null : Number(team.departmentId);
+    let departmentChanged = false;
     if (body.departmentId !== undefined) {
       const next = Number(body.departmentId) || null;
       if (next !== departmentId) {
@@ -11682,6 +11683,35 @@ app.patch(
           throw httpError(404, '部门不存在');
         }
         departmentId = next;
+        departmentChanged = true;
+      }
+    }
+    // S3.3：改团队部门同样不能绕过成员主部门校验，否则成员会同时属于两套部门口径。
+    if (departmentChanged && departmentId !== null) {
+      const conflicts = db
+        .prepare(
+          `SELECT u.id, u.name, u.departmentId
+           FROM teamMembers m JOIN systemUsers u ON u.id = m.userId
+           WHERE m.teamId = ? AND u.departmentId IS NOT NULL AND u.departmentId <> ?`
+        )
+        .all(team.id, departmentId);
+      if (conflicts.length) {
+        throw httpError(
+          409,
+          `团队中 ${conflicts.length} 名成员的主部门与目标部门不一致（${conflicts
+            .map((member) => member.name)
+            .join('、')}），请先调整成员主部门`,
+          {
+            code: 'DEPARTMENT_MISMATCH',
+            details: {
+              members: conflicts.map((member) => ({
+                id: Number(member.id),
+                name: member.name,
+                departmentId: Number(member.departmentId)
+              }))
+            }
+          }
+        );
       }
     }
     db.prepare(

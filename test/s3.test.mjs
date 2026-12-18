@@ -829,7 +829,28 @@ test('S3.2-3：managerId 与看板范围联动，负责人可看自己管辖部�
   );
   assert.ok(otherDept, '需要第二个部门用于跨部门校验');
   const before = { managerId: otherDept.managerId };
+  const stamp = Date.now();
   await execSql(`UPDATE departments SET managerId = ${teamManager.id} WHERE id = ${otherDept.id}`);
+  // 管辖部门内的项目：负责人不是该团队管理，确保详情可见性来自部门管辖而不是个人关系
+  const [owner] = await querySql(
+    `SELECT name FROM systemUsers WHERE status = 'active' AND COALESCE(isService, 0) = 0
+       AND name <> '${teamManager.name}' ORDER BY id LIMIT 1`
+  );
+  const created = await api('/api/projects', {
+    method: 'POST',
+    body: { name: `S3.3管辖部门项目-${stamp}`, owner: owner.name, departmentId: Number(otherDept.id) }
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const managedProjectId = Number(created.json.project.id);
+  const periodKey = `S3.3-W-${stamp}`;
+  const now = new Date().toISOString();
+  await execSql(
+    `INSERT INTO weeklyReports
+       (projectId, departmentId, periodType, periodKey, periodStart, periodEnd, revision, isCurrent, status,
+        generatedBy, summary, nextPlan, risksNarrative, createdAt, updatedAt, publishedAt)
+     VALUES (${managedProjectId}, ${otherDept.id}, 'weekly', '${periodKey}', '${now}', '${now}', 1, 1, 'published',
+        'system', 'S3.3 管辖部门周报', '', '', '${now}', '${now}', '${now}')`
+  );
   try {
     const allowed = await withUser(teamManager.name, () =>
       api(`/api/board/departments/${otherDept.id}?includeSub=0`)
@@ -837,7 +858,20 @@ test('S3.2-3：managerId 与看板范围联动，负责人可看自己管辖部�
     assert.equal(allowed.status, 200, JSON.stringify(allowed.json));
     const denied = await withUser('陈晨', () => api(`/api/board/departments/${otherDept.id}?includeSub=0`));
     assert.equal(denied.status, 403, JSON.stringify(denied.json));
+
+    // 看板能看的部门，项目详情与部门周报必须同口径，不能「看板能看、详情 404、周报为空」
+    const detail = await withUser(teamManager.name, () => api(`/api/projects/${managedProjectId}`));
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    const weekly = await withUser(teamManager.name, () =>
+      api(`/api/weekly-reports?scope=department&periodKey=${periodKey}`)
+    );
+    assert.equal(weekly.status, 200, JSON.stringify(weekly.json));
+    assert.ok(
+      (weekly.json.items || []).some((item) => Number(item.projectId) === managedProjectId),
+      '部门周报必须包含管辖部门项目的周报'
+    );
   } finally {
+    await execSql(`DELETE FROM weeklyReports WHERE periodKey = '${periodKey}'`);
     await execSql(
       `UPDATE departments SET managerId = ${before.managerId ?? 'NULL'} WHERE id = ${otherDept.id}`
     );
@@ -862,6 +896,49 @@ test('S3.2-4：成员主部门单一真相源，跨部门入队被拒绝；lead 
   });
   assert.equal(mismatch.status, 409, JSON.stringify(mismatch.json));
   assert.equal(mismatch.json.code, 'DEPARTMENT_MISMATCH');
+
+  // 反向旁路：改用户主部门、改团队部门也必须被同一规则拦住
+  const [member] = await querySql(
+    `SELECT u.id, u.name, u.departmentId FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       JOIN teams t ON t.id = m.teamId
+      WHERE t.departmentId IS NOT NULL AND u.departmentId = t.departmentId
+        AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+        AND u.roleId <> (SELECT id FROM systemRoles WHERE key = 'admin')
+      ORDER BY u.id LIMIT 1`
+  );
+  assert.ok(member, '缺少带团队的非管理员成员');
+  const [otherDept] = await querySql(
+    `SELECT id FROM departments WHERE id <> ${member.departmentId} ORDER BY id LIMIT 1`
+  );
+  assert.ok(otherDept, '需要第二个部门用于跨部门校验');
+  const userMismatch = await api(`/api/system/users/${member.id}`, {
+    method: 'PATCH',
+    body: { departmentId: Number(otherDept.id) }
+  });
+  assert.equal(userMismatch.status, 409, JSON.stringify(userMismatch.json));
+  assert.equal(userMismatch.json.code, 'DEPARTMENT_MISMATCH');
+  const [memberTeam] = await querySql(
+    `SELECT t.id FROM teamMembers m JOIN teams t ON t.id = m.teamId WHERE m.userId = ${member.id} LIMIT 1`
+  );
+  const teamMismatch = await api(`/api/team/teams/${memberTeam.id}`, {
+    method: 'PATCH',
+    body: { departmentId: Number(otherDept.id) }
+  });
+  assert.equal(teamMismatch.status, 409, JSON.stringify(teamMismatch.json));
+  assert.equal(teamMismatch.json.code, 'DEPARTMENT_MISMATCH');
+
+  // 存量迁移：启动时已按主部门收敛成员关系，并留下可追溯标记
+  const [marker] = await querySql("SELECT value FROM schemaMeta WHERE key = 'org.teamDepartment'");
+  assert.equal(marker?.value, '2026.12.s3.3', '团队成员部门一致性迁移必须落 schemaMeta 标记');
+  const [residual] = await querySql(
+    `SELECT COUNT(*) AS count FROM teamMembers m
+       JOIN systemUsers u ON u.id = m.userId
+       JOIN teams t ON t.id = m.teamId
+      WHERE t.departmentId IS NOT NULL AND u.departmentId IS NOT NULL
+        AND u.departmentId <> t.departmentId`
+  );
+  assert.equal(Number(residual.count), 0, '存量中不应再有主部门与团队部门不一致的成员关系');
 
   const [department] = await querySql(
     `SELECT id, managerId, lead FROM departments WHERE id = ${team.departmentId}`

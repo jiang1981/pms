@@ -1067,6 +1067,34 @@ router.patch('/api/system/users/:id', (req, res) => {
 
   const departmentId =
     body.departmentId === undefined ? existing.departmentId ?? null : resolveDepartmentId(body.departmentId);
+  // S3.3：主部门是唯一真相源，改主部门时不能绕过团队归属校验，
+  // 否则同一人会同时出现在两套部门口径里（团队成员 vs 用户主部门）。
+  if (String(existing.departmentId ?? '') !== String(departmentId ?? '')) {
+    const conflicts = db
+      .prepare(
+        `SELECT t.id, t.name, t.departmentId
+         FROM teamMembers m JOIN teams t ON t.id = m.teamId
+         WHERE m.userId = ? AND t.departmentId IS NOT NULL`
+      )
+      .all(existing.id)
+      .filter((team) => Number(team.departmentId) !== Number(departmentId ?? 0));
+    if (conflicts.length) {
+      throw httpError(
+        409,
+        `「${existing.name}」仍归属团队「${conflicts.map((team) => team.name).join('、')}」，其部门与目标主部门不一致；请先调整团队归属或移出团队`,
+        {
+          code: 'DEPARTMENT_MISMATCH',
+          details: {
+            teams: conflicts.map((team) => ({
+              id: Number(team.id),
+              name: team.name,
+              departmentId: Number(team.departmentId)
+            }))
+          }
+        }
+      );
+    }
+  }
   const extraPermissions =
     body.extraPermissions === undefined
       ? normalizeExtraPermissions(existing.extraPermissions)

@@ -1169,6 +1169,12 @@ export function rollbackRelease(id, body, context) {
   const version = versionOf(target.softwareId, target.versionId);
   const stamp = nowIso();
   const code = nextCode('upgradeReleases', 'UR', new Date().getFullYear());
+  // S3.3：回滚门禁真正参与决策，且只允许越过「可覆盖」的错误：
+  // - CHANNEL_BUSY：回滚本身会接管通道，属预期状态，保留提示不阻断；
+  // - 签名/版本/制品/软件停用/项目中止等 fatal 或不可覆盖错误：无条件拦截；
+  // - 其余可覆盖错误（项目未完成、验收未完成等）：必须填原因，且默认模式需 upgrade:override_gate，
+  //   严格模式（PMS_P5_GATE=strict）同样需要该权限；结果落快照并写审计。
+  const reason = String(body?.reason || context.reason || context.ctx?.reason || '').trim();
   const gate = evaluateUpgradeGate(
     {
       softwareId: row.softwareId,
@@ -1178,37 +1184,71 @@ export function rollbackRelease(id, body, context) {
       channel: row.channel,
       projectId: target.projectId || null
     },
-    { permissions: context.permissions || [] }
+    { permissions: context.permissions || [], reason }
   );
-  // S3.2：回滚是安全动作，门禁结果必须真正参与决策，而不是只落快照：
-  // - 默认模式：门禁失败降级为 warning，原始错误保留在快照里并写审计，回滚继续；
-  // - 严格模式（PMS_P5_GATE=strict）：必须持有 upgrade:override_gate 才能越过门禁，否则拒绝。
   const gateMode = p5GateMode();
   const gatePermission = (context.permissions || []).includes('upgrade:override_gate');
-  if (!gate.ok && gateMode === 'strict' && !gatePermission) {
-    throw fail(409, 'GATE_OVERRIDE_FORBIDDEN', '回滚目标未通过升级门禁；严格模式需要 upgrade:override_gate 权限', {
-      details: { errors: gate.errors.map((item) => item.code) }
-    });
+  const channelBusy = gate.errors.filter((item) => item.code === 'CHANNEL_BUSY');
+  const gateErrors = gate.errors.filter((item) => item.code !== 'CHANNEL_BUSY');
+  if (gateErrors.length) {
+    const blocking = gateErrors.filter((item) => item.fatal || !item.overridable);
+    if (blocking.length) {
+      throw fail(
+        409,
+        'GATE_BLOCKED',
+        `回滚目标存在不可覆盖的门禁错误：${blocking.map((item) => item.label || item.code).join('、')}`,
+        { details: { errors: blocking.map((item) => item.code) } }
+      );
+    }
+    if (reason.length < 5) {
+      throw fail(400, 'GATE_REASON_REQUIRED', '越过项目门禁回滚必须填写至少 5 个字的原因', {
+        details: { errors: gateErrors.map((item) => item.code) }
+      });
+    }
+    // CHANNEL_BUSY 会让整单 gate.override.allowed 恒为 false，这里按剩余可覆盖错误重算：
+    // 严格模式只看权限；默认 override 模式还需全部错误可覆盖；off 模式不提供旁路。
+    const overridableOnly = gateErrors.every((item) => item.overridable);
+    const overrideAllowed =
+      gateMode === 'strict'
+        ? gatePermission
+        : gateMode === 'override'
+          ? gatePermission && overridableOnly
+          : false;
+    if (!overrideAllowed) {
+      throw fail(409, 'GATE_OVERRIDE_FORBIDDEN', '越过项目门禁回滚需要 upgrade:override_gate 权限', {
+        details: { errors: gateErrors.map((item) => item.code) }
+      });
+    }
   }
-  const gateBypassed = !gate.ok;
-  const gateSnapshot = gateBypassed
-    ? {
-        ...gate,
-        ok: true,
-        errors: [],
-        warnings: [
-          ...gate.warnings,
-          ...gate.errors.map((item) => ({ ...item, fatal: false, overridden: true }))
-        ],
-        rollbackBypass: {
-          mode: gateMode,
-          actor: context.actor,
-          reason: String(context.reason || context.ctx?.reason || ''),
-          codes: gate.errors.map((item) => item.code),
-          at: stamp
+  const gateBypassed = gateErrors.length > 0;
+  const gateSnapshot =
+    gateBypassed || channelBusy.length
+      ? {
+          ...gate,
+          ok: true,
+          errors: [],
+          warnings: [
+            ...gate.warnings,
+            ...channelBusy.map((item) => ({
+              ...item,
+              fatal: false,
+              channelReplaced: true,
+              message: `${item.message}（回滚将接管该通道）`
+            })),
+            ...gateErrors.map((item) => ({ ...item, fatal: false, overridden: true }))
+          ],
+          rollbackBypass: {
+            mode: gateMode,
+            actor: context.actor,
+            reason,
+            reasonProvided: reason.length > 0,
+            hasOverridePermission: gatePermission,
+            codes: gateErrors.map((item) => item.code),
+            channelReplaced: channelBusy.map((item) => item.code),
+            at: stamp
+          }
         }
-      }
-    : gate;
+      : gate;
   let rollbackId;
   try {
     db.exec('BEGIN IMMEDIATE');
@@ -1282,9 +1322,16 @@ export function rollbackRelease(id, body, context) {
       entityType: 'release',
       entityId: String(rollbackId),
       target: code,
-      detail: `回滚门禁未通过（${gate.errors.map((item) => item.code).join('、')}），模式 ${gateMode}，已记录后继续回滚`,
+      detail: `回滚越门禁（${gateErrors.map((item) => item.code).join('、')}），模式 ${gateMode}，原因：${reason}`,
       before: { gate: { ok: gate.ok, errors: gate.errors.map((item) => item.code) } },
-      after: { bypassed: true, mode: gateMode, hasOverridePermission: gatePermission },
+      after: {
+        bypassed: true,
+        mode: gateMode,
+        reason,
+        codes: gateErrors.map((item) => item.code),
+        channelReplaced: channelBusy.map((item) => item.code),
+        hasOverridePermission: gatePermission
+      },
       requestId: context.ctx?.requestId || '',
       ip: context.ctx?.ip || ''
     });

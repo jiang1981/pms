@@ -122,6 +122,8 @@ function seededCredentials() {
 }
 
 async function loginAs(username, password) {
+  // 已改过一次密码就用缓存值，避免每次重启都先用旧密码试错触发 IP 级登录限流
+  password = passwordCache.get(username) || password;
   const attempt = async (pwd) => {
     const response = await fetch(`${BASE}/api/auth/login`, {
       method: 'POST',
@@ -1008,6 +1010,9 @@ test('P5-R3：门禁矩阵（未完成/未验收/规划/中止/无项目）', as
 });
 
 test('P5-R4：override 仅在 override 模式 + 全验收只差结项时生效，且仍走审批', async () => {
+  // S3.3：门禁默认是 override（告警）模式，严格模式必须显式配置。
+  await restartServer({ PMS_P5_GATE: 'strict' });
+  await loginAs('admin', adminPassword);
   await linkVersionProject(ids.versionId, ids.projects.ready);
   const created = await createRelease({
     softwareId: ids.softwareId,
@@ -1180,33 +1185,61 @@ test('P5-R6：回滚到曾审批版本，通道指针与当前版本恢复', asy
   assert.equal(notApproved.json.code, 'APPROVAL_REQUIRED');
 });
 
-test('P5-R6b：回滚门禁参与决策——默认告警放行并审计，严格模式缺 override 权限 409', async () => {
+test('P5-R6b：回滚门禁参与决策——不可覆盖错误拦截，可覆盖需原因且受权限约束', async () => {
   const pointer = await querySql(
     `SELECT releaseId FROM upgradeChannelVersions
      WHERE softwareId = ${ids.softwareId} AND channel = 'stable' AND platform = 'windows-x64' AND status = 'active'`
   );
   const currentId = Number(pointer[0]?.releaseId);
   assert.ok(currentId, 'stable 通道应有 active 发布');
-  // 让回滚目标的项目处于已中止状态，构造门禁失败
-  await execSql(`UPDATE upgradeReleases SET projectId = ${ids.projects.aborted} WHERE id = ${ids.release1}`);
 
-  const relaxed = await api(`/api/upgrade/releases/${currentId}/rollback`, {
+  // 1. 项目已中止是 fatal 错误：不能借「默认告警」连带跳过，回滚必须 409 且不落新发布单
+  await execSql(`UPDATE upgradeReleases SET projectId = ${ids.projects.aborted} WHERE id = ${ids.release1}`);
+  const beforeBlocked = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+  const blocked = await api(`/api/upgrade/releases/${currentId}/rollback`, {
+    method: 'POST',
+    body: { targetReleaseId: ids.release1, reason: '项目已中止仍要回滚' }
+  });
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.json));
+  assert.equal(blocked.json.code, 'GATE_BLOCKED');
+  const afterBlocked = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
+  assert.equal(
+    Number(afterBlocked[0].count),
+    Number(beforeBlocked[0].count),
+    '不可覆盖的门禁错误不得插入新的 deploying 发布单'
+  );
+
+  // 2. 可覆盖错误（项目仅差结项）：缺原因必须 400，不能被空 reason 绕过
+  await execSql(`UPDATE upgradeReleases SET projectId = ${ids.projects.ready} WHERE id = ${ids.release1}`);
+  const noReason = await api(`/api/upgrade/releases/${currentId}/rollback`, {
     method: 'POST',
     body: { targetReleaseId: ids.release1 }
+  });
+  assert.equal(noReason.status, 400, JSON.stringify(noReason.json));
+  assert.equal(noReason.json.code, 'GATE_REASON_REQUIRED');
+
+  // 3. 默认 override 模式 + 原因 + 权限：放行并把原始错误降级为告警，原因写入快照与审计
+  const reason = '目标项目仅差结项审批，先回滚恢复稳定版本';
+  const relaxed = await api(`/api/upgrade/releases/${currentId}/rollback`, {
+    method: 'POST',
+    body: { targetReleaseId: ids.release1, reason }
   });
   assert.equal(relaxed.status, 200, JSON.stringify(relaxed.json));
   const snapshot = relaxed.json.release.projectGate;
   assert.ok(
-    (snapshot.warnings || []).some((item) => item.code === 'PROJECT_ABORTED' && item.overridden),
-    '默认模式应把门禁错误降级为告警'
+    (snapshot.warnings || []).some((item) => item.code === 'PROJECT_NOT_COMPLETED' && item.overridden),
+    '默认模式应把可覆盖的门禁错误降级为告警'
   );
   assert.ok(snapshot.rollbackBypass, '快照需记录门禁旁路');
+  assert.equal(snapshot.rollbackBypass.reason, reason, '门禁旁路原因不能恒空');
+  assert.equal(snapshot.rollbackBypass.reasonProvided, true);
   const bypassAudit = await querySql(
-    "SELECT id FROM systemAuditLogs WHERE action = 'release_rollback_gate_bypass' ORDER BY id DESC LIMIT 1"
+    "SELECT id, detail FROM systemAuditLogs WHERE action = 'release_rollback_gate_bypass' ORDER BY id DESC LIMIT 1"
   );
   assert.ok(bypassAudit.length, '门禁旁路必须写审计');
+  assert.ok(String(bypassAudit[0].detail || '').includes(reason), '审计必须记录旁路原因');
 
-  // 严格模式 + 撤销 override_gate 权限：必须 409，且不得插入新的 deploying 发布单
+  // 4. 严格模式 + 撤销 override_gate 权限：必须 409，且不得插入新的 deploying 发布单
   // 注意：管理员权限由迁移在启动时补齐，必须在服务重启后再撤销，才能构造「无权限」场景。
   const [adminRole] = await querySql("SELECT id, permissions FROM systemRoles WHERE key = 'admin'");
   const permissions = JSON.parse(adminRole.permissions || '[]');
@@ -1224,7 +1257,7 @@ test('P5-R6b：回滚门禁参与决策——默认告警放行并审计，严�
     const beforeCount = await querySql('SELECT COUNT(*) AS count FROM upgradeReleases');
     const denied = await api(
       `/api/upgrade/releases/${Number(nextPointer[0].releaseId)}/rollback`,
-      { method: 'POST', body: { targetReleaseId: ids.release1 } }
+      { method: 'POST', body: { targetReleaseId: ids.release1, reason: '严格模式无权限' } }
     );
     assert.equal(denied.status, 409, JSON.stringify(denied.json));
     assert.equal(denied.json.code, 'GATE_OVERRIDE_FORBIDDEN');
