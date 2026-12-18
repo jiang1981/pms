@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import ChangePassword from './pages/ChangePassword';
 import { useSession } from './lib/session';
+import { legacyOperationsTarget } from './lib/legacy-redirect';
 import { EmptyState, LoadingBlock } from './components/ui';
 
 /* 路由级代码分割：图表与该页专属逻辑只在访问对应页面时下载，
@@ -93,11 +94,22 @@ function LegacyBoard() {
   return <Navigate to={`/operations/portfolio${search}`} replace />;
 }
 
-/** S1：部门视图并入「经营（部门）」· 人员与报表，保留 ?view=daily|weekly 的页签选择 */
+/** S1：团队驾驶舱并入「经营（部门）」· 项目组合；旧书签的 departmentId/includeSub 等参数原样带到新地址 */
+function LegacyCockpit() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={legacyOperationsTarget(pathname, search) || '/operations/portfolio'} replace />;
+}
+
+/** S1：团队健康并入「经营（部门）」· 健康与负荷，同样保留旧书签 query */
+function LegacyTeamHealth() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={legacyOperationsTarget(pathname, search) || '/operations/health'} replace />;
+}
+
+/** S1：部门视图并入「经营（部门）」· 人员与报表，保留 view 页签选择与 departmentId/includeSub */
 function LegacyDepartmentView() {
-  const { search } = useLocation();
-  const view = new URLSearchParams(search).get('view');
-  return <Navigate to={`/operations/people${view ? `?view=${view}` : ''}`} replace />;
+  const { pathname, search } = useLocation();
+  return <Navigate to={legacyOperationsTarget(pathname, search) || '/operations/people'} replace />;
 }
 
 function RequirePermission({
@@ -307,9 +319,9 @@ export default function App() {
             }
           />
         </Route>
-        {/* S1：团队驾驶舱/健康与负荷并入经营（部门），旧地址保留重定向 */}
-        <Route path="team/cockpit" element={<Navigate to="/operations/portfolio" replace />} />
-        <Route path="team/health" element={<Navigate to="/operations/health" replace />} />
+        {/* S1：团队驾驶舱/健康与负荷并入经营（部门），旧地址保留重定向并透传 query */}
+        <Route path="team/cockpit" element={<LegacyCockpit />} />
+        <Route path="team/health" element={<LegacyTeamHealth />} />
         {/* 工作日历已下线，工作日统一按周一至周五，旧链接回到工作台 */}
         <Route path="team/calendar" element={<Navigate to="/" replace />} />
         <Route

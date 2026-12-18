@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { legacyOperationsTarget } from '../src/lib/legacy-redirect.ts';
 
 /**
  * S1 收敛回归：
@@ -582,5 +583,33 @@ test('S1-9：部门档位越权请求其他部门返回 403', async () => {
     assert.equal(response.status, 403, `${pathname} 应拒绝越权部门`);
     assert.equal(response.json?.code, 'DEPARTMENT_FORBIDDEN', `${pathname} 应返回 DEPARTMENT_FORBIDDEN`);
   }
+});
+
+test('S1-10：旧地址重定向透传 query（驾驶舱 / 健康 / 部门视图）', () => {
+  const query = '?departmentId=1&includeSub=0&view=weekly';
+  const routes = [
+    ['/team/cockpit', '/operations/portfolio'],
+    ['/team/health', '/operations/health'],
+    ['/reports/department', '/operations/people']
+  ];
+  for (const [from, to] of routes) {
+    assert.equal(legacyOperationsTarget(from, query), `${to}${query}`, `${from} 的 query 必须完整保留`);
+    // 尾斜杠书签同样透传
+    assert.equal(legacyOperationsTarget(`${from}/`, query), `${to}${query}`);
+    // 无 query 时回到干净的默认入口
+    assert.equal(legacyOperationsTarget(from, ''), to);
+  }
+  assert.equal(legacyOperationsTarget('/board', query), null, '看板旧路由由 LegacyBoard 自行处理');
+
+  // 三条旧路由必须都走同一透传实现，不能再写死丢掉 query 的地址
+  const app = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  assert.match(app, /path="team\/cockpit" element=\{<LegacyCockpit \/>\}/);
+  assert.match(app, /path="team\/health" element=\{<LegacyTeamHealth \/>\}/);
+  assert.match(app, /path="reports\/department" element=\{<LegacyDepartmentView \/>\}/);
+  assert.doesNotMatch(
+    app,
+    /to="\/operations\/(portfolio|health|people)"/,
+    '旧路由不得写死不透传 query 的新地址'
+  );
 });
 
