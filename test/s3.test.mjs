@@ -1808,8 +1808,7 @@ test('S3.8-1：立项流启用但项目无实例时项目详情/概览/动态不
   }
 });
 
-test('S3.8-2：代建项目被驳回后，项目负责人可见驳回原因并可重新提交', async () => {
-  const stamp = Date.now();
+test('S3.8-2：代建项目被驳回后，项目负责人可见驳回原因并可重新提交', async () => {  const stamp = Date.now();
   await loginAdmin();
   const [flowBefore] = await querySql(
     "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
@@ -1861,6 +1860,76 @@ test('S3.8-2：代建项目被驳回后，项目负责人可见驳回原因并�
     );
     assert.equal(resubmitted.status, 201, JSON.stringify(resubmitted.json));
     assert.equal(resubmitted.json.initiation.status, 'running');
+  } finally {
+    await execSql(
+      `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`
+    );
+  }
+});
+
+test('S3.8-3：项目详情启动/暂停/结项/中止入口按服务端 actions 渲染，不再复刻 isProjectManager', () => {
+  const source = read('src/pages/ProjectDetail.tsx');
+  assert.match(source, /serverActionOf\('start'\)/, '启动入口应读取服务端 actions');
+  assert.match(source, /startAction\?\.allowed/, '启动入口应按 allowed 判定，负责人无 settings 也可见');
+  assert.doesNotMatch(
+    source,
+    /if \(isProjectManager && isPlanning && !startupActive\)/,
+    '启动按钮不得再按 isProjectManager（要求 project:settings）判定'
+  );
+  for (const [key, variable] of [
+    ['pause', 'pauseAction'],
+    ['resume', 'resumeAction'],
+    ['complete', 'completeAction'],
+    ['abort', 'abortAction']
+  ]) {
+    assert.match(source, new RegExp(`serverActionOf\\('${key}'\\)`), `缺少 ${key} 动作读取`);
+    assert.match(source, new RegExp(`requestProjectTransition\\(${variable}\\)`), `缺少 ${key} 入口`);
+  }
+  assert.match(source, /api\.transitionProject\(/, '页面必须通过 /transition 执行状态动作');
+  assert.match(source, /reasonSpec/, '暂停/中止入口应按服务端原因约束渲染输入');
+  assert.match(source, /setConfirmDialog\(/, '结项/恢复需二次确认');
+});
+
+test('S3.8-4：负责人无 settings 时服务端仍下发 actions.start.allowed，非负责人不可见', async () => {
+  const stamp = Date.now();
+  await loginAdmin();
+  const [flowBefore] = await querySql(
+    "SELECT enabled FROM approvalFlows WHERE flowKey = 'projectInitiation'"
+  );
+  await execSql("UPDATE approvalFlows SET enabled = 0 WHERE flowKey = 'projectInitiation'");
+  try {
+    const testers = await querySql(
+      `SELECT u.id, u.name FROM systemUsers u JOIN systemRoles r ON r.id = u.roleId
+        WHERE r.key = 'tester' AND u.status = 'active' AND COALESCE(u.isService, 0) = 0
+        ORDER BY u.id LIMIT 2`
+    );
+    assert.ok(testers.length >= 2, '需要至少两个测试工程师账号');
+    const [owner, outsider] = testers;
+    const created = await api('/api/projects', {
+      method: 'POST',
+      body: { name: `S3.8负责人入口-${stamp}`, owner: owner.name }
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    const projectId = Number(created.json.project.id);
+
+    const ownerView = await withUser(owner.name, () => api(`/api/projects/${projectId}`));
+    assert.equal(ownerView.status, 200, JSON.stringify(ownerView.json));
+    const ownerStart = (ownerView.json.actions || []).find((item) => item.action === 'start');
+    assert.ok(ownerStart, '负责人应拿到 start 动作');
+    assert.equal(ownerStart.allowed, true, '负责人即使没有 project:settings 也应 allowed=true');
+    assert.notEqual(
+      ownerStart.reason,
+      '只有项目负责人或项目管理权限可以发起',
+      '负责人不应收到无权限提示'
+    );
+
+    const outsiderView = await withUser(outsider.name, () => api(`/api/projects/${projectId}`));
+    if (outsiderView.status === 200) {
+      const outsiderStart = (outsiderView.json.actions || []).find((item) => item.action === 'start');
+      assert.notEqual(outsiderStart?.allowed, true, '非负责人不应对 start 有权限');
+    } else {
+      assert.equal(outsiderView.status, 404, '不可见项目应为 404');
+    }
   } finally {
     await execSql(
       `UPDATE approvalFlows SET enabled = ${Number(flowBefore?.enabled) === 1 ? 1 : 0} WHERE flowKey = 'projectInitiation'`

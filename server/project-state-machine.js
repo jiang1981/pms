@@ -749,8 +749,12 @@ export function projectTransitions(req, project, hints = {}) {
       targetStatus: meta.targetStatus,
       mode: meta.mode,
       enabled: Boolean(enabled),
+      // S3.8：权限准入与前置条件分开下发。页面据此决定是否展示入口：
+      // allowed=false 表示没有动作权限（不展示）；allowed=true 且 enabled=false 表示权限有但当前不可执行。
+      allowed: extra.allowed !== undefined ? Boolean(extra.allowed) : Boolean(enabled),
       requiredPermissions: meta.requiredPermissions,
       confirm: meta.confirm,
+      reasonSpec: meta.reason || null,
       reason: extra.reason || '',
       blockers: extra.blockers || [],
       approval: meta.flowKey ? { flowKey: meta.flowKey } : null
@@ -763,6 +767,7 @@ export function projectTransitions(req, project, hints = {}) {
     if (startup) blockers.push({ code: 'STARTUP_IN_PROGRESS', count: 1 });
     for (const message of check.errors) blockers.push({ code: 'LAUNCH_CHECK_FAILED', message });
     push('start', canSettingsAction && !blockers.length, {
+      allowed: canSettingsAction,
       reason: !canSettingsAction ? '只有项目负责人或项目管理权限可以发起' : blockers.length ? check.errors[0] : '',
       blockers
     });
@@ -772,6 +777,7 @@ export function projectTransitions(req, project, hints = {}) {
     const pauseEnabled =
       canSettingsAction && !state.changeReviewing && !running.close && state.subState !== 'startup_confirming';
     push('pause', pauseEnabled, {
+      allowed: canSettingsAction,
       reason: pauseEnabled
         ? ''
         : !canSettingsAction
@@ -783,13 +789,17 @@ export function projectTransitions(req, project, hints = {}) {
   }
   if (project.status === 'on_hold') {
     const resumeEnabled = canSettingsAction && !running.any;
-    push('resume', resumeEnabled, { reason: resumeEnabled ? '' : '还有在途审批，完成后才能恢复' });
+    push('resume', resumeEnabled, {
+      allowed: canSettingsAction,
+      reason: resumeEnabled ? '' : '还有在途审批，完成后才能恢复'
+    });
   }
   // complete
   if (project.status === 'in_progress' || project.status === 'on_hold') {
     const blockers = close ? close.errors : [];
     const completeEnabled = canSettingsAction && !blockers.length && !running.change;
     push('complete', completeEnabled, {
+      allowed: canSettingsAction,
       reason: completeEnabled
         ? ''
         : blockers.length
@@ -803,12 +813,12 @@ export function projectTransitions(req, project, hints = {}) {
   // abort
   if (['planning', 'in_progress', 'on_hold'].includes(project.status)) {
     const abortEnabled = canAbortAction && !running.close;
-    push('abort', abortEnabled, { reason: abortEnabled ? '' : '已有在途结项审批' });
+    push('abort', abortEnabled, { allowed: canAbortAction, reason: abortEnabled ? '' : '已有在途结项审批' });
   }
   // restart
   if (project.status === 'aborted') {
     const restartEnabled = canSettingsAction && !running.close;
-    push('restart', restartEnabled, { reason: restartEnabled ? '' : '已有在途结项审批' });
+    push('restart', restartEnabled, { allowed: canSettingsAction, reason: restartEnabled ? '' : '已有在途结项审批' });
   }
   // change_*
   if (['in_progress', 'on_hold'].includes(project.status)) {
@@ -820,8 +830,8 @@ export function projectTransitions(req, project, hints = {}) {
         : running.close
           ? '结项审批进行中'
           : '没有项目变更权限';
-    push('change_period', changeEnabled, { reason: changeReason });
-    push('change_structure', changeEnabled, { reason: changeReason });
+    push('change_period', changeEnabled, { allowed: canChangeAction, reason: changeReason });
+    push('change_structure', changeEnabled, { allowed: canChangeAction, reason: changeReason });
   } else if (project.status === 'planning') {
     push('change_period', false, { reason: '项目未锁定，可直接调整周期' });
     push('change_structure', false, { reason: '项目未锁定，可直接调整任务分解' });

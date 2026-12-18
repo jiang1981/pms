@@ -80,7 +80,8 @@ import type {
   Tone,
   ProjectMilestone,
   MilestoneCheckpoint,
-  ProjectStatusUpdate
+  ProjectStatusUpdate,
+  ProjectDetailData
 } from '../lib/types';
 import TaskFormModal from '../components/TaskFormModal';
 import IssueFormModal from '../components/IssueFormModal';
@@ -1331,6 +1332,12 @@ export default function ProjectDetail() {
   const [confirmDialog, setConfirmDialog] = useState<
     null | { title: string; description: string; confirmLabel: string; onConfirm: () => void }
   >(null);
+  /** S3.8：暂停/中止需要原因输入的状态动作；确认类动作走 ConfirmDialog */
+  const [transitionAction, setTransitionAction] = useState<
+    NonNullable<ProjectDetailData['actions']>[number] | null
+  >(null);
+  const [transitionReason, setTransitionReason] = useState('');
+  const [transitionBusy, setTransitionBusy] = useState(false);
 
   const quickUpdateTask = async (
     target: Task,
@@ -1919,6 +1926,45 @@ export default function ProjectDetail() {
     Boolean(actor?.name) &&
     (project.owner === actor?.name ||
       (actor?.dataScope === 'all' && (can('project:settings') || can('project:task'))));
+
+  /** S3.8：状态动作入口一律以服务端 actions 为准，不再用前端 isProjectManager 复刻权限 */
+  const serverActionOf = (key: string) =>
+    (data?.actions ?? []).find((item) => item.action === key);
+  const runProjectTransition = async (action: string, reason?: string) => {
+    if (!project) return;
+    setTransitionBusy(true);
+    try {
+      const result = await api.transitionProject(project.id, {
+        action,
+        reason,
+        expectedVersion: data?.version
+      });
+      toast(result.effects?.[0] || `${serverActionOf(action)?.label || action} 已完成`, 'success');
+      setTransitionAction(null);
+      setTransitionReason('');
+      reload();
+    } catch (requestError) {
+      toast((requestError as Error).message, 'error');
+    } finally {
+      setTransitionBusy(false);
+    }
+  };
+  const requestProjectTransition = (item: NonNullable<ProjectDetailData['actions']>[number] | undefined) => {
+    if (!item?.enabled) return;
+    if (item.reasonSpec) {
+      setTransitionAction(item);
+      setTransitionReason('');
+      return;
+    }
+    setConfirmDialog({
+      title: item.confirm?.title || item.label,
+      description: item.confirm?.body || item.label,
+      confirmLabel: item.label,
+      onConfirm: () => {
+        void runProjectTransition(item.action);
+      }
+    });
+  };
 
   /** S3.2：立项审批状态与重新提交（驳回/撤回/取消后） */
   const initiation = data?.initiation;
@@ -2705,10 +2751,60 @@ export default function ProjectDetail() {
 
   /** 页头只放当前最该做的一件事：主操作 + 至多一个次操作；破坏性/中断类操作（撤回）一律用描边次按钮 */
   const headerActionButtons: JSX.Element[] = [];
-  if (isProjectManager && isPlanning && !startupActive) {
+  const startAction = serverActionOf('start');
+  if (startAction?.allowed && isPlanning && !startupActive) {
     headerActionButtons.push(
       <button className="btn btn-primary btn-sm" key="header-launch" onClick={() => setLaunchOpen(true)}>
         <Play size={13} /> 启动项目
+      </button>
+    );
+  }
+  // S3.8：暂停/恢复/申请结项/中止按服务端 actions 渲染；enabled=false 不展示
+  const pauseAction = serverActionOf('pause');
+  if (pauseAction?.enabled) {
+    headerActionButtons.push(
+      <button
+        className="btn btn-secondary btn-sm"
+        key="header-pause"
+        onClick={() => requestProjectTransition(pauseAction)}
+      >
+        <Timer size={13} /> {pauseAction.label}
+      </button>
+    );
+  }
+  const resumeAction = serverActionOf('resume');
+  if (resumeAction?.enabled) {
+    headerActionButtons.push(
+      <button
+        className="btn btn-primary btn-sm"
+        key="header-resume"
+        onClick={() => requestProjectTransition(resumeAction)}
+      >
+        <Play size={13} /> {resumeAction.label}
+      </button>
+    );
+  }
+  const completeAction = serverActionOf('complete');
+  if (completeAction?.enabled) {
+    headerActionButtons.push(
+      <button
+        className="btn btn-primary btn-sm"
+        key="header-complete"
+        onClick={() => requestProjectTransition(completeAction)}
+      >
+        <CheckCircle2 size={13} /> {completeAction.label}
+      </button>
+    );
+  }
+  const abortAction = serverActionOf('abort');
+  if (abortAction?.enabled) {
+    headerActionButtons.push(
+      <button
+        className="btn btn-secondary btn-sm"
+        key="header-abort"
+        onClick={() => requestProjectTransition(abortAction)}
+      >
+        <Ban size={13} /> {abortAction.label}
       </button>
     );
   }
@@ -5356,6 +5452,67 @@ export default function ProjectDetail() {
           action?.onConfirm();
         }}
       />
+
+      <Modal
+        open={Boolean(transitionAction)}
+        onClose={() => {
+          if (transitionBusy) return;
+          setTransitionAction(null);
+          setTransitionReason('');
+        }}
+        title={transitionAction?.label || ''}
+        subtitle={transitionAction?.confirm?.body}
+        width={460}
+        footer={
+          <>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => {
+                setTransitionAction(null);
+                setTransitionReason('');
+              }}
+              disabled={transitionBusy}
+            >
+              取消
+            </button>
+            <button
+              className={transitionAction?.confirm?.danger ? 'btn btn-danger' : 'btn btn-primary'}
+              type="button"
+              onClick={() => {
+                if (!transitionAction) return;
+                void runProjectTransition(transitionAction.action, transitionReason.trim());
+              }}
+              disabled={
+                transitionBusy ||
+                !transitionAction?.reasonSpec ||
+                transitionReason.trim().length < transitionAction.reasonSpec.min ||
+                transitionReason.trim().length > transitionAction.reasonSpec.max
+              }
+            >
+              {transitionBusy ? '提交中…' : `确认${transitionAction?.label || ''}`}
+            </button>
+          </>
+        }
+      >
+        <label className="form-field">
+          <span className="field-label text-[var(--danger-600)]! after:content-['_*']">
+            {transitionAction?.reasonSpec?.label || '原因'}
+          </span>
+          <textarea
+            className="textarea"
+            rows={4}
+            value={transitionReason}
+            maxLength={transitionAction?.reasonSpec?.max}
+            onChange={(event) => setTransitionReason(event.target.value)}
+            placeholder={`请填写${transitionAction?.reasonSpec?.label || '原因'}（${transitionAction?.reasonSpec?.min || 5}–${transitionAction?.reasonSpec?.max || 200} 字），审批与项目动态会留痕`}
+          />
+          <span className="field-hint">
+            必填 {transitionAction?.reasonSpec?.min || 5}–{transitionAction?.reasonSpec?.max || 200} 字，当前{' '}
+            {transitionReason.trim().length} 字。
+          </span>
+        </label>
+      </Modal>
 
       <Modal
         open={Boolean(confirmClose)}

@@ -2091,7 +2091,19 @@ export interface ProjectSummaryView {
   verdict?: { tone: string; label: string; title: string; detail: string };
   nextActions?: { key: string; label: string; href: string; tone: string }[];
   capabilities?: Record<string, boolean>;
-  actions?: { action: string; label: string; enabled: boolean; reason?: string; mode: string }[];
+  actions?: {
+    action: string;
+    label: string;
+    enabled: boolean;
+    /** S3.8：权限准入（与 enabled 分开：有权限但前置条件不满足时 allowed=true / enabled=false） */
+    allowed?: boolean;
+    reason?: string;
+    mode: string;
+    requiredPermissions?: string[];
+    reasonSpec?: { min: number; max: number; label: string } | null;
+    confirm?: { title: string; body: string; danger?: boolean };
+    blockers?: { code: string; message?: string; count?: number }[];
+  }[];
   version?: number;
 }
 

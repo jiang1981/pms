@@ -932,6 +932,20 @@ export const api = {
     ),
   updateProject: (id: number | string, input: Partial<ProjectInput>) =>
     request<{ project: Project }>(`/api/projects/${id}`, json('PATCH', input)),
+  /** S3.8：状态动作统一入口（暂停/恢复/申请结项/中止），执行期权限与二次确认由服务端再校验 */
+  transitionProject: (
+    id: number | string,
+    input: { action: string; reason?: string; expectedVersion?: number }
+  ) =>
+    request<{
+      mode: string;
+      action: string;
+      project: Project;
+      approval?: { id: number; status: string } | null;
+      effects?: string[];
+      warnings?: string[];
+      version: number;
+    }>(`/api/projects/${id}/transition`, json('POST', input)),
   getLaunchCheck: (id: number | string) =>
     request<{
       project: Project;
