@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-18T10:45:31.993Z",
+  "projects": 4,
+  "primaryInserted": 1,
+  "mergedInserted": 0,
+  "skipped": 0,
+  "orphans": 0,
+  "conflicts": 0,
+  "promoted": 0,
+  "issueBackfilled": 2,
+  "reconciliation": {
+    "projects": 4,
+    "mismatched": 0,
+    "details": []
+  }
+}
